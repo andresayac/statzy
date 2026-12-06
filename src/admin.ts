@@ -719,7 +719,7 @@ export async function teamAdminView(db: Db, plugins: PluginRegistry, teamId: str
       server_off: Boolean(p.server) && !serverCodeRuns(p.name),
     })),
     // Kinds of database plugins add, for the connection form: the schemes that pick them and whether they take a user and password.
-    connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials })),
+    connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials, ...(k.port ? { port: k.port } : {}) })),
   };
 }
 

@@ -246,6 +246,10 @@ On these connections the platform also:
 - runs every query in a read-only transaction with the connection's time limit (`statement_timeout`; `max_execution_time` in MySQL, `max_statement_time` in MariaDB), in a session whose SQL mode reads quotes and backslashes as the checks do, and reads rows through a cursor (PostgreSQL) or a stream (MySQL) that stops at the row limit, keeping the query's own order;
 - binds parameters the database's way: `{from:Date}` becomes `$1::date` in PostgreSQL; in MySQL a list goes where it is written, as in `IN ({channels:Array(String)})`, and an empty one is `NULL`.
 
+### SQL Server
+
+`sqlserver://host:1433/database` reaches Microsoft SQL Server 2016 or later, or Azure SQL Database, through the `sqlserver` plugin that ships with the platform (add `?trustServerCertificate=true` for a server whose certificate is its own). As with PostgreSQL, a connection reads one database and the team chooses among its schemas; the login is a SQL Server login with `GRANT SELECT ON SCHEMA::sales`. Queries are T-SQL, checked with SQL Server's rules: one `SELECT` or `WITH` (no other statement, even without a `;`), tables written with their schema, no other databases, linked servers, catalog views, `OPENROWSET`, variables or locking hints; each runs in a transaction that is rolled back, stops at the row limit on the server and is cancelled at its time limit. A SQL Server in another network is reached through a database agent. See [docs/sqlserver.md](docs/sqlserver.md).
+
 ## Configuration
 
 Copy `.env.example` to `.env`.
@@ -260,7 +264,7 @@ Copy `.env.example` to `.env`.
 | `DATA_DIR` | Folder of the embedded database and the development key |
 | `SECRET_KEY` | Encryption key (32 bytes, base64). Required with `NODE_ENV=production` |
 | `PLUGINS_DIR` | Folder with the installed plugins. Default `./plugins` |
-| `SERVER_PLUGINS` | Plugins whose server code may run in the server (their connectors and download formats), by folder name and comma separated, e.g. `excel,sqlite`; `none` for none. Unset: the ones that ship with the platform (`excel`, `sqlite`). That code runs with the server's own rights, so name only plugins you trust |
+| `SERVER_PLUGINS` | Plugins whose server code may run in the server (their connectors and download formats), by folder name and comma separated, e.g. `excel,sqlite`; `none` for none. Unset: the ones that ship with the platform (`excel`, `sqlite`, `sqlserver`). That code runs with the server's own rights, so name only plugins you trust |
 | `PLUGIN_GALLERY` | Where the plugin gallery's index is: an https address or a file; `off` for none. Unset: the project's own (the `gallery` folder of its repository). Read only when an installation admin opens **Administration › Plugins** or runs `plugin gallery` |
 | `SQLITE_DIR` | Folder of SQLite database files the `sqlite` plugin may open, read-only; a connection names a file in it (`sqlite:sales.db`). Unset: no SQLite connection works |
 | `TIMEZONE` | Time zone that defines "today" for date filters, for teams that set none. Default `UTC` |
@@ -280,7 +284,7 @@ A plugin is a folder in `plugins/` with a `plugin.json` manifest. It can add:
 
 Installation admins install more from the **gallery** (**Administration › Plugins**, or `plugin install <name>`): each plugin is checked against the fingerprint the gallery gives and read as the server will before it goes in `DATA_DIR/plugins`, and loads at the next start. `plugin pack` makes a plugin's zip and its entry for a gallery.
 
-Three ship with the platform as examples of the last three: `sqlite` (SQLite files from `SQLITE_DIR`, read-only, each query in a process of its own that ends at its time limit), `excel` (data as `.xlsx`: numbers as numbers, dates as dates, the header frozen, never a formula) and `themes` (three themes). See [plugins/README.md](plugins/README.md) and [docs/plugins.md](docs/plugins.md).
+Four ship with the platform, as examples of the last three: `sqlserver` (SQL Server and Azure SQL, see above), `sqlite` (SQLite files from `SQLITE_DIR`, read-only, each query in a process of its own that ends at its time limit), `excel` (data as `.xlsx`: numbers as numbers, dates as dates, the header frozen, never a formula) and `themes` (three themes). See [plugins/README.md](plugins/README.md) and [docs/plugins.md](docs/plugins.md).
 
 ## Tests
 
@@ -294,6 +298,13 @@ CLICKHOUSE_TEST_URL=http://127.0.0.1:18123 CLICKHOUSE_TEST_USER=admin CLICKHOUSE
 ```
 
 The ClickHouse tests also run queries as dashboards write them, and ways out of a team's databases, through the real connector; they pass on ClickHouse 23.8, 24.8, 25.3, 25.8 and 26.11.
+
+Against a test SQL Server (it creates and drops the database `pt_shop` and the login `pt_reader`):
+
+```bash
+docker run -d --name mssql-test -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Test_pass_2026!' -p 127.0.0.1:14330:1433 mcr.microsoft.com/mssql/server:2022-latest
+TEST_SQLSERVER='sqlserver://sa:Test_pass_2026!@127.0.0.1:14330/?trustServerCertificate=true' npm test
+```
 
 `pnpm run test:e2e` builds the web app and runs the end-to-end suite in Chromium (Playwright): it starts the platform on a temporary data folder and a free port, with a scripted assistant (no key, no cost), and goes from the admin's one-time link through setup, sample data, filters, publishing, a password share link, a link embedded in a page of another site, a scheduled question with its alert by email, two-step sign-in with a code from an app, selection, touch edits with undo, an assistant turn and the language switch to signing out. Install the browser first with `npx playwright install chromium` (`--with-deps` on Linux); traces of failures go to `dist/e2e-results`.
 

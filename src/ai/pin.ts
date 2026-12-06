@@ -5,7 +5,7 @@ import { splitBlocks, validateDashboard } from '../dashboards/validate.js';
 import { UserError } from '../errors.js';
 import { PARAM_TYPES, type ParamDef, type ParamType } from '../params.js';
 import { parseCondition } from '../shared/template.js';
-import type { SqlDialect } from '../sql-guard.js';
+import { asSubquery, type SqlDialect } from '../sql-guard.js';
 import { dialectOf, Workspace } from '../workspace.js';
 import type { Conversations } from './conversations.js';
 
@@ -33,19 +33,21 @@ export const PinSchema = z.object({
 });
 export type PinInput = z.infer<typeof PinSchema>;
 
-/** The SQL dialect of the connection the query runs on: ClickHouse, PostgreSQL, MySQL, or DuckDB for imported files. */
+/** The SQL dialect of the connection the query runs on: ClickHouse, PostgreSQL, MySQL, SQL Server, or DuckDB for imported files. */
 export type Dialect = SqlDialect;
 
 /** Dialects that quote names with "…" and double a quote inside a text (standard SQL). */
 const standard = (dialect: Dialect) => dialect === 'duckdb' || dialect === 'postgres';
 
-/** A column name quoted for the dialect: `name` in ClickHouse and MySQL, "name" in DuckDB and PostgreSQL. */
+/** A column name quoted for the dialect: `name` in ClickHouse and MySQL, "name" in DuckDB and PostgreSQL, [name] in SQL Server. */
 function ident(name: string, dialect: Dialect): string {
+  if (dialect === 'tsql') return `[${name.replace(/]/g, ']]')}]`;
   return standard(dialect) ? `"${name.replace(/"/g, '""')}"` : `\`${name.replace(/`/g, '``')}\``;
 }
 
-/** A text value: ClickHouse and MySQL escape with backslashes, DuckDB and PostgreSQL (standard SQL) double the quote. */
+/** A text value: ClickHouse and MySQL escape with backslashes, the others double the quote (SQL Server's N'…' keeps any character). */
 function literal(value: string, dialect: Dialect): string {
+  if (dialect === 'tsql') return `N'${value.replace(/'/g, "''")}'`;
   return standard(dialect) ? `'${value.replace(/'/g, "''")}'` : `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
@@ -94,13 +96,15 @@ export function wrapQuery(sql: string, v: PinInput['visual'], dialect: Dialect =
     const right = c.right.kind === 'path' ? q(c.right.value[0] ?? '') : c.right.kind === 'number' ? String(c.right.value) : literal(String(c.right.value), dialect);
     return `${q(c.left[0] ?? '')} ${op} ${right}`;
   });
-  const body = sql.trim().replace(/;\s*$/, '');
+  const body = asSubquery(sql.trim().replace(/;\s*$/, ''), dialect);
+  // SQL Server has no LIMIT: SELECT TOP (n).
+  const top = dialect === 'tsql' && v.limit ? `TOP (${v.limit}) ` : '';
   return [
-    `SELECT ${select}`,
+    `SELECT ${top}${select}`,
     `FROM (\n${body}\n) AS pinned`,
     conditions.length ? `WHERE ${conditions.join(' AND ')}` : '',
     v.sort_by ? `ORDER BY ${q(v.sort_by)} ${v.order === 'asc' ? 'ASC' : 'DESC'}` : '',
-    v.limit ? `LIMIT ${v.limit}` : '',
+    v.limit && !top ? `LIMIT ${v.limit}` : '',
   ]
     .filter(Boolean)
     .join('\n');

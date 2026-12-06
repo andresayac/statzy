@@ -1,8 +1,8 @@
 import { createInterface } from 'node:readline';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { loadConfig, loadDotEnv } from './config.js';
+import { loadConfig, loadDotEnv, serverPluginsOf } from './config.js';
 import { isUserError, UserError } from './errors.js';
 import { openRuntime, type Runtime } from './runtime.js';
 import {
@@ -34,6 +34,8 @@ import { checkPlugin, newPlugin, previewPlugin } from './plugin-kit.js';
 import { installedRecords, installPlugin, packPlugin, readGallery, removePlugin } from './plugin-gallery.js';
 import { clearTwoFactor } from './two-factor.js';
 import { parseAllow, runAgent } from './agents/run.js';
+import { PluginRegistry } from './plugins.js';
+import { ServerPlugins } from './server-plugins.js';
 
 /** A throwaway connector per kind of database, to check a credential before saving it. */
 import { addOrganizationAdmin, createPasswordReset, listPeopleAdmins, removeOrganizationAdmin, setInstallationAdmin } from './access.js';
@@ -397,7 +399,10 @@ async function agent(flags: Flags) {
   const stop = new AbortController();
   process.once('SIGINT', () => stop.abort());
   process.once('SIGTERM', () => stop.abort());
-  await runAgent({ url, token, allow: parseAllow(allow), signal: stop.signal });
+  // Kinds of database plugins add (SQL Server): the ones in its plugins folder that SERVER_PLUGINS allows, as on the platform.
+  const registry = PluginRegistry.load([resolve(process.env['PLUGINS_DIR'] || 'plugins')]);
+  const added = await ServerPlugins.load(registry, serverPluginsOf(process.env['SERVER_PLUGINS']), () => undefined);
+  await runAgent({ url, token, allow: parseAllow(allow), signal: stop.signal, plugins: { kinds: added.kinds, factories: added.factories() } });
 }
 
 async function gallery(action: string, target: string | undefined, flags: Flags & { upgrade?: boolean }) {

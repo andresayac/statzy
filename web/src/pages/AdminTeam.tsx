@@ -999,7 +999,7 @@ function ConnectionCard({
             )}
           </div>
           {credentials && <p className="muted small">{t('team.conn.credentialHint')}</p>}
-          <AgentChoice agents={agents} value={cred.agent} onChange={(agent) => setCred({ ...cred, agent })} />
+          {(!added || added.port) && <AgentChoice agents={agents} value={cred.agent} onChange={(agent) => setCred({ ...cred, agent })} />}
           <div className="row">
             <button type="submit" className="btn btn-primary" disabled={action.busy}>
               {action.busy ? t('team.conn.checking') : t('common.save')}
@@ -1106,7 +1106,8 @@ export function NewConnection({
         ))}
       </p>
       {added && <p className="muted small">{added.description}</p>}
-      {!added && <AgentChoice agents={agents} value={form.agent} onChange={(agent) => set('agent')({ target: { value: agent } })} />}
+      {/* A plugin's kind on a server (SQL Server) can be reached through an agent; a file cannot. */}
+      {(!added || added.port) && <AgentChoice agents={agents} value={form.agent} onChange={(agent) => set('agent')({ target: { value: agent } })} />}
       {credentials && (
         <div className="row">
           <label className="field grow">

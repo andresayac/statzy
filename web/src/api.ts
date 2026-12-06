@@ -1514,6 +1514,8 @@ export interface PluginConnectionKind {
   schemes: string[];
   example: string;
   credentials: boolean;
+  /** The port of its addresses, when it reaches a server over the network: a database agent can reach it then. */
+  port?: number;
 }
 
 /** A theme a plugin offers, to add as a design system of the organization. */

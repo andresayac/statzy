@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { createClickHouseConnector } from '../connectors/clickhouse.js';
 import { createMysqlConnector } from '../connectors/mysql.js';
 import { createPostgresConnector } from '../connectors/postgres.js';
+import type { PluginConnectorKind } from '../connectors/kinds.js';
 import type { Connector, ConnectorFactory, QueryOptions } from '../connectors/types.js';
 import { UserError } from '../errors.js';
 import { SERVER_INFO } from '../server-info.js';
@@ -31,6 +32,12 @@ export interface AgentOptions {
   signal?: AbortSignal;
   /** Connectors per kind (tests). */
   factories?: Record<string, ConnectorFactory>;
+  /**
+   * Kinds of database the plugins allowed on this machine add (SERVER_PLUGINS),
+   * with their connectors. The agent reaches the ones that reach a server over
+   * the network (their manifest gives a port).
+   */
+  plugins?: { kinds: readonly PluginConnectorKind[]; factories: Record<string, ConnectorFactory> };
   /** Waits between tries after the platform could not be reached, in ms (tests shorten them). */
   backoff?: readonly number[];
 }
@@ -64,10 +71,10 @@ export function parseAllow(text: string): Target[] {
 
 export const targetText = (t: Target) => (t.port === null ? t.host : `${t.host.includes(':') ? `[${t.host}]` : t.host}:${t.port}`);
 
-/** Where a connection's address points: its host, and its port or its scheme's. */
-export function targetOf(url: string): Target {
+/** Where a connection's address points: its host, and its port or its scheme's (`ports`: a plugin's schemes, as "sqlserver:"). */
+export function targetOf(url: string, ports: Record<string, number> = {}): Target {
   const u = new URL(url);
-  return { host: u.hostname.replace(/^\[|\]$/g, '').toLowerCase(), port: u.port ? Number(u.port) : (DEFAULT_PORTS[u.protocol] ?? null) };
+  return { host: u.hostname.replace(/^\[|\]$/g, '').toLowerCase(), port: u.port ? Number(u.port) : (DEFAULT_PORTS[u.protocol] ?? ports[u.protocol] ?? null) };
 }
 
 export function allows(allow: readonly Target[], target: Target): boolean {
@@ -104,7 +111,12 @@ export async function runAgent(o: AgentOptions): Promise<void> {
   const base = platformUrl(o.url);
   if (!o.allow.length) throw new UserError('Say which databases the agent may reach (--allow or AGENT_ALLOW), as host:port.');
   const log = o.log ?? ((line: string) => console.log(`[agent] ${line}`));
-  const factories = o.factories ?? FACTORIES;
+  // A plugin's kind that reaches a server over the network; a file it reads (SQLite) is not in this network.
+  const added = (o.plugins?.kinds ?? []).filter((k) => k.port && o.plugins?.factories[k.kind]);
+  const factories: Record<string, ConnectorFactory> = { ...(o.factories ?? FACTORIES), ...Object.fromEntries(added.map((k) => [k.kind, o.plugins!.factories[k.kind]!])) };
+  const reaches = new Set<string>([...AGENT_KINDS, ...added.map((k) => k.kind)]);
+  const ports = Object.fromEntries(added.flatMap((k) => k.schemes.map((s) => [`${s}:`, k.port!])));
+  const kindNames = ['ClickHouse', 'PostgreSQL', 'MySQL', ...added.map((k) => k.title)];
   const backoff = o.backoff ?? BACKOFF;
   const signal = o.signal ?? new AbortController().signal;
   const concurrency = o.concurrency ?? 32;
@@ -139,10 +151,15 @@ export async function runAgent(o: AgentOptions): Promise<void> {
   };
 
   const perform = async (job: AgentJob, stop: AbortSignal): Promise<unknown> => {
-    if (!(AGENT_KINDS as readonly string[]).includes(job.kind)) {
-      throw new UserError(`An agent reaches ClickHouse, PostgreSQL and MySQL databases, not "${job.kind}".`, 'invalid', 'agent.kind', { p1: job.kind });
+    if (!reaches.has(job.kind)) {
+      throw new UserError(
+        `This agent reaches ${kindNames.slice(0, -1).join(', ')} and ${kindNames.at(-1)} databases, not "${job.kind}". A kind a plugin adds needs the plugin on the agent's machine, allowed by SERVER_PLUGINS.`,
+        'invalid',
+        'agent.kind',
+        { p1: job.kind, p2: kindNames.join(', ') },
+      );
     }
-    const target = targetOf(job.settings.url);
+    const target = targetOf(job.settings.url, ports);
     if (!allows(o.allow, target)) {
       log(`Refused to reach ${targetText(target)}: it is not one of the addresses this agent allows.`);
       throw new UserError(`The agent does not reach ${targetText(target)}: add it to the addresses it allows (--allow).`, 'invalid', 'agent.not_allowed', {
@@ -243,7 +260,7 @@ export async function runAgent(o: AgentOptions): Promise<void> {
         await sleep(wait, signal);
         continue;
       }
-      if (!connected) log(`Connected to ${base}. Reaches: ${o.allow.map(targetText).join(', ')}.`);
+      if (!connected) log(`Connected to ${base}. Reaches: ${o.allow.map(targetText).join(', ')} (${kindNames.join(', ')}).`);
       connected = true;
       failures = 0;
       for (const id of taken.cancel ?? []) running.get(id)?.abort();

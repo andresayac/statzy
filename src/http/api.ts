@@ -453,7 +453,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       mcp_url: `${options.publicUrl}/mcp`,
       // Formats plugins add to download data in, besides CSV, and kinds of database for the connection form.
       data_formats: dataFormats(),
-      connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials })),
+      connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials, ...(k.port ? { port: k.port } : {}) })),
     });
   });
 

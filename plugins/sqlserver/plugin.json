@@ -1,0 +1,21 @@
+{
+  "name": "sqlserver",
+  "version": "1.0.0",
+  "title": "SQL Server",
+  "description": "Reads Microsoft SQL Server (2016 or later) and Azure SQL Database, read-only. A connection reads one database; the team's schemas in it are what it reads.",
+  "server": "server/index.js",
+  "platform": 1,
+  "connectors": [
+    {
+      "kind": "sqlserver",
+      "title": "SQL Server",
+      "description": "Microsoft SQL Server 2016 or later, or Azure SQL Database, with a SQL Server login. The address names the server and one database; the team's schemas in it (dbo, sales…) are what it reads. Encrypted; add ?trustServerCertificate=true for a server whose certificate is its own, or ?encrypt=false for one without encryption.",
+      "schemes": ["sqlserver", "mssql"],
+      "example": "sqlserver://db.example.com:1433/sales",
+      "sql": "tsql",
+      "placeholder": "@name",
+      "port": 1433,
+      "notes": "Write every table with its schema (dbo.orders, [sales].[order lines]); only names a WITH gives go without one. There is no LIMIT: SELECT TOP (10) … ORDER BY …, or ORDER BY … OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY. Names go in [ ], texts in N'…'. Dates: CAST(x AS date), DATEADD(day, -7, CAST(GETDATE() AS date)), DATEDIFF(day, a, b), DATEFROMPARTS(YEAR(d), MONTH(d), 1) for the month, FORMAT(d, 'yyyy-MM'). CONCAT() or + joins texts; ISNULL, COALESCE, IIF(c, a, b), STRING_AGG(x, ', '). Dividing two integers drops the decimals: multiply by 1.0 first. No variables, temporary tables or other statements."
+    }
+  ]
+}

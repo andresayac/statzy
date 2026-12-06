@@ -85,6 +85,7 @@ describe('a plugin’s manifest', () => {
     expect(registry.themes().map((t) => t.id)).toEqual(['newsprint', 'harbor', 'ledger']);
     expect(registry.get('sqlite')).toMatchObject({ server: 'server/index.js', connectors: [{ kind: 'sqlite', credentials: false, sql: 'postgres' }] });
     expect(registry.get('excel')).toMatchObject({ server: 'server/index.js', formats: [{ id: 'xlsx', extension: 'xlsx' }] });
+    expect(registry.get('sqlserver')).toMatchObject({ server: 'server/index.js', connectors: [{ kind: 'sqlserver', sql: 'tsql', placeholder: '@name', port: 1433, schemes: ['sqlserver', 'mssql'] }] });
     expect(registry.isServerFile('sqlite', 'server/reader.js')).toBe(true);
   });
 });
@@ -120,11 +121,19 @@ describe('values in a plugin connector’s SQL', () => {
     expect(bindValues(sql, 'postgres', '?', { a: 'x', ids: [1, 2] })).toEqual({
       text: "SELECT * FROM t WHERE a = ? AND b IN (?, ?) AND note = 'x {a:String}'",
       values: ['x', 1, 2],
+      types: ['String', 'UInt32', 'UInt32'],
     });
     expect(bindValues(sql, 'postgres', '$1', { a: 'x', ids: [1, 2] }).text).toBe("SELECT * FROM t WHERE a = $1 AND b IN ($2, $3) AND note = 'x {a:String}'");
     expect(bindValues(sql, 'postgres', ':name', { a: 'x', ids: [7] })).toEqual({
       text: "SELECT * FROM t WHERE a = :a AND b IN (:ids_0) AND note = 'x {a:String}'",
       values: { a: 'x', ids_0: 7 },
+      types: { a: 'String', ids_0: 'UInt32' },
+    });
+    // SQL Server's: @name, read as T-SQL ([names] and N'texts' are not placeholders).
+    expect(bindValues("SELECT [{x:Date}], N'{y:Date}' FROM s.t WHERE d >= {from:Nullable(Date)} AND c IN ({cs:Array(String)})", 'tsql', '@name', { from: '2026-11-01', cs: ['a', 'b'] })).toEqual({
+      text: "SELECT [{x:Date}], N'{y:Date}' FROM s.t WHERE d >= @from AND c IN (@cs_0, @cs_1)",
+      values: { from: '2026-11-01', cs_0: 'a', cs_1: 'b' },
+      types: { from: 'Date', cs_0: 'String', cs_1: 'String' },
     });
     // An empty list matches nothing instead of failing.
     expect(bindValues(sql, 'postgres', '?', { a: 'x', ids: [] }).values).toEqual(['x', null]);
@@ -143,7 +152,7 @@ describe('a plugin’s connector', () => {
     credentials: true,
     plugin: 'fake',
   };
-  const seen: { sql: string; values: unknown; maxRows: number }[] = [];
+  const seen: { sql: string; values: unknown; maxRows: number; types?: unknown }[] = [];
   let aborted = false;
   const code: PluginConnectorCode = {
     connect: () => ({
@@ -151,7 +160,7 @@ describe('a plugin’s connector', () => {
       tables: () => [{ database: 'main', name: 't' }],
       columns: () => [{ name: 'n', type: 'INTEGER' }],
       async query(sql, values, options) {
-        seen.push({ sql, values, maxRows: options.maxRows });
+        seen.push({ sql, values, maxRows: options.maxRows, types: options.types });
         if (sql.includes('slow')) {
           options.signal.addEventListener('abort', () => (aborted = true));
           await new Promise((r) => setTimeout(r, 5_000));
@@ -166,7 +175,7 @@ describe('a plugin’s connector', () => {
   it('is held to the connection’s rows and bytes, with values the platform can keep', async () => {
     const r = await conn.query('SELECT n FROM t WHERE n > {min:UInt32}', { params: { min: 1 }, maxRows: 100, timeoutMs: 1_000 });
     // Asked for one row past the limit, to tell a cut answer.
-    expect(seen.at(-1)).toEqual({ sql: 'SELECT n FROM t WHERE n > ?', values: [1], maxRows: 6 });
+    expect(seen.at(-1)).toEqual({ sql: 'SELECT n FROM t WHERE n > ?', values: [1], maxRows: 6, types: ['UInt32'] });
     expect(r).toMatchObject({ truncated: true, columns: [{ name: 'n', type: 'INTEGER' }, { name: 'raw', type: 'BLOB' }] });
     expect(r.rows).toHaveLength(5);
     expect(r.rows[0]).toEqual([0, '0x01ff']);
@@ -175,6 +184,10 @@ describe('a plugin’s connector', () => {
     expect(small.rows.length).toBeLessThan(5);
     await conn.sampleRows('main', 't', 3);
     expect(seen.at(-1)!.sql).toBe('SELECT * FROM "main"."t" LIMIT 3');
+    // SQL Server has TOP, and [names].
+    const tsql = pluginConnector({ ...kind, sql: 'tsql', placeholder: '@name' }, code, { url: 'fake:x', username: 'u', timeoutMs: 1_000, maxRows: 5, maxConcurrent: 2 }, 'pw');
+    await tsql.sampleRows('dbo', 'odd]name', 3);
+    expect(seen.at(-1)!.sql).toBe('SELECT TOP (3) * FROM [dbo].[odd]]name]');
     expect(await conn.listTables(['main'])).toEqual([{ database: 'main', name: 't', engine: '', rows: null, comment: '' }]);
   });
 

@@ -7,7 +7,7 @@ A plugin adds to the platform without changing its code. It can add four things:
 - **Connectors** to kinds of database the platform does not have.
 - **Download formats** for data, besides CSV.
 
-Connectors and formats are code that runs in the server, with the server's own rights. So that code is loaded only for the plugins whoever runs the server names in `SERVER_PLUGINS` (unset: the ones that ship with the platform, `excel` and `sqlite`). Themes are data, and components run sandboxed.
+Connectors and formats are code that runs in the server, with the server's own rights. So that code is loaded only for the plugins whoever runs the server names in `SERVER_PLUGINS` (unset: the ones that ship with the platform, `excel`, `sqlite` and `sqlserver`). Themes are data, and components run sandboxed.
 
 Components also come from a team's own components (written by the assistant and approved by a team lead). Everything follows the same contract, version 1.
 
@@ -51,10 +51,11 @@ A theme whose tokens do not pass keeps the plugin from loading, and the log says
 - `title`, `description`;
 - `schemes`: the address schemes that pick it, such as `sqlite` for `sqlite:sales.db`;
 - `example`: an address, as the connection form shows it;
-- `sql`: `clickhouse`, `duckdb`, `postgres` or `mysql`. This is whose read-only checks, quoting and `{name:Type}` reading its SQL follows;
-- `placeholder`: `?`, `$1` or `:name`, how its driver takes values;
+- `sql`: `clickhouse`, `duckdb`, `postgres`, `mysql` or `tsql` (SQL Server's). This is whose read-only checks, quoting and `{name:Type}` reading its SQL follows;
+- `placeholder`: `?`, `$1`, `:name` or `@name`, how its driver takes values;
 - `notes`: for whoever writes its SQL (the assistant): how it differs from that dialect;
-- `credentials`: `false` when it has no user or password, such as a file.
+- `credentials`: `false` when it has no user or password, such as a file;
+- `port`: for a database on a server, the port of an address that names none (SQL Server's 1433). With it, a [database agent](agents.md) can reach the kind in another network, running the plugin from its own copy; without it (a file), the kind is read on the platform's server only.
 
 The server module exports `connectors`, by kind:
 
@@ -67,7 +68,7 @@ export const connectors = {
         databases() {},                                          // ['main']: what the credential can read
         tables(databases) {},                                    // [{ database, name, rows?, comment?, engine? }]
         columns(database, table) {},                             // [{ name, type, comment? }]
-        query(sql, values, { maxRows, timeoutMs, signal }) {},   // { columns: [{ name, type }], rows: [[…]] }
+        query(sql, values, { maxRows, timeoutMs, signal, types }) {},   // { columns: [{ name, type }], rows: [[…]] }
         close() {},
       };
     },
@@ -78,7 +79,7 @@ export const connectors = {
 Each of them may return a promise. The platform keeps the rest:
 
 - the SQL has passed the read-only checks of the dialect in `sql` (one statement that only reads, tables of the team's databases);
-- its `{name:Type}` placeholders are written as the connector's `placeholder`, with the values in `values`. A list (`Array(…)`) is one value per item; an empty one is NULL;
+- its `{name:Type}` placeholders are written as the connector's `placeholder`, with the values in `values`. A list (`Array(…)`) is one value per item; an empty one is NULL. `types` gives each value's type as its placeholder said it, without `Nullable` or `Array` (`String`, `Int64`, `Float64`, `Decimal(18,2)`, `Date`, `DateTime`, `Bool`, `UUID`), in the shape of `values`;
 - the answer is held to the connection's limits: queries at once, its time limit (past it the query is refused and `signal` aborts), rows and bytes (the rest is cut and marked);
 - values become what the rest of the platform keeps: big integers as numbers when exact, dates as text, binary as hex;
 - an error becomes a message in its own words, the plugin's title first. Write messages that say what to do.
@@ -89,7 +90,7 @@ Name column types in words the dashboards read, so numbers and dates are told ap
 - dates: `DATE`;
 - times: `TIMESTAMP`, `DateTime`.
 
-Code that blocks (a synchronous driver) stops the whole server while it runs. Run it elsewhere, so a query past its time limit can be stopped. The `sqlite` plugin runs each query in a process of its own, and ends it at its limit.
+Code that blocks (a synchronous driver) stops the whole server while it runs. Run it elsewhere, so a query past its time limit can be stopped. The `sqlite` plugin runs each query in a process of its own, and ends it at its limit. The `sqlserver` plugin is one for a database on a server: its connections are reused, and a query past its limit is cancelled on the server ([docs/sqlserver.md](sqlserver.md)).
 
 ## Download formats
 

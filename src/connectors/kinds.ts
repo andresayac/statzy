@@ -16,10 +16,12 @@ export interface PluginConnectorKind {
   example: string;
   /** Whose read-only checks, quoting and placeholders its SQL follows. */
   sql: SqlDialect;
-  placeholder: '?' | '$1' | ':name';
+  placeholder: '?' | '$1' | ':name' | '@name';
   notes?: string | undefined;
   /** False when it has no user or password. */
   credentials: boolean;
+  /** The port of an address that names none, for a kind that reaches a server over the network (a database agent can reach it). */
+  port?: number | undefined;
   plugin: string;
 }
 

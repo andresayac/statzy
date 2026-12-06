@@ -7,6 +7,8 @@ import type { Hono } from 'hono';
 import { addOrganizationAdmin } from '../src/access.js';
 import { createApp } from '../src/app.js';
 import { createClickHouseConnector } from '../src/connectors/clickhouse.js';
+import { setPluginKinds, type PluginConnectorKind } from '../src/connectors/kinds.js';
+import type { Connector } from '../src/connectors/types.js';
 import { ConnectorPool } from '../src/connectors/pool.js';
 import { SecretBox } from '../src/crypto.js';
 import { UserError } from '../src/errors.js';
@@ -135,6 +137,9 @@ describe('the addresses an agent allows', () => {
     expect(allows(allow, targetOf('postgres://[fd00::5]/sales'))).toBe(true);
     expect(allows(allow, targetOf('https://10.0.0.5'))).toBe(false);
     expect(() => parseAllow('10.0.0.5:99999')).toThrow();
+    // A plugin's kind gives the port of its addresses (SQL Server's 1433).
+    expect(targetOf('sqlserver://DB.internal/sales', { 'sqlserver:': 1433 })).toEqual({ host: 'db.internal', port: 1433 });
+    expect(targetOf('sqlserver://db.internal:14330/sales', { 'sqlserver:': 1433 })).toEqual({ host: 'db.internal', port: 14330 });
   });
 
   it('talks to the platform over https only (http on this machine, for tests)', () => {
@@ -147,6 +152,18 @@ describe('the addresses an agent allows', () => {
 // ------------------------------------------------------------------ through the platform
 
 const lines = (rows: unknown[][]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+
+/** Kinds plugins add: one on a server in the network (with a port), one in a file of the platform's server. */
+const NETDB: PluginConnectorKind = { kind: 'netdb', title: 'NetDB', description: 'A database on a server.', schemes: ['netdb'], example: 'netdb://h/db', sql: 'postgres', placeholder: '?', credentials: true, plugin: 'netdb', port: 7777 };
+const FILEDB: PluginConnectorKind = { kind: 'filedb', title: 'FileDB', description: 'A database in a file.', schemes: ['filedb'], example: 'filedb:x.db', sql: 'postgres', placeholder: '?', credentials: false, plugin: 'filedb' };
+const netdbConnector = (): Connector => ({
+  listDatabases: async () => ['n1', 'n2'],
+  listTables: async () => [],
+  describeTable: async () => [],
+  sampleRows: async () => ({ columns: [], rows: [], truncated: false, elapsedMs: 0 }),
+  query: async () => ({ columns: [], rows: [], truncated: false, elapsedMs: 0 }),
+  close: async () => undefined,
+});
 const SELECT_ONE_AST = ['SelectWithUnionQuery (children 1)', ' ExpressionList (children 1)', '  SelectQuery (children 1)', '   ExpressionList (children 1)', '    Literal UInt64_1'];
 
 /** A ClickHouse in the agent's network, which the platform itself cannot reach. */
@@ -209,7 +226,15 @@ describe('a connection through an agent', () => {
   const startAgent = (t = token) => {
     const stop = new AbortController();
     const log: string[] = [];
-    const done = runAgent({ url: base, token: t, allow: parseAllow(`127.0.0.1:${db.port}`), signal: stop.signal, log: (l) => log.push(l), backoff: [50] });
+    const done = runAgent({
+      url: base,
+      token: t,
+      allow: parseAllow(`127.0.0.1:${db.port}`),
+      signal: stop.signal,
+      log: (l) => log.push(l),
+      backoff: [50],
+      plugins: { kinds: [NETDB, FILEDB], factories: { netdb: netdbConnector, filedb: netdbConnector } },
+    });
     agent = { stop, done, log };
     return agent;
   };
@@ -233,9 +258,11 @@ describe('a connection through an agent', () => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     db = await privateClickHouse();
     cookie = await signIn('ana@demo.com');
+    setPluginKinds([NETDB, FILEDB]);
   });
 
   afterAll(async () => {
+    setPluginKinds([]);
     agent?.stop.abort();
     await agent?.done.catch(() => undefined);
     await db?.close();
@@ -275,8 +302,20 @@ describe('a connection through an agent', () => {
     const other = await req('POST', '/api/admin/teams/demo/spain/connections/check', { url: 'http://127.0.0.1:1', username: 'reader', password: 'secret', agent: 'office' });
     expect(other.json).toMatchObject({ code: 'agent.not_allowed', params: { p1: '127.0.0.1:1' } });
     expect(agent!.log.some((l) => l.includes('Refused to reach 127.0.0.1:1'))).toBe(true);
-    // Agents reach the platform's own kinds only; and only the team's own agents.
+    // Only the team's own agents.
     expect((await req('POST', '/api/admin/teams/demo/spain/connections/check', { url: 'http://127.0.0.1:1', username: 'r', password: 's', agent: 'nope' })).json.code).toBe('agent.not_found');
+  });
+
+  it('reaches the kinds plugins add on a server (SQL Server), with the plugin on its machine, not their files', async () => {
+    expect(agent!.log.some((l) => l.includes('(ClickHouse, PostgreSQL, MySQL, NetDB)'))).toBe(true);
+    const check = await req('POST', '/api/admin/teams/demo/spain/connections/check', { url: `netdb://127.0.0.1:${db.port}/x`, username: 'reader', password: 'secret', agent: 'office' });
+    expect(check.json).toEqual({ databases: ['n1', 'n2'] });
+    // An address without a port has the plugin's, which the agent must allow too.
+    const noPort = await req('POST', '/api/admin/teams/demo/spain/connections/check', { url: 'netdb://127.0.0.1/x', username: 'reader', password: 'secret', agent: 'office' });
+    expect(noPort.json).toMatchObject({ code: 'agent.not_allowed', params: { p1: '127.0.0.1:7777' } });
+    // A file lives on the platform's server, never in the agent's network.
+    const file = await req('POST', '/api/admin/teams/demo/spain/connections/check', { url: 'filedb:x.db', username: '', password: '', agent: 'office' });
+    expect(file.json).toMatchObject({ code: 'connection.agent_kind' });
   });
 
   it('runs the connection’s queries through the agent', async () => {

@@ -38,11 +38,16 @@ export interface PluginConnection {
   databases(): Promise<string[]> | string[];
   tables(databases: readonly string[]): Promise<PluginTable[]> | PluginTable[];
   columns(database: string, table: string): Promise<ColumnInfo[]> | ColumnInfo[];
-  /** Runs read-only SQL with the values in its placeholders. At most maxRows rows are kept. */
+  /**
+   * Runs read-only SQL with the values in its placeholders. At most maxRows
+   * rows are kept. `types` says each value's type as its {name:Type} did
+   * (String, Int64, Float64, Decimal(18,2), Date, DateTime, Bool, UUID),
+   * without Nullable or Array, in the shape of `values`.
+   */
   query(
     sql: string,
     values: unknown[] | Record<string, unknown>,
-    options: { maxRows: number; timeoutMs: number; signal: AbortSignal },
+    options: { maxRows: number; timeoutMs: number; signal: AbortSignal; types: string[] | Record<string, string> },
   ): Promise<{ columns: ColumnInfo[]; rows: unknown[][] }> | { columns: ColumnInfo[]; rows: unknown[][] };
   close?(): Promise<void> | void;
 }
@@ -85,32 +90,45 @@ const WRITE_LIMIT_MS = 30_000;
 /** A connector that answers this long after the time limit is given up on. */
 const GRACE_MS = 2_000;
 
-/** The SQL with its placeholders written as the driver takes them, and the values. A list goes in as one value per item. */
+/** A placeholder's type without Nullable, LowCardinality or Array around it: the type of each value. */
+export function valueTypeOf(type: string): string {
+  let t = type.trim();
+  for (let m = /^(Nullable|LowCardinality|Array)\s*\((.*)\)$/i.exec(t); m; m = /^(Nullable|LowCardinality|Array)\s*\((.*)\)$/i.exec(t)) t = m[2]!.trim();
+  return t;
+}
+
+/** The SQL with its placeholders written as the driver takes them, the values, and their types. A list goes in as one value per item. */
 export function bindValues(
   sql: string,
   dialect: SqlDialect,
   style: PluginConnectorKind['placeholder'],
   params: Record<string, unknown> = {},
-): { text: string; values: unknown[] | Record<string, unknown> } {
+): { text: string; values: unknown[] | Record<string, unknown>; types: string[] | Record<string, string> } {
   const list: unknown[] = [];
+  const listTypes: string[] = [];
   const named: Record<string, unknown> = {};
+  const namedTypes: Record<string, string> = {};
+  const byName = style === ':name' || style === '@name';
   const text = replacePlaceholders(sql, dialect, (name, type) => {
     const value = Object.hasOwn(params, name) ? params[name] : null;
+    const itemType = valueTypeOf(type);
     // IN ({ids:Array(String)}): one placeholder per item; none is NULL, which matches nothing.
     const items = /^\s*(Nullable\s*\(\s*)?Array\s*\(/i.test(type) ? (Array.isArray(value) && value.length ? value : [null]) : [value];
     return items
       .map((item, i) => {
-        if (style === ':name') {
+        if (byName) {
           const key = items.length > 1 || Array.isArray(value) ? `${name}_${i}` : name;
           named[key] = item;
-          return `:${key}`;
+          namedTypes[key] = itemType;
+          return `${style[0]}${key}`;
         }
         list.push(item);
+        listTypes.push(itemType);
         return style === '?' ? '?' : `$${list.length}`;
       })
       .join(', ');
   });
-  return { text, values: style === ':name' ? named : list };
+  return byName ? { text, values: named, types: namedTypes } : { text, values: list, types: listTypes };
 }
 
 /** A value as the rest of the platform keeps it: JSON-safe, binary as hex. */
@@ -125,7 +143,15 @@ function cleanValue(v: unknown): unknown {
 }
 
 function quote(name: string, dialect: SqlDialect): string {
+  if (dialect === 'tsql') return `[${name.replace(/]/g, ']]')}]`;
   return dialect === 'mysql' || dialect === 'clickhouse' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
+}
+
+/** The first rows of a table, in the dialect's words (SQL Server has TOP, not LIMIT). */
+export function sampleSql(database: string, table: string, rows: number, dialect: SqlDialect): string {
+  const n = Math.max(0, Math.floor(rows));
+  const from = `${quote(database, dialect)}.${quote(table, dialect)}`;
+  return dialect === 'tsql' ? `SELECT TOP (${n}) * FROM ${from}` : `SELECT * FROM ${from} LIMIT ${n}`;
 }
 
 /** A plugin's error in words the person and the assistant can act on, never a stack. */
@@ -203,9 +229,12 @@ export function pluginConnector(kind: PluginConnectorKind, code: PluginConnector
 
   async function query(sql: string, options: { params?: Record<string, unknown>; maxRows: number; maxBytes?: number; timeoutMs: number; signal?: AbortSignal }): Promise<QueryResult> {
     const started = performance.now();
-    const { text, values } = bindValues(sql, kind.sql, kind.placeholder, options.params);
+    const { text, values, types } = bindValues(sql, kind.sql, kind.placeholder, options.params);
     const limit = Math.min(options.maxRows, settings.maxRows);
-    const answer = await call((c, signal) => c.query(text, values, { maxRows: limit + 1, timeoutMs: Math.min(options.timeoutMs, settings.timeoutMs), signal }), options.signal);
+    const answer = await call(
+      (c, signal) => c.query(text, values, { maxRows: limit + 1, timeoutMs: Math.min(options.timeoutMs, settings.timeoutMs), signal, types }),
+      options.signal,
+    );
     if (!answer || !Array.isArray(answer.columns) || !Array.isArray(answer.rows)) throw new UserError(`${kind.title}: the connector answered without columns and rows.`);
     const columns = answer.columns.map((col) => ({ name: String(col.name), type: String(col.type ?? 'String') }));
     const maxBytes = options.maxBytes ?? RESULT_BYTES.dashboard;
@@ -236,7 +265,7 @@ export function pluginConnector(kind: PluginConnectorKind, code: PluginConnector
     describeTable: (database, table) =>
       call(async (c) => (await c.columns(database, table)).map((col) => ({ name: String(col.name), type: String(col.type ?? 'String'), ...(col.comment ? { comment: String(col.comment) } : {}) }))),
     sampleRows: (database, table, n, options = {}) =>
-      query(`SELECT * FROM ${quote(database, kind.sql)}.${quote(table, kind.sql)} LIMIT ${Math.max(0, Math.floor(n))}`, {
+      query(sampleSql(database, table, n, kind.sql), {
         maxRows: n,
         timeoutMs: settings.timeoutMs,
         ...(options.maxBytes ? { maxBytes: options.maxBytes } : {}),

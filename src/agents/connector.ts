@@ -1,3 +1,4 @@
+import { pluginKind } from '../connectors/kinds.js';
 import { Gate } from '../connectors/pool.js';
 import type { ConnectionSettings, Connector, QueryResult, SqlDialect, TableInfo, ColumnInfo } from '../connectors/types.js';
 import type { AgentOp } from './protocol.js';
@@ -8,7 +9,8 @@ const DIALECTS: Record<string, SqlDialect> = { clickhouse: 'clickhouse', postgre
 /**
  * A connection's connector when an agent reaches its database: each
  * operation goes to the agent as a job, which runs it with the platform's
- * own connector for that kind of database, in the database's network. The
+ * own connector for that kind of database (or the plugin's that adds it), in
+ * the database's network. The
  * connection's limit of queries at once holds here, so they wait on the
  * platform rather than pile up at the agent.
  */
@@ -20,8 +22,9 @@ export function agentConnector(relay: AgentRelay, agentId: string, kind: string,
     const timeoutMs = options.timeoutMs ?? settings.timeoutMs;
     return gate.run(() => relay.run(agentId, { op, kind, settings, password, args }, { timeoutMs, signal: options.signal }), options.signal, timeoutMs);
   };
+  const dialect = DIALECTS[kind] ?? pluginKind(kind)?.sql;
   return {
-    ...(DIALECTS[kind] ? { dialect: DIALECTS[kind] } : {}),
+    ...(dialect ? { dialect } : {}),
     listDatabases: async () => (await call('listDatabases', [])) as string[],
     listTables: async (databases) => (await call('listTables', [databases])) as TableInfo[],
     describeTable: async (database, table) => (await call('describeTable', [database, table])) as ColumnInfo[],

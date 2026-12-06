@@ -58,9 +58,9 @@ const ThemeSpecSchema = z
 export type ThemeSpec = Omit<z.infer<typeof ThemeSpecSchema>, 'tokens'> & { tokens: DesignTokens };
 
 /** The SQL dialects the platform checks: a connector's SQL is read, checked and quoted as one of them. */
-export const CONNECTOR_SQL = ['clickhouse', 'duckdb', 'postgres', 'mysql'] as const;
-/** How a connector's driver takes values: ? in order, $1 $2… in order, or :name. */
-export const PLACEHOLDERS = ['?', '$1', ':name'] as const;
+export const CONNECTOR_SQL = ['clickhouse', 'duckdb', 'postgres', 'mysql', 'tsql'] as const;
+/** How a connector's driver takes values: ? in order, $1 $2… in order, :name or @name. */
+export const PLACEHOLDERS = ['?', '$1', ':name', '@name'] as const;
 
 /** A kind of database a plugin connects to (its code is in the plugin's server module). */
 const ConnectorSpecSchema = z
@@ -79,6 +79,11 @@ const ConnectorSpecSchema = z
     notes: z.string().min(1).max(1000).optional(),
     /** false when it has no user or password (a file). */
     credentials: z.boolean().optional(),
+    /**
+     * The port its addresses use when they name none: it reaches a server over
+     * the network, at the address's host, so a database agent can reach it too.
+     */
+    port: z.number().int().min(1).max(65_535).optional(),
   })
   .strict();
 export type ConnectorSpec = z.infer<typeof ConnectorSpecSchema>;

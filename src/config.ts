@@ -186,10 +186,10 @@ function galleryOf(value: string | undefined): string | null {
 }
 
 /** Plugins that ship with the platform and have server code: allowed unless SERVER_PLUGINS says otherwise. */
-export const SHIPPED_SERVER_PLUGINS = ['excel', 'sqlite'];
+export const SHIPPED_SERVER_PLUGINS = ['excel', 'sqlite', 'sqlserver'];
 
 /** SERVER_PLUGINS: names separated by commas; "none" or empty for none; unset for the ones that ship with the platform. */
-function serverPluginsOf(value: string | undefined): string[] {
+export function serverPluginsOf(value: string | undefined): string[] {
   if (value === undefined) return [...SHIPPED_SERVER_PLUGINS];
   const names = value
     .split(',')

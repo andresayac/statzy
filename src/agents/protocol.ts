@@ -1,4 +1,5 @@
 import { UserError } from '../errors.js';
+import { pluginKind } from '../connectors/kinds.js';
 import type { ConnectionSettings } from '../connectors/types.js';
 
 /**
@@ -19,8 +20,18 @@ export const POLL_HOLD_MS = 25_000;
 export const ONLINE_MS = 45_000;
 /** Jobs handed to an agent in one answer, at most. */
 export const MAX_BATCH = 16;
-/** The kinds of database an agent reaches: the platform's own. */
+/** The platform's own kinds of database, which an agent reaches. */
 export const AGENT_KINDS = ['clickhouse', 'postgres', 'mysql'] as const;
+
+/**
+ * Whether an agent can reach a kind of database: the platform's own, or a
+ * plugin's that reaches a server over the network (its manifest gives the
+ * port of its addresses; SQL Server). A file a plugin reads (SQLite) lives
+ * on the platform's server, not in another network.
+ */
+export function agentReaches(kind: string): boolean {
+  return (AGENT_KINDS as readonly string[]).includes(kind) || Boolean(pluginKind(kind)?.port);
+}
 
 export type AgentOp = 'listDatabases' | 'listTables' | 'describeTable' | 'sampleRows' | 'query';
 

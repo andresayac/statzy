@@ -15,7 +15,7 @@ import { metrics } from './metrics.js';
 import { accessOf, canQuery, type PersonAccess } from './connection-access.js';
 import { filesConnection } from './imports.js';
 import type { ColumnInfo } from './connectors/types.js';
-import { checkFileSql, checkMysqlSql, checkPostgresSql, checkReadOnlySql, findAppRefs, findDatasetRefs, findPlaceholders, type AppRef, type SqlDialect } from './sql-guard.js';
+import { asSubquery, checkFileSql, checkMysqlSql, checkPostgresSql, checkReadOnlySql, checkTsqlSql, findAppRefs, findDatasetRefs, findPlaceholders, type AppRef, type SqlDialect } from './sql-guard.js';
 import { appTable, appTableName } from './apps/tables.js';
 import { pluginKind } from './connectors/kinds.js';
 
@@ -30,7 +30,10 @@ export function dialectOf(kind: string): SqlDialect {
 function dialectName(kind: string): string {
   const added = pluginKind(kind);
   if (!added) return DIALECT_NAMES[dialectOf(kind)];
-  return `${added.title} (checked as ${DIALECT_NAMES[added.sql]})${added.notes ? `. ${added.notes}` : ''}`;
+  const checked = DIALECT_NAMES[added.sql];
+  // SQL Server's checks are its own; SQLite's are PostgreSQL's.
+  const name = checked.startsWith(added.title) ? checked : `${added.title} (checked as ${checked})`;
+  return `${name}${added.notes ? `. ${added.notes}` : ''}`;
 }
 
 /** How a connection's SQL is named to the assistant. */
@@ -39,6 +42,7 @@ const DIALECT_NAMES: Record<SqlDialect, string> = {
   duckdb: 'DuckDB (files the team imported)',
   postgres: 'PostgreSQL',
   mysql: 'MySQL',
+  tsql: 'SQL Server (T-SQL)',
 };
 
 /** The read-only checks of a connection's own SQL dialect. */
@@ -50,6 +54,8 @@ function checkSqlFor(conn: { kind: string; databases: string[] }, sql: string): 
       return checkPostgresSql(sql, conn.databases);
     case 'mysql':
       return checkMysqlSql(sql, conn.databases);
+    case 'tsql':
+      return checkTsqlSql(sql, conn.databases);
     default:
       return checkReadOnlySql(sql, conn.databases);
   }
@@ -975,7 +981,7 @@ export class Workspace {
     // From the end, so the positions of the earlier references hold. A new line before ")" ends a comment the base ends with.
     // An application's tool is the table its rows are loaded in.
     const pieces = [
-      ...refs.map((r) => ({ start: r.start, end: r.end, text: external.has(r.name) ? `"${external.get(r.name)!.table}"` : `(\n${found.get(r.name)!.sql}\n)` })),
+      ...refs.map((r) => ({ start: r.start, end: r.end, text: external.has(r.name) ? `"${external.get(r.name)!.table}"` : `(\n${asSubquery(found.get(r.name)!.sql, dialect)}\n)` })),
       ...appRefs.map((r) => ({ start: r.start, end: r.end, text: `"${appTableName(r)}"` })),
     ].sort((x, y) => y.start - x.start);
     let out = sql;

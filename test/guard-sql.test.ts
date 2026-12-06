@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { checkMysqlSql, checkPostgresPlan, checkPostgresSql, findPlaceholders } from '../src/sql-guard.js';
+import { asSubquery, checkMysqlSql, checkPostgresPlan, checkPostgresSql, checkTsqlSql, findPlaceholders } from '../src/sql-guard.js';
 
 /**
- * The read-only checks for PostgreSQL and MySQL connections: the queries a
+ * The read-only checks for PostgreSQL, MySQL and SQL Server connections: the queries a
  * team writes pass, and every way out of its schemas or databases is refused
  * before the query reaches the server.
  */
@@ -157,5 +157,99 @@ describe('MySQL queries', () => {
 
   it('finds placeholders outside strings and comments', () => {
     expect([...findPlaceholders("SELECT {a:Date}, '{b:Date}', \"{c:Date}\" # {d:Date}\n, {e:Int64}", 'mysql').keys()]).toEqual(['a', 'e']);
+  });
+});
+
+describe('SQL Server queries', () => {
+  const TS = ['sales', 'dbo'];
+  const ok = (sql: string) => expect(() => checkTsqlSql(sql, TS), sql).not.toThrow();
+  const no = (sql: string, message: RegExp) => expect(() => checkTsqlSql(sql, TS), sql).toThrow(message);
+
+  it('lets the queries of a team through', () => {
+    for (const sql of [
+      'SELECT TOP (10) campaign, COUNT(*) AS orders FROM sales.orders WHERE day >= {from:Date} GROUP BY campaign ORDER BY orders DESC',
+      'SELECT * FROM [sales].[orders] o JOIN dbo.customers AS c ON c.id = o.customer_id',
+      'SELECT o.id, [odd]]name], "quoted" FROM sales.orders o WITH (NOLOCK)',
+      'WITH recent AS (SELECT * FROM sales.orders), totals (n) AS (SELECT COUNT(*) FROM recent) SELECT n FROM totals',
+      'WITH n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 10) SELECT * FROM n OPTION (MAXRECURSION 100)',
+      'SELECT * FROM sales.orders ORDER BY day OFFSET 10 ROWS FETCH NEXT 10 ROWS ONLY',
+      "SELECT o.id, j.[value] FROM sales.orders o CROSS APPLY OPENJSON(o.tags) AS j",
+      'SELECT o.id, l.total FROM sales.orders o OUTER APPLY (SELECT SUM(amount) AS total FROM sales.lines l WHERE l.order_id = o.id) l',
+      "SELECT v.n FROM (VALUES (1), (2)) AS v(n), STRING_SPLIT(N'a,b', ',') s",
+      "SELECT N'it''s', 'a\\b', DATEADD(day, -7, CAST(GETDATE() AS date)), IIF(amount > 0, 1, 0), dbo.my_fn(1) FROM sales.orders",
+      "SELECT * FROM sales.orders FOR SYSTEM_TIME AS OF '2026-01-01', dbo.customers",
+      "SELECT id FROM sales.orders FOR JSON PATH, ROOT('orders')",
+      'SELECT @@VERSION, geography::Point(4.6, -74.1, 4326).STAsText()',
+      'SELECT * FROM sales.orders WHERE channel IN ({channels:Array(String)}) -- a comment\n/* a /* nested */ comment */',
+      '(SELECT 1 AS a) UNION ALL (SELECT 2);',
+      'SELECT p.* FROM (SELECT channel, amount FROM sales.orders) s PIVOT (SUM(amount) FOR channel IN ([web], [shop])) AS p',
+    ]) {
+      ok(sql);
+    }
+  });
+
+  it('refuses other schemas, other databases, linked servers and the catalog', () => {
+    no('SELECT * FROM other.secrets', /"other" is not one of them/);
+    no('SELECT * FROM sales.orders o CROSS APPLY (SELECT * FROM other.secrets) s', /"other" is not one of them/);
+    no('SELECT * FROM sales.orders, [other].[secrets]', /"other" is not one of them/);
+    no('SELECT * FROM otherdb.dbo.secrets', /not a table of this connection/);
+    no('SELECT * FROM srv.otherdb.dbo.secrets', /not a table of this connection/);
+    no('SELECT * FROM master..sysobjects', /\.\./);
+    no('SELECT * FROM sys.objects', /Reading sys\.objects is not allowed/);
+    no('SELECT * FROM INFORMATION_SCHEMA.TABLES', /not allowed/);
+    no('SELECT (SELECT TOP 1 name FROM sys.sql_logins)', /sys\.sql_logins/);
+    no('SELECT sys.fn_varbintohexstr(0x01)', /not allowed/);
+    no('SELECT otherdb.dbo.leak(1)', /call functions as schema\.function\(\)/);
+    no('SELECT other.leak(1)', /function other\.leak\(\) is not allowed/);
+  });
+
+  it('wants tables with their schema, unless WITH names them', () => {
+    no('SELECT * FROM orders', /Write the table orders with its schema, as sales\.orders/);
+    no('SELECT * FROM sysobjects', /with its schema/);
+    no('WITH a AS (SELECT 1 AS x) SELECT * FROM a JOIN customers c ON 1 = 1', /customers with its schema/);
+    ok('WITH Recent AS (SELECT * FROM sales.orders) SELECT * FROM recent');
+  });
+
+  it('refuses functions and escapes that reach other servers or files', () => {
+    no("SELECT * FROM OPENROWSET('SQLNCLI', 'Server=x;', 'SELECT 1')", /OPENROWSET\(\) is not allowed/i);
+    no("SELECT * FROM OPENQUERY(srv, 'SELECT 1')", /not allowed/);
+    no("SELECT * FROM OPENDATASOURCE('SQLNCLI', 'Data Source=x').db.dbo.t", /not allowed/);
+    no("SELECT * FROM ::fn_trace_gettable('c:\\x.trc', default)", /"::" only follows a type/);
+    no('SELECT * FROM {oj sales.orders LEFT OUTER JOIN other.secrets ON 1 = 1}', /ODBC escapes/);
+    no('SELECT * FROM CONTAINSTABLE(other.secrets, *, \'x\')', /table function CONTAINSTABLE\(\) is not allowed/);
+  });
+
+  it('refuses anything but one read, even without a ";" between statements', () => {
+    no('DELETE FROM sales.orders', /Only read queries are allowed \(SELECT, WITH\)/);
+    no('SELECT 1 DELETE FROM sales.orders', /DELETE starts another statement/);
+    no('SELECT * FROM sales.orders DROP TABLE sales.orders', /DROP starts another statement/);
+    no("SELECT 1 EXEC('SELECT * FROM other.secrets')", /EXEC starts another statement/);
+    no('SELECT 1 EXEC xp_cmdshell \'dir\'', /EXEC starts another statement/);
+    no("SELECT 1 WAITFOR DELAY '00:01:00'", /WAITFOR/);
+    no('SELECT 1 BEGIN TRAN', /BEGIN starts another statement/);
+    no('SELECT 1 USE master', /USE starts another statement/);
+    no('SELECT 1; SELECT 2', /one statement at a time/);
+    no('SELECT * INTO dbo.copy FROM sales.orders', /SELECT … INTO is not allowed/);
+    no('SELECT * FROM #temp', /Temporary tables/);
+    no('SELECT @x', /Variables \(@name\) are not available/);
+    no('SELECT NEXT VALUE FOR dbo.seq', /moves a sequence on/);
+    no('SELECT * FROM sales.orders WITH (UPDLOCK, HOLDLOCK)', /UPDLOCK is not allowed/);
+    no('SELECT * FROM sales.orders WITH (TABLOCKX)', /TABLOCKX is not allowed/);
+    no('SELECT * FROM {t:Identifier}', /can only carry values/);
+    no('SELECT [unclosed FROM sales.orders', /a \] is missing/);
+    no("SELECT 'unclosed", /not closed/);
+    no('SELECT 1 /* a /* b */ , (SELECT 1 FROM other.secrets)', /not closed/);
+  });
+
+  it('finds placeholders outside strings, comments and bracketed names', () => {
+    expect([...findPlaceholders("SELECT {a:Date}, '{b:Date}', [{c:Date}] -- {d:Date}\n, {e:Int64}", 'tsql').keys()]).toEqual(['a', 'e']);
+  });
+
+  it('adds OFFSET to an ordered query read from inside another, which SQL Server asks for', () => {
+    expect(asSubquery('SELECT a FROM sales.t ORDER BY a -- last', 'tsql')).toBe('SELECT a FROM sales.t ORDER BY a -- last\nOFFSET 0 ROWS');
+    expect(asSubquery('SELECT TOP (5) a FROM sales.t ORDER BY a', 'tsql')).toBe('SELECT TOP (5) a FROM sales.t ORDER BY a');
+    expect(asSubquery('SELECT a FROM sales.t ORDER BY a OFFSET 5 ROWS', 'tsql')).toBe('SELECT a FROM sales.t ORDER BY a OFFSET 5 ROWS');
+    expect(asSubquery('SELECT a, (SELECT TOP 1 b FROM sales.u ORDER BY b) FROM sales.t', 'tsql')).toBe('SELECT a, (SELECT TOP 1 b FROM sales.u ORDER BY b) FROM sales.t');
+    expect(asSubquery('SELECT a FROM t ORDER BY a', 'postgres')).toBe('SELECT a FROM t ORDER BY a');
   });
 });

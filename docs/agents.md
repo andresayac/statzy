@@ -13,9 +13,12 @@ program, part of the platform, that reaches the database for it.
   the assistant, deliveries, share links, row access by area, the connection's
   limits and health.
 
-It reaches ClickHouse, PostgreSQL and MySQL (or MariaDB) databases. It does not
-reach imported files (they live on the platform) or kinds of database plugins
-add.
+It reaches ClickHouse, PostgreSQL and MySQL (or MariaDB) databases, and the
+kinds plugins add for a database on a server, such as
+[SQL Server](sqlserver.md): it runs the plugin from its own copy of the
+platform (its plugins folder, and `SERVER_PLUGINS` as on the platform; the
+ones that ship with it are allowed unless that says otherwise). It does not
+reach imported files or SQLite files: they live on the platform's server.
 
 ## Setting it up
 
@@ -63,7 +66,8 @@ the machine could read the token. `--url` and `--allow` stand for
 spaces. Each one is `host:port`, or a host alone for any port of it
 (`db.internal`). IPv6 addresses go in brackets (`[fd00::5]:5432`). An address
 without a port in a connection uses its scheme's: 80 or 443 for ClickHouse
-over http or https, 5432 for PostgreSQL, 3306 for MySQL.
+over http or https, 5432 for PostgreSQL, 3306 for MySQL, 1433 for SQL Server
+(the port a plugin's manifest gives).
 
 A connection to an address the agent does not allow fails with *The agent does
 not reach 10.0.0.9:5432*. The agent's log says it refused it.

@@ -78,7 +78,7 @@ import { removeSso, saveSso, SSO_CALLBACK_PATH, ssoSettings } from '../sso.js';
 import { createScimToken, removeScimToken, scimStatus } from '../scim.js';
 import { SCIM_PATH } from './scim.js';
 import { createAgent, deleteAgent, findAgent, rotateAgentToken } from '../agents/service.js';
-import { AGENT_KINDS } from '../agents/protocol.js';
+import { agentReaches } from '../agents/protocol.js';
 import { TeamComponents } from '../team-components.js';
 import { approveBundle, pageAddress, pageToken, pendingPages } from '../pages.js';
 import { adminAction, audit, listAudit, redact } from '../audit.js';
@@ -1282,15 +1282,15 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
   /**
    * The team's agent a request names in `agent` (null: none, the platform
    * reaches the database itself), or what the stored connection has when it
-   * names none. Agents reach the platform's own kinds of database.
+   * names none. Agents reach databases on a server (agentReaches).
    */
   const agentFor = async (team: TeamRef, b: Record<string, unknown>, url: string | undefined, stored?: { agent_id?: string | null } | null): Promise<string | null> => {
     if (!('agent' in b)) return stored?.agent_id ?? null;
     const name = typeof b['agent'] === 'string' ? b['agent'].trim() : '';
     if (!name) return null;
     const agent = await findAgent(db, team.id, name);
-    if (url && !(AGENT_KINDS as readonly string[]).includes(connectionKind(url))) {
-      throw new UserError('An agent reaches ClickHouse, PostgreSQL and MySQL databases only.', 'invalid', 'connection.agent_kind');
+    if (url && !agentReaches(connectionKind(url))) {
+      throw new UserError('An agent reaches databases on a server (ClickHouse, PostgreSQL, MySQL, and kinds plugins add, such as SQL Server), not files.', 'invalid', 'connection.agent_kind');
     }
     return agent.id;
   };

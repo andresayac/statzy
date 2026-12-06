@@ -36,10 +36,11 @@ describe('plugins', () => {
       ['funnel', false],
       ['maps', false],
       ['sqlite', false],
+      ['sqlserver', false],
       ['themes', false],
     ]);
     // Plugins without components (a format, a connector, themes) load no script in the frame.
-    expect(plugins.scriptsFor(['excel', 'sqlite', 'themes'])).toEqual(['core']);
+    expect(plugins.scriptsFor(['excel', 'sqlite', 'sqlserver', 'themes'])).toEqual(['core']);
     expect([...plugins.components(['maps']).keys()]).toContain('pt-map');
     expect([...plugins.components([]).keys()]).toEqual(['pt-kpi', 'pt-bar-chart', 'pt-line-chart', 'pt-table', 'pt-tree', 'pt-combo-chart', 'pt-sparkline', 'pt-progress', 'pt-pivot', 'pt-treemap', 'pt-sankey', 'pt-scatter', 'pt-histogram', 'pt-heatmap', 'pt-calendar', 'pt-timeline', 'pt-profile']);
     expect([...plugins.components(['funnel']).keys()]).toContain('pt-funnel');

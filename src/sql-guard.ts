@@ -12,7 +12,7 @@ import { UserError } from './errors.js';
  * round. Where the text could be read two ways, the query is refused.
  */
 
-export type SqlDialect = 'clickhouse' | 'duckdb' | 'postgres' | 'mysql';
+export type SqlDialect = 'clickhouse' | 'duckdb' | 'postgres' | 'mysql' | 'tsql';
 
 const ALLOWED_START = new Set(['SELECT', 'WITH', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'EXISTS']);
 
@@ -249,10 +249,15 @@ function unquote(raw: string, quote: string, backslash: boolean): string {
  * (backslashes as written, except in E'…') and $tag$…$tag$; names "…".
  * MySQL's: comments -- followed by a space, # and /* *\/ that do not nest;
  * strings '…' and "…" with \ escapes; names `…`.
+ * SQL Server's (T-SQL): comments -- and /* nested *\/; strings '…' (N'…'
+ * too) without escapes; names […] and "…"; @@name are the
+ * server's values. Variables (@name) and temporary tables (#name) are
+ * refused: a query is one statement that reads the team's tables.
  */
 function lex(sql: string, dialect: SqlDialect): Token[] {
   const ch = dialect === 'clickhouse';
   const my = dialect === 'mysql';
+  const ts = dialect === 'tsql';
   const tokens: Token[] = [];
   const n = sql.length;
   const heredocs = new Heredocs(sql);
@@ -311,10 +316,35 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
       i = j;
       continue;
     }
+    if (ts && c === '#') {
+      throw refuse('Temporary tables (#name) are not available: a query is one statement that reads the tables of the team\'s schemas.');
+    }
+    if (ts && c === '@') {
+      // @@VERSION, @@SPID: the server's own values. A variable could only hold what another statement put there.
+      if (d === '@') {
+        let k = i + 2;
+        while (k < n && /[A-Za-z0-9_]/.test(sql[k]!)) k += 1;
+        push('word', k);
+        continue;
+      }
+      throw refuse('Variables (@name) are not available: put values in parameters, written {name:Type}.');
+    }
+    if (ts && c === '[') {
+      // [name], with ]] for a ] inside it.
+      let j = i + 1;
+      for (; j < n; j++) {
+        if (sql[j] !== ']') continue;
+        if (sql[j + 1] === ']') j += 1;
+        else break;
+      }
+      if (j >= n) throw refuse('A name in the SQL is not closed: a ] is missing.');
+      push('ident', j + 1, sql.slice(i + 1, j).replace(/]]/g, ']'));
+      continue;
+    }
     if (c === "'" || (my && c === '"')) {
-      // DuckDB and PostgreSQL read backslashes literally, except in E'…' strings; MySQL escapes with them.
+      // DuckDB and PostgreSQL read backslashes literally, except in E'…' strings; MySQL escapes with them. T-SQL never does.
       const prev = tokens.at(-1);
-      const escapes = ch || my || (prev?.end === i && prev.kind === 'word' && prev.value.toUpperCase() === 'E');
+      const escapes = ch || my || (!ts && prev?.end === i && prev.kind === 'word' && prev.value.toUpperCase() === 'E');
       const j = quotedEnd(sql, i, c, escapes);
       if (j < 0) throw refuse(`A string in the SQL is not closed: a quote (${c}) is missing.`);
       push('string', j, unquote(sql.slice(i, j), c, escapes));
@@ -348,8 +378,8 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
       continue;
     }
     if (c === '$') {
-      // MySQL has no $tag$ strings: $name is a name there.
-      const j = my ? -1 : heredocs.end(i);
+      // MySQL and SQL Server have no $tag$ strings: $name is a name there.
+      const j = my || ts ? -1 : heredocs.end(i);
       if (j >= 0) {
         const tag = sql.indexOf('$', i + 1) - i + 1;
         push('string', j, sql.slice(i + tag, j - tag));
@@ -743,6 +773,13 @@ interface Rules {
   catalogPrefix?: string;
   /** A function named database.function must be in one of these databases, or the team's. */
   functionSchemas?: ReadonlySet<string>;
+  /**
+   * SQL Server: a table without its schema is refused unless the query names
+   * it in WITH (the server would look for it in the user's default schema,
+   * which may not be the team's), and FOR ends the tables only before XML,
+   * JSON or BROWSE (FOR SYSTEM_TIME belongs to the table before it).
+   */
+  tsql?: boolean;
 }
 
 const CLICKHOUSE_RULES: Rules = {
@@ -821,6 +858,33 @@ const MYSQL_RULES: Rules = {
   functionSchemas: new Set(),
 };
 
+/**
+ * SQL Server (T-SQL): one SELECT or WITH, tables of the team's schemas named
+ * with their schema (the catalog never), table constructors and functions
+ * that work on values, no functions that reach other servers or files, and
+ * functions of the team's schemas only. The team's "databases" are schemas of
+ * the connection's one database: names of three parts (another database) or
+ * four (a linked server) are refused.
+ */
+const TSQL_RULES: Rules = {
+  start: new Set(['SELECT', 'WITH']),
+  startList: 'SELECT, WITH',
+  systemDatabases: new Set(['sys', 'information_schema']),
+  systemTables: new Set(),
+  tableFunctions: new Set(['openjson', 'string_split', 'generate_series', 'values']),
+  tableFunctionList: 'OPENJSON, STRING_SPLIT, GENERATE_SERIES, VALUES',
+  externalFn:
+    /^(openrowset|opendatasource|openquery|openxml|fn_get_audit_file|fn_xe_file_target_read_file|fn_trace_gettable|fn_dblog|fn_dump_dblog|fn_virtualfilestats|fn_get_sql|xp_\w+|sp_\w+)$/,
+  namedObjectFn: null,
+  notAlias: new Set([...SQL_NOT_ALIAS, 'APPLY', 'PIVOT', 'UNPIVOT', 'OPTION']),
+  endOfTables: new Set([...SQL_END_OF_TABLES].filter((w) => w !== 'FOR')),
+  beforeTable: new Set(),
+  joins: new Set(['JOIN', 'APPLY']),
+  clickhouse: false,
+  functionSchemas: new Set(),
+  tsql: true,
+};
+
 class ClickHouseCheck {
   readonly #t: Token[];
   readonly #databases: readonly string[];
@@ -832,6 +896,8 @@ class ClickHouseCheck {
   readonly #merges = new Set<number>();
   /** "IN x.y": a table, unless x names a table of the query in scope (then y is its column). */
   readonly #inNames: { db: string; table: string; frame: Frame }[] = [];
+  /** SQL Server: the names the query's WITH gives, in lower case (a name without a schema may be one of them). */
+  readonly #ctes = new Set<string>();
 
   constructor(tokens: Token[], databases: readonly string[], rules: Rules = CLICKHOUSE_RULES) {
     this.#t = tokens;
@@ -880,6 +946,39 @@ class ClickHouseCheck {
       throw refuse(`Only read queries are allowed (${this.#r.startList}). This one starts with "${first?.text.slice(0, 20) ?? ''}".`);
     }
     if (this.#r.clickhouse) this.#statementAt(s);
+    if (this.#r.tsql) this.#withNames(s);
+  }
+
+  /** Index after the parenthesis that closes the one at `open`. */
+  #closing(open: number): number {
+    const t = this.#t;
+    let depth = 0;
+    for (let k = open; k < t.length; k++) {
+      if (isSymbol(t[k], '(')) depth += 1;
+      else if (isSymbol(t[k], ')') && --depth === 0) return k + 1;
+    }
+    return t.length;
+  }
+
+  /** SQL Server: the names WITH gives at the start of the query: WITH a [(columns)] AS (…), b AS (…). */
+  #withNames(s: number): void {
+    const t = this.#t;
+    if (!isWord(t[s], 'WITH')) return;
+    let k = s + 1;
+    if (isWord(t[k], 'XMLNAMESPACES') && isSymbol(t[k + 1], '(')) {
+      k = this.#closing(k + 1);
+      if (!isSymbol(t[k], ',')) return;
+      k += 1;
+    }
+    while (isName(t[k])) {
+      this.#ctes.add(t[k]!.value.toLowerCase());
+      k += 1;
+      if (isSymbol(t[k], '(')) k = this.#closing(k);
+      if (!isWord(t[k], 'AS') || !isSymbol(t[k + 1], '(')) return;
+      k = this.#closing(k + 1);
+      if (!isSymbol(t[k], ',')) return;
+      k += 1;
+    }
   }
 
   #statementAt(s: number): void {
@@ -1009,8 +1108,19 @@ class ClickHouseCheck {
       k += 2;
     }
     if (isSymbol(t[k], '(')) throw refuse(`${parts.join('.')}(…) cannot be read as a table: table functions are written without a database.`);
-    if (parts.length > 2) throw refuse(`${parts.join('.')} is not a table name: write tables as table or database.table.`);
+    if (parts.length > 2) {
+      throw refuse(
+        this.#r.tsql
+          ? `${parts.join('.')} is not a table of this connection: write tables as schema.table, in the connection's database (other databases and linked servers are not read).`
+          : `${parts.join('.')} is not a table name: write tables as table or database.table.`,
+      );
+    }
     if (parts.length === 2) checkTable(parts[0]!, parts[1]!, this.#databases, this.#r);
+    // SQL Server looks for a table without a schema in the user's default schema, which may not be the team's.
+    if (parts.length === 1 && this.#r.tsql && !this.#ctes.has(parts[0]!.toLowerCase())) {
+      const schema = this.#databases[0] ?? 'dbo';
+      throw refuse(`Write the table ${parts[0]} with its schema, as ${schema}.${parts[0]}: this team reads the schemas ${databaseList(this.#databases)}.`);
+    }
     // PostgreSQL finds its catalog's views (pg_user, pg_stat_activity…) without a schema.
     const prefix = this.#r.catalogPrefix;
     if (parts.length === 1 && prefix && parts[0]!.toLowerCase().startsWith(prefix)) {
@@ -1061,6 +1171,8 @@ class ClickHouseCheck {
         if (this.#r.clickhouse && w === 'SAMPLE' && frame.tables) frame.sampled = true;
         else if (w === 'OFFSET' && frame.sampled) frame.sampled = false;
         else if (this.#r.endOfTables.has(w)) frame.tables = false;
+        // SQL Server: FOR XML, FOR JSON and FOR BROWSE end the query; FOR SYSTEM_TIME belongs to a table.
+        else if (this.#r.tsql && w === 'FOR' && isWord(t[i + 1], 'XML', 'JSON', 'BROWSE')) frame.tables = false;
         // MySQL's STRAIGHT_JOIN joins tables as JOIN does; "SELECT STRAIGHT_JOIN …" is a hint, not a join.
         if (w !== 'JOIN' && this.#r.joins.has(w) && !isWord(prev, 'SELECT')) {
           frame.tables = true;
@@ -1127,6 +1239,15 @@ class ClickHouseCheck {
           if (!builtIn) checkTable(tok.value, t[i + 2]!.value, this.#databases, this.#r);
         }
         if (isSymbol(t[i + 1], '(') && !isSymbol(prev, '.')) this.#functionCall(i);
+        // SQL Server: database.schema.function(…) runs in another database; column.method(…) chains are not told apart from it.
+        if (this.#r.tsql && !isSymbol(prev, '.') && isSymbol(t[i + 1], '.') && isName(t[i + 2]) && isSymbol(t[i + 3], '.')) {
+          let k = i + 2;
+          while (isSymbol(t[k + 1], '.') && isName(t[k + 2])) k += 2;
+          if (isSymbol(t[k + 1], '(')) {
+            const name = t.slice(i, k + 1).map((x) => x.text).join('');
+            throw refuse(`${name}(…) is not allowed: call functions as schema.function(), with one of this team's schemas.`);
+          }
+        }
         // schema.function(…): a function of another schema could read what the team cannot.
         const schemas = this.#r.functionSchemas;
         if (schemas && !isSymbol(prev, '.') && isSymbol(t[i + 1], '.') && isName(t[i + 2]) && isSymbol(t[i + 3], '(')) {
@@ -1267,6 +1388,100 @@ export function checkMysqlSql(sql: string, databases: readonly string[]): string
   new ClickHouseCheck(collapsed, databases, MYSQL_RULES).run();
   onlyReads(collapsed);
   return text;
+}
+
+/**
+ * Words that start a statement of their own in T-SQL. SQL Server runs
+ * statements one after another without a ";" between them (SELECT 1 DELETE
+ * FROM t), so none of them may appear anywhere in a query. They are reserved
+ * words: a name spelled like one is written in brackets ([update]).
+ */
+const TSQL_STATEMENTS = new Set([
+  'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'TRUNCATE', 'DROP', 'ALTER', 'CREATE', 'EXEC', 'EXECUTE', 'DECLARE', 'SET', 'GRANT', 'REVOKE',
+  'DENY', 'BACKUP', 'RESTORE', 'DBCC', 'KILL', 'SHUTDOWN', 'RECONFIGURE', 'WAITFOR', 'BEGIN', 'COMMIT', 'ROLLBACK', 'SAVE', 'PRINT',
+  'RAISERROR', 'GOTO', 'RETURN', 'BULK', 'OPEN', 'CLOSE', 'DEALLOCATE', 'IF', 'WHILE', 'BREAK', 'CONTINUE', 'CHECKPOINT', 'READTEXT',
+  'WRITETEXT', 'UPDATETEXT', 'SETUSER', 'REVERT', 'TRAN', 'TRANSACTION', 'RECEIVE', 'SEND',
+]);
+/** SQL Server's types whose methods are called as type::Method(…). */
+const TSQL_TYPES_WITH_METHODS = new Set(['geography', 'geometry', 'hierarchyid']);
+/** Table hints that keep locks while the query runs, or take them for writing. */
+const TSQL_LOCKS = new Set(['UPDLOCK', 'XLOCK', 'HOLDLOCK', 'TABLOCK', 'TABLOCKX', 'PAGLOCK', 'SERIALIZABLE', 'REPEATABLEREAD']);
+
+/** What a T-SQL query must not hold, besides the table checks: other statements, locks, escapes the server reads as code. */
+function tsqlOnlyReads(tokens: Token[]): void {
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+    if (isSymbol(t, '{') || isSymbol(t, '}')) {
+      throw refuse('Braces are only for parameters, written {name:Type}: ODBC escapes ({fn …}, {oj …}) are not allowed.');
+    }
+    if (isSymbol(t, '.') && isSymbol(next, '.')) throw refuse('Write tables as schema.table: names with ".." (another database\'s default schema) are not allowed.');
+    // geography::Point(…) is a type's method; FROM ::fn_…() is an old way to call the server's own functions.
+    if (isSymbol(t, '::') && !(isName(prev) && TSQL_TYPES_WITH_METHODS.has(prev.value.toLowerCase()))) {
+      throw refuse('"::" only follows a type\'s name, as in geography::Point(…), geometry:: or hierarchyid::.');
+    }
+    if (t.kind !== 'word') continue;
+    const w = t.value.toUpperCase();
+    // OFFSET 10 ROWS FETCH NEXT 10 ROWS ONLY; OPTION (USE HINT (…)).
+    const allowed = (w === 'FETCH' && isWord(prev, 'ROW', 'ROWS')) || (w === 'USE' && isWord(next, 'HINT'));
+    if (!allowed && (TSQL_STATEMENTS.has(w) || w === 'FETCH' || w === 'USE')) {
+      throw refuse(`Only one read query is allowed: ${w} starts another statement. A column named ${w.toLowerCase()} is written [${w.toLowerCase()}].`);
+    }
+    if ((w === 'ENABLE' || w === 'DISABLE') && isWord(next, 'TRIGGER')) throw refuse(`Only one read query is allowed: ${w} TRIGGER starts another statement.`);
+    if ((w === 'END' || w === 'MOVE' || w === 'GET') && isWord(next, 'CONVERSATION')) throw refuse(`Only one read query is allowed: ${w} CONVERSATION starts another statement.`);
+    if (w === 'NEXT' && isWord(next, 'VALUE') && isWord(tokens[i + 2], 'FOR')) throw refuse('NEXT VALUE FOR is not allowed: it moves a sequence on.');
+    if (TSQL_LOCKS.has(w)) throw refuse(`The table hint ${w} is not allowed: it locks rows or tables while the query runs. NOLOCK and READUNCOMMITTED are allowed.`);
+  }
+}
+
+/**
+ * A query for a SQL Server connection (a plugin's, CMP-9): one SELECT or WITH
+ * that reads tables of the team's schemas only, named schema.table, with
+ * {name:Type} parameters that carry values. The connector runs it in a
+ * transaction it rolls back.
+ */
+export function checkTsqlSql(sql: string, schemas: readonly string[]): string {
+  const { text, tokens } = prepare(sql, 'tsql');
+  const collapsed = collapseParams(text, tokens, true);
+  // What kind of statement it is comes first: "DELETE FROM t" is not a read, before it is another statement.
+  const first = collapsed.find((t) => !isSymbol(t, '('));
+  if (!TSQL_RULES.start.has(upper(first))) {
+    throw refuse(`Only read queries are allowed (${TSQL_RULES.startList}). This one starts with "${first?.text.slice(0, 20) ?? ''}".`);
+  }
+  tsqlOnlyReads(collapsed);
+  new ClickHouseCheck(collapsed, schemas, TSQL_RULES).run();
+  onlyReads(collapsed);
+  return text;
+}
+
+/**
+ * A query as it can be read from inside another (a dataset built on it, a
+ * pinned answer): SQL Server refuses ORDER BY in a subquery unless TOP or
+ * OFFSET goes with it, so OFFSET 0 ROWS is added to a query ordered without
+ * them. Other dialects take the query as it is.
+ */
+export function asSubquery(sql: string, dialect: SqlDialect): string {
+  if (dialect !== 'tsql') return sql;
+  const text = sql.trim().replace(/;\s*$/, '');
+  let tokens: Token[];
+  try {
+    tokens = lex(text, 'tsql');
+  } catch {
+    return text;
+  }
+  let depth = 0;
+  let ordered = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (isSymbol(t, '(')) depth += 1;
+    else if (isSymbol(t, ')')) depth -= 1;
+    else if (depth === 0 && isWord(t, 'TOP', 'OFFSET')) return text;
+    else if (depth === 0 && isWord(t, 'FOR') && isWord(tokens[i + 1], 'XML', 'JSON', 'BROWSE')) return text;
+    else if (depth === 0 && isWord(t, 'ORDER') && isWord(tokens[i + 1], 'BY')) ordered = true;
+  }
+  // On a line of its own, so a comment ending the query does not hide it.
+  return ordered ? `${text}\nOFFSET 0 ROWS` : text;
 }
 
 /**
