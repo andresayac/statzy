@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asSubquery, checkBigQuerySql, checkMysqlSql, checkPostgresPlan, checkPostgresSql, checkTsqlSql, findPlaceholders } from '../src/sql-guard.js';
+import { asSubquery, checkBigQuerySql, checkMysqlSql, checkPostgresPlan, checkPostgresSql, checkSnowflakeSql, checkTsqlSql, findPlaceholders } from '../src/sql-guard.js';
 
 /**
  * The read-only checks for PostgreSQL, MySQL and SQL Server connections: the queries a
@@ -312,5 +312,55 @@ describe('BigQuery queries', () => {
 
   it('finds placeholders outside strings, comments and quoted names', () => {
     expect([...findPlaceholders("SELECT {a:Date}, '{b:Date}', `{c:Date}` # {d:Date}\n, '''{e:Date}''', {f:Int64}", 'bigquery').keys()]).toEqual(['a', 'f']);
+  });
+});
+
+describe('Snowflake queries', () => {
+  const SF = ['SALES', 'shop'];
+  const ok = (sql: string) => expect(() => checkSnowflakeSql(sql, SF), sql).not.toThrow();
+  const no = (sql: string, message: RegExp) => expect(() => checkSnowflakeSql(sql, SF), sql).toThrow(message);
+
+  it('lets the queries of a team through, reading unquoted names in capitals', () => {
+    for (const sql of [
+      'SELECT channel, COUNT(*) AS orders FROM sales.orders WHERE day >= {from:Date} GROUP BY channel ORDER BY orders DESC LIMIT 10',
+      'SELECT * FROM SALES.ORDERS o JOIN "shop"."customers" c ON c.id = o.customer_id',
+      'SELECT o.id, f.value FROM sales.orders o, LATERAL FLATTEN(input => o.tags) f',
+      'SELECT seq4() FROM TABLE(GENERATOR(ROWCOUNT => 10))',
+      'SELECT * FROM sales.orders AT(OFFSET => -60), "shop".customers',
+      'WITH recent AS (SELECT * FROM sales.orders WHERE day > DATEADD(day, -7, CURRENT_DATE())) SELECT COUNT(*) FROM recent',
+      String.raw`SELECT 'it\'s', 'it''s', $$a 'dollar' string$$, payload:city::string FROM sales.events // a comment` + '\n',
+      'SELECT * FROM sales.orders SAMPLE (10) QUALIFY ROW_NUMBER() OVER (PARTITION BY channel ORDER BY day DESC) = 1',
+      'SELECT sales.margin(amount) FROM sales.orders',
+    ]) {
+      ok(sql);
+    }
+  });
+
+  it('refuses other schemas and databases, the account, stages and functions that read outside', () => {
+    no('SELECT * FROM other.secrets', /"OTHER" is not one of them/);
+    no('SELECT * FROM shop.customers', /"SHOP" is not one of them/);
+    no('SELECT * FROM otherdb.sales.orders', /not a table of this connection: write tables as schema\.table/);
+    no('SELECT * FROM snowflake.account_usage.query_history', /not a table of this connection/);
+    no('SELECT * FROM information_schema.tables', /Reading INFORMATION_SCHEMA\.TABLES is not allowed/);
+    no('SELECT * FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))', /RESULT_SCAN\(\) is not allowed/);
+    no('SELECT * FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY())', /not allowed/);
+    no('SELECT $1 FROM @my_stage', /Stages \(@name\) are not read/);
+    no('SELECT SYSTEM$WHITELIST()', /SYSTEM\$WHITELIST\(\) is not allowed/);
+    no("SELECT GET_DDL('table', 'sales.orders')", /GET_DDL\(\) is not allowed/);
+    no('SELECT other.leak(1)', /function OTHER\.LEAK\(\) is not allowed/);
+  });
+
+  it('wants tables with their schema, and one read only', () => {
+    no('SELECT * FROM orders', /Write the table ORDERS with its schema, as SALES\.ORDERS/);
+    ok('WITH orders AS (SELECT 1 AS x) SELECT * FROM orders');
+    no('DELETE FROM sales.orders', /Only read queries are allowed \(SELECT, WITH\)/);
+    no('SELECT 1; DROP TABLE sales.orders', /one statement at a time/);
+    no('COPY INTO @my_stage FROM sales.orders', /Only read queries|Stages/);
+    no('SELECT * FROM sales.orders /* unclosed', /not closed/);
+    no("SELECT 'unclosed", /not closed/);
+  });
+
+  it('finds placeholders outside strings, comments and quoted names', () => {
+    expect([...findPlaceholders("SELECT {a:Date}, '{b:Date}', \"{c:Date}\" // {d:Date}\n, $${e:Date}$$, {f:Int64}", 'snowflake').keys()]).toEqual(['a', 'f']);
   });
 });

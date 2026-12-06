@@ -255,6 +255,10 @@ On these connections the platform also:
 
 `bigquery://my-project` reads the datasets of one Google Cloud project through the `bigquery` plugin that ships with the platform, with a service account (its email as the user, its JSON key as the password, for a read-only token); the team chooses among the datasets. Queries are GoogleSQL, checked with BigQuery's rules: one `SELECT` or `WITH`, tables written `dataset.table` in the connection's project, no other projects, `INFORMATION_SCHEMA` or `EXTERNAL_QUERY`. Each query carries the most it may bill (10 GB unless `?maxBytesBilled=` says otherwise), so BigQuery refuses one that would read more before it runs; the first rows of a table are read without a query, which bills nothing. See [docs/bigquery.md](docs/bigquery.md).
 
+### Snowflake
+
+`snowflake://myorg-myaccount/ANALYTICS?warehouse=REPORTING` reads one database of a Snowflake account through the `snowflake` plugin that ships with the platform, over Snowflake's SQL API, as a user with a programmatic access token or a key pair (its private key as the password); the team chooses among the database's schemas. Queries are Snowflake SQL, checked with its rules (unquoted names read in capitals, `$$…$$` strings, `//` comments): one `SELECT` or `WITH`, tables written `schema.table`, no other databases, stages, `RESULT_SCAN`, account history or `SYSTEM$` functions; each runs on the connection's warehouse with its time limit, and is cancelled when the platform gives up. See [docs/snowflake.md](docs/snowflake.md).
+
 ## Configuration
 
 Copy `.env.example` to `.env`.
@@ -269,7 +273,7 @@ Copy `.env.example` to `.env`.
 | `DATA_DIR` | Folder of the embedded database and the development key |
 | `SECRET_KEY` | Encryption key (32 bytes, base64). Required with `NODE_ENV=production` |
 | `PLUGINS_DIR` | Folder with the installed plugins. Default `./plugins` |
-| `SERVER_PLUGINS` | Plugins whose server code may run in the server (their connectors and download formats), by folder name and comma separated, e.g. `excel,sqlite`; `none` for none. Unset: the ones that ship with the platform (`bigquery`, `excel`, `sqlite`, `sqlserver`). That code runs with the server's own rights, so name only plugins you trust |
+| `SERVER_PLUGINS` | Plugins whose server code may run in the server (their connectors and download formats), by folder name and comma separated, e.g. `excel,sqlite`; `none` for none. Unset: the ones that ship with the platform (`bigquery`, `excel`, `snowflake`, `sqlite`, `sqlserver`). That code runs with the server's own rights, so name only plugins you trust |
 | `PLUGIN_GALLERY` | Where the plugin gallery's index is: an https address or a file; `off` for none. Unset: the project's own (the `gallery` folder of its repository). Read only when an installation admin opens **Administration › Plugins** or runs `plugin gallery` |
 | `SQLITE_DIR` | Folder of SQLite database files the `sqlite` plugin may open, read-only; a connection names a file in it (`sqlite:sales.db`). Unset: no SQLite connection works |
 | `TIMEZONE` | Time zone that defines "today" for date filters, for teams that set none. Default `UTC` |
@@ -289,7 +293,7 @@ A plugin is a folder in `plugins/` with a `plugin.json` manifest. It can add:
 
 Installation admins install more from the **gallery** (**Administration › Plugins**, or `plugin install <name>`): each plugin is checked against the fingerprint the gallery gives and read as the server will before it goes in `DATA_DIR/plugins`, and loads at the next start. `plugin pack` makes a plugin's zip and its entry for a gallery.
 
-Five ship with the platform, as examples of the last three: `bigquery` (Google BigQuery, see above), `sqlserver` (SQL Server and Azure SQL, see above), `sqlite` (SQLite files from `SQLITE_DIR`, read-only, each query in a process of its own that ends at its time limit), `excel` (data as `.xlsx`: numbers as numbers, dates as dates, the header frozen, never a formula) and `themes` (three themes). See [plugins/README.md](plugins/README.md) and [docs/plugins.md](docs/plugins.md).
+Six ship with the platform, as examples of the last three: `bigquery` (Google BigQuery, see above), `snowflake` (Snowflake, see above), `sqlserver` (SQL Server and Azure SQL, see above), `sqlite` (SQLite files from `SQLITE_DIR`, read-only, each query in a process of its own that ends at its time limit), `excel` (data as `.xlsx`: numbers as numbers, dates as dates, the header frozen, never a formula) and `themes` (three themes). See [plugins/README.md](plugins/README.md) and [docs/plugins.md](docs/plugins.md).
 
 ## Tests
 

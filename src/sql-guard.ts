@@ -12,7 +12,7 @@ import { UserError } from './errors.js';
  * round. Where the text could be read two ways, the query is refused.
  */
 
-export type SqlDialect = 'clickhouse' | 'duckdb' | 'postgres' | 'mysql' | 'tsql' | 'bigquery';
+export type SqlDialect = 'clickhouse' | 'duckdb' | 'postgres' | 'mysql' | 'tsql' | 'bigquery' | 'snowflake';
 
 const ALLOWED_START = new Set(['SELECT', 'WITH', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'EXISTS']);
 
@@ -252,6 +252,8 @@ function unquote(raw: string, quote: string, backslash: boolean): string {
  * BigQuery's (GoogleSQL): comments --, # and /* *\/ that do not nest;
  * strings '…' and "…" with \ escapes (none in r'…'), also tripled ('''…''');
  * names `…` with \ escapes, a path such as `dataset.table` read as its parts.
+ * Snowflake's: comments --, // and /* *\/ that do not nest; strings '…' with
+ * \ escapes or a doubled quote, and $$…$$; names "…". Stages (@name) are refused.
  * SQL Server's (T-SQL): comments -- and /* nested *\/; strings '…' (N'…'
  * too) without escapes; names […] and "…"; @@name are the
  * server's values. Variables (@name) and temporary tables (#name) are
@@ -262,6 +264,7 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
   const my = dialect === 'mysql';
   const ts = dialect === 'tsql';
   const bq = dialect === 'bigquery';
+  const sf = dialect === 'snowflake';
   const tokens: Token[] = [];
   const n = sql.length;
   const heredocs = new Heredocs(sql);
@@ -283,7 +286,7 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
     if (my && c === '-' && d === '-' && i + 2 < n && !/[\s\u0000-\u001f]/.test(sql[i + 2]!)) {
       throw refuse('Write a space after -- to start a comment, or use /* … */.');
     }
-    if ((c === '-' && d === '-') || ((ch || my || bq) && c === '#') || (ch && c === '/' && d === '/')) {
+    if ((c === '-' && d === '-') || ((ch || my || bq) && c === '#') || ((ch || sf) && c === '/' && d === '/')) {
       let j = sql.indexOf('\n', i);
       if (j < 0) j = n;
       const cr = sql.slice(i, j).indexOf('\r');
@@ -298,7 +301,7 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
       if (my && (sql[i + 2] === '!' || (sql[i + 2] === 'M' && sql[i + 3] === '!'))) {
         throw refuse('Comments that MySQL runs as code (/*! … */) are not allowed. Write the SQL itself.');
       }
-      if (my || bq) {
+      if (my || bq || sf) {
         // MySQL's and BigQuery's comments do not nest: the first */ ends them.
         const close = sql.indexOf('*/', i + 2);
         if (close < 0) throw refuse('A /* comment in the SQL is not closed with */.');
@@ -345,6 +348,10 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
       push('ident', j + 1, sql.slice(i + 1, j).replace(/]]/g, ']'));
       continue;
     }
+    if (sf && c === '@') {
+      // @stage, @~, @%table: files in a stage, outside the team's tables.
+      throw refuse('Stages (@name) are not read: a query reads the tables of the team\'s schemas.');
+    }
     if (bq && c === '@') {
       // @@project_id, @@dataset_id: the session's own values. Parameters are the platform's, written {name:Type}.
       if (d === '@') {
@@ -386,7 +393,7 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
     if (c === "'" || (my && c === '"')) {
       // DuckDB and PostgreSQL read backslashes literally, except in E'…' strings; MySQL escapes with them. T-SQL never does.
       const prev = tokens.at(-1);
-      const escapes = ch || my || (!ts && prev?.end === i && prev.kind === 'word' && prev.value.toUpperCase() === 'E');
+      const escapes = ch || my || sf || (!ts && prev?.end === i && prev.kind === 'word' && prev.value.toUpperCase() === 'E');
       const j = quotedEnd(sql, i, c, escapes);
       if (j < 0) throw refuse(`A string in the SQL is not closed: a quote (${c}) is missing.`);
       push('string', j, unquote(sql.slice(i, j), c, escapes));
@@ -941,6 +948,34 @@ const TSQL_RULES: Rules = {
  * function, and functions of the team's datasets or BigQuery's own namespaces
  * (SAFE., NET., HLL_COUNT.…).
  */
+/**
+ * Snowflake: one SELECT or WITH, tables of the team's schemas named
+ * schema.table in the connection's database (another database, the shared
+ * SNOWFLAKE database and INFORMATION_SCHEMA never), table functions that work
+ * on values (FLATTEN, GENERATOR, SPLIT_TO_TABLE, in TABLE(…) or LATERAL), and
+ * none of the functions that read other queries' results, the account's
+ * history, stages or the system (RESULT_SCAN, QUERY_HISTORY, SYSTEM$…).
+ */
+const SNOWFLAKE_RULES: Rules = {
+  start: new Set(['SELECT', 'WITH']),
+  startList: 'SELECT, WITH',
+  systemDatabases: new Set(['information_schema', 'account_usage', 'snowflake']),
+  systemTables: new Set(),
+  tableFunctions: new Set(['table', 'flatten', 'generator', 'split_to_table', 'strtok_split_to_table']),
+  tableFunctionList: 'FLATTEN, GENERATOR, SPLIT_TO_TABLE (alone, in TABLE(…) or after LATERAL)',
+  externalFn:
+    /^(result_scan|\w*_history|query_acceleration_\w+|stage_\w+|system\$\w+|get_ddl|get_presigned_url|build_\w*_url|get_stage_location|get_relative_path|get_absolute_path|infer_schema|validate\w*|get_query_operator_stats|policy_references|tag_references\w*|external_table_\w+|current_ip_address)$/,
+  namedObjectFn: null,
+  notAlias: new Set([...SQL_NOT_ALIAS, 'QUALIFY', 'SAMPLE', 'TABLESAMPLE', 'AT', 'BEFORE', 'CHANGES', 'MATCH_RECOGNIZE', 'PIVOT', 'UNPIVOT', 'START', 'CONNECT']),
+  endOfTables: SQL_END_OF_TABLES,
+  beforeTable: new Set(['LATERAL']),
+  joins: new Set(['JOIN']),
+  clickhouse: false,
+  functionSchemas: new Set(),
+  qualify: { container: 'schema', elsewhere: "in the connection's database (other databases are not read)" },
+  chains: new Set(),
+};
+
 const BIGQUERY_RULES: Rules = {
   start: new Set(['SELECT', 'WITH']),
   startList: 'SELECT, WITH',
@@ -1530,6 +1565,21 @@ export function checkTsqlSql(sql: string, schemas: readonly string[]): string {
   }
   tsqlOnlyReads(collapsed);
   new ClickHouseCheck(collapsed, schemas, TSQL_RULES).run();
+  onlyReads(collapsed);
+  return text;
+}
+
+/**
+ * A query for a Snowflake connection (a plugin's, CMP-9): one SELECT or WITH
+ * that reads tables of the team's schemas only, named schema.table, with
+ * {name:Type} parameters that carry values. Snowflake reads names written
+ * without quotes in capitals, and so are they checked here: sales.orders is
+ * SALES.ORDERS; a name in quotes is taken as written.
+ */
+export function checkSnowflakeSql(sql: string, schemas: readonly string[]): string {
+  const { text, tokens } = prepare(sql, 'snowflake');
+  const collapsed = collapseParams(text, tokens, true).map((t) => (t.kind === 'word' ? { ...t, value: t.value.toUpperCase() } : t));
+  new ClickHouseCheck(collapsed, schemas, SNOWFLAKE_RULES).run();
   onlyReads(collapsed);
   return text;
 }

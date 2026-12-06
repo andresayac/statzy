@@ -1,0 +1,32 @@
+{
+  "name": "snowflake",
+  "version": "1.0.0",
+  "title": "Snowflake",
+  "description": "Reads one database of a Snowflake account, read-only, through Snowflake's SQL API, with a programmatic access token or a key pair.",
+  "server": "server/index.js",
+  "platform": 1,
+  "connectors": [
+    {
+      "kind": "snowflake",
+      "title": "Snowflake",
+      "description": "Snowflake: the account and one database in the address, with the warehouse queries run on (?warehouse=) and optionally a role (?role=). The user signs in with a programmatic access token, or with its private key (PEM) for key-pair authentication; Snowflake's SQL API takes no passwords. The team's schemas in the database are what it reads.",
+      "schemes": ["snowflake"],
+      "example": "snowflake://myorg-myaccount/ANALYTICS?warehouse=REPORTING",
+      "sql": "snowflake",
+      "placeholder": "?",
+      "notes": "Snowflake SQL. Write tables as schema.table; only names a WITH gives go without one. Names without quotes are read in capitals; \"Mixed\" ones keep their case. Dates: DATE_TRUNC('month', d), DATEADD(day, -7, CURRENT_DATE()), DATEDIFF(day, a, b), TO_CHAR(d, 'YYYY-MM'). Semi-structured data: col:field::string, LATERAL FLATTEN(input => col). DIV0(a, b) for ratios; IFF(c, a, b); LISTAGG(x, ', '). No stages (@name), no RESULT_SCAN or account history."
+    }
+  ],
+  "translations": {
+    "es": {
+      "title": "Snowflake",
+      "description": "Lee una base de datos de una cuenta de Snowflake, solo para lectura, a través de su API SQL, con un token de acceso programático o un par de claves.",
+      "connectors": {
+        "snowflake": {
+          "title": "Snowflake",
+          "description": "Snowflake: la cuenta y una base de datos en la dirección, con el warehouse en el que corren las consultas (?warehouse=) y, si quieres, un rol (?role=). El usuario entra con un token de acceso programático, o con su clave privada (PEM) para la autenticación con par de claves; la API SQL de Snowflake no acepta contraseñas. Lo que lee son los esquemas del equipo en la base de datos."
+        }
+      }
+    }
+  }
+}

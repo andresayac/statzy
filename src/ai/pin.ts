@@ -44,7 +44,7 @@ function ident(name: string, dialect: Dialect): string {
   if (dialect === 'tsql') return `[${name.replace(/]/g, ']]')}]`;
   // BigQuery escapes with a backslash, not by doubling.
   if (dialect === 'bigquery') return `\`${name.replace(/[\\`]/g, '\\$&')}\``;
-  return standard(dialect) ? `"${name.replace(/"/g, '""')}"` : `\`${name.replace(/`/g, '``')}\``;
+  return standard(dialect) || dialect === 'snowflake' ? `"${name.replace(/"/g, '""')}"` : `\`${name.replace(/`/g, '``')}\``;
 }
 
 /** A text value: ClickHouse and MySQL escape with backslashes, the others double the quote (SQL Server's N'…' keeps any character). */
