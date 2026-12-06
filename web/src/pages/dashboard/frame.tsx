@@ -128,6 +128,8 @@ export function frameAddress(plugins: string[], components?: { src: string; sha2
   return `/frame?plugins=${encodeURIComponent(plugins.join(','))}${own}${embed ? `&embed=${encodeURIComponent(embed)}` : ''}`;
 }
 
+const NO_OTHERS: readonly { block: string; name: string }[] = [];
+
 export function DashboardFrame({
   plugins,
   components,
@@ -137,6 +139,7 @@ export function DashboardFrame({
   selecting,
   selected = false,
   editing,
+  others = NO_OTHERS,
   command,
   selection,
   onSnapshot,
@@ -160,6 +163,8 @@ export function DashboardFrame({
   selected?: boolean;
   /** Edit mode: texts can be typed over and blocks arranged. */
   editing: boolean;
+  /** Blocks other people edit now, with their names: marked while editing. */
+  others?: readonly { block: string; name: string }[] | undefined;
   /** A message for the frame; each seq is sent once, and only to the frame that was there when it was given. */
   command: FrameCommand | null;
   selection?: SelectionEvents | undefined;
@@ -258,6 +263,11 @@ export function DashboardFrame({
   useEffect(() => {
     if (ready) ref.current?.contentWindow?.postMessage({ type: 'edit-mode', on: editing }, '*');
   }, [ready, editing]);
+
+  const othersKey = JSON.stringify(others);
+  useEffect(() => {
+    if (ready) ref.current?.contentWindow?.postMessage({ type: 'presence', others: JSON.parse(othersKey) as unknown }, '*');
+  }, [ready, othersKey]);
 
   useEffect(() => {
     if (!ready || !command || command.seq <= sent.current) return;

@@ -30,6 +30,8 @@ export function DashboardHeader(props: {
   onToggle: (panel: Panel) => void;
   /** A page made outside the platform: Edit opens its files, not the studio. */
   outside?: boolean;
+  /** Who else has the draft open, and the last change they saved. */
+  presence?: ReactNode;
   children: ReactNode;
 }) {
   const { dash, editing } = props;
@@ -50,6 +52,7 @@ export function DashboardHeader(props: {
         </span>
       </nav>
       <div className="dash-actions">
+        {props.presence}
         {(editing || props.canUndo || props.canRedo) && (
           <div className="seg" role="group" aria-label={t('edit.history')}>
             <button type="button" onClick={props.onUndo} disabled={!props.canUndo} title={t('edit.undoHint')} aria-label={t('edit.undo')}>

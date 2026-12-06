@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, errorText, isApiError, type ChatChange, type Dashboard, type TouchEdit } from '../../api';
 import { t } from '../../i18n';
+import { chooseAction } from '../../ui';
+
+/** The person chose to keep the change someone else made, over theirs: nothing is saved, and that is fine. */
+class KeptTheirs extends Error {}
+
+/** Someone else changed the block (or the look) this change touches, since the page was drawn. */
+const isConflict = (err: unknown) => isApiError(err, 400, 'dashboard.conflict') || isApiError(err, 400, 'dashboard.conflict_look');
 
 /** A change on the undo or redo stack: the draft went from one version to another. */
 export interface Step {
@@ -106,6 +113,10 @@ export function useDraftHistory(o: {
           setStatus({ kind: 'saved', text: t('edit.saved', { n: saved.version }) });
         }
       } catch (err) {
+        if (err instanceof KeptTheirs) {
+          setStatus({ kind: 'saved', text: t('live.keptTheirs') });
+          return;
+        }
         const stale = isApiError(err, 400, 'dashboard.stale') || isApiError(err, 409, 'dashboard.stale');
         if (stale) {
           // Someone else saved the draft: the stack would undo their change, so it goes.
@@ -124,12 +135,30 @@ export function useDraftHistory(o: {
 
   /**
    * An edit made by touching the page. A text, a component's attributes and a rule name an element
-   * by its number in the page drawn: they apply to that version, or fail as stale.
+   * by its number in the page drawn: they are made on that version. When someone saved a newer draft
+   * meanwhile, the server makes the edit on it if it touches nothing they changed; if it does, the
+   * person chooses whose change stays.
    */
   const applyEdit = (edit: TouchEdit, drawnOn?: number) =>
     change(
-      (base) => api.edit(name, edit, base, t('edit.copyLabel')),
-      { saved: (base, saved) => setStack({ undo: [...stack.current.undo, { from: base, to: saved }], redo: [] }) },
+      async (base) => {
+        try {
+          return await api.edit(name, edit, base, t('edit.copyLabel'));
+        } catch (err) {
+          if (!isConflict(err)) throw err;
+          const choice = await chooseAction(errorText(err, t('app.error')), [
+            { id: 'theirs', label: t('live.keepTheirs') },
+            { id: 'mine', label: t('live.keepMine') },
+          ]);
+          if (choice !== 'mine') throw new KeptTheirs();
+          return api.edit(name, edit, base, t('edit.copyLabel'), true);
+        }
+      },
+      {
+        // The step undoes this edit only: it goes back to the draft the edit was made on (saved - 1).
+        // Made over someone else's change, the steps before it would undo theirs too: they go.
+        saved: (base, saved) => setStack({ undo: [...(saved - 1 === base ? stack.current.undo : []), { from: saved - 1, to: saved }], redo: [] }),
+      },
       edit.op === 'text' || edit.op === 'attrs' || edit.op === 'rule' ? drawnOn : undefined,
     );
 

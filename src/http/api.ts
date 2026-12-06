@@ -1510,8 +1510,34 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     if (!edit.success || typeof base !== 'number' || !Number.isInteger(base)) return c.json({ error: 'Send an edit and the draft version it applies to.' }, 400);
     const label = str(b, 'copy_label')?.trim().slice(0, 20) || 'copy';
     try {
-      const saved = await ctx.dashboards.touch(c.req.param('name'), edit.data, base, label);
+      // force: made over a change someone else made to the same block meanwhile, once the person chose to keep theirs.
+      const saved = await ctx.dashboards.touch(c.req.param('name'), edit.data, base, label, b['force'] === true);
       return c.json({ version: saved.version });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  /**
+   * A window with the draft open says it is still there: the newest draft
+   * version, who saved it, and who else has it open and edits which block.
+   * `gone` says the window closed.
+   */
+  app.post('/api/dashboards/:name/presence', async (c) => {
+    const ctx = withTeam(c);
+    if (ctx.error) return ctx.error;
+    const b = await body(c);
+    const client = str(b, 'client');
+    if (!client || !/^[\w-]{8,64}$/.test(client)) return c.json({ error: "Send the window's id as client." }, 400);
+    try {
+      return c.json(
+        await ctx.dashboards.presence(c.req.param('name'), {
+          client,
+          editing: b['editing'] === true,
+          block: typeof b['block'] === 'string' ? b['block'] : null,
+          gone: b['gone'] === true,
+        }),
+      );
     } catch (err) {
       return fail(c, err);
     }

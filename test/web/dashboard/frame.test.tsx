@@ -69,15 +69,20 @@ describe('DashboardFrame', () => {
       { type: 'render', ...payload },
       { type: 'select-mode', on: false },
       { type: 'edit-mode', on: false },
+      { type: 'presence', others: [] },
     ]);
     f.rerender({ payload: { ...payload, theme: 'dark' }, selecting: true });
-    expect(f.sentToFrame().slice(3)).toEqual([
+    expect(f.sentToFrame().slice(4)).toEqual([
       { type: 'render', ...payload, theme: 'dark' },
       { type: 'select-mode', on: true },
     ]);
     // No page yet (the data is on its way): nothing to draw.
     f.rerender({ payload: null });
-    expect(f.sentToFrame()).toHaveLength(5);
+    expect(f.sentToFrame()).toHaveLength(6);
+    // Others editing blocks: sent when they change, not at every drawing.
+    f.rerender({ others: [{ block: 'Summary', name: 'Ana' }] });
+    f.rerender({ others: [{ block: 'Summary', name: 'Ana' }] });
+    expect(f.sentToFrame().slice(6)).toEqual([{ type: 'presence', others: [{ block: 'Summary', name: 'Ana' }] }]);
   });
 
   it('listens to its own frame only', () => {

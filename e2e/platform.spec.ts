@@ -383,6 +383,55 @@ test('editing by touching saves drafts that undo and redo, with the buttons and 
   await expectSampleDrawn(page);
 });
 
+test('two people edit the same draft: each sees the other, the block they work on, and the other’s changes as they are saved', async ({ browser }) => {
+  const team = ((await (await page.request.get('/api/me')).json()) as { active_team: string }).active_team;
+  const origin = { origin: new URL(BASE_URL).origin };
+  // Luis joins the team as an editor (the invitation arrives in the outbox), and may edit the dashboard.
+  await page.request.post(`/api/admin/teams/${team}/invitations`, { headers: origin, data: { email: 'luis@example.com', role: 'editor' } });
+  const token = [...readFileSync(OUTBOX, 'utf8').matchAll(/invite\/([A-Za-z0-9_-]+)/g)].at(-1)![1]!;
+  const luisContext = await newContext(browser);
+  try {
+    expect((await luisContext.request.post(`/api/invitations/${token}/accept`, { headers: origin, data: { name: 'Luis Gil', password: PASSWORD } })).status()).toBe(200);
+    expect((await page.request.put(`/api/dashboards/${DASHBOARD}/access`, { headers: origin, data: { grants: [{ email: 'luis@example.com', can_edit: true }] } })).status()).toBe(200);
+    const luis = await luisContext.newPage();
+    for (const p of [page, luis]) {
+      await p.goto(`/d/${DASHBOARD}?version=draft`);
+      await p.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(frameOf(p).locator('.pt-block').first()).toBeVisible();
+    }
+    // Each sees the other, editing.
+    await expect(page.getByRole('group', { name: 'Also on this draft' }).getByText('Luis Gil is editing')).toBeAttached({ timeout: 10_000 });
+    await expect(luis.getByRole('group', { name: 'Also on this draft' }).getByText(/is editing/)).toBeAttached({ timeout: 10_000 });
+
+    // Luis works on a block: it is marked with his name on the other page.
+    const stores = (p: Page) => p.getByRole('complementary', { name: 'Outline' }).getByRole('button', { name: /Stores/ });
+    await stores(luis).click();
+    await expect(frameOf(page).locator('.pt-block.pt-other')).toHaveAttribute('data-other-label', 'Luis Gil editing', { timeout: 10_000 });
+
+    // The admin changes another block: Luis's page reads it by itself, and says who.
+    await page.getByRole('complementary', { name: 'Outline' }).getByRole('button', { name: /Revenue by day/ }).click();
+    await page.getByRole('tabpanel', { name: 'Block' }).getByRole('radiogroup', { name: 'Width' }).getByRole('radio', { name: '1/2' }).click();
+    await expect(page.locator('.edit-status')).toHaveText(/Saved as version \d+/);
+    await expect(luis.getByRole('group', { name: 'Also on this draft' }).getByRole('status')).toHaveText(/changed the page/, { timeout: 10_000 });
+    await expect(luis.getByRole('complementary', { name: 'Outline' }).getByRole('button', { name: /Revenue by day/ })).toContainText('1/2');
+
+    // Both on one block at once: the admin widens it, Luis, before he sees that, removes it; he is asked, and keeps theirs.
+    await stores(page).click();
+    await page.getByRole('tabpanel', { name: 'Block' }).getByRole('radiogroup', { name: 'Width' }).getByRole('radio', { name: '1/3' }).click();
+    await expect(page.locator('.edit-status')).toHaveText(/Saved as version \d+/);
+    await luis.getByRole('tabpanel', { name: 'Block' }).getByRole('button', { name: 'Remove' }).click();
+    const asked = luis.getByRole('alertdialog');
+    await expect(asked).toContainText(/changed the block “?"?Stores/);
+    await asked.getByRole('button', { name: 'Keep their change' }).click();
+    await expect(luis.locator('.edit-status')).toHaveText('Their change stays: yours was not saved.');
+    await expect(stores(luis)).toContainText('1/3');
+
+    await page.getByRole('button', { name: 'Done' }).click();
+  } finally {
+    await luisContext.close();
+  }
+});
+
 test('as an animated summary the page plays scene after scene, is moved through with its controls, and passes an accessibility check', async () => {
   const pickFormat = async (name: RegExp) => {
     await page.getByRole('button', { name: 'Edit' }).click();

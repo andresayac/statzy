@@ -176,6 +176,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
   en: {
     'data.empty': 'No data for this selection.',
     'block.changed': 'Changed by the assistant',
+    'block.otherEditing': '{names} editing',
     'block.note': 'About this block',
     'edit.block': 'Block {name}',
     'edit.drag': 'Drag to move',
@@ -294,6 +295,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
   es: {
     'data.empty': 'No hay datos para esta selección.',
     'block.changed': 'Cambiado por el asistente',
+    'block.otherEditing': '{names} lo edita',
     'block.note': 'Sobre este bloque',
     'edit.block': 'Bloque {name}',
     'edit.drag': 'Arrastra para mover',
@@ -1243,6 +1245,19 @@ let pendingRender: RenderMessage | null = null;
 let picked: string | null = null;
 
 /** Marks the picked block; with scroll, the parent scrolls it into view. */
+/** Blocks other people edit now, with their names (several on one block are listed together). */
+let others: { block: string; name: string }[] = [];
+
+/** Marks the blocks others edit, with who: so two people do not change the same block without knowing. */
+function markOthers() {
+  for (const block of blocks()) {
+    const names = others.filter((o) => o.block === block.getAttribute('data-block')).map((o) => o.name);
+    block.classList.toggle('pt-other', names.length > 0);
+    if (names.length) block.setAttribute('data-other-label', translate('block.otherEditing', { names: names.join(', ') }));
+    else block.removeAttribute('data-other-label');
+  }
+}
+
 function markPicked(scroll: boolean) {
   let found: HTMLElement | null = null;
   for (const block of blocks()) {
@@ -1767,6 +1782,7 @@ function render(msg: RenderMessage) {
   startPresenter(page, msg, false);
   if (editing) markTypeable();
   markPicked(false);
+  markOthers();
   reportHeight();
   // The parent scrolls the first changed block into view.
   const changed = page.querySelector<HTMLElement>('.pt-changed');
@@ -1969,6 +1985,17 @@ window.addEventListener('message', (event: MessageEvent) => {
   if (control?.type === 'edit-mode') {
     setEditing(control.on === true);
     markPicked(false);
+    return;
+  }
+  if (control?.type === 'presence') {
+    const list = (control as { others?: unknown }).others;
+    others = Array.isArray(list)
+      ? list
+          .slice(0, 20)
+          .filter((o): o is { block: string; name: string } => typeof o?.block === 'string' && typeof o?.name === 'string')
+          .map((o) => ({ block: o.block.slice(0, 60), name: o.name.slice(0, 60) }))
+      : [];
+    markOthers();
     return;
   }
   if (control?.type === 'edit-pick') {

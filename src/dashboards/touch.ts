@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { UserError } from '../errors.js';
 import { DESIGN_SLUG } from '../shared/design.js';
 import { ACCENT_NAMES, DENSITIES, PAGE_FORMATS, WIDTHS, type Look } from '../shared/template.js';
-import { elementAt, nodeInfo } from './nodes.js';
+import { elementAt, nodeAtPlace, nodeInfo, nodePlace } from './nodes.js';
 import { MAX_BLOCK_DESCRIPTION, splitBlocks } from './validate.js';
 
 /**
@@ -221,5 +221,63 @@ export function applyTouchEdit(html: string, edit: HtmlTouchEdit, copyLabel: str
       const piece = edit.place === 'before' ? `${source}\n` : `\n${source}`;
       return without.slice(0, at) + piece + without.slice(at);
     }
+  }
+}
+
+/** What stands in the way of an edit made on an older draft: a block someone changed, or removed, since. */
+export interface TouchConflict {
+  block: string;
+  gone: boolean;
+}
+
+/** The source of each block of a page, by name. */
+function blockSources(html: string): Map<string, string> {
+  return new Map(splitBlocks(html).map((b) => [b.name, html.slice(b.start, b.end)]));
+}
+
+/**
+ * An edit made on an older draft (`baseHtml`), applied to the newest one
+ * (`currentHtml`) as if it had been made there: it goes through when it
+ * touches only blocks nobody changed since. An element is found again by its
+ * place in its block, which is the same while the block is. With `force`, an
+ * edit inside a block someone changed leaves the block as this edit made it
+ * (their change to it is replaced); a block removed since cannot be.
+ */
+export function rebaseTouchEdit(
+  edit: HtmlTouchEdit,
+  baseHtml: string,
+  currentHtml: string,
+  copyLabel: string,
+  force: boolean,
+): { html: string } | { conflict: TouchConflict } {
+  const before = blockSources(baseHtml);
+  const now = blockSources(currentHtml);
+  const changed = (block: string) => before.get(block) !== now.get(block);
+  switch (edit.op) {
+    case 'text':
+    case 'rule':
+    case 'attrs': {
+      const place = nodePlace(baseHtml, edit.node);
+      if (!place) throw new UserError('That element is not in a block of the page.', 'invalid', 'dashboard.no_element');
+      if (!now.has(place.block)) return { conflict: { block: place.block, gone: true } };
+      if (!changed(place.block)) return { html: applyTouchEdit(currentHtml, { ...edit, node: nodeAtPlace(currentHtml, place)! }, copyLabel) };
+      if (!force) return { conflict: { block: place.block, gone: false } };
+      const mine = blockSources(applyTouchEdit(baseHtml, edit, copyLabel)).get(place.block)!;
+      const at = splitBlocks(currentHtml).find((b) => b.name === place.block)!;
+      return { html: currentHtml.slice(0, at.start) + mine + currentHtml.slice(at.end) };
+    }
+    case 'move':
+      for (const block of [edit.block, edit.target]) if (!now.has(block)) return { conflict: { block, gone: true } };
+      return { html: applyTouchEdit(currentHtml, edit, copyLabel) };
+    case 'remove':
+      // Removed already: nothing is left to do.
+      if (!now.has(edit.block)) return { html: currentHtml };
+      // Someone's fresh change to it is not thrown away without asking.
+      if (changed(edit.block) && !force) return { conflict: { block: edit.block, gone: false } };
+      return { html: applyTouchEdit(currentHtml, edit, copyLabel) };
+    default:
+      // A width, a copy, a description: on the block as it is now.
+      if (!now.has(edit.block)) return { conflict: { block: edit.block, gone: true } };
+      return { html: applyTouchEdit(currentHtml, edit, copyLabel) };
   }
 }

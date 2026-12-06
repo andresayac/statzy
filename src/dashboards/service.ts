@@ -10,7 +10,7 @@ import { TeamComponents, type DrawMode } from '../team-components.js';
 import { PLATFORM_SYSTEM } from '../shared/design.js';
 import { DATE_PRESETS, DATE_RANGE_FIELDS, isIsoDate, resolveDateRange, todayIn, type DatePreset, type DateRange } from '../shared/template.js';
 import { pinOf, teamRegion, Workspace, type DatasetPins, type Region, type Services } from '../workspace.js';
-import { applyTouchEdit, lookWithoutDefaults, type TouchEdit } from './touch.js';
+import { applyTouchEdit, rebaseTouchEdit, lookWithoutDefaults, type TouchEdit } from './touch.js';
 import { layoutOf } from './layout.js';
 import { bundleFiles, bundleInfo, type PageFile } from '../pages.js';
 import { diffDashboards, diffParsed, parseVersion, type BlockChanges } from './diff.js';
@@ -203,6 +203,9 @@ const selectFor = (user: string) => `SELECT d.id, d.team_id, d.slug, d.title, d.
 export const LIVE_SECONDS = 60;
 /** A live page reads its data at most this often. */
 export const MIN_REFRESH_SECONDS = 10;
+
+/** A window that has not said it is still there for this long no longer counts as present. */
+export const PRESENCE_SECONDS = 30;
 
 export class Dashboards {
   readonly #s: PlatformServices;
@@ -899,12 +902,32 @@ export class Dashboards {
 
   /**
    * A change a person made by touching the dashboard: a text, a block's place
-   * or width, a copy or a removal. It applies to the draft the person was
-   * looking at; if a newer draft was saved since, nothing is saved.
+   * or width, a copy or a removal. It is made on the draft the person was
+   * looking at. When someone saved a newer draft since (another person, the
+   * assistant), it is made on that one instead, as long as it touches nothing
+   * they changed: several people edit the same draft at once. When it does,
+   * nothing is saved and the error says who changed which block; with
+   * `force`, the change is made anyway, over theirs.
    */
-  async touch(name: string, edit: TouchEdit, baseVersion: number, copyLabel: string) {
-    const current = await this.#latestDraft(name);
-    this.#checkBase(name, current.version.number, baseVersion);
+  async touch(name: string, edit: TouchEdit, baseVersion: number, copyLabel: string, force = false) {
+    // A save in between (two people at the same moment) makes it try again on the newest draft.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const current = await this.#latestDraft(name);
+        if (current.version.number === baseVersion) return await this.#touchOn(name, current.doc, edit, baseVersion, copyLabel);
+        if (current.version.number < baseVersion) throw this.#stale(name, current.version.number, baseVersion);
+        const base = await this.version(name, baseVersion);
+        return await this.#touchOver(name, base.doc, current.doc, current.version.number, edit, baseVersion, copyLabel, force);
+      } catch (err) {
+        if (attempt < 2 && err instanceof UserError && err.code === 'dashboard.stale') continue;
+        throw err;
+      }
+    }
+  }
+
+  /** A touch on the draft it was made on. */
+  async #touchOn(name: string, doc: DashboardDoc, edit: TouchEdit, baseVersion: number, copyLabel: string) {
+    const current = { doc };
     if (edit.op === 'look') {
       const { look: _old, ...rest } = current.doc;
       const { design } = edit.look;
@@ -923,6 +946,97 @@ export class Dashboards {
     }
     const html = applyTouchEdit(current.doc.html, edit, copyLabel);
     return this.save({ name, doc: { ...current.doc, html }, source: 'web', baseVersion });
+  }
+
+  /** A touch made on an older draft, made on the newest one when it touches nothing changed since. */
+  async #touchOver(name: string, base: DashboardDoc, current: DashboardDoc, now: number, edit: TouchEdit, baseVersion: number, copyLabel: string, force: boolean) {
+    if (edit.op === 'assumptions') {
+      // Those this person checked go; any added since stay.
+      const checked = (base.assumptions ?? []).filter((a) => !edit.keep.includes(a));
+      return this.#touchOn(name, current, { op: 'assumptions', keep: (current.assumptions ?? []).filter((a) => !checked.includes(a)) }, now, copyLabel);
+    }
+    if (edit.op === 'look') {
+      if (!force && JSON.stringify(base.look ?? null) !== JSON.stringify(current.look ?? null)) throw await this.#conflict(name, baseVersion, now, null, false);
+      return this.#touchOn(name, current, edit, now, copyLabel);
+    }
+    const done = rebaseTouchEdit(edit, base.html, current.html, copyLabel, force);
+    if ('conflict' in done) throw await this.#conflict(name, baseVersion, now, done.conflict.block, done.conflict.gone);
+    return this.save({ name, doc: { ...current, html: done.html }, source: 'web', baseVersion: now });
+  }
+
+  /**
+   * A window with the draft open says it is still there (every few seconds),
+   * whether its person edits and which block they work on. The answer is the
+   * newest draft version, who saved it, and who else has the draft open now:
+   * how a page notices changes made elsewhere and shows who is editing what.
+   * Only people who can edit the dashboard take part.
+   */
+  async presence(name: string, input: { client: string; editing: boolean; block?: string | null | undefined; gone?: boolean }) {
+    const d = await this.#find(name);
+    if (!d || !this.canEdit(d)) throw new UserError(`There is no dashboard "${name}" that you can edit in this team.`, 'not_found', 'dashboard.not_found', { p1: name });
+    const client = input.client.slice(0, 64);
+    const db = this.#s.db;
+    if (input.gone) {
+      await db.query('DELETE FROM dashboard_presence WHERE dashboard_id = $1 AND client = $2 AND user_id = $3', [d.id, client, this.#who.userId]);
+    } else {
+      const block = input.editing && typeof input.block === 'string' && input.block.trim() ? input.block.trim().slice(0, 60) : null;
+      await db.query(
+        `INSERT INTO dashboard_presence (dashboard_id, client, user_id, editing, block) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (dashboard_id, client) DO UPDATE SET editing = EXCLUDED.editing, block = EXCLUDED.block, seen_at = now()
+          WHERE dashboard_presence.user_id = EXCLUDED.user_id`,
+        [d.id, client, this.#who.userId, input.editing, block],
+      );
+    }
+    await db.query(`DELETE FROM dashboard_presence WHERE dashboard_id = $1 AND seen_at < now() - interval '${PRESENCE_SECONDS} seconds'`, [d.id]);
+    // Each other person once, editing if any window of theirs is, with the block they work on.
+    const others = await db.query<{ user_id: string; name: string; editing: boolean; block: string | null }>(
+      `SELECT p.user_id, u.name, bool_or(p.editing) AS editing, max(p.block) FILTER (WHERE p.editing) AS block
+         FROM dashboard_presence p JOIN users u ON u.id = p.user_id
+        WHERE p.dashboard_id = $1 AND p.user_id <> $2
+        GROUP BY p.user_id, u.name ORDER BY u.name`,
+      [d.id, this.#who.userId],
+    );
+    const latest = (
+      await db.query<{ name: string | null; source: string; author_id: string | null; created_at: Date | string }>(
+        `SELECT u.name, v.source, v.author_id, v.created_at FROM dashboard_versions v LEFT JOIN users u ON u.id = v.author_id
+          WHERE v.dashboard_id = $1 AND v.version = $2`,
+        [d.id, d.draft_version],
+      )
+    )[0];
+    return {
+      draft_version: d.draft_version,
+      // Who saved the newest draft: this person (in another window, say), or someone else.
+      saved_by: latest
+        ? { name: latest.name, mine: latest.author_id === this.#who.userId, assistant: latest.source === 'ai', at: new Date(latest.created_at).toISOString() }
+        : null,
+      people: others.map((o) => ({ id: o.user_id, name: o.name, editing: o.editing, block: o.block })),
+    };
+  }
+
+  /** Who changed the draft after `base`, for a change of theirs that stands in the way. */
+  async #conflict(name: string, base: number, now: number, block: string | null, gone: boolean): Promise<UserError> {
+    const d = await this.#find(name);
+    // Whoever saved the versions since (the person who asked, for the assistant's), newest first.
+    const rows = d
+      ? await this.#s.db.query<{ name: string | null }>(
+          `SELECT u.name FROM dashboard_versions v LEFT JOIN users u ON u.id = v.author_id
+            WHERE v.dashboard_id = $1 AND v.version > $2 AND v.version <= $3 ORDER BY v.version DESC`,
+          [d.id, base, now],
+        )
+      : [];
+    const who = [...new Set(rows.map((r) => r.name).filter((n): n is string => Boolean(n)))].join(', ') || '?';
+    if (!block) {
+      return new UserError(`Nothing was saved: ${who} changed the look of the page meanwhile. Look at their change, or keep yours over it.`, 'invalid', 'dashboard.conflict_look', {
+        p1: who,
+        p2: now,
+      });
+    }
+    if (gone) return new UserError(`Nothing was saved: ${who} removed the block "${block}" meanwhile.`, 'invalid', 'dashboard.conflict_gone', { p1: who, p2: block, p3: now });
+    return new UserError(`Nothing was saved: ${who} changed the block "${block}" meanwhile. Look at their change, or keep yours over it.`, 'invalid', 'dashboard.conflict', {
+      p1: who,
+      p2: block,
+      p3: now,
+    });
   }
 
   /** The team's regional settings, with the page's own currency when it sets one. */

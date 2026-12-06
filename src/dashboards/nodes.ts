@@ -74,6 +74,27 @@ export function elementAt(html: string, n: number): Element | null {
   return found?.block ? found.element : null;
 }
 
+/**
+ * Where an element is, said so it can be found again in another version of
+ * the page: its block, and its place counted from the block's own element.
+ * Null when it is in no block.
+ */
+export function nodePlace(html: string, n: number): { block: string; offset: number } | null {
+  if (!Number.isInteger(n) || n < 0) return null;
+  const all = numbered(html);
+  const found = all[n];
+  if (!found?.block) return null;
+  const start = all.findIndex((x) => x.element === found.block);
+  return start < 0 ? null : { block: (found.block.attribs['data-block'] ?? '').trim(), offset: n - start };
+}
+
+/** The number of the element at a place (see nodePlace) in a page, or null when the page has no such block. */
+export function nodeAtPlace(html: string, place: { block: string; offset: number }): number | null {
+  const all = numbered(html);
+  const start = all.findIndex((x) => x.element === x.block && (x.block.attribs['data-block'] ?? '').trim() === place.block);
+  return start < 0 ? null : start + place.offset;
+}
+
 /** What element number n is, or null when the page has no such element in a block. */
 export function nodeInfo(html: string, n: number): NodeInfo | null {
   if (!Number.isInteger(n) || n < 0) return null;

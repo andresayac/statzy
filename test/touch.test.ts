@@ -125,11 +125,15 @@ describe('editing in the web app', () => {
     const text = await req('POST', '/api/dashboards/sales/edit', { edit: { op: 'text', node, text: 'Ventas' }, base_version: d.version.number });
     expect(text.json).toEqual({ version: d.version.number + 1 });
     expect((await draft()).doc.html).toContain('<h2 class="title">Ventas</h2>');
-    // The same base again: a newer draft exists, so nothing is saved.
-    const stale = await req('POST', '/api/dashboards/sales/edit', { edit: { op: 'remove', block: 'Detail' }, base_version: d.version.number });
-    expect(stale.status).toBe(400);
-    expect(stale.json.code).toBe('dashboard.stale');
-    const copy = await req('POST', '/api/dashboards/sales/edit', { edit: { op: 'duplicate', block: 'Detail' }, base_version: d.version.number + 1, copy_label: 'copia' });
+    // The same base again: a change to another block is made on the newest draft, and both stay.
+    const other = await req('POST', '/api/dashboards/sales/edit', { edit: { op: 'width', block: 'Detail', width: 'full' }, base_version: d.version.number });
+    expect(other.json).toEqual({ version: d.version.number + 2 });
+    expect((await draft()).doc.html).toMatch(/<h2 class="title">Ventas<\/h2>[\s\S]*data-block="Detail" data-width="full"/);
+    // One to the block changed since is not.
+    const same = await req('POST', '/api/dashboards/sales/edit', { edit: { op: 'text', node, text: 'Sales' }, base_version: d.version.number });
+    expect(same.status).toBe(400);
+    expect(same.json).toMatchObject({ code: 'dashboard.conflict', params: { p1: 'Ana', p2: 'Summary', p3: d.version.number + 2 } });
+    const copy = await req('POST', '/api/dashboards/sales/edit', { edit: { op: 'duplicate', block: 'Detail' }, base_version: d.version.number + 2, copy_label: 'copia' });
     expect(copy.status).toBe(200);
     expect((await draft()).doc.html).toContain('data-block="Detail (copia)"');
     const source = await world.db.query<{ source: string }>(

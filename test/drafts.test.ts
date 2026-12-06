@@ -139,11 +139,15 @@ describe('saving on a draft that moved', () => {
     expect((await boards().get('sales', 'draft')).doc.html).toContain('<h2 class="title">Sales</h2>');
   });
 
-  it('and a change made by touching', async () => {
+  it('a change made by touching goes onto the draft saved in between, which changed nothing it touches', async () => {
     const base = await draftOf('sales');
     const race = racingBoards(otherSave('sales'));
-    await expect(race.touch('sales', { op: 'width', block: 'Detail', width: 'full' }, base, 'copy')).rejects.toMatchObject({ code: 'dashboard.stale' });
-    expect((await boards().get('sales', 'draft')).doc.html).not.toContain('data-block="Detail" data-width="full"');
+    const saved = await race.touch('sales', { op: 'width', block: 'Detail', width: 'full' }, base, 'copy');
+    expect(saved.version).toBe(base + 2);
+    // Both changes stay: the other person's title, and this width.
+    const now = await boards().get('sales', 'draft');
+    expect(now.doc.title).toBe(`Saved by someone else ${base}`);
+    expect(now.doc.html).toContain('data-block="Detail" data-width="full"');
   });
 
   it('and bringing back an earlier version on top of a given draft', async () => {

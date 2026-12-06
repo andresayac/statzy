@@ -36,6 +36,8 @@ import { StudioOutline } from './dashboard/StudioOutline';
 import { shownVersionOf, useDashboardData } from './dashboard/useDashboardData';
 import { useDashboardDoc } from './dashboard/useDashboardDoc';
 import { useDraftHistory } from './dashboard/useDraftHistory';
+import { useDraftPresence } from './dashboard/useDraftPresence';
+import { PresenceBar } from './dashboard/PresenceBar';
 import { useFilterAddress } from './dashboard/useFilterAddress';
 import { useFrameSelection } from './dashboard/useFrameSelection';
 
@@ -109,6 +111,29 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   /** A share link just made: its address (and a signed link's secret) is shown once, and kept here until dismissed, wherever the panels go. */
   const [sharedLink, setSharedLink] = useState<CreatedLink | null>(null);
   const focusPending = useRef(false);
+
+  // Editing with others: who else has the draft open, and a newer draft someone else saved, read at once.
+  const [changedBy, setChangedBy] = useState<string | null>(null);
+  const present = useDraftPresence({
+    name,
+    enabled: Boolean(page && page.can_edit && page.version.kind === 'draft' && !page.archived),
+    editing: editing && page?.version.kind === 'draft',
+    block: picked,
+    known: () => drafts.latestDraft(),
+    onNewer: (p) => {
+      // A change of this page still saving reads the draft when it ends.
+      if (drafts.busy) return;
+      const who = p.saved_by?.name ?? t('live.someone');
+      setChangedBy(p.saved_by?.mine ? t('live.changedElsewhere') : t(p.saved_by?.assistant ? 'live.changedWithAssistant' : 'live.changed', { who }));
+      reloadDoc();
+    },
+  });
+  useEffect(() => {
+    if (!changedBy) return;
+    const timer = window.setTimeout(() => setChangedBy(null), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [changedBy]);
+  const othersEditing = useMemo(() => present.filter((p) => p.editing && p.block).map((p) => ({ block: p.block!, name: p.name })), [present]);
 
   useEffect(() => {
     chat.status().then(setAiUsage, () => setAiUsage(null));
@@ -524,6 +549,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
           comments={dash.version.kind !== 'history' && !outside ? (openComments ?? dash.open_comments ?? 0) : undefined}
           onToggle={toggle}
           outside={Boolean(outside)}
+          presence={<PresenceBar people={present} changed={changedBy} />}
         >
           <MoreMenu
             dash={dash}
@@ -642,6 +668,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
               selecting={selecting}
               selected={selection !== null}
               editing={editing && dash.version.kind === 'draft'}
+              others={othersEditing}
               command={frameCommand}
               onError={setFrameError}
               selection={{

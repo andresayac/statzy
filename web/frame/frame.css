@@ -326,6 +326,16 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   @keyframes pt-changed-in { from { box-shadow: 0 0 0 2px var(--accent), 0 0 0 14px var(--accent-soft); } }
 }
 
+/* Edit mode: blocks other people edit now, with their names */
+.pt-editing .pt-block.pt-other { position: relative; outline: 2px dashed var(--muted); outline-offset: 4px; }
+.pt-editing .pt-block.pt-other::before {
+  content: attr(data-other-label);
+  position: absolute; top: -4px; left: 12px; z-index: 5; transform: translateY(-100%);
+  padding: 1px 8px 2px; border-radius: 6px 6px 0 0;
+  background: var(--muted); color: var(--surface);
+  font: 600 11px/1.5 var(--font); white-space: nowrap; max-width: 80%; overflow: hidden; text-overflow: ellipsis;
+}
+
 /* Selection mode: what the pointer is on, and what is selected */
 .pt-selecting, .pt-selecting * { cursor: crosshair !important; }
 .pt-select-hover, .pt-select-select {

@@ -86,6 +86,8 @@ interface CallOptions {
   signal?: AbortSignal | undefined;
   /** The key of an unlocked share link. */
   shareKey?: string | undefined;
+  /** Sent even when the page goes away meanwhile. */
+  keepalive?: boolean;
 }
 
 /** Turns a failed response into an ApiError, in the person's language, and tells the app when the session or the team changed. */
@@ -116,6 +118,7 @@ async function call(method: string, path: string, options: CallOptions = {}): Pr
     headers,
     ...(body === undefined ? {} : { body }),
     ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.keepalive ? { keepalive: true } : {}),
   });
   if (!res.ok) throw await failure(res, path);
   return res;
@@ -1591,6 +1594,13 @@ export interface DatabaseAgent {
   connections: string[];
 }
 
+/** Who else has a draft open, and the newest version of it. */
+export interface DraftPresence {
+  draft_version: number;
+  saved_by: { name: string | null; mine: boolean; assistant: boolean; at: string } | null;
+  people: { id: string; name: string; editing: boolean; block: string | null }[];
+}
+
 export interface ConnectionInput {
   name?: string;
   url?: string;
@@ -1975,8 +1985,14 @@ export const api = {
   data: (name: string, params: URLSearchParams, signal?: AbortSignal) =>
     request<DashboardData>('GET', `/api/dashboards/${encodeURIComponent(name)}/data?${params.toString()}`, undefined, { signal }),
   /** A change made by touching the draft; base is the draft version it was made on. */
-  edit: (name: string, edit: TouchEdit, base: number, copyLabel: string) =>
-    request<{ version: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/edit`, { edit, base_version: base, copy_label: copyLabel }),
+  edit: (name: string, edit: TouchEdit, base: number, copyLabel: string, force = false) =>
+    request<{ version: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/edit`, { edit, base_version: base, copy_label: copyLabel, ...(force ? { force: true } : {}) }),
+  /** This window has the draft open (every few seconds): the newest draft, and who else has it open. */
+  presence: (name: string, input: { client: string; editing: boolean; block?: string | null }) =>
+    request<DraftPresence>('POST', `/api/dashboards/${encodeURIComponent(name)}/presence`, input),
+  /** This window closed the draft (sent even as the page goes away). */
+  leaveDraft: (name: string, client: string) =>
+    request<unknown>('POST', `/api/dashboards/${encodeURIComponent(name)}/presence`, { client, editing: false, gone: true }, { keepalive: true }),
   /** The design systems the team's dashboards can be drawn with, and the team's default. */
   designSystems: () => request<DesignChoices>('GET', '/api/design-systems'),
   /** The components the team's dashboards can use, with their attributes: the controls to set them by hand. */

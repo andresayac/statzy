@@ -150,7 +150,7 @@ Datasets (the named, reusable queries behind every figure):
 | CRE-13 | Undo and redo any change, manual or by the AI. | Core | Done |
 | CRE-12 | Value-based rules (highlight, show or hide) that are requested in words and stored in the page. | Later | Done. The assistant writes these rules (data-if shows, data-when styles) when asked in the chat. **How to read it** lists every rule of the page in words, per block ("“sales” in green when sales ≥ 30"); editors of the draft switch one off and on again (it stays in the page as data-if-off or data-when-off), each change a new draft that can be undone |
 | CRE-14 | Imitate a reference: copy the style of an image or of another dashboard. | Later | Done. A design system from a picture (the model reads its style into tokens, checked and fixed, for an admin to review), and the look of another dashboard copied into a draft |
-| CRE-15 | Comments on an element and simultaneous editing by several people. | Later | Partial: comments on a block are done (threads, replies, @ mentions with an email, resolving; whoever sees the dashboard comments, readers too). Simultaneous editing is not |
+| CRE-15 | Comments on an element and simultaneous editing by several people. | Later | Done. Comments on a block (threads, replies, @ mentions with an email, resolving; whoever sees the dashboard comments, readers too). Several editors on one draft: each sees who else has it open and which block they edit (marked in the page), another's saved change shows by itself within seconds, and a change made on an older draft is made on the newest when it touches nothing changed since; when it does, the person chooses whose change stays. Undo never undoes someone else's change |
 
 ### 5.5 The page: format, components and look
 
@@ -303,7 +303,7 @@ Core requirements, by step of the loop:
 | Sign-in and tokens | 2 | 0 | 0 |
 | **Core, total (61)** | **60** | **1** | **0** |
 
-Around the core: the 33 support requirements are done. Of the 38 later requirements, 35 are done (ANA-12, ANA-13, AUT-3, CMP-7, CMP-8, CMP-9, CMP-10, CON-3, CON-4, CON-6, CRE-12, CRE-14, EQU-7, FUE-9, FUE-11, FUE-12, IA-9, IA-10, MCP-2 to MCP-10, SHR-3, SHR-4, SHR-5, TAB-8, TAB-14, TAB-15, TAB-16, TAB-18) and 3 are partly covered (AUT-4, CRE-15, FUE-13); none is left unstarted.
+Around the core: the 33 support requirements are done. Of the 38 later requirements, 36 are done (ANA-12, ANA-13, AUT-3, CMP-7, CMP-8, CMP-9, CMP-10, CON-3, CON-4, CON-6, CRE-12, CRE-14, CRE-15, EQU-7, FUE-9, FUE-11, FUE-12, IA-9, IA-10, MCP-2 to MCP-10, SHR-3, SHR-4, SHR-5, TAB-8, TAB-14, TAB-15, TAB-16, TAB-18) and 2 are partly covered (AUT-4, FUE-13); none is left unstarted.
 
 So the loop from creating a report to delivering it is built, and a first report no longer needs a database: a file or the sample data is enough. What is left in the core is the product's name (OSS-1).
 

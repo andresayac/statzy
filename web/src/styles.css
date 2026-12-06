@@ -1300,6 +1300,14 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .dash-top .crumbs { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
 .dash-top .crumbs a, .dash-top .crumbs svg.lucide { flex: none; }
 .dash-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+/* Who else has the draft open: a face each, an outline for those editing */
+.presence { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.presence-changed { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presence-list { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; }
+.presence-list > li + li { margin-left: -6px; }
+.presence-list .avatar { box-shadow: 0 0 0 2px var(--surface); background: var(--sunken); color: var(--ink); }
+.presence-list .avatar.is-editing { background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent); }
+.presence-more { margin-left: 6px !important; font-size: 12px; color: var(--muted); }
 .dash-actions .seg button { padding: 0 8px; }
 .dash-body { flex: 1 0 auto; width: 100%; max-width: var(--content-max); margin: 0 auto; box-sizing: border-box; padding: var(--space-6) var(--space-6) var(--space-12); display: flex; flex-direction: column; gap: var(--space-4); }
 .dash-head { display: flex; flex-direction: column; gap: 6px; }

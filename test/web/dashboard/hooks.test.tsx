@@ -5,6 +5,7 @@ import { useFramePayload, type FramePage, type PageData } from '../../../web/src
 import { useDashboardData } from '../../../web/src/pages/dashboard/useDashboardData';
 import { useDashboardDoc } from '../../../web/src/pages/dashboard/useDashboardDoc';
 import { useDraftHistory } from '../../../web/src/pages/dashboard/useDraftHistory';
+import { useDraftPresence } from '../../../web/src/pages/dashboard/useDraftPresence';
 import { useFilterAddress } from '../../../web/src/pages/dashboard/useFilterAddress';
 import { useFrameSelection } from '../../../web/src/pages/dashboard/useFrameSelection';
 import { recentDashboards } from '../../../web/src/shell';
@@ -105,6 +106,33 @@ describe('useDraftHistory', () => {
     expect(result.current.undoSteps).toEqual([]);
     expect(result.current.status).toEqual({ kind: 'error', text: 'Someone saved it after you.' });
     expect(settled).toHaveBeenCalledTimes(2);
+  });
+
+  it('made over a change someone else saved meanwhile, it undoes only itself', async () => {
+    // The server made it on version 5: someone saved 3 and 4 in between.
+    drafts({ edit: (r) => ({ version: Number(body(r)['base_version']) === 2 ? 3 : 6 }) });
+    const { result } = mount();
+    act(() => result.current.applyEdit(remove('a')));
+    await idle(result);
+    expect(result.current.undoSteps).toEqual([{ from: 2, to: 3 }]);
+    act(() => result.current.applyEdit(remove('b')));
+    await idle(result);
+    // Undoing goes back to 5, never to 3: their change stays; the step before would undo it, so it goes.
+    expect(result.current.undoSteps).toEqual([{ from: 5, to: 6 }]);
+  });
+
+  it('asks whose change stays when someone changed the same block, and keeps either', async () => {
+    const conflict = () => new Fail(400, 'Nothing was saved: Luis changed the block "Summary" meanwhile.', 'dashboard.conflict', { p1: 'Luis', p2: 'Summary', p3: 4 });
+    const server = drafts({ edit: (r) => (body(r)['force'] ? { version: 5 } : conflict()) });
+    const confirm = vi.spyOn(window, 'confirm');
+    const { result, settled } = mount();
+    // Without the app's dialog on the page, the first choice: theirs.
+    act(() => result.current.applyEdit({ op: 'width', block: 'Summary', width: 'full' }));
+    await idle(result);
+    expect(server.to('POST /api/dashboards/sales/edit')).toHaveLength(1);
+    expect(result.current.status).toEqual({ kind: 'saved', text: 'Their change stays: yours was not saved.' });
+    expect(settled).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('undoes and redoes by saving the earlier version as a new draft', async () => {
@@ -220,6 +248,40 @@ describe('useDraftHistory', () => {
     act(() => result.current.applyEdit(remove('a')));
     expect(result.current.busy).toBe(false);
     expect(server.requests).toEqual([]);
+  });
+});
+
+describe('useDraftPresence', () => {
+  function mount(props: Partial<Parameters<typeof useDraftPresence>[0]> = {}) {
+    const onNewer = vi.fn();
+    const hook = renderHook((p: Partial<Parameters<typeof useDraftPresence>[0]>) => useDraftPresence({ name: 'sales', enabled: true, editing: false, block: null, known: () => 3, onNewer, ...props, ...p }), {
+      initialProps: {},
+    });
+    return { ...hook, onNewer };
+  }
+
+  it('says this window is there, shows who else is, and passes on a newer draft', async () => {
+    const people = [{ id: 'u2', name: 'Luis Gil', editing: true, block: 'Summary' }];
+    const server = fakeServer({ 'POST /api/dashboards/sales/presence': (r) => (body(r)['gone'] ? {} : { draft_version: 4, saved_by: { name: 'Luis Gil', mine: false, assistant: false, at: 'x' }, people }) });
+    const { result, onNewer, rerender, unmount } = mount({ editing: true, block: 'Detail' });
+    await until(() => expect(result.current).toEqual(people));
+    const first = body(server.to('POST /api/dashboards/sales/presence')[0]!);
+    expect(first).toMatchObject({ editing: true, block: 'Detail' });
+    expect(String(first['client'])).toMatch(/^w-[\w-]{8,}$/);
+    expect(onNewer).toHaveBeenCalledWith(expect.objectContaining({ draft_version: 4 }));
+    // Another block: said at once.
+    rerender({ block: 'Summary' });
+    await until(() => expect(server.to('POST /api/dashboards/sales/presence').some((r) => body(r)['block'] === 'Summary')).toBe(true));
+    unmount();
+    await until(() => expect(server.to('POST /api/dashboards/sales/presence').at(-1)!.body).toMatchObject({ client: first['client'], gone: true }));
+  });
+
+  it('says nothing for a page the person cannot edit, or not on the draft', async () => {
+    const server = fakeServer({ 'POST /api/dashboards/sales/presence': () => ({ draft_version: 3, saved_by: null, people: [] }) });
+    const { result } = mount({ enabled: false });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(server.to('POST /api/dashboards/sales/presence')).toHaveLength(0);
+    expect(result.current).toEqual([]);
   });
 });
 
