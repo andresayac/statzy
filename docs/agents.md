@@ -101,6 +101,10 @@ not reach 10.0.0.9:5432*. The agent's log says it refused it.
 
 - The agent talks to the platform over https only (http only to the same
   machine, for tests), because the platform sends it database credentials.
+  It checks the platform's certificate: one from the organization's own
+  certificate authority is trusted by giving the agent that authority's
+  certificate, `-v /path/to/ca.pem:/certs/ca.pem:ro -e
+  NODE_EXTRA_CA_CERTS=/certs/ca.pem` in Docker.
 - The token belongs to one agent of one team, and reaches only that team's
   connections that go through it. **New token** replaces it at once: the agent
   running with the old one stops, and a request it kept open hands out nothing.
