@@ -7,7 +7,7 @@ A plugin adds to the platform without changing its code. It can add four things:
 - **Connectors** to kinds of database the platform does not have.
 - **Download formats** for data, besides CSV.
 
-Connectors and formats are code that runs in the server, with the server's own rights. So that code is loaded only for the plugins whoever runs the server names in `SERVER_PLUGINS` (unset: the ones that ship with the platform, `excel`, `sqlite` and `sqlserver`). Themes are data, and components run sandboxed.
+Connectors and formats are code that runs in the server, with the server's own rights. So that code is loaded only for the plugins whoever runs the server names in `SERVER_PLUGINS` (unset: the ones that ship with the platform, `bigquery`, `excel`, `sqlite` and `sqlserver`). Themes are data, and components run sandboxed.
 
 Components also come from a team's own components (written by the assistant and approved by a team lead). Everything follows the same contract, version 1.
 
@@ -66,7 +66,7 @@ A theme whose tokens do not pass keeps the plugin from loading, and the log says
 - `title`, `description`;
 - `schemes`: the address schemes that pick it, such as `sqlite` for `sqlite:sales.db`;
 - `example`: an address, as the connection form shows it;
-- `sql`: `clickhouse`, `duckdb`, `postgres`, `mysql` or `tsql` (SQL Server's). This is whose read-only checks, quoting and `{name:Type}` reading its SQL follows;
+- `sql`: `clickhouse`, `duckdb`, `postgres`, `mysql`, `tsql` (SQL Server's) or `bigquery` (GoogleSQL). This is whose read-only checks, quoting and `{name:Type}` reading its SQL follows;
 - `placeholder`: `?`, `$1`, `:name` or `@name`, how its driver takes values;
 - `notes`: for whoever writes its SQL (the assistant): how it differs from that dialect;
 - `credentials`: `false` when it has no user or password, such as a file;
@@ -84,6 +84,7 @@ export const connectors = {
         tables(databases) {},                                    // [{ database, name, rows?, comment?, engine? }]
         columns(database, table) {},                             // [{ name, type, comment? }]
         query(sql, values, { maxRows, timeoutMs, signal, types }) {},   // { columns: [{ name, type }], rows: [[…]] }
+        sample(database, table, rows, { timeoutMs, signal }) {},    // optional: the first rows without a query
         close() {},
       };
     },
@@ -105,7 +106,7 @@ Name column types in words the dashboards read, so numbers and dates are told ap
 - dates: `DATE`;
 - times: `TIMESTAMP`, `DateTime`.
 
-Code that blocks (a synchronous driver) stops the whole server while it runs. Run it elsewhere, so a query past its time limit can be stopped. The `sqlite` plugin runs each query in a process of its own, and ends it at its limit. The `sqlserver` plugin is one for a database on a server: its connections are reused, and a query past its limit is cancelled on the server ([docs/sqlserver.md](sqlserver.md)).
+Code that blocks (a synchronous driver) stops the whole server while it runs. Run it elsewhere, so a query past its time limit can be stopped. The `sqlite` plugin runs each query in a process of its own, and ends it at its limit. The `sqlserver` plugin is one for a database on a server: its connections are reused, and a query past its limit is cancelled on the server ([docs/sqlserver.md](sqlserver.md)). `sample` gives a table's first rows when the database can without a query: the `bigquery` plugin reads them free, where `SELECT * … LIMIT` would bill the whole table ([docs/bigquery.md](bigquery.md)).
 
 ## Download formats
 

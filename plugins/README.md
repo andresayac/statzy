@@ -1,6 +1,6 @@
 # Writing a plugin
 
-A plugin adds components (`<pt-...>` tags) that dashboards can use, and can also add design themes, connectors to databases and download formats: see [docs/plugins.md](../docs/plugins.md) for those three, and the `themes`, `sqlite`, `sqlserver` and `excel` plugins here as examples. A plugin of components is a folder in `PLUGINS_DIR` (default `./plugins`) with two files:
+A plugin adds components (`<pt-...>` tags) that dashboards can use, and can also add design themes, connectors to databases and download formats: see [docs/plugins.md](../docs/plugins.md) for those three, and the `themes`, `sqlite`, `sqlserver`, `bigquery` and `excel` plugins here as examples. A plugin of components is a folder in `PLUGINS_DIR` (default `./plugins`) with two files:
 
 ```
 plugins/my-plugin/
@@ -26,7 +26,7 @@ Read a plugin's `index.js` before installing it, as you would any program you ru
 
 The frame only runs the platform's scripts and the script files of the plugins enabled for the team. Install and enable only plugins whose code you have read or whose author you trust.
 
-A plugin's server code (its `server` module: connectors and download formats) is not sandboxed at all: it runs in the server, with the server's own rights, its files, its network and its secrets. The server loads it only for the plugins `SERVER_PLUGINS` names (unset: `excel`, `sqlite` and `sqlserver`, which ship with the platform). Name a plugin there only after reading its server code.
+A plugin's server code (its `server` module: connectors and download formats) is not sandboxed at all: it runs in the server, with the server's own rights, its files, its network and its secrets. The server loads it only for the plugins `SERVER_PLUGINS` names (unset: `bigquery`, `excel`, `sqlite` and `sqlserver`, which ship with the platform). Name a plugin there only after reading its server code.
 
 ## plugin.json
 

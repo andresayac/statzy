@@ -1,0 +1,32 @@
+{
+  "name": "bigquery",
+  "version": "1.0.0",
+  "title": "BigQuery",
+  "description": "Reads the datasets of one Google BigQuery project, read-only, with a service account. Each query is held to the most it may bill.",
+  "server": "server/index.js",
+  "platform": 1,
+  "connectors": [
+    {
+      "kind": "bigquery",
+      "title": "BigQuery",
+      "description": "Google BigQuery: one project, named in the address, with a service account (its email as the user, its JSON key as the password). The team's datasets are what it reads. A query may bill at most 10 GB unless the address says otherwise (?maxBytesBilled=50GB); add ?location=EU for data kept in a region.",
+      "schemes": ["bigquery"],
+      "example": "bigquery://my-project?location=EU",
+      "sql": "bigquery",
+      "placeholder": "@name",
+      "notes": "GoogleSQL. Write tables as dataset.table; only names a WITH gives go without one. Texts in '…' or \"…\". Dates: DATE_TRUNC(d, MONTH), DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY), DATE_DIFF(a, b, DAY), FORMAT_DATE('%Y-%m', d), EXTRACT(YEAR FROM d). A {x:DateTime} parameter is a TIMESTAMP: compare a DATETIME column with DATETIME({x:DateTime}). SAFE_DIVIDE(a, b) for ratios; COUNTIF, APPROX_COUNT_DISTINCT; UNNEST(array) as a table. A query bills every column it reads, in full: select only the columns needed, and filter on the partition column (often a date) so it reads less."
+    }
+  ],
+  "translations": {
+    "es": {
+      "title": "BigQuery",
+      "description": "Lee los datasets de un proyecto de Google BigQuery, solo para lectura, con una cuenta de servicio. Cada consulta se limita a lo máximo que puede facturar.",
+      "connectors": {
+        "bigquery": {
+          "title": "BigQuery",
+          "description": "Google BigQuery: un proyecto, nombrado en la dirección, con una cuenta de servicio (su correo como usuario y su clave JSON como contraseña). Lo que lee son los datasets del equipo. Una consulta factura como mucho 10 GB salvo que la dirección diga otra cosa (?maxBytesBilled=50GB); añade ?location=EU para datos guardados en una región."
+        }
+      }
+    }
+  }
+}

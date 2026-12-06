@@ -49,6 +49,17 @@ export interface PluginConnection {
     values: unknown[] | Record<string, unknown>,
     options: { maxRows: number; timeoutMs: number; signal: AbortSignal; types: string[] | Record<string, string> },
   ): Promise<{ columns: ColumnInfo[]; rows: unknown[][] }> | { columns: ColumnInfo[]; rows: unknown[][] };
+  /**
+   * The first rows of a table, when the database gives them without a query
+   * (BigQuery reads them free, where a query would bill the whole table).
+   * Without it, the platform asks for them with a query.
+   */
+  sample?(
+    database: string,
+    table: string,
+    rows: number,
+    options: { timeoutMs: number; signal: AbortSignal },
+  ): Promise<{ columns: ColumnInfo[]; rows: unknown[][] }> | { columns: ColumnInfo[]; rows: unknown[][] };
   close?(): Promise<void> | void;
 }
 
@@ -146,6 +157,8 @@ function cleanValue(v: unknown): unknown {
 
 function quote(name: string, dialect: SqlDialect): string {
   if (dialect === 'tsql') return `[${name.replace(/]/g, ']]')}]`;
+  // BigQuery escapes with a backslash, and reads a dot inside backticks as a path.
+  if (dialect === 'bigquery') return `\`${name.replace(/[\\`]/g, '\\$&')}\``;
   return dialect === 'mysql' || dialect === 'clickhouse' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
 }
 
@@ -237,9 +250,14 @@ export function pluginConnector(kind: PluginConnectorKind, code: PluginConnector
       (c, signal) => c.query(text, values, { maxRows: limit + 1, timeoutMs: Math.min(options.timeoutMs, settings.timeoutMs), signal, types }),
       options.signal,
     );
+    return held(answer, limit, options.maxBytes, started);
+  }
+
+  /** A plugin's answer held to the rows and bytes kept, with values the platform can keep. */
+  function held(answer: { columns: ColumnInfo[]; rows: unknown[][] } | null | undefined, limit: number, maxBytesOption: number | undefined, started: number): QueryResult {
     if (!answer || !Array.isArray(answer.columns) || !Array.isArray(answer.rows)) throw new UserError(`${kind.title}: the connector answered without columns and rows.`);
     const columns = answer.columns.map((col) => ({ name: String(col.name), type: String(col.type ?? 'String') }));
-    const maxBytes = options.maxBytes ?? RESULT_BYTES.dashboard;
+    const maxBytes = maxBytesOption ?? RESULT_BYTES.dashboard;
     const rows: unknown[][] = [];
     let bytes = 0;
     let truncated = answer.rows.length > limit;
@@ -266,13 +284,22 @@ export function pluginConnector(kind: PluginConnectorKind, code: PluginConnector
       ),
     describeTable: (database, table) =>
       call(async (c) => (await c.columns(database, table)).map((col) => ({ name: String(col.name), type: String(col.type ?? 'String'), ...(col.comment ? { comment: String(col.comment) } : {}) }))),
-    sampleRows: (database, table, n, options = {}) =>
-      query(sampleSql(database, table, n, kind.sql), {
+    sampleRows: async (database, table, n, options = {}) => {
+      const limit = Math.max(0, Math.floor(n));
+      const first = await connection();
+      // Read without a query when the database can (BigQuery bills a query of the whole table).
+      if (first.sample) {
+        const started = performance.now();
+        const answer = await call((c, signal) => c.sample!(database, table, limit, { timeoutMs: settings.timeoutMs, signal }), options.signal);
+        return held(answer, limit, options.maxBytes, started);
+      }
+      return query(sampleSql(database, table, n, kind.sql), {
         maxRows: n,
         timeoutMs: settings.timeoutMs,
         ...(options.maxBytes ? { maxBytes: options.maxBytes } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
-      }),
+      });
+    },
     query,
     async close() {
       const c = opened;

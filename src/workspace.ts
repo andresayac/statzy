@@ -15,7 +15,7 @@ import { metrics } from './metrics.js';
 import { accessOf, canQuery, type PersonAccess } from './connection-access.js';
 import { filesConnection } from './imports.js';
 import type { ColumnInfo } from './connectors/types.js';
-import { asSubquery, checkFileSql, checkMysqlSql, checkPostgresSql, checkReadOnlySql, checkTsqlSql, findAppRefs, findDatasetRefs, findPlaceholders, type AppRef, type SqlDialect } from './sql-guard.js';
+import { asSubquery, checkBigQuerySql, checkFileSql, checkMysqlSql, checkPostgresSql, checkReadOnlySql, checkTsqlSql, findAppRefs, findDatasetRefs, findPlaceholders, type AppRef, type SqlDialect } from './sql-guard.js';
 import { appTable, appTableName } from './apps/tables.js';
 import { pluginKind } from './connectors/kinds.js';
 
@@ -43,6 +43,7 @@ const DIALECT_NAMES: Record<SqlDialect, string> = {
   postgres: 'PostgreSQL',
   mysql: 'MySQL',
   tsql: 'SQL Server (T-SQL)',
+  bigquery: 'BigQuery (GoogleSQL)',
 };
 
 /** The read-only checks of a connection's own SQL dialect. */
@@ -56,6 +57,8 @@ function checkSqlFor(conn: { kind: string; databases: string[] }, sql: string): 
       return checkMysqlSql(sql, conn.databases);
     case 'tsql':
       return checkTsqlSql(sql, conn.databases);
+    case 'bigquery':
+      return checkBigQuerySql(sql, conn.databases);
     default:
       return checkReadOnlySql(sql, conn.databases);
   }

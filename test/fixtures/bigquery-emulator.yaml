@@ -1,0 +1,61 @@
+# Data for the BigQuery emulator the BigQuery tests run against (docs/bigquery.md).
+projects:
+- id: test-project
+  datasets:
+  - id: sales
+    tables:
+    - id: orders
+      columns:
+      - name: id
+        type: INTEGER
+      - name: day
+        type: DATE
+      - name: placed_at
+        type: TIMESTAMP
+      - name: channel
+        type: STRING
+      - name: amount
+        type: NUMERIC
+      - name: units
+        type: INTEGER
+      - name: paid
+        type: BOOLEAN
+      - name: tags
+        type: STRING
+        mode: REPEATED
+      data:
+      - id: 1
+        day: "2026-11-01"
+        placed_at: "2026-11-01T09:15:00.123Z"
+        channel: web
+        amount: "120.50"
+        units: 3
+        paid: true
+        tags: [new, promo]
+      - id: 2
+        day: "2026-11-02"
+        placed_at: "2026-11-02T18:40:00Z"
+        channel: shop
+        amount: "80.00"
+        units: 1
+        paid: false
+        tags: []
+      - id: 3
+        day: "2026-11-02"
+        placed_at: "2026-11-02T21:05:00Z"
+        channel: web
+        amount: "15.25"
+        units: 9007199254740993
+        paid: true
+        tags: [promo]
+  - id: hr
+    tables:
+    - id: salaries
+      columns:
+      - name: person
+        type: STRING
+      - name: salary
+        type: NUMERIC
+      data:
+      - person: Ana
+        salary: "5000"

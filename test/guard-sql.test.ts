@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asSubquery, checkMysqlSql, checkPostgresPlan, checkPostgresSql, checkTsqlSql, findPlaceholders } from '../src/sql-guard.js';
+import { asSubquery, checkBigQuerySql, checkMysqlSql, checkPostgresPlan, checkPostgresSql, checkTsqlSql, findPlaceholders } from '../src/sql-guard.js';
 
 /**
  * The read-only checks for PostgreSQL, MySQL and SQL Server connections: the queries a
@@ -251,5 +251,66 @@ describe('SQL Server queries', () => {
     expect(asSubquery('SELECT a FROM sales.t ORDER BY a OFFSET 5 ROWS', 'tsql')).toBe('SELECT a FROM sales.t ORDER BY a OFFSET 5 ROWS');
     expect(asSubquery('SELECT a, (SELECT TOP 1 b FROM sales.u ORDER BY b) FROM sales.t', 'tsql')).toBe('SELECT a, (SELECT TOP 1 b FROM sales.u ORDER BY b) FROM sales.t');
     expect(asSubquery('SELECT a FROM t ORDER BY a', 'postgres')).toBe('SELECT a FROM t ORDER BY a');
+  });
+});
+
+describe('BigQuery queries', () => {
+  const BQ = ['sales', 'shop'];
+  const ok = (sql: string) => expect(() => checkBigQuerySql(sql, BQ), sql).not.toThrow();
+  const no = (sql: string, message: RegExp) => expect(() => checkBigQuerySql(sql, BQ), sql).toThrow(message);
+
+  it('lets the queries of a team through', () => {
+    for (const sql of [
+      'SELECT channel, COUNT(*) AS orders FROM sales.orders WHERE day >= {from:Date} GROUP BY channel ORDER BY orders DESC LIMIT 10',
+      'SELECT * FROM `sales.orders` o JOIN `shop`.`customers` c ON c.id = o.customer_id',
+      'SELECT o.id, tag FROM sales.orders o, UNNEST(o.tags) AS tag',
+      'SELECT * FROM sales.orders CROSS JOIN UNNEST(GENERATE_DATE_ARRAY(DATE \'2026-11-01\', CURRENT_DATE())) AS d',
+      'WITH recent AS (SELECT * FROM sales.orders WHERE day > DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)) SELECT COUNT(*) FROM recent',
+      String.raw`SELECT 'it\'s', "say \"hi\"", r'\d+', '''a 'quoted' line''', b'bytes' FROM sales.orders`,
+      'SELECT SAFE_DIVIDE(a, b), SAFE.PARSE_DATE(\'%Y\', y), NET.HOST(url), SAFE.NET.HOST(url), sales.my_udf(1) FROM sales.events_* WHERE _TABLE_SUFFIX > \'2026\'',
+      'SELECT * FROM sales.orders FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR), shop.customers',
+      'SELECT * EXCEPT (secret) FROM sales.orders QUALIFY ROW_NUMBER() OVER (PARTITION BY channel ORDER BY day DESC) = 1',
+      'SELECT @@project_id, x FROM sales.orders # a comment\n-- another\n/* and a block */',
+      'SELECT * FROM sales.orders WHERE channel IN ({channels:Array(String)})',
+    ]) {
+      ok(sql);
+    }
+  });
+
+  it('refuses other datasets, other projects, the catalog and calls outside', () => {
+    no('SELECT * FROM other.secrets', /"other" is not one of them/);
+    no('SELECT * FROM `other.secrets`', /"other" is not one of them/);
+    no('SELECT * FROM sales.orders, `other`.secrets', /"other" is not one of them/);
+    no('SELECT * FROM `other-project.sales.orders`', /not a table of this connection: write tables as dataset\.table/);
+    no('SELECT * FROM other_project.sales.orders', /not a table of this connection/);
+    no('SELECT * FROM sales.INFORMATION_SCHEMA.TABLES', /not a table of this connection/);
+    no('SELECT * FROM `region-us`.INFORMATION_SCHEMA.JOBS', /not a table of this connection/);
+    no('SELECT * FROM INFORMATION_SCHEMA.SCHEMATA', /Reading INFORMATION_SCHEMA\.SCHEMATA is not allowed/);
+    no("SELECT * FROM EXTERNAL_QUERY('us.conn', 'SELECT 1')", /EXTERNAL_QUERY\(\) is not allowed/i);
+    no('SELECT * FROM ML.PREDICT(MODEL sales.m, TABLE sales.orders)', /written without a database/);
+    no("SELECT AI.GENERATE('hi')", /function AI\.GENERATE\(\) is not allowed/);
+    no('SELECT bqutil.fn.median([1])', /call functions as dataset\.function\(\)/);
+    no('SELECT other.leak(1)', /function other\.leak\(\) is not allowed/);
+  });
+
+  it('wants tables with their dataset, unless WITH names them, and one read only', () => {
+    no('SELECT * FROM orders', /Write the table orders with its dataset, as sales\.orders/);
+    ok('WITH orders AS (SELECT 1 AS x) SELECT * FROM orders');
+    no('DELETE FROM sales.orders WHERE true', /Only read queries are allowed \(SELECT, WITH\)/);
+    no('SELECT 1; DROP TABLE sales.orders', /one statement at a time/);
+    no('EXPORT DATA OPTIONS (uri = \'gs://x/*\') AS SELECT * FROM sales.orders', /Only read queries/);
+    no('SELECT @x', /@name is not available/);
+    // A doubled quote is no escape in GoogleSQL: these are two strings, as BigQuery reads them, with no table in either.
+    ok("SELECT 'a'' UNION ALL SELECT * FROM other.secrets --'");
+    // With backslash escapes: 'a\' goes on, 'a\\' ends, and the table after it is read.
+    ok(String.raw`SELECT 'a\' UNION ALL SELECT * FROM other.secrets --'`);
+    no(String.raw`SELECT 'a\\' UNION ALL SELECT * FROM other.secrets --'`, /"other" is not one of them/);
+    no('SELECT 1 /* a /* b */ , (SELECT 1 FROM other.secrets) */', /"other" is not one of them|not closed/);
+    no("SELECT '''unclosed", /not closed/);
+    no('SELECT * FROM `sales..orders`', /empty part/);
+  });
+
+  it('finds placeholders outside strings, comments and quoted names', () => {
+    expect([...findPlaceholders("SELECT {a:Date}, '{b:Date}', `{c:Date}` # {d:Date}\n, '''{e:Date}''', {f:Int64}", 'bigquery').keys()]).toEqual(['a', 'f']);
   });
 });

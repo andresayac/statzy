@@ -42,6 +42,8 @@ const standard = (dialect: Dialect) => dialect === 'duckdb' || dialect === 'post
 /** A column name quoted for the dialect: `name` in ClickHouse and MySQL, "name" in DuckDB and PostgreSQL, [name] in SQL Server. */
 function ident(name: string, dialect: Dialect): string {
   if (dialect === 'tsql') return `[${name.replace(/]/g, ']]')}]`;
+  // BigQuery escapes with a backslash, not by doubling.
+  if (dialect === 'bigquery') return `\`${name.replace(/[\\`]/g, '\\$&')}\``;
   return standard(dialect) ? `"${name.replace(/"/g, '""')}"` : `\`${name.replace(/`/g, '``')}\``;
 }
 

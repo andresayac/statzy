@@ -58,7 +58,7 @@ const ThemeSpecSchema = z
 export type ThemeSpec = Omit<z.infer<typeof ThemeSpecSchema>, 'tokens'> & { tokens: DesignTokens };
 
 /** The SQL dialects the platform checks: a connector's SQL is read, checked and quoted as one of them. */
-export const CONNECTOR_SQL = ['clickhouse', 'duckdb', 'postgres', 'mysql', 'tsql'] as const;
+export const CONNECTOR_SQL = ['clickhouse', 'duckdb', 'postgres', 'mysql', 'tsql', 'bigquery'] as const;
 /** How a connector's driver takes values: ? in order, $1 $2… in order, :name or @name. */
 export const PLACEHOLDERS = ['?', '$1', ':name', '@name'] as const;
 

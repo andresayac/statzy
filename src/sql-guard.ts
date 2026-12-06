@@ -12,7 +12,7 @@ import { UserError } from './errors.js';
  * round. Where the text could be read two ways, the query is refused.
  */
 
-export type SqlDialect = 'clickhouse' | 'duckdb' | 'postgres' | 'mysql' | 'tsql';
+export type SqlDialect = 'clickhouse' | 'duckdb' | 'postgres' | 'mysql' | 'tsql' | 'bigquery';
 
 const ALLOWED_START = new Set(['SELECT', 'WITH', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'EXISTS']);
 
@@ -249,6 +249,9 @@ function unquote(raw: string, quote: string, backslash: boolean): string {
  * (backslashes as written, except in E'…') and $tag$…$tag$; names "…".
  * MySQL's: comments -- followed by a space, # and /* *\/ that do not nest;
  * strings '…' and "…" with \ escapes; names `…`.
+ * BigQuery's (GoogleSQL): comments --, # and /* *\/ that do not nest;
+ * strings '…' and "…" with \ escapes (none in r'…'), also tripled ('''…''');
+ * names `…` with \ escapes, a path such as `dataset.table` read as its parts.
  * SQL Server's (T-SQL): comments -- and /* nested *\/; strings '…' (N'…'
  * too) without escapes; names […] and "…"; @@name are the
  * server's values. Variables (@name) and temporary tables (#name) are
@@ -258,6 +261,7 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
   const ch = dialect === 'clickhouse';
   const my = dialect === 'mysql';
   const ts = dialect === 'tsql';
+  const bq = dialect === 'bigquery';
   const tokens: Token[] = [];
   const n = sql.length;
   const heredocs = new Heredocs(sql);
@@ -279,7 +283,7 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
     if (my && c === '-' && d === '-' && i + 2 < n && !/[\s\u0000-\u001f]/.test(sql[i + 2]!)) {
       throw refuse('Write a space after -- to start a comment, or use /* … */.');
     }
-    if ((c === '-' && d === '-') || ((ch || my) && c === '#') || (ch && c === '/' && d === '/')) {
+    if ((c === '-' && d === '-') || ((ch || my || bq) && c === '#') || (ch && c === '/' && d === '/')) {
       let j = sql.indexOf('\n', i);
       if (j < 0) j = n;
       const cr = sql.slice(i, j).indexOf('\r');
@@ -294,8 +298,8 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
       if (my && (sql[i + 2] === '!' || (sql[i + 2] === 'M' && sql[i + 3] === '!'))) {
         throw refuse('Comments that MySQL runs as code (/*! … */) are not allowed. Write the SQL itself.');
       }
-      if (my) {
-        // MySQL's comments do not nest: the first */ ends them.
+      if (my || bq) {
+        // MySQL's and BigQuery's comments do not nest: the first */ ends them.
         const close = sql.indexOf('*/', i + 2);
         if (close < 0) throw refuse('A /* comment in the SQL is not closed with */.');
         i = close + 2;
@@ -341,6 +345,44 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
       push('ident', j + 1, sql.slice(i + 1, j).replace(/]]/g, ']'));
       continue;
     }
+    if (bq && c === '@') {
+      // @@project_id, @@dataset_id: the session's own values. Parameters are the platform's, written {name:Type}.
+      if (d === '@') {
+        let k = i + 2;
+        while (k < n && /[A-Za-z0-9_]/.test(sql[k]!)) k += 1;
+        push('word', k);
+        continue;
+      }
+      throw refuse('Write values as parameters, {name:Type}: @name is not available.');
+    }
+    if (bq && (c === "'" || c === '"')) {
+      // r'…' keeps backslashes; '''…''' may hold quotes and lines. A doubled quote is not an escape here: 'a''b' is two strings.
+      const prev = tokens.at(-1);
+      const raw = prev?.end === i && prev.kind === 'word' && /^(r|rb|br)$/i.test(prev.value);
+      const close = sql.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+      let j = i + close.length;
+      while (j < n && !sql.startsWith(close, j)) j += !raw && sql[j] === '\\' ? 2 : 1;
+      if (j >= n) throw refuse(`A string in the SQL is not closed: ${close} is missing.`);
+      push('string', j + close.length, sql.slice(i + close.length, j));
+      continue;
+    }
+    if (bq && c === '`') {
+      // `dataset.table` is a path: its parts are read as names joined by dots, as BigQuery reads them.
+      let j = i + 1;
+      while (j < n && sql[j] !== '`') j += sql[j] === '\\' ? 2 : 1;
+      if (j >= n) throw refuse('A name in the SQL is not closed: a ` is missing.');
+      const inner = sql.slice(i + 1, j);
+      if (/[\u0000-\u001f\\]/.test(inner)) throw refuse(`The quoted name ${inner.slice(0, 60)} contains a backslash or a control character. Write names without them.`);
+      const end = j + 1;
+      const parts = inner.split('.');
+      if (parts.some((x) => !x)) throw refuse(`The quoted name \`${inner.slice(0, 60)}\` has an empty part.`);
+      parts.forEach((value, k) => {
+        if (k) tokens.push({ kind: 'symbol', text: '.', value: '.', start: i, end });
+        tokens.push({ kind: 'ident', text: sql.slice(i, end), value, start: i, end });
+      });
+      i = end;
+      continue;
+    }
     if (c === "'" || (my && c === '"')) {
       // DuckDB and PostgreSQL read backslashes literally, except in E'…' strings; MySQL escapes with them. T-SQL never does.
       const prev = tokens.at(-1);
@@ -378,8 +420,8 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
       continue;
     }
     if (c === '$') {
-      // MySQL and SQL Server have no $tag$ strings: $name is a name there.
-      const j = my || ts ? -1 : heredocs.end(i);
+      // MySQL, SQL Server and BigQuery have no $tag$ strings: $name is a name there.
+      const j = my || ts || bq ? -1 : heredocs.end(i);
       if (j >= 0) {
         const tag = sql.indexOf('$', i + 1) - i + 1;
         push('string', j, sql.slice(i + tag, j - tag));
@@ -773,13 +815,18 @@ interface Rules {
   catalogPrefix?: string;
   /** A function named database.function must be in one of these databases, or the team's. */
   functionSchemas?: ReadonlySet<string>;
-  /**
-   * SQL Server: a table without its schema is refused unless the query names
-   * it in WITH (the server would look for it in the user's default schema,
-   * which may not be the team's), and FOR ends the tables only before XML,
-   * JSON or BROWSE (FOR SYSTEM_TIME belongs to the table before it).
-   */
+  /** SQL Server: FOR ends the tables only before XML, JSON or BROWSE (FOR SYSTEM_TIME belongs to the table before it). */
   tsql?: boolean;
+  /**
+   * A table without its database is refused unless the query names it in
+   * WITH (SQL Server would look in the login's default schema, BigQuery has
+   * none), and names of more than two parts (another database, a linked
+   * server, another project) are refused: container is what the dialect
+   * calls the team's databases, elsewhere says what is not read.
+   */
+  qualify?: { container: string; elsewhere: string };
+  /** Calls written a.b.c(…) are refused, unless their first part is one of these (BigQuery's SAFE.NET.HOST). */
+  chains?: ReadonlySet<string>;
 }
 
 const CLICKHOUSE_RULES: Rules = {
@@ -883,6 +930,35 @@ const TSQL_RULES: Rules = {
   clickhouse: false,
   functionSchemas: new Set(),
   tsql: true,
+  qualify: { container: 'schema', elsewhere: "in the connection's database (other databases and linked servers are not read)" },
+  chains: new Set(),
+};
+
+/**
+ * BigQuery (GoogleSQL): one SELECT or WITH, tables of the team's datasets
+ * named dataset.table in the connection's project (another project, a region's
+ * INFORMATION_SCHEMA and EXTERNAL_QUERY never), UNNEST as the only table
+ * function, and functions of the team's datasets or BigQuery's own namespaces
+ * (SAFE., NET., HLL_COUNT.…).
+ */
+const BIGQUERY_RULES: Rules = {
+  start: new Set(['SELECT', 'WITH']),
+  startList: 'SELECT, WITH',
+  systemDatabases: new Set(['information_schema']),
+  systemTables: new Set(),
+  tableFunctions: new Set(['unnest']),
+  tableFunctionList: 'UNNEST',
+  externalFn: /^(external_query|external_object_transform)$/,
+  namedObjectFn: null,
+  notAlias: new Set([...SQL_NOT_ALIAS, 'QUALIFY', 'PIVOT', 'UNPIVOT', 'TABLESAMPLE']),
+  // FOR SYSTEM_TIME AS OF belongs to the table before it: a comma after it adds another table.
+  endOfTables: new Set([...SQL_END_OF_TABLES].filter((w) => w !== 'FOR')),
+  beforeTable: new Set(),
+  joins: new Set(['JOIN']),
+  clickhouse: false,
+  functionSchemas: new Set(['safe', 'net', 'hll_count', 'kll_quantiles', 'keys', 'aead', 'deterministic_aead', 'ml']),
+  qualify: { container: 'dataset', elsewhere: "in the connection's project (other projects are not read)" },
+  chains: new Set(['safe']),
 };
 
 class ClickHouseCheck {
@@ -946,7 +1022,7 @@ class ClickHouseCheck {
       throw refuse(`Only read queries are allowed (${this.#r.startList}). This one starts with "${first?.text.slice(0, 20) ?? ''}".`);
     }
     if (this.#r.clickhouse) this.#statementAt(s);
-    if (this.#r.tsql) this.#withNames(s);
+    if (this.#r.qualify) this.#withNames(s);
   }
 
   /** Index after the parenthesis that closes the one at `open`. */
@@ -1110,16 +1186,17 @@ class ClickHouseCheck {
     if (isSymbol(t[k], '(')) throw refuse(`${parts.join('.')}(…) cannot be read as a table: table functions are written without a database.`);
     if (parts.length > 2) {
       throw refuse(
-        this.#r.tsql
-          ? `${parts.join('.')} is not a table of this connection: write tables as schema.table, in the connection's database (other databases and linked servers are not read).`
+        this.#r.qualify
+          ? `${parts.join('.')} is not a table of this connection: write tables as ${this.#r.qualify.container}.table, ${this.#r.qualify.elsewhere}.`
           : `${parts.join('.')} is not a table name: write tables as table or database.table.`,
       );
     }
     if (parts.length === 2) checkTable(parts[0]!, parts[1]!, this.#databases, this.#r);
-    // SQL Server looks for a table without a schema in the user's default schema, which may not be the team's.
-    if (parts.length === 1 && this.#r.tsql && !this.#ctes.has(parts[0]!.toLowerCase())) {
-      const schema = this.#databases[0] ?? 'dbo';
-      throw refuse(`Write the table ${parts[0]} with its schema, as ${schema}.${parts[0]}: this team reads the schemas ${databaseList(this.#databases)}.`);
+    // SQL Server looks for a table without a schema in the user's default schema, which may not be the team's; BigQuery has no default.
+    if (parts.length === 1 && this.#r.qualify && !this.#ctes.has(parts[0]!.toLowerCase())) {
+      const { container } = this.#r.qualify;
+      const first = this.#databases[0] ?? (container === 'schema' ? 'dbo' : container);
+      throw refuse(`Write the table ${parts[0]} with its ${container}, as ${first}.${parts[0]}: this team reads the ${container}s ${databaseList(this.#databases)}.`);
     }
     // PostgreSQL finds its catalog's views (pg_user, pg_stat_activity…) without a schema.
     const prefix = this.#r.catalogPrefix;
@@ -1239,13 +1316,15 @@ class ClickHouseCheck {
           if (!builtIn) checkTable(tok.value, t[i + 2]!.value, this.#databases, this.#r);
         }
         if (isSymbol(t[i + 1], '(') && !isSymbol(prev, '.')) this.#functionCall(i);
-        // SQL Server: database.schema.function(…) runs in another database; column.method(…) chains are not told apart from it.
-        if (this.#r.tsql && !isSymbol(prev, '.') && isSymbol(t[i + 1], '.') && isName(t[i + 2]) && isSymbol(t[i + 3], '.')) {
+        // database.schema.function(…) runs in another database (another project in BigQuery); column.method(…) chains are not told apart from it.
+        const chains = this.#r.chains;
+        if (chains && !chains.has(tok.value.toLowerCase()) && !isSymbol(prev, '.') && isSymbol(t[i + 1], '.') && isName(t[i + 2]) && isSymbol(t[i + 3], '.')) {
           let k = i + 2;
           while (isSymbol(t[k + 1], '.') && isName(t[k + 2])) k += 2;
           if (isSymbol(t[k + 1], '(')) {
             const name = t.slice(i, k + 1).map((x) => x.text).join('');
-            throw refuse(`${name}(…) is not allowed: call functions as schema.function(), with one of this team's schemas.`);
+            const container = this.#r.qualify?.container ?? 'schema';
+            throw refuse(`${name}(…) is not allowed: call functions as ${container}.function(), with one of this team's ${container}s.`);
           }
         }
         // schema.function(…): a function of another schema could read what the team cannot.
@@ -1451,6 +1530,20 @@ export function checkTsqlSql(sql: string, schemas: readonly string[]): string {
   }
   tsqlOnlyReads(collapsed);
   new ClickHouseCheck(collapsed, schemas, TSQL_RULES).run();
+  onlyReads(collapsed);
+  return text;
+}
+
+/**
+ * A query for a BigQuery connection (a plugin's, CMP-9): one SELECT or WITH
+ * that reads tables of the team's datasets only, named dataset.table, with
+ * {name:Type} parameters that carry values. BigQuery's own permissions, and
+ * the most a query may read (its bytes billed), back it.
+ */
+export function checkBigQuerySql(sql: string, datasets: readonly string[]): string {
+  const { text, tokens } = prepare(sql, 'bigquery');
+  const collapsed = collapseParams(text, tokens, true);
+  new ClickHouseCheck(collapsed, datasets, BIGQUERY_RULES).run();
   onlyReads(collapsed);
   return text;
 }
