@@ -6,6 +6,7 @@ import { t } from '../../web/src/i18n';
 import { keptText, ScimSetting } from '../../web/src/pages/AdminScim';
 import { SsoSetting } from '../../web/src/pages/AdminSso';
 import { Login, ssoErrorText } from '../../web/src/pages/Login';
+import { formatDay } from '../../web/src/ui';
 import { Fail, fakeServer } from './fake-server';
 
 /** Single sign-on in the web app: the sign-in page and the organization's settings. */
@@ -73,7 +74,9 @@ describe('the organization’s single sign-on', () => {
     { id: 'spain', name: 'Spain' },
     { id: 'colombia', name: 'Colombia' },
   ];
+  const sp = { entity_id: 'https://dash.acme.com/api/auth/sso/saml/metadata', acs_url: 'https://dash.acme.com/api/auth/sso/saml/acs', metadata_url: 'https://dash.acme.com/api/auth/sso/saml/metadata' };
   const saved: SsoSettings = {
+    protocol: 'oidc',
     issuer: 'https://login.example.com/tenant/v2.0',
     client_id: 'app',
     has_secret: true,
@@ -84,13 +87,15 @@ describe('the organization’s single sign-on', () => {
     required: false,
     enabled: true,
     redirect_uri: 'https://dash.acme.com/api/auth/sso/callback',
+    saml: null,
+    service_provider: sp,
     updated_at: '2026-12-05T10:00:00Z',
   };
 
   it('is set up with the redirect URI to register, the provider, the domains and rules by group', async () => {
     const server = fakeServer({ 'PUT /api/admin/orgs/acme/sso': () => saved });
     const reload = vi.fn();
-    render(<SsoSetting org="acme" sso={null} redirectUri="https://dash.acme.com/api/auth/sso/callback" teams={teams} reload={reload} />);
+    render(<SsoSetting org="acme" sso={null} redirectUri="https://dash.acme.com/api/auth/sso/callback" serviceProvider={sp} teams={teams} reload={reload} />);
     const user = userEvent.setup({ delay: null });
     await user.click(screen.getByRole('button', { name: t('sso.setUp') }));
     expect(screen.getByText('https://dash.acme.com/api/auth/sso/callback')).toBeTruthy();
@@ -106,6 +111,7 @@ describe('the organization’s single sign-on', () => {
     await user.click(screen.getByRole('button', { name: t('sso.save') }));
     await waitFor(() => expect(server.to('PUT /api/admin/orgs/acme/sso')).toHaveLength(1));
     expect(server.to('PUT /api/admin/orgs/acme/sso')[0]!.body).toEqual({
+      protocol: 'oidc',
       issuer: 'https://login.example.com/tenant/v2.0',
       client_id: 'app',
       client_secret: 's3cret',
@@ -123,7 +129,7 @@ describe('the organization’s single sign-on', () => {
     const server = fakeServer({
       'PUT /api/admin/orgs/acme/sso': () => new Fail(400, 'The provider names itself https://x, not https://y.', 'sso.issuer_mismatch', { p1: 'https://x', p2: 'https://y' }),
     });
-    render(<SsoSetting org="acme" sso={saved} redirectUri={saved.redirect_uri} teams={teams} reload={vi.fn()} />);
+    render(<SsoSetting org="acme" sso={saved} redirectUri={saved.redirect_uri} serviceProvider={sp} teams={teams} reload={vi.fn()} />);
     expect(screen.getByText(t('sso.ruleText', { group: 'sales', team: 'Spain', role: t('role.editor') }))).toBeTruthy();
     const user = userEvent.setup({ delay: null });
     await user.click(screen.getByRole('button', { name: t('sso.edit') }));
@@ -131,6 +137,69 @@ describe('the organization’s single sign-on', () => {
     await user.click(screen.getByRole('button', { name: t('sso.save') }));
     expect(await screen.findByText(/names itself https:\/\/x/)).toBeTruthy();
     expect((server.to('PUT /api/admin/orgs/acme/sso')[0]!.body as { client_secret: string }).client_secret).toBe('');
+  });
+
+  it('is set up with SAML: the values to give the provider, and the provider from its metadata’s address', async () => {
+    const server = fakeServer({ 'PUT /api/admin/orgs/acme/sso': () => saved });
+    render(<SsoSetting org="acme" sso={null} redirectUri={saved.redirect_uri} serviceProvider={sp} teams={teams} reload={vi.fn()} />);
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('button', { name: t('sso.setUp') }));
+    await user.click(screen.getByLabelText(new RegExp(`^${t('sso.protocol.saml')}`)));
+    // What the provider needs, to copy: no redirect URI, no client secret.
+    expect(screen.getAllByText(sp.entity_id)).toHaveLength(2);
+    expect(screen.getByText(sp.acs_url)).toBeTruthy();
+    expect(screen.queryByLabelText(t('sso.clientSecret'))).toBeNull();
+    await user.type(screen.getByLabelText(t('sso.label')), 'ADFS');
+    await user.type(screen.getByLabelText(t('sso.saml.metadataUrl')), 'https://adfs.acme.com/FederationMetadata/2007-06/FederationMetadata.xml');
+    await user.type(screen.getByLabelText(t('sso.domains')), 'acme.com');
+    await user.clear(screen.getByLabelText(t('sso.groupsAttribute')));
+    await user.type(screen.getByLabelText(t('sso.groupsAttribute')), 'http://schemas.xmlsoap.org/claims/Group');
+    await user.click(screen.getByRole('button', { name: t('sso.save') }));
+    await waitFor(() => expect(server.to('PUT /api/admin/orgs/acme/sso')).toHaveLength(1));
+    expect(server.to('PUT /api/admin/orgs/acme/sso')[0]!.body).toEqual({
+      protocol: 'saml',
+      issuer: '',
+      client_id: '',
+      client_secret: '',
+      metadata_url: 'https://adfs.acme.com/FederationMetadata/2007-06/FederationMetadata.xml',
+      label: 'ADFS',
+      domains: 'acme.com',
+      groups_claim: 'http://schemas.xmlsoap.org/claims/Group',
+      rules: [],
+      required: false,
+      enabled: true,
+    });
+  });
+
+  it('shows a SAML provider’s certificates, with a sign on one that ends soon, and edits it by hand keeping them', async () => {
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    const samlSaved: SsoSettings = {
+      ...saved,
+      protocol: 'saml',
+      issuer: 'https://sts.windows.net/tenant/',
+      client_id: '',
+      has_secret: false,
+      saml: { sso_url: 'https://login.microsoftonline.com/tenant/saml2', metadata_url: '', certificates: [{ subject: 'CN=Microsoft Azure Federated SSO Certificate', valid_to: soon, expired: false }] },
+    };
+    const server = fakeServer({ 'PUT /api/admin/orgs/acme/sso': () => samlSaved });
+    render(<SsoSetting org="acme" sso={samlSaved} redirectUri={saved.redirect_uri} serviceProvider={sp} teams={teams} reload={vi.fn()} />);
+    expect(screen.getByText('https://sts.windows.net/tenant/')).toBeTruthy();
+    const ending = screen.getByText(t('sso.saml.ending', { date: formatDay(soon) }));
+    // The orange sign always comes with its icon.
+    expect(ending.closest('.warn-text')!.querySelector('svg')).toBeTruthy();
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('button', { name: t('sso.edit') }));
+    // Set up by hand, it is edited by hand; the certificate is kept unless a new one is pasted.
+    expect((screen.getByLabelText(t('sso.saml.entityId')) as HTMLInputElement).value).toBe('https://sts.windows.net/tenant/');
+    expect((screen.getByLabelText(t('sso.saml.certificate')) as HTMLTextAreaElement).placeholder).toBe(t('sso.saml.certificateKept'));
+    await user.click(screen.getByRole('button', { name: t('sso.save') }));
+    await waitFor(() => expect(server.to('PUT /api/admin/orgs/acme/sso')).toHaveLength(1));
+    expect(server.to('PUT /api/admin/orgs/acme/sso')[0]!.body).toMatchObject({
+      protocol: 'saml',
+      entity_id: 'https://sts.windows.net/tenant/',
+      sso_url: 'https://login.microsoftonline.com/tenant/saml2',
+      certificate: '',
+    });
   });
 });
 

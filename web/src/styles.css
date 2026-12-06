@@ -1129,6 +1129,9 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .sso-form { max-width: 760px; border-top: 1px solid var(--line); padding-top: var(--space-4); }
 .sso-redirect { font-size: 12px; padding: 6px 8px; background: var(--sunken); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
 .sso-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.sso-sp-row { display: contents; }
+.sso-certs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sso-certs .warn-text { display: inline-flex; align-items: center; gap: 4px; }
 @media (max-width: 640px) { .sso-pair { grid-template-columns: minmax(0, 1fr); } }
 .sso-rules { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .sso-rules legend { font-size: 12px; font-weight: 500; color: var(--muted); padding: 0 4px; }

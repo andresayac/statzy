@@ -341,6 +341,11 @@ export function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(currentLanguage(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** A day, without the time, in the interface language. */
+export function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString(currentLanguage(), { dateStyle: 'medium' });
+}
+
 /** Choice of interface language, remembered in this browser. */
 export function LanguageSelect({ className }: { className?: string }) {
   return (

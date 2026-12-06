@@ -75,6 +75,7 @@ import { shareLinksEnabled } from '../shares.js';
 import { parseDomains } from '../schedules/outside.js';
 import { deleteDesignSystem, listDesignSystems, saveDesignSystem, setTeamDesignSystem, teamDesignChoices } from '../design-systems.js';
 import { removeSso, saveSso, SSO_CALLBACK_PATH, ssoSettings } from '../sso.js';
+import { serviceProvider } from '../saml.js';
 import { createScimToken, removeScimToken, scimStatus } from '../scim.js';
 import { SCIM_PATH } from './scim.js';
 import { createAgent, deleteAgent, findAgent, rotateAgentToken } from '../agents/service.js';
@@ -476,6 +477,8 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
         plugin_themes: services.plugins.themes().map((t) => ({ plugin: t.plugin, plugin_title: t.pluginTitle, id: t.id, name: t.name, description: t.description ?? '', tokens: t.tokens })),
         sso: await ssoSettings(db, org.id, options.publicUrl),
         sso_redirect_uri: `${options.publicUrl}${SSO_CALLBACK_PATH}`,
+        // What the installation is for a SAML provider, to give it before anything is saved.
+        sso_service_provider: serviceProvider(options.publicUrl),
         // The directory (SCIM): where it reaches the platform, its token, and the people and groups it keeps.
         scim: { url: `${options.publicUrl.replace(/\/+$/, '')}${SCIM_PATH}`, ...(await scimStatus(db, org.id)) },
         // Addresses outside the teams that deliveries go to now, in the approved domains or not.

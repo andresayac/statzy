@@ -33,7 +33,8 @@ import { openSession, readSession, SESSION_COOKIE, signIn, signOut, switchTeam, 
 import { hashToken } from '../crypto.js';
 import { confirmSetup, enrollTicket, finishEnrollment, finishWithCode, issueTicket, newRecovery, secondStep, startSetup, turnOff, twoFactorStatus } from '../two-factor.js';
 import { addressKey, clientAddress, Limiter } from '../limiter.js';
-import { finishSso, passwordAllowed, SSO_BROWSER_COOKIE, SSO_CALLBACK_PATH, SSO_STATE_MINUTES, ssoOption, startSso } from '../sso.js';
+import { finishSaml, finishSso, keepSamlResponse, passwordAllowed, restartSaml, SSO_BROWSER_COOKIE, SSO_CALLBACK_PATH, SSO_STATE_MINUTES, ssoOption, startSso } from '../sso.js';
+import { MAX_RESPONSE_BYTES, SAML_ACS_PATH, SAML_FINISH_PATH, SAML_METADATA_PATH, serviceProviderMetadata } from '../saml.js';
 import type { checkApiKey } from '../ai/agent.js';
 import type { checkOpenAiKey } from '../ai/openai-compatible.js';
 import type { McpServices } from '../mcp.js';
@@ -132,8 +133,9 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   };
 
   // Cross-site requests cannot change anything: state-changing calls must come from our own pages.
+  // A SAML provider posts its answer from its own site: that answer only waits for the browser that started the sign-in.
   app.use('/api/*', async (c, next) => {
-    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.path !== SAML_ACS_PATH) {
       const origin = c.req.header('origin');
       const own = new URL(c.req.url).origin;
       if (!origin || (origin !== own && !allowedOrigins.has(origin))) {
@@ -284,6 +286,62 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       console.error('[sso]', err);
       return back('sso.failed');
     }
+  });
+
+  /**
+   * Where a SAML provider posts its answer, from its own site. The answer
+   * waits for the browser that started the sign-in, which comes next with its
+   * cookie (a post from another site does not carry it). An answer to no
+   * sign-in started here starts one with the provider it names.
+   */
+  app.post(SAML_ACS_PATH, async (c) => {
+    const back = (code: string) => c.redirect(`/login?sso=${encodeURIComponent(code)}`, 303);
+    c.header('referrer-policy', 'no-referrer');
+    c.header('cache-control', 'no-store');
+    try {
+      if (Number(c.req.header('content-length') ?? 0) > MAX_RESPONSE_BYTES * 2) return back('sso.bad_token');
+      const form = await c.req.parseBody();
+      const response = typeof form['SAMLResponse'] === 'string' ? form['SAMLResponse'] : '';
+      const relayState = typeof form['RelayState'] === 'string' ? form['RelayState'] : '';
+      if (!response || response.length > MAX_RESPONSE_BYTES) return back('sso.bad_token');
+      if (await keepSamlResponse(db, { relayState, response })) return c.redirect(`${SAML_FINISH_PATH}?state=${encodeURIComponent(relayState)}`, 303);
+      // An answer to no sign-in starts one: the same brake as starting one here.
+      const from = addressOf(c);
+      if (!(await SSO_STARTS.take(db, from ? (addressKey(from) ?? 'unknown') : 'unknown'))) return back('sso.too_many');
+      const started = await restartSaml(db, { response, publicUrl: options.publicUrl });
+      if (!started) return back('sso.expired');
+      setCookie(c, SSO_BROWSER_COOKIE, started.browser, { httpOnly: true, sameSite: 'Lax', secure, path: '/api/auth/sso', maxAge: SSO_STATE_MINUTES * 60 });
+      return c.redirect(started.url, 303);
+    } catch (err) {
+      if (isUserError(err)) return back(err.code ?? 'sso.failed');
+      console.error('[sso]', err);
+      return back('sso.failed');
+    }
+  });
+
+  /** The browser that started a SAML sign-in, with its cookie: the provider's answer is checked, and a session opened. */
+  app.get(SAML_FINISH_PATH, async (c) => {
+    const back = (code: string) => c.redirect(`/login?sso=${encodeURIComponent(code)}`, 303);
+    const browser = getCookie(c, SSO_BROWSER_COOKIE) ?? '';
+    deleteCookie(c, SSO_BROWSER_COOKIE, { path: '/api/auth/sso', secure });
+    c.header('referrer-policy', 'no-referrer');
+    c.header('cache-control', 'no-store');
+    try {
+      const done = await finishSaml(db, { state: c.req.query('state') ?? '', browser, publicUrl: options.publicUrl });
+      setSessionCookie(c, await openSession(db, done.userId), secure);
+      return c.redirect('/', 303);
+    } catch (err) {
+      if (isUserError(err)) return back(err.code ?? 'sso.failed');
+      console.error('[sso]', err);
+      return back('sso.failed');
+    }
+  });
+
+  /** The installation as a SAML service provider: its entity id, where answers go, the NameID it prefers. Providers read it to set it up. */
+  app.get(SAML_METADATA_PATH, (c) => {
+    c.header('content-type', 'application/samlmetadata+xml; charset=utf-8');
+    c.header('cache-control', 'public, max-age=3600');
+    return c.body(serviceProviderMetadata(options.publicUrl));
   });
 
   /** Always answers the same, so it does not reveal who has an account. */

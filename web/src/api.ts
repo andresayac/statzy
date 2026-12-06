@@ -1493,6 +1493,7 @@ export interface OrganizationAdmin {
   /** The organization's single sign-on, null when it has none; the redirect URI its provider must know. */
   sso: SsoSettings | null;
   sso_redirect_uri: string;
+  sso_service_provider: ServiceProvider;
   /** The organization's directory (SCIM): its address, its token, and the people and groups it keeps. */
   scim?: ScimStatus;
 }
@@ -1536,7 +1537,18 @@ export interface SsoRule {
 }
 
 /** An organization's identity provider (OpenID Connect), as its admins see it: the secret never comes back. */
+export type SsoProtocol = 'oidc' | 'saml';
+
+/** The installation as a SAML service provider: what an admin gives their provider. */
+export interface ServiceProvider {
+  entity_id: string;
+  acs_url: string;
+  metadata_url: string;
+}
+
 export interface SsoSettings {
+  protocol: SsoProtocol;
+  /** OpenID Connect: the issuer. SAML: the provider's entity id. */
   issuer: string;
   client_id: string;
   has_secret: boolean;
@@ -1547,14 +1559,25 @@ export interface SsoSettings {
   required: boolean;
   enabled: boolean;
   redirect_uri: string;
+  /** SAML: where people sign in at the provider, where its metadata was read from, and its certificates. */
+  saml: { sso_url: string; metadata_url: string; certificates: { subject: string; valid_to: string; expired: boolean }[] } | null;
+  service_provider: ServiceProvider;
   updated_at: string;
 }
 
 export interface SsoInput {
+  protocol: SsoProtocol;
   issuer: string;
   client_id: string;
   /** Empty: keep the one saved. */
   client_secret: string;
+  /** SAML, one of three: the address of the provider's metadata, its metadata pasted, or its entity id, sign-in address and certificate. */
+  metadata_url?: string;
+  metadata_xml?: string;
+  entity_id?: string;
+  sso_url?: string;
+  /** Empty: keep the ones saved. */
+  certificate?: string;
   label: string;
   domains: string;
   groups_claim: string;

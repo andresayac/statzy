@@ -789,8 +789,8 @@ test('an organization admin connects its directory: SCIM adds a person whose gro
     await page.getByRole('button', { name: 'Set up single sign-on' }).click();
     await page.getByLabel('Name on the button').fill('Company login');
     await page.getByLabel('Issuer').fill(issuer);
-    await page.getByLabel('Client ID').fill('platform');
-    await page.getByLabel('Client secret').fill('e2e-client-secret');
+    await page.getByLabel('Client ID', { exact: true }).fill('platform');
+    await page.getByLabel('Client secret', { exact: true }).fill('e2e-client-secret');
     await page.getByLabel('Email domains').fill('example.org');
     await page.getByRole('button', { name: 'Add a rule' }).click();
     await page.getByLabel('Group of rule 1').fill('Analysts');

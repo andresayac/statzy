@@ -5,11 +5,12 @@ import { audit } from './audit.js';
 import type { SecretBox } from './crypto.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
+import { certificateInfo, checkSamlResponse, claimedIssuer, fetchIdpMetadata, newRequestId, readCertificates, readIdpMetadata, samlSignInUrl, serviceProvider, type CertificateInfo, type SamlProvider, type ServiceProvider } from './saml.js';
 import { parseDomains } from './schedules/outside.js';
 
 /**
  * Single sign-on with OpenID Connect (Microsoft Entra ID, Google Workspace,
- * Keycloak, Okta…). An organization admin registers the organization's
+ * Keycloak, Okta…) or SAML 2.0 (saml.ts). An organization admin registers the organization's
  * identity provider for its email domains; people of those domains then sign
  * in there (with whatever it asks: its password, a second factor) and come
  * back with a session here. The provider's groups can give them teams.
@@ -44,8 +45,12 @@ export interface SsoRule {
   role: Role;
 }
 
+export type SsoProtocol = 'oidc' | 'saml';
+
 interface SsoRow {
   organization_id: string;
+  protocol: SsoProtocol;
+  /** OpenID Connect: the issuer. SAML: the provider's entity id. */
   issuer: string;
   client_id: string;
   client_secret: string;
@@ -55,11 +60,16 @@ interface SsoRow {
   rules: SsoRule[];
   required: boolean;
   enabled: boolean;
+  saml_sso_url: string;
+  saml_certificates: string[];
+  saml_metadata_url: string;
   updated_at: Date | string;
 }
 
 /** The provider's settings as an organization admin sees them: the secret never goes back. */
 export interface SsoView {
+  protocol: SsoProtocol;
+  /** OpenID Connect: the issuer. SAML: the provider's entity id. */
   issuer: string;
   client_id: string;
   has_secret: boolean;
@@ -72,6 +82,10 @@ export interface SsoView {
   enabled: boolean;
   /** Where the provider sends people back: registered with it as the redirect URI. */
   redirect_uri: string;
+  /** SAML: where people sign in at the provider, where its metadata was read from, and its certificates. */
+  saml: { sso_url: string; metadata_url: string; certificates: CertificateInfo[] } | null;
+  /** What the installation is as a SAML service provider, for the provider's settings. */
+  service_provider: ServiceProvider;
   updated_at: string;
 }
 
@@ -91,16 +105,16 @@ interface Discovery {
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /** A provider's address: https, or http on this machine (a provider run for tests or development). */
-function providerUrl(value: unknown, what: string): URL {
+export function providerUrl(value: unknown, what: string, code = 'sso.bad_url'): URL {
   let url: URL;
   try {
     url = new URL(String(value));
   } catch {
-    throw fail(`The ${what} is not an address. Write it as https://…`, 'sso.bad_url', { p1: what });
+    throw fail(`The ${what} is not an address. Write it as https://…`, code, { p1: what });
   }
   const local = url.protocol === 'http:' && LOOPBACK.has(url.hostname);
   if ((url.protocol !== 'https:' && !local) || url.username || url.password || url.hash) {
-    throw fail(`The ${what} must be an https address without a user, a password or a #.`, 'sso.bad_url', { p1: what });
+    throw fail(`The ${what} must be an https address without a user, a password or a #.`, code, { p1: what });
   }
   return url;
 }
@@ -187,6 +201,7 @@ export async function ssoSettings(db: Db, organizationId: string, publicUrl: str
   if (!r) return null;
   const teams = new Map((await db.query<{ id: string; slug: string }>('SELECT id, slug FROM teams WHERE organization_id = $1', [organizationId])).map((t) => [t.id, t.slug]));
   return {
+    protocol: r.protocol,
     issuer: r.issuer,
     client_id: r.client_id,
     has_secret: Boolean(r.client_secret),
@@ -198,8 +213,40 @@ export async function ssoSettings(db: Db, organizationId: string, publicUrl: str
     required: r.required,
     enabled: r.enabled,
     redirect_uri: `${publicUrl}${SSO_CALLBACK_PATH}`,
+    saml:
+      r.protocol === 'saml'
+        ? { sso_url: r.saml_sso_url, metadata_url: r.saml_metadata_url, certificates: r.saml_certificates.map(certificateInfo) }
+        : null,
+    service_provider: serviceProvider(publicUrl),
     updated_at: new Date(r.updated_at).toISOString(),
   };
+}
+
+/** A SAML provider as saved. */
+const samlOf = (r: SsoRow): SamlProvider => ({ entityId: r.issuer, ssoUrl: r.saml_sso_url, certificates: r.saml_certificates });
+
+/**
+ * A SAML provider from what an admin gave: the address of its metadata (read
+ * now), its metadata pasted, or its entity id, sign-in address and certificate.
+ */
+async function samlProviderFrom(b: Record<string, unknown>, current: SsoRow | null): Promise<SamlProvider & { metadataUrl: string }> {
+  const str = (key: string) => (typeof b[key] === 'string' ? (b[key] as string).trim() : '');
+  const metadataUrl = str('metadata_url');
+  if (metadataUrl) {
+    const url = providerUrl(metadataUrl, 'metadata address', 'sso.saml_bad_url');
+    return { ...(await fetchIdpMetadata(url)), metadataUrl: url.href };
+  }
+  const metadataXml = str('metadata_xml');
+  if (metadataXml) return { ...readIdpMetadata(metadataXml), metadataUrl: '' };
+  const entityId = str('entity_id');
+  if (!entityId) throw fail('Write the provider’s entity id, its sign-in address and its certificate, or the address of its metadata.', 'sso.saml_missing');
+  if (entityId.length > 500) throw fail('The entity id is too long (at most 500 characters).', 'sso.too_long', { p1: 'entity id', p2: 500 });
+  const ssoUrl = str('sso_url');
+  if (!ssoUrl) throw fail('Write the provider’s entity id, its sign-in address and its certificate, or the address of its metadata.', 'sso.saml_missing');
+  // Left empty, the certificates saved before stay.
+  const kept = current?.protocol === 'saml' ? current.saml_certificates : [];
+  const certificates = !str('certificate') && kept.length ? kept : readCertificates(str('certificate'));
+  return { entityId, ssoUrl, certificates, metadataUrl: '' };
 }
 
 /**
@@ -215,22 +262,25 @@ export async function saveSso(
 ): Promise<SsoView> {
   const b = o.input;
   const current = await row(db, o.organizationId);
+  const protocol: SsoProtocol = b['protocol'] === 'saml' ? 'saml' : 'oidc';
   const text = (key: string, max: number, what: string): string => {
     const v = typeof b[key] === 'string' ? (b[key] as string).trim() : '';
     if (!v) throw fail(`Write the ${what}.`, 'sso.missing', { p1: what });
     if (v.length > max) throw fail(`The ${what} is too long (at most ${max} characters).`, 'sso.too_long', { p1: what, p2: max });
     return v;
   };
-  const issuer = trimSlash(providerUrl(text('issuer', 500, 'issuer'), 'issuer').href);
-  const clientId = text('client_id', 300, 'client id');
-  const secretInput = typeof b['client_secret'] === 'string' ? (b['client_secret'] as string).trim() : '';
-  if (!secretInput && !current) throw fail('Write the client secret.', 'sso.missing', { p1: 'client secret' });
+  const oidc = protocol === 'oidc';
+  const issuer = oidc ? trimSlash(providerUrl(text('issuer', 500, 'issuer'), 'issuer').href) : '';
+  const clientId = oidc ? text('client_id', 300, 'client id') : '';
+  const secretInput = oidc && typeof b['client_secret'] === 'string' ? (b['client_secret'] as string).trim() : '';
+  // A secret is kept from an OpenID Connect provider saved before, not from a SAML one, which has none.
+  if (oidc && !secretInput && !current?.client_secret) throw fail('Write the client secret.', 'sso.missing', { p1: 'client secret' });
   if (secretInput.length > 2000) throw fail('The client secret is too long.', 'sso.too_long', { p1: 'client secret', p2: 2000 });
   const label = text('label', 40, 'name on the button');
   const domains = parseDomains(b['domains'] ?? []);
   if (!domains.length) throw fail('Name at least one email domain, such as example.com: its people sign in with this provider.', 'sso.no_domains');
   const groupsClaim = typeof b['groups_claim'] === 'string' && b['groups_claim'].trim() ? b['groups_claim'].trim() : 'groups';
-  if (!CLAIM.test(groupsClaim)) throw fail('The groups claim is a claim name, such as groups or roles.', 'sso.bad_claim');
+  if (!CLAIM.test(groupsClaim)) throw fail('The groups claim (or attribute) is a name, such as groups or roles.', 'sso.bad_claim');
   const teams = new Map(
     (await db.query<{ id: string; slug: string }>('SELECT id, slug FROM teams WHERE organization_id = $1', [o.organizationId])).map((t) => [t.slug, t.id]),
   );
@@ -255,15 +305,39 @@ export async function saveSso(
     throw fail(`${taken[0]!.domain} already signs in with another organization's provider.`, 'sso.domain_taken', { p1: taken[0]!.domain });
   }
   // The provider answers as one: what is saved works from the first sign-in.
-  forgetProviders();
-  await discover(issuer);
-  const secret = secretInput ? box.seal(secretInput) : current!.client_secret;
+  let saml: (SamlProvider & { metadataUrl: string }) | null = null;
+  if (oidc) {
+    forgetProviders();
+    await discover(issuer);
+  } else {
+    saml = await samlProviderFrom(b, current);
+    providerUrl(saml.ssoUrl, 'sign-in address', 'sso.saml_bad_url');
+    if (!saml.entityId) throw fail('The provider’s metadata has no entity id.', 'sso.saml_metadata');
+  }
+  const secret = !oidc ? '' : secretInput ? box.seal(secretInput) : current!.client_secret;
   await db.query(
-    `INSERT INTO organization_sso (organization_id, issuer, client_id, client_secret, label, domains, groups_claim, rules, required, enabled, updated_by, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, now())
-     ON CONFLICT (organization_id) DO UPDATE SET issuer = $2, client_id = $3, client_secret = $4, label = $5, domains = $6, groups_claim = $7,
-       rules = $8::jsonb, required = $9, enabled = $10, updated_by = $11, updated_at = now()`,
-    [o.organizationId, issuer, clientId, secret, label, domains, groupsClaim, JSON.stringify(rules), b['required'] === true, b['enabled'] !== false, o.userId],
+    `INSERT INTO organization_sso (organization_id, protocol, issuer, client_id, client_secret, label, domains, groups_claim, rules, required, enabled, updated_by,
+       saml_sso_url, saml_certificates, saml_metadata_url, updated_at)
+     VALUES ($1, $12, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $13, $14, $15, now())
+     ON CONFLICT (organization_id) DO UPDATE SET protocol = $12, issuer = $2, client_id = $3, client_secret = $4, label = $5, domains = $6, groups_claim = $7,
+       rules = $8::jsonb, required = $9, enabled = $10, updated_by = $11, saml_sso_url = $13, saml_certificates = $14, saml_metadata_url = $15, updated_at = now()`,
+    [
+      o.organizationId,
+      saml ? saml.entityId : issuer,
+      clientId,
+      secret,
+      label,
+      domains,
+      groupsClaim,
+      JSON.stringify(rules),
+      b['required'] === true,
+      b['enabled'] !== false,
+      o.userId,
+      protocol,
+      saml?.ssoUrl ?? '',
+      saml?.certificates ?? [],
+      saml?.metadataUrl ?? '',
+    ],
   );
   return (await ssoSettings(db, o.organizationId, o.publicUrl))!;
 }
@@ -305,12 +379,14 @@ export async function passwordAllowed(db: Db, userId: string, email: string): Pr
  * cookie that ties the sign-in to this browser. With an email, its domain's
  * provider; without, the installation's only one.
  */
-export async function startSso(db: Db, o: { email?: string | undefined; publicUrl: string }): Promise<{ url: string; browser: string }> {
+export async function startSso(db: Db, o: { email?: string | undefined; organizationId?: string; publicUrl: string }): Promise<{ url: string; browser: string }> {
   const email = (o.email ?? '').trim().toLowerCase();
   const domain = email.includes('@') ? email.split('@').pop()! : '';
-  const configs = email
-    ? await db.query<SsoRow>('SELECT * FROM organization_sso WHERE enabled AND $1 = ANY(domains)', [domain])
-    : await db.query<SsoRow>('SELECT * FROM organization_sso WHERE enabled LIMIT 2');
+  const configs = o.organizationId
+    ? await db.query<SsoRow>('SELECT * FROM organization_sso WHERE enabled AND organization_id = $1', [o.organizationId])
+    : email
+      ? await db.query<SsoRow>('SELECT * FROM organization_sso WHERE enabled AND $1 = ANY(domains)', [domain])
+      : await db.query<SsoRow>('SELECT * FROM organization_sso WHERE enabled LIMIT 2');
   if (configs.length !== 1) {
     throw new UserError(
       email ? `No organization here signs in ${domain || 'this email'} with single sign-on. Sign in with your password.` : 'Write your email to find your organization’s single sign-on.',
@@ -320,6 +396,19 @@ export async function startSso(db: Db, o: { email?: string | undefined; publicUr
     );
   }
   const config = configs[0]!;
+  if (config.protocol === 'saml') {
+    // The state comes back as the RelayState; the request's id is what the answer must name.
+    const relayState = random();
+    const browser = random();
+    const requestId = newRequestId();
+    await db.query("INSERT INTO sso_states (state_hash, browser_hash, organization_id, verifier, nonce) VALUES ($1, $2, $3, '', $4)", [
+      sha(relayState),
+      sha(browser),
+      config.organization_id,
+      requestId,
+    ]);
+    return { url: await samlSignInUrl(samlOf(config), { publicUrl: o.publicUrl, requestId, relayState }), browser };
+  }
   const doc = await discover(config.issuer);
   const state = random();
   const browser = random();
@@ -392,6 +481,8 @@ export async function finishSso(
   if (a.length !== b.length || !timingSafeEqual(a, b)) throw expired();
   const config = await row(db, started.organization_id);
   if (!config?.enabled) throw fail('This organization no longer signs in with single sign-on.', 'sso.off');
+  // A sign-in started with a SAML provider is not finished here.
+  if (config.protocol !== 'oidc') throw expired();
   const doc = await discover(config.issuer);
   const tokens = await readJson(doc.token_endpoint, {
     method: 'POST',
@@ -416,6 +507,67 @@ export async function finishSso(
   }
   if (claims['nonce'] !== started.nonce) throw expired();
   const person = personOf(claims, config.groups_claim);
+  return { userId: await provision(db, config, person) };
+}
+
+/**
+ * A SAML provider's answer, posted from its site: when it answers a sign-in
+ * started here less than ten minutes ago, it is kept for that sign-in, and the
+ * browser goes on to finish it (with the cookie a post from another site does
+ * not carry). Returns whether it was kept.
+ */
+export async function keepSamlResponse(db: Db, o: { relayState: string; response: string }): Promise<boolean> {
+  if (!o.relayState) return false;
+  const kept = await db.query(
+    `UPDATE sso_states SET response = $2 WHERE state_hash = $1 AND response IS NULL AND verifier = '' AND created_at > now() - make_interval(mins => $3) RETURNING 1`,
+    [sha(o.relayState), o.response, SSO_STATE_MINUTES],
+  );
+  return kept.length > 0;
+}
+
+/**
+ * An answer to no sign-in started here (the provider's portal began it, or it
+ * came again) starts one with the provider the answer names: the browser goes
+ * back there, and comes back with an answer to it. Null when no organization
+ * here has that provider.
+ */
+export async function restartSaml(db: Db, o: { response: string; publicUrl: string }): Promise<{ url: string; browser: string } | null> {
+  const issuer = claimedIssuer(o.response);
+  if (!issuer) return null;
+  const configs = await db.query<{ organization_id: string }>("SELECT organization_id FROM organization_sso WHERE enabled AND protocol = 'saml' AND issuer = $1", [issuer]);
+  if (configs.length !== 1) return null;
+  return startSso(db, { organizationId: configs[0]!.organization_id, publicUrl: o.publicUrl });
+}
+
+/**
+ * Finishes a SAML sign-in: the state must be one this server started less
+ * than ten minutes ago, in this browser, with the provider's answer kept for
+ * it; the answer is checked, and the person found or created with the teams
+ * the rules give them.
+ */
+export async function finishSaml(db: Db, o: { state: string; browser: string; publicUrl: string }): Promise<{ userId: string }> {
+  const expired = () => fail('This sign-in expired or was started in another browser. Start it again.', 'sso.expired');
+  if (!o.state || !o.browser) throw expired();
+  const started = (
+    await db.query<{ browser_hash: string; organization_id: string; nonce: string; response: string | null; created_at: Date | string }>(
+      'DELETE FROM sso_states WHERE state_hash = $1 RETURNING browser_hash, organization_id, nonce, response, created_at',
+      [sha(o.state)],
+    )
+  )[0];
+  if (!started?.response || Date.now() - new Date(started.created_at).getTime() > SSO_STATE_MINUTES * 60_000) throw expired();
+  const a = Buffer.from(sha(o.browser));
+  const b = Buffer.from(started.browser_hash);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw expired();
+  const config = await row(db, started.organization_id);
+  if (!config?.enabled) throw fail('This organization no longer signs in with single sign-on.', 'sso.off');
+  if (config.protocol !== 'saml') throw expired();
+  const person = await checkSamlResponse(samlOf(config), {
+    publicUrl: o.publicUrl,
+    requestId: started.nonce,
+    requestedAt: new Date(started.created_at),
+    response: started.response,
+    groupsAttribute: config.groups_claim,
+  });
   return { userId: await provision(db, config, person) };
 }
 
