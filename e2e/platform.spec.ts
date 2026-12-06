@@ -45,6 +45,19 @@ const newContext = (browser: Browser) => browser.newContext({ baseURL: BASE_URL,
 const frameOf = (p: Page): FrameLocator => p.frameLocator('iframe.dash-frame');
 
 /** The sample dashboard is drawn in its frame: key figures with numbers, a chart and table rows. */
+/**
+ * Waits until the page's colors settle after a change of theme: two frames,
+ * so the transitions the change starts are running, then until they end.
+ * Measured earlier, a button half way between themes fails the contrast check.
+ */
+async function settled(p: Page) {
+  await p.evaluate(async () => {
+    const win = globalThis as unknown as { requestAnimationFrame(cb: () => void): number; document: { getAnimations(): { finished: Promise<unknown> }[] } };
+    await new Promise<void>((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
+    await Promise.all(win.document.getAnimations().map((a) => a.finished));
+  });
+}
+
 async function expectSampleDrawn(p: Page) {
   const frame = frameOf(p);
   await expect(frame.locator('.kpi-label', { hasText: 'Revenue' })).toBeVisible();
@@ -458,10 +471,7 @@ test('as an animated summary the page plays scene after scene, is moved through 
 
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
-    await page.evaluate(async () => {
-      const doc = (globalThis as unknown as { document: { getAnimations(): { finished: Promise<unknown> }[] } }).document;
-      await Promise.all(doc.getAnimations().map((a) => a.finished));
-    });
+    await settled(page);
     const result = await new AxeBuilder({ page }).include('iframe.dash-frame').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(result.violations.map((v) => `${theme}: ${v.id} at ${v.nodes.map((n) => n.target.join(' ')).join('; ')}`)).toEqual([]);
   }
@@ -501,10 +511,7 @@ test('a page made outside the platform is uploaded, reads the team’s data in i
     await page.emulateMedia({ colorScheme: theme });
     // The page takes the theme a moment later, and its colors fade into it: measured once they settle.
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    await page.evaluate(async () => {
-      const doc = (globalThis as unknown as { document: { getAnimations(): { finished: Promise<unknown> }[] } }).document;
-      await Promise.all(doc.getAnimations().map((a) => a.finished));
-    });
+    await settled(page);
     const result = await new AxeBuilder({ page }).include('.inspector').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(result.violations.map((v) => `${theme}: ${v.id} at ${v.nodes.map((n) => `${n.target.join(' ')} (${n.failureSummary ?? ''})`).join('; ')}`)).toEqual([]);
   }
@@ -640,10 +647,7 @@ test('a block gets a comment and a reply in the side panel, and the thread is re
   await expect(thread.getByText('Yes, up to yesterday.')).toBeVisible();
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
-    await page.evaluate(async () => {
-      const doc = (globalThis as unknown as { document: { getAnimations(): { finished: Promise<unknown> }[] } }).document;
-      await Promise.all(doc.getAnimations().map((a) => a.finished));
-    });
+    await settled(page);
     const result = await new AxeBuilder({ page }).include('.comments-panel').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(result.violations.map((v) => `${theme}: ${v.id} at ${v.nodes.map((n) => n.target.join(' ')).join('; ')}`)).toEqual([]);
   }
@@ -707,10 +711,7 @@ test('a team lead connects another application and decides which of its tools th
     for (const theme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: theme });
       // Colors fade into the other theme: measured once they settle.
-      await page.evaluate(async () => {
-        const doc = (globalThis as unknown as { document: { getAnimations(): { finished: Promise<unknown> }[] } }).document;
-        await Promise.all(doc.getAnimations().map((a) => a.finished));
-      });
+      await settled(page);
       const result = await new AxeBuilder({ page }).include('.chat-action').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
       expect(result.violations.map((v) => `${theme}: ${v.id} at ${v.nodes.map((n) => `${n.target.join(' ')} (${n.failureSummary ?? ''})`).join('; ')}`)).toEqual([]);
     }
