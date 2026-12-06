@@ -26,6 +26,7 @@ import {
   type TeamRef,
 } from '../admin.js';
 import { pluginKind, serverCodeRuns, usesCredentials } from '../connectors/kinds.js';
+import { pluginTexts } from '../plugins.js';
 import { addsOf, installedOnDisk, installedRecords, installPlugin, readGallery, removePlugin, type Gallery } from '../plugin-gallery.js';
 import {
   canManageOrganization,
@@ -348,6 +349,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
           version: p.version,
           title: p.title,
           description: p.description,
+          texts: pluginTexts(p),
           source: p.source ?? 'shipped',
           adds: addsOf(p),
           server: Boolean(p.server),
@@ -474,7 +476,16 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
         delivery_domains: await deliveryDomainsOf(org.id),
         design_systems: await listDesignSystems(db, org.id),
         // Themes plugins offer: an admin adds one as a design system of the organization, a copy it can then change.
-        plugin_themes: services.plugins.themes().map((t) => ({ plugin: t.plugin, plugin_title: t.pluginTitle, id: t.id, name: t.name, description: t.description ?? '', tokens: t.tokens })),
+        plugin_themes: services.plugins.themes().map((t) => ({
+          plugin: t.plugin,
+          plugin_title: t.pluginTitle,
+          id: t.id,
+          name: t.name,
+          description: t.description ?? '',
+          tokens: t.tokens,
+          texts: t.texts,
+          plugin_texts: t.pluginTexts,
+        })),
         sso: await ssoSettings(db, org.id, options.publicUrl),
         sso_redirect_uri: `${options.publicUrl}${SSO_CALLBACK_PATH}`,
         // What the installation is for a SAML provider, to give it before anything is saved.

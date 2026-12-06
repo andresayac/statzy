@@ -5,7 +5,7 @@ import { Gate } from './connectors/pool.js';
 import { setPluginKinds, type PluginConnectorKind } from './connectors/kinds.js';
 import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type ConnectorFactory, type QueryResult, type SqlDialect, type TableInfo } from './connectors/types.js';
 import { replacePlaceholders } from './sql-guard.js';
-import type { ConnectorSpec, FormatSpec, PluginRegistry } from './plugins.js';
+import { partTexts, type ConnectorSpec, type FormatSpec, type PluginRegistry, type Translation } from './plugins.js';
 
 /**
  * The code plugins run in the server: connectors to kinds of database the
@@ -83,6 +83,8 @@ export interface DataFormat {
   extension: string;
   contentType: string;
   plugin: string;
+  /** Its title in other languages, by language code. */
+  texts?: Record<string, { title?: string }>;
 }
 
 /** Longest a format may take to write one file. */
@@ -287,16 +289,18 @@ export class ServerPlugins {
   readonly #connectors = new Map<string, PluginConnectorCode>();
   readonly #writers = new Map<string, PluginFormatCode>();
 
-  constructor(loaded: { plugin: string; connectors: [ConnectorSpec, PluginConnectorCode][]; formats: [FormatSpec, PluginFormatCode][] }[] = []) {
+  constructor(
+    loaded: { plugin: string; connectors: [ConnectorSpec, PluginConnectorCode][]; formats: [FormatSpec, PluginFormatCode][]; translations?: Record<string, Translation> | undefined }[] = [],
+  ) {
     this.kinds = [];
     this.formats = [];
     for (const p of loaded) {
       for (const [spec, code] of p.connectors) {
-        this.kinds.push({ ...spec, credentials: spec.credentials ?? true, plugin: p.plugin });
+        this.kinds.push({ ...spec, credentials: spec.credentials ?? true, plugin: p.plugin, texts: partTexts(p, 'connectors', spec.kind) });
         this.#connectors.set(spec.kind, code);
       }
       for (const [spec, code] of p.formats) {
-        this.formats.push({ ...spec, plugin: p.plugin });
+        this.formats.push({ ...spec, plugin: p.plugin, texts: partTexts(p, 'formats', spec.id) });
         this.#writers.set(spec.id, code);
       }
     }
@@ -330,6 +334,7 @@ export class ServerPlugins {
         }
         loaded.push({
           plugin: p.name,
+          translations: p.translations,
           connectors: p.connectors.map((c) => [c, mod.connectors![c.kind] as PluginConnectorCode]),
           formats: p.formats.map((f) => [f, mod.formats![f.id] as PluginFormatCode]),
         });

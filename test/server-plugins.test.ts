@@ -61,6 +61,8 @@ describe('a plugin’s manifest', () => {
     writePlugin(root, { name: 'empty' });
     writePlugin(root, { name: 'twin-a', server: 'server/index.js', connectors: [connector('ducks', ['duck'])] }, { 'server/index.js': '' });
     writePlugin(root, { name: 'twin-b', server: 'server/index.js', connectors: [connector('geese', ['duck'])] }, { 'server/index.js': '' });
+    writePlugin(root, { name: 'lost', themes: [{ id: 'calm', name: 'Calm', tokens: theme() }], translations: { es: { themes: { stormy: { name: 'Tormenta' } } } } });
+    writePlugin(root, { name: 'tongue', themes: [{ id: 'calm', name: 'Calm', tokens: theme() }], translations: { spanish: { title: 'Temas' } } });
     const log: string[] = [];
     const registry = PluginRegistry.load(root, (m) => log.push(m));
     expect(registry.list().map((p) => p.name)).toEqual(['looks', 'twin-a']);
@@ -72,6 +74,9 @@ describe('a plugin’s manifest', () => {
     expect(why('again')).toMatch(/format csv: the platform has that format itself/);
     expect(why('empty')).toMatch(/it adds nothing/);
     expect(why('twin-b')).toMatch(/the scheme duck is already another plugin's/);
+    // Translations name parts the plugin has, by language code.
+    expect(why('lost')).toMatch(/translations\.es\.themes: it has no theme stormy/);
+    expect(why('tongue')).toMatch(/translations/);
     // Themes are for organizations to add; a plugin without components loads no script in the frame.
     expect(registry.themes()).toEqual([expect.objectContaining({ plugin: 'looks', id: 'calm', name: 'Calm', tokens: theme() })]);
     expect(registry.scriptsFor(['looks', 'twin-a'])).toEqual([]);
@@ -86,6 +91,9 @@ describe('a plugin’s manifest', () => {
     expect(registry.get('sqlite')).toMatchObject({ server: 'server/index.js', connectors: [{ kind: 'sqlite', credentials: false, sql: 'postgres' }] });
     expect(registry.get('excel')).toMatchObject({ server: 'server/index.js', formats: [{ id: 'xlsx', extension: 'xlsx' }] });
     expect(registry.get('sqlserver')).toMatchObject({ server: 'server/index.js', connectors: [{ kind: 'sqlserver', sql: 'tsql', placeholder: '@name', port: 1433, schemes: ['sqlserver', 'mssql'] }] });
+    // People read them in Spanish too; the assistant reads the manifest's own texts.
+    for (const p of registry.list()) expect(p.translations?.['es']?.title, p.name).toBeTruthy();
+    expect(registry.themes().find((t) => t.id === 'ledger')).toMatchObject({ name: 'Ledger', texts: { es: { name: 'Libro de cuentas' } }, pluginTexts: { es: { title: 'Temas' } } });
     expect(registry.isServerFile('sqlite', 'server/reader.js')).toBe(true);
   });
 });
@@ -278,8 +286,10 @@ describe('the plugins that ship with the platform, at work', () => {
       body: JSON.stringify({ team: 'demo/spain' }),
     });
     const me = (await (await app.request('http://localhost/api/me', { headers })).json()) as Record<string, unknown>;
-    expect(me['data_formats']).toEqual([{ id: 'xlsx', title: 'Excel', extension: 'xlsx' }]);
-    expect(me['connection_kinds']).toEqual([expect.objectContaining({ kind: 'sqlite', schemes: ['sqlite'], credentials: false })]);
+    expect(me['data_formats']).toEqual([{ id: 'xlsx', title: 'Excel', extension: 'xlsx', texts: { es: { title: 'Excel' } } }]);
+    expect(me['connection_kinds']).toEqual([
+      expect.objectContaining({ kind: 'sqlite', schemes: ['sqlite'], credentials: false, texts: { es: { title: 'SQLite', description: expect.stringMatching(/^Un archivo de base de datos SQLite/) } } }),
+    ]);
 
     const res = await app.request('http://localhost/api/dashboards/sales/csv/sales?format=xlsx', { headers });
     expect(res.status).toBe(200);

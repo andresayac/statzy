@@ -1153,5 +1153,11 @@
       },
       "example": "<pt-profile data=\"top_agents\" name=\"agent\" subtitle=\"team\" fields=\"sales, conversion\" headers=\"Sales, Conversion\" formats=\"conversion:ratio\" limit=\"6\"></pt-profile>"
     }
-  ]
+  ],
+  "translations": {
+    "es": {
+      "title": "Componentes básicos",
+      "description": "Cifras clave y tendencias, gráficos de barras, de líneas y combinados, avance hacia objetivos, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona y fichas de perfil. Vienen con la plataforma y los tiene cada equipo."
+    }
+  }
 }

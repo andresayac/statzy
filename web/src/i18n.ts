@@ -89,6 +89,14 @@ export function currentLanguage(): Language {
   return current;
 }
 
+/** Texts a plugin gives in other languages, by language code: { es: { title, description } }. */
+export type PluginTexts<K extends string> = Partial<Record<string, Partial<Record<K, string>>>>;
+
+/** A plugin's text in the interface language when the plugin gives one, else its own (English). */
+export function localized<K extends string>(item: { [P in K]?: string } & { texts?: PluginTexts<string> | undefined }, key: K): string {
+  return item.texts?.[current]?.[key] ?? item[key] ?? '';
+}
+
 /**
  * Changes the language once its text is loaded, remembers it in this browser
  * and tells the app to draw again. If the text cannot be loaded (offline), the

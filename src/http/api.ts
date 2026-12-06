@@ -511,7 +511,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       mcp_url: `${options.publicUrl}/mcp`,
       // Formats plugins add to download data in, besides CSV, and kinds of database for the connection form.
       data_formats: dataFormats(),
-      connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials, ...(k.port ? { port: k.port } : {}) })),
+      connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials, ...(k.port ? { port: k.port } : {}), texts: k.texts ?? {} })),
     });
   });
 
@@ -1013,7 +1013,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
    * request names (?format=xlsx). The name is made of its parts and the day.
    */
   /** Formats plugins add, as the web app offers them next to CSV. */
-  const dataFormats = () => (services.serverPlugins?.formats ?? []).map(({ id, title, extension }) => ({ id, title, extension }));
+  const dataFormats = () => (services.serverPlugins?.formats ?? []).map(({ id, title, extension, texts }) => ({ id, title, extension, texts: texts ?? {} }));
 
   const dataResponse = async (
     c: Ctx,

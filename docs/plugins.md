@@ -20,7 +20,22 @@ A folder in the plugins folder (`PLUGINS_DIR`, `plugins` by default), named as t
   - `platform`: the contract version it was written for (1 when left out);
   - any of `components`, `themes`, `connectors` and `formats`, at least one;
   - `entry`: the browser script that draws the components;
-  - `server`: the server module with the connectors and formats.
+  - `server`: the server module with the connectors and formats;
+  - `translations`: what people read in other languages, by language code. The manifest's own texts are English, and the assistant always reads those:
+
+    ```json
+    "translations": {
+      "es": {
+        "title": "Temas",
+        "description": "Tres estilos de los que partir…",
+        "connectors": { "sqlite": { "title": "SQLite", "description": "…" } },
+        "themes": { "ledger": { "name": "Libro de cuentas", "description": "…" } },
+        "formats": { "xlsx": { "title": "Excel" } }
+      }
+    }
+    ```
+
+    Each part is optional, and a translation may only name connectors, themes and formats the plugin has. The interface shows them in its language, and the English text where a plugin gives none.
 
   A plugin written for a newer contract than the server knows is not loaded, and the log says why. So is one that reuses a component tag, connector kind, address scheme or format of a plugin loaded before it, or of the platform.
 - the entry file: plain JavaScript run inside the dashboard's isolated frame.

@@ -12,5 +12,16 @@
       "extension": "xlsx",
       "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     }
-  ]
+  ],
+  "translations": {
+    "es": {
+      "title": "Excel",
+      "description": "Descarga los datos como libros de Excel (.xlsx): una hoja con las columnas como fila de encabezado, los números como números y las fechas como fechas, el encabezado fijo y los filtros puestos.",
+      "formats": {
+        "xlsx": {
+          "title": "Excel"
+        }
+      }
+    }
+  }
 }

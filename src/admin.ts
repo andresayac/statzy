@@ -4,7 +4,7 @@ import { newToken, type SecretBox } from './crypto.js';
 import { UserError } from './errors.js';
 import { pinnedVersions } from './catalog.js';
 import type { ConnectionSettings } from './connectors/types.js';
-import type { PluginRegistry } from './plugins.js';
+import { pluginTexts, type PluginRegistry } from './plugins.js';
 import { clearSignInBrake, hashPassword } from './sessions.js';
 import { MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from './limiter.js';
 import { kindOfUrl, pluginKinds, serverCodeRuns, usesCredentials } from './connectors/kinds.js';
@@ -707,6 +707,7 @@ export async function teamAdminView(db: Db, plugins: PluginRegistry, teamId: str
       name: p.name,
       title: p.title,
       description: p.description,
+      texts: pluginTexts(p),
       version: p.version,
       builtin: p.builtin,
       enabled: p.builtin || enabled.has(p.name),
@@ -719,7 +720,7 @@ export async function teamAdminView(db: Db, plugins: PluginRegistry, teamId: str
       server_off: Boolean(p.server) && !serverCodeRuns(p.name),
     })),
     // Kinds of database plugins add, for the connection form: the schemes that pick them and whether they take a user and password.
-    connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials, ...(k.port ? { port: k.port } : {}) })),
+    connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials, ...(k.port ? { port: k.port } : {}), texts: k.texts ?? {} })),
   };
 }
 

@@ -19,5 +19,11 @@
       },
       "example": "<pt-funnel data=\"funnel\" stage=\"stage\" value=\"leads\" title=\"Lead funnel\"></pt-funnel>"
     }
-  ]
+  ],
+  "translations": {
+    "es": {
+      "title": "Embudo",
+      "description": "Gráfico de embudo para procesos que pierden volumen etapa a etapa, como de contactos a ventas. También es un ejemplo de cómo escribir un plugin."
+    }
+  }
 }

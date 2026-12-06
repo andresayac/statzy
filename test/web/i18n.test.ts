@@ -55,6 +55,15 @@ describe('t and plural', () => {
     expect(i18n.t('app.error')).toBe(es['app.error']);
   });
 
+  it('show a plugin’s own text in the interface language when it gives one, else its English', () => {
+    const kind = { title: 'Themes', description: 'Three looks.', texts: { es: { title: 'Temas' } } };
+    i18n.setLanguage('es');
+    expect([i18n.localized(kind, 'title'), i18n.localized(kind, 'description')]).toEqual(['Temas', 'Three looks.']);
+    i18n.setLanguage('en');
+    expect(i18n.localized(kind, 'title')).toBe('Themes');
+    expect(i18n.localized({ title: 'Gauge' }, 'title')).toBe('Gauge');
+  });
+
   it('pick the singular or the plural by the language rules', async () => {
     const [one, other] = Object.keys(en).filter((k) => k.endsWith('.one') || k.endsWith('.other')) as (keyof typeof en)[];
     expect(one).toBeDefined();

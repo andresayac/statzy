@@ -8,7 +8,7 @@ plugins/my-plugin/
   index.js      how they draw, run inside the dashboard frame
 ```
 
-The folder name must match `name` in the manifest. The built-in `core` plugin uses this same format; `funnel` is a small example, and `maps` one that brings its own data (country shapes) and draws with the chart library the frame provides (`ctx.libs.echarts`).
+The folder name must match `name` in the manifest. A `translations` field gives the plugin's title and description in other languages (see [docs/plugins.md](../docs/plugins.md)); the components' own texts stay English, since the assistant reads them. The built-in `core` plugin uses this same format; `funnel` is a small example, and `maps` one that brings its own data (country shapes) and draws with the chart library the frame provides (`ctx.libs.echarts`).
 
 After adding a plugin, restart the server, then enable it for a team:
 

@@ -16,7 +16,7 @@ import {
   SURFACES,
 } from '../../../src/shared/design';
 import { admin, type DesignSuggestion, type DesignSystem, type DesignTokens, type PluginTheme } from '../api';
-import { currentLanguage, plural, t, type MessageKey } from '../i18n';
+import { currentLanguage, localized, plural, t, type MessageKey } from '../i18n';
 import { confirmAction, ErrorText, Icon, useAction, WarnTag } from '../ui';
 
 /**
@@ -106,17 +106,17 @@ export function DesignSystemsSetting({
               <li key={`${theme.plugin}/${theme.id}`}>
                 <Swatches tokens={theme.tokens} />
                 <div className="ds-list-text">
-                  <strong>{theme.name}</strong>
+                  <strong>{localized(theme, 'name')}</strong>
                   <span className="muted small">
-                    {theme.description ? `${theme.description} · ` : ''}
-                    {t('ds.fromPlugin', { plugin: theme.plugin_title })}
+                    {theme.description ? `${localized(theme, 'description')} · ` : ''}
+                    {t('ds.fromPlugin', { plugin: localized({ title: theme.plugin_title, texts: theme.plugin_texts }, 'title') })}
                   </span>
                 </div>
                 <button
                   type="button"
                   className="btn btn-small"
                   disabled={action.busy}
-                  aria-label={t('ds.addThemeNamed', { name: theme.name })}
+                  aria-label={t('ds.addThemeNamed', { name: localized(theme, 'name') })}
                   onClick={() => setEditing({ id: null, name: systems.some((s) => s.name === theme.name) ? `${theme.name} 2` : theme.name, tokens: theme.tokens })}
                 >
                   <Icon icon={Puzzle} />

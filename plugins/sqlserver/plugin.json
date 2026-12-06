@@ -17,5 +17,17 @@
       "port": 1433,
       "notes": "Write every table with its schema (dbo.orders, [sales].[order lines]); only names a WITH gives go without one. There is no LIMIT: SELECT TOP (10) … ORDER BY …, or ORDER BY … OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY. Names go in [ ], texts in N'…'. Dates: CAST(x AS date), DATEADD(day, -7, CAST(GETDATE() AS date)), DATEDIFF(day, a, b), DATEFROMPARTS(YEAR(d), MONTH(d), 1) for the month, FORMAT(d, 'yyyy-MM'). CONCAT() or + joins texts; ISNULL, COALESCE, IIF(c, a, b), STRING_AGG(x, ', '). Dividing two integers drops the decimals: multiply by 1.0 first. No variables, temporary tables or other statements."
     }
-  ]
+  ],
+  "translations": {
+    "es": {
+      "title": "SQL Server",
+      "description": "Lee Microsoft SQL Server (2016 o posterior) y Azure SQL Database, solo para lectura. Cada conexión lee una base de datos; lo que lee son los esquemas del equipo en ella.",
+      "connectors": {
+        "sqlserver": {
+          "title": "SQL Server",
+          "description": "Microsoft SQL Server 2016 o posterior, o Azure SQL Database, con un inicio de sesión de SQL Server. La dirección nombra el servidor y una base de datos; lo que lee son los esquemas del equipo en ella (dbo, sales…). Va cifrada: añade ?trustServerCertificate=true para un servidor con su propio certificado, o ?encrypt=false para uno sin cifrado."
+        }
+      }
+    }
+  }
 }

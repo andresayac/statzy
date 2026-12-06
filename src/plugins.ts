@@ -99,6 +99,24 @@ const FormatSpecSchema = z
   .strict();
 export type FormatSpec = z.infer<typeof FormatSpecSchema>;
 
+const text = (max: number) => z.string().min(1).max(max).optional();
+/** Texts of one language: what people read of the plugin, its connectors, themes and formats (the assistant reads components in English). */
+const TranslationSchema = z
+  .object({
+    title: text(80),
+    description: text(1000),
+    /** By kind. */
+    connectors: z.record(z.string(), z.object({ title: text(60), description: text(500) }).strict()).optional(),
+    /** By id. */
+    themes: z.record(z.string(), z.object({ name: text(60), description: text(300) }).strict()).optional(),
+    /** By id. */
+    formats: z.record(z.string(), z.object({ title: text(60) }).strict()).optional(),
+  })
+  .strict();
+export type Translation = z.infer<typeof TranslationSchema>;
+/** Texts people read, by language (the manifest's own are English): { es: { title, description } }. */
+export type Texts<K extends string> = Record<string, Partial<Record<K, string>>>;
+
 const Manifest = z
   .object({
     name: z.string().regex(/^[a-z][a-z0-9-]{1,40}$/),
@@ -115,9 +133,29 @@ const Manifest = z
     themes: z.array(ThemeSpecSchema).max(20).default([]),
     connectors: z.array(ConnectorSpecSchema).max(10).default([]),
     formats: z.array(FormatSpecSchema).max(10).default([]),
+    /**
+     * What people read in other languages, by language code ("es"). The
+     * manifest's own texts are English, and the assistant always reads them.
+     */
+    translations: z.record(z.string().regex(/^[a-z]{2}$/, 'Translations are by language code, such as es'), TranslationSchema).optional(),
   })
   .strict();
 type ManifestData = z.infer<typeof Manifest>;
+
+/** The texts of a plugin's own title and description, by language. */
+export function pluginTexts(p: Pick<ManifestData, 'translations'>): Texts<'title' | 'description'> {
+  return Object.fromEntries(Object.entries(p.translations ?? {}).flatMap(([lang, t]) => (t.title || t.description ? [[lang, { ...(t.title ? { title: t.title } : {}), ...(t.description ? { description: t.description } : {}) }]] : [])));
+}
+
+/** The texts of one part of a plugin (a connector, a theme, a format), by language. */
+export function partTexts<K extends string>(p: Pick<ManifestData, 'translations'>, part: 'connectors' | 'themes' | 'formats', id: string): Texts<K> {
+  return Object.fromEntries(
+    Object.entries(p.translations ?? {}).flatMap(([lang, t]) => {
+      const found = (t[part] as Record<string, Partial<Record<K, string>>> | undefined)?.[id];
+      return found && Object.keys(found).length ? [[lang, found]] : [];
+    }),
+  );
+}
 
 export interface Plugin extends Omit<ManifestData, 'themes'> {
   themes: ThemeSpec[];
@@ -177,6 +215,17 @@ export function manifestProblems(plugin: ManifestData): string[] {
   }
   // Tags of the team's own components (pt-x-…) are theirs alone.
   for (const c of plugin.components) if (c.tag.startsWith('pt-x-')) problems.push(`${c.tag}: tags starting with pt-x- are for teams' own components`);
+  // A translation names parts the plugin has.
+  for (const [lang, t] of Object.entries(plugin.translations ?? {})) {
+    const has = {
+      connectors: new Set(plugin.connectors.map((c) => c.kind)),
+      themes: new Set(plugin.themes.map((x) => x.id)),
+      formats: new Set(plugin.formats.map((f) => f.id)),
+    };
+    for (const part of ['connectors', 'themes', 'formats'] as const) {
+      for (const id of Object.keys(t[part] ?? {})) if (!has[part].has(id)) problems.push(`translations.${lang}.${part}: it has no ${part.slice(0, -1)} ${id}`);
+    }
+  }
   return problems;
 }
 
@@ -346,8 +395,8 @@ export class PluginRegistry {
   }
 
   /** The design themes plugins offer, each with its plugin. */
-  themes(): (ThemeSpec & { plugin: string; pluginTitle: string })[] {
-    return this.list().flatMap((p) => p.themes.map((t) => ({ ...t, plugin: p.name, pluginTitle: p.title })));
+  themes(): (ThemeSpec & { plugin: string; pluginTitle: string; texts: Texts<'name' | 'description'>; pluginTexts: Texts<'title' | 'description'> })[] {
+    return this.list().flatMap((p) => p.themes.map((t) => ({ ...t, plugin: p.name, pluginTitle: p.title, texts: partTexts<'name' | 'description'>(p, 'themes', t.id), pluginTexts: pluginTexts(p) })));
   }
 }
 

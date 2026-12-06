@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Bell, Mail, TriangleAlert } from 'lucide-react';
 import { api, errorText, installationExtras, isApiError, type DashboardSchedules, type Frequency, type Schedule, type ScheduleInput } from '../../api';
-import { currentLanguage, relativeTime, t, type MessageKey } from '../../i18n';
+import { currentLanguage, localized, relativeTime, t, type MessageKey } from '../../i18n';
 import { confirmAction, ErrorText, Icon, Notice } from '../../ui';
 import { AlertFields, checkText, conditionOf, conditionText, draftOf, type AlertKind } from './AlertFields';
 
@@ -36,7 +36,7 @@ export function nextText(iso: string, timeZone: string): string {
 
 /** What goes with a delivery's email: the dashboard as PDF, its data as CSV (or in a plugin's format). */
 function attachedText(s: Pick<Schedule, 'attach_pdf' | 'attach_csv' | 'data_format'>): string {
-  const format = s.data_format && s.data_format !== 'csv' ? (installationExtras().formats.find((f) => f.id === s.data_format)?.title ?? s.data_format) : null;
+  const format = s.data_format && s.data_format !== 'csv' ? ((f) => (f ? localized(f, 'title') : s.data_format))(installationExtras().formats.find((f) => f.id === s.data_format)) : null;
   if (format && s.attach_csv) return t(s.attach_pdf ? 'schedule.withPdfData' : 'schedule.withData', { format });
   if (s.attach_pdf && s.attach_csv) return t('schedule.withPdfCsv');
   if (s.attach_pdf) return t('schedule.withPdf');
@@ -496,7 +496,7 @@ function ScheduleForm(props: {
             <option value="csv">CSV</option>
             {formats.map((f) => (
               <option key={f.id} value={f.id}>
-                {f.title}
+                {localized(f, 'title')}
               </option>
             ))}
           </select>

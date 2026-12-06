@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { CircleCheck, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { errorText, type DataFormat, type Delivery } from './api';
-import { currentLanguage, LANGUAGES, pickLanguage, t, type Language } from './i18n';
+import { currentLanguage, LANGUAGES, localized, pickLanguage, t, type Language } from './i18n';
 
 /** Small pieces shared by several pages. */
 
@@ -227,7 +227,7 @@ export function chooseAction(message: string, choices: { id: string; label: stri
  */
 export async function chooseDataFormat(formats: readonly DataFormat[], name: string): Promise<{ id: string; extension: string } | null> {
   if (!formats.length) return { id: 'csv', extension: 'csv' };
-  const id = await chooseAction(t('download.as', { name }), [{ id: 'csv', label: 'CSV' }, ...formats.map((f) => ({ id: f.id, label: f.title }))]);
+  const id = await chooseAction(t('download.as', { name }), [{ id: 'csv', label: 'CSV' }, ...formats.map((f) => ({ id: f.id, label: localized(f, 'title') }))]);
   if (!id) return null;
   return id === 'csv' ? { id, extension: 'csv' } : { id, extension: formats.find((f) => f.id === id)?.extension ?? id };
 }

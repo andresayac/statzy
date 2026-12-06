@@ -23,6 +23,8 @@ export interface PluginConnectorKind {
   /** The port of an address that names none, for a kind that reaches a server over the network (a database agent can reach it). */
   port?: number | undefined;
   plugin: string;
+  /** Its title and description in other languages, by language code, for the people who choose it. */
+  texts?: Record<string, { title?: string; description?: string }> | undefined;
 }
 
 let kinds: readonly PluginConnectorKind[] = [];

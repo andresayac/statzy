@@ -1,4 +1,4 @@
-import { t, translateError } from './i18n';
+import { t, translateError, type PluginTexts } from './i18n';
 import type { Look } from '../../src/shared/template';
 import type { DesignTokens } from '../../src/shared/design';
 import type { GuideFileProblem, GuideReadMode } from '../../src/shared/skill';
@@ -280,6 +280,8 @@ export interface DataFormat {
   id: string;
   title: string;
   extension: string;
+  /** Its title in other languages (localized). */
+  texts?: PluginTexts<'title'>;
 }
 
 /** A team's own component in the team's settings: its approved version and any waiting for review. */
@@ -984,6 +986,8 @@ export interface TeamAdmin {
     name: string;
     title: string;
     description: string;
+    /** Its title and description in other languages (localized). */
+    texts?: PluginTexts<'title' | 'description'>;
     version: string;
     builtin: boolean;
     enabled: boolean;
@@ -1517,6 +1521,8 @@ export interface PluginConnectionKind {
   credentials: boolean;
   /** The port of its addresses, when it reaches a server over the network: a database agent can reach it then. */
   port?: number;
+  /** Its title and description in other languages (localized). */
+  texts?: PluginTexts<'title' | 'description'>;
 }
 
 /** A theme a plugin offers, to add as a design system of the organization. */
@@ -1527,6 +1533,9 @@ export interface PluginTheme {
   name: string;
   description: string;
   tokens: DesignTokens;
+  /** Its name and description, and its plugin's title, in other languages (localized). */
+  texts?: PluginTexts<'name' | 'description'>;
+  plugin_texts?: PluginTexts<'title' | 'description'>;
 }
 
 /** A rule of single sign-on: people in this group of the provider ("*": everyone) get this team and role. */
@@ -1653,6 +1662,8 @@ export interface PluginsAdmin {
     version: string;
     title: string;
     description: string;
+    /** Its title and description in other languages (localized). */
+    texts?: PluginTexts<'title' | 'description'>;
     source: 'shipped' | 'installed';
     adds: PluginAdds[];
     server: boolean;

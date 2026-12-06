@@ -68,5 +68,11 @@
       },
       "example": "<pt-map data=\"sales_by_country\" region=\"country\" value=\"revenue\" format=\"money0\" title=\"Revenue by country\"></pt-map>"
     }
-  ]
+  ],
+  "translations": {
+    "es": {
+      "title": "Mapas",
+      "description": "Un mapa del mundo con cada país sombreado según su valor. Las formas de los países (Natural Earth, dominio público, vía world-atlas) pesan unos 100 KB, así que solo las cargan los equipos que activan este plugin."
+    }
+  }
 }

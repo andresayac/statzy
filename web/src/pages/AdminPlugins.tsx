@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { admin, type PluginAdds, type PluginsAdmin } from '../api';
-import { t, type MessageKey } from '../i18n';
+import { localized, t, type MessageKey } from '../i18n';
 import { confirmAction, ErrorText, Icon, Notice, useAction, useLoad, WarnTag } from '../ui';
 
 const ADDS: Record<PluginAdds, MessageKey> = {
@@ -77,7 +77,7 @@ export function PluginsSetting() {
           <li key={p.name}>
             <div className="stack-tight grow">
               <strong>
-                {p.title} <span className="muted small">{p.name} {p.version}</span>
+                {localized(p, 'title')} <span className="muted small">{p.name} {p.version}</span>
               </strong>
               <span className="muted small">{t('plugins.adds', { list: adds(p.adds) })}</span>
               {p.server && !p.server_runs && (
@@ -110,7 +110,7 @@ export function PluginsSetting() {
               <li key={p.name}>
                 <div className="stack-tight grow">
                   <strong>
-                    {p.title} <span className="muted small">{p.name} {p.version}</span>
+                    {localized(p, 'title')} <span className="muted small">{p.name} {p.version}</span>
                   </strong>
                   <span className="muted small">{p.description}</span>
                   <span className="muted small">

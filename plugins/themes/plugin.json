@@ -47,5 +47,25 @@
         "tables": "stripes"
       }
     }
-  ]
+  ],
+  "translations": {
+    "es": {
+      "title": "Temas",
+      "description": "Tres estilos de los que partir para un sistema de diseño: uno editorial con letra con serifa, uno azul y tranquilo, y un libro de cuentas en monoespaciada. Un administrador de la organización añade uno a sus sistemas de diseño y puede cambiarlo allí.",
+      "themes": {
+        "newsprint": {
+          "name": "Periódico",
+          "description": "Títulos y texto con serifa, tarjetas sin borde y un acento casi negro: un informe que se lee como un periódico."
+        },
+        "harbor": {
+          "name": "Puerto",
+          "description": "La letra del sistema, un acento azul claro y tablas a rayas: tranquilo y conocido."
+        },
+        "ledger": {
+          "name": "Libro de cuentas",
+          "description": "Cifras en monoespaciada, esquinas rectas y un acento óxido: para páginas que son sobre todo números."
+        }
+      }
+    }
+  }
 }

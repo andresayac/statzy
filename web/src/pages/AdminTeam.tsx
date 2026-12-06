@@ -1,7 +1,7 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { AppWindow, Blocks, BookOpen, Database, FileCode2, History, Plug, Puzzle, Shapes, Users, type LucideIcon } from 'lucide-react';
 import { admin, installationExtras, type DatabaseAgent, type Delivery, type Invitation, type Me, type Role, type TeamAdmin } from '../api';
-import { currentLanguage, plural, relativeTime, t, type MessageKey } from '../i18n';
+import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, useAction, useLoad, WarnTag } from '../ui';
 import { AssistantUsage } from './AdminAssistant';
@@ -878,7 +878,7 @@ function ConnectionCard({
       <div className="row spread">
         <div className="stack-tight">
           <h2>
-            {conn.name} <span className="tag">{CONNECTION_KIND_NAMES[conn.kind as ConnectionKind] ?? added?.title ?? conn.kind}</span>
+            {conn.name} <span className="tag">{CONNECTION_KIND_NAMES[conn.kind as ConnectionKind] ?? (added ? localized(added, 'title') : conn.kind)}</span>
           </h2>
           <span className="muted small">
             {credentials ? t('team.conn.meta', { user: conn.username, url: conn.url }) : conn.url}
@@ -1086,7 +1086,7 @@ export function NewConnection({
             {(form.url.includes('://') || added) && (
               <>
                 {' '}
-                <span className="tag">{added?.title ?? CONNECTION_KIND_NAMES[kind as ConnectionKind]}</span>
+                <span className="tag">{added ? localized(added, 'title') : CONNECTION_KIND_NAMES[kind as ConnectionKind]}</span>
               </>
             )}
           </span>
@@ -1101,11 +1101,11 @@ export function NewConnection({
         {kinds.map((k) => (
           <span key={k.kind}>
             {' · '}
-            {k.title}: {k.example}
+            {localized(k, 'title')}: {k.example}
           </span>
         ))}
       </p>
-      {added && <p className="muted small">{added.description}</p>}
+      {added && <p className="muted small">{localized(added, 'description')}</p>}
       {/* A plugin's kind on a server (SQL Server) can be reached through an agent; a file cannot. */}
       {(!added || added.port) && <AgentChoice agents={agents} value={form.agent} onChange={(agent) => set('agent')({ target: { value: agent } })} />}
       {credentials && (
@@ -1174,9 +1174,9 @@ function Plugins({ team, data, reload }: { team: string; data: TeamAdmin; reload
           <li key={p.name}>
             <div className="stack-tight grow">
               <strong>
-                {p.title} <span className="muted small">{p.name} {p.version}</span>
+                {localized(p, 'title')} <span className="muted small">{p.name} {p.version}</span>
               </strong>
-              <span className="muted small">{p.description}</span>
+              <span className="muted small">{localized(p, 'description')}</span>
               {p.components.length > 0 && <span className="muted small">{t('team.plugins.components', { list: p.components.join(', ') })}</span>}
               {(p.themes?.length ?? 0) > 0 && <span className="muted small">{t('team.plugins.themes', { list: p.themes!.join(', ') })}</span>}
               {(p.connectors?.length ?? 0) > 0 && <span className="muted small">{t('team.plugins.connectors', { list: p.connectors!.join(', ') })}</span>}
@@ -1196,7 +1196,7 @@ function Plugins({ team, data, reload }: { team: string; data: TeamAdmin; reload
               <label className="switch">
                 <input
                   type="checkbox"
-                  aria-label={p.title}
+                  aria-label={localized(p, 'title')}
                   checked={p.enabled}
                   disabled={action.busy}
                   onChange={(e) => {

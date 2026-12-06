@@ -17,5 +17,17 @@
       "notes": "Its SQL is SQLite's: dates are text, so use date(), strftime('%Y-%m', day) and julianday(); || joins text; LIKE ignores case for ASCII and there is no ILIKE; CAST(x AS REAL) for decimals; the only database is main.",
       "credentials": false
     }
-  ]
+  ],
+  "translations": {
+    "es": {
+      "title": "SQLite",
+      "description": "Lee archivos de bases de datos SQLite de una carpeta del servidor, solo para lectura. Quien administra el servidor indica la carpeta con SQLITE_DIR; cada conexión nombra un archivo de ella.",
+      "connectors": {
+        "sqlite": {
+          "title": "SQLite",
+          "description": "Un archivo de base de datos SQLite de la carpeta de SQLite del servidor (SQLITE_DIR), abierto solo para lectura. No tiene usuario ni contraseña."
+        }
+      }
+    }
+  }
 }
