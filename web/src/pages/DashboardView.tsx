@@ -246,12 +246,16 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   };
 
   // While editing, the navigation folds to make room for the studio.
+  // So does it while a side panel is docked on a laptop-sized window (1024–1439 px): beside the menu and the panel the
+  // dashboard would have a phone's width. The menu button still shows it, and the person's own choice is kept.
   const { setCompact } = shell;
+  const panelDocksTight = useMedia('(min-width: 1024px) and (max-width: 1439px)');
+  const docked = panel !== null && panelDocksTight;
   useEffect(() => {
     if (!active) return;
-    setCompact(editing);
+    setCompact(editing || docked);
     return () => setCompact(false);
-  }, [editing, active, setCompact]);
+  }, [editing, docked, active, setCompact]);
   // A dashboard that is gone names its tab so, not after the address.
   useTabTitle(page ? page.title : dash === 'missing' ? t('notFound.title') : null);
 
@@ -611,6 +615,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
             onDuplicate={duplicate}
             onMove={move}
             onArchive={() => void archive()}
+            onComments={dash.version.kind !== 'history' && !outside && !studio ? () => setPanel('comments') : undefined}
+            onShare={dash.can_edit && !dash.archived && !studio ? () => setPanel('share') : undefined}
           />
           <PublishPopover
             name={name}

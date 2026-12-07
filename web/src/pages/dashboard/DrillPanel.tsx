@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { downloadFile, errorText, getJson, type DataFormat, type DrillRows } from '../../api';
 import { plural, t } from '../../i18n';
 import { useTabActive } from '../../tabs';
-import { ErrorText, useDialogFocus } from '../../ui';
+import { ErrorText, OnTop, useDialogFocus } from '../../ui';
 import { exportName } from '../exportPage';
 import type { FrameRequest } from './frame';
 
@@ -58,76 +58,78 @@ export function DrillPanel(props: {
   const csv = `${base}/drill/${encodeURIComponent(request.name)}/csv?${qs}`;
 
   return (
-    <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="drill-title" ref={box}>
-        <div className="modal-head">
-          <div className="stack-tight">
-            <h2 id="drill-title">{request.title || props.label}</h2>
-            <span className="muted small">
-              {request.title ? `${props.label} · ` : ''}
-              {rows
-                ? rows.truncated
-                  ? t('drill.truncated', { n: new Intl.NumberFormat(props.locale).format(rows.rows.length) })
-                  : plural(rows.rows.length, 'drill.rows.one', 'drill.rows.other', { n: new Intl.NumberFormat(props.locale).format(rows.rows.length) })
-                : t('app.loading')}
-            </span>
-          </div>
-          <div className="row">
-            {rows && rows.rows.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-small"
-                onClick={() => void downloadFile(csv, exportName(request.name, 'csv'), shareKey).catch((err: unknown) => setError(errorText(err, t('app.error'))))}
-              >
-                {t('drill.csv')}
-              </button>
-            )}
-            {rows &&
-              rows.rows.length > 0 &&
-              (props.formats ?? []).map((f) => (
+    <OnTop>
+      <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+        <div className="modal" role="dialog" aria-modal="true" aria-labelledby="drill-title" ref={box}>
+          <div className="modal-head">
+            <div className="stack-tight">
+              <h2 id="drill-title">{request.title || props.label}</h2>
+              <span className="muted small">
+                {request.title ? `${props.label} · ` : ''}
+                {rows
+                  ? rows.truncated
+                    ? t('drill.truncated', { n: new Intl.NumberFormat(props.locale).format(rows.rows.length) })
+                    : plural(rows.rows.length, 'drill.rows.one', 'drill.rows.other', { n: new Intl.NumberFormat(props.locale).format(rows.rows.length) })
+                  : t('app.loading')}
+              </span>
+            </div>
+            <div className="row">
+              {rows && rows.rows.length > 0 && (
                 <button
-                  key={f.id}
                   type="button"
                   className="btn btn-small"
-                  onClick={() =>
-                    void downloadFile(`${csv}&format=${encodeURIComponent(f.id)}`, exportName(request.name, f.extension), shareKey).catch((err: unknown) => setError(errorText(err, t('app.error'))))
-                  }
+                  onClick={() => void downloadFile(csv, exportName(request.name, 'csv'), shareKey).catch((err: unknown) => setError(errorText(err, t('app.error'))))}
                 >
-                  {t('drill.download', { format: f.title })}
+                  {t('drill.csv')}
                 </button>
-              ))}
-            <button data-autofocus type="button" className="btn btn-small btn-ghost" onClick={onClose}>
-              {t('drill.close')}
-            </button>
+              )}
+              {rows &&
+                rows.rows.length > 0 &&
+                (props.formats ?? []).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() =>
+                      void downloadFile(`${csv}&format=${encodeURIComponent(f.id)}`, exportName(request.name, f.extension), shareKey).catch((err: unknown) => setError(errorText(err, t('app.error'))))
+                    }
+                  >
+                    {t('drill.download', { format: f.title })}
+                  </button>
+                ))}
+              <button data-autofocus type="button" className="btn btn-small btn-ghost" onClick={onClose}>
+                {t('drill.close')}
+              </button>
+            </div>
           </div>
-        </div>
-        <ErrorText>{error}</ErrorText>
-        {rows && rows.rows.length === 0 && <p className="muted">{t('drill.empty')}</p>}
-        {rows && rows.rows.length > 0 && (
-          <div className="modal-body">
-            <table className="admin-table drill-table">
-              <thead>
-                <tr>
-                  {shown.map((j) => (
-                    <th key={rows.columns[j]!.name}>{rows.columns[j]!.title}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.rows.map((r, i) => (
-                  <tr key={i}>
+          <ErrorText>{error}</ErrorText>
+          {rows && rows.rows.length === 0 && <p className="muted">{t('drill.empty')}</p>}
+          {rows && rows.rows.length > 0 && (
+            <div className="modal-body">
+              <table className="admin-table drill-table">
+                <thead>
+                  <tr>
                     {shown.map((j) => (
-                      <td key={j} className={typeof r[j] === 'number' ? 'num' : undefined}>
-                        {cell(r[j])}
-                      </td>
+                      <th key={rows.columns[j]!.name}>{rows.columns[j]!.title}</th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                </thead>
+                <tbody>
+                  {rows.rows.map((r, i) => (
+                    <tr key={i}>
+                      {shown.map((j) => (
+                        <td key={j} className={typeof r[j] === 'number' ? 'num' : undefined}>
+                          {cell(r[j])}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </OnTop>
   );
 }

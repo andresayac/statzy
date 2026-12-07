@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AppWindow, Archive, Check, CopyPlus, Ellipsis, Eye, FolderInput, History, Link as LinkIcon, MousePointerClick } from 'lucide-react';
+import { AppWindow, Archive, Check, CopyPlus, Ellipsis, Eye, FolderInput, History, Link as LinkIcon, MessageSquare, MousePointerClick, Share2 } from 'lucide-react';
 import { api, type Dashboard } from '../../api';
 import { t } from '../../i18n';
 import { useNavigate } from '../../router';
@@ -23,6 +23,9 @@ export function MoreMenu(props: {
   onDuplicate: () => void;
   onMove: (area: string | null) => void;
   onArchive: () => void;
+  /** Comments and Share, when the header has no room for their buttons (styles.css shows them only then). */
+  onComments?: (() => void) | undefined;
+  onShare?: (() => void) | undefined;
 }) {
   const { dash, busy } = props;
   const navigate = useNavigate();
@@ -38,6 +41,34 @@ export function MoreMenu(props: {
     <Popover className="btn btn-icon" title={t('dash.more')} label={<Icon icon={Ellipsis} />}>
       {(close) => (
         <>
+          {props.onComments && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item more-narrow"
+              onClick={() => {
+                close();
+                props.onComments?.();
+              }}
+            >
+              <Icon icon={MessageSquare} />
+              <span>{t('cm.title')}</span>
+            </button>
+          )}
+          {props.onShare && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item more-narrow"
+              onClick={() => {
+                close();
+                props.onShare?.();
+              }}
+            >
+              <Icon icon={Share2} />
+              <span>{t('share.button')}</span>
+            </button>
+          )}
           {props.onSelect && (
             <button
               type="button"

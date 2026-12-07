@@ -1392,11 +1392,11 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .dash.is-reading.has-inspector { grid-template-columns: var(--inspector-width) minmax(0, 1fr); }
 .dash.is-reading .inspector { order: -1; border-left: 0; border-right: 1px solid var(--line); }
 .inspector-scrim { display: none; }
-.dash-main { min-width: 0; display: flex; flex-direction: column; }
-.dash-top { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-3); height: var(--topbar-height); padding: 0 var(--space-4) 0 var(--space-6); background: color-mix(in srgb, var(--canvas) 92%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
+.dash-main { min-width: 0; display: flex; flex-direction: column; container: dash / inline-size; }
+.dash-top { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-3); height: var(--topbar-height); padding: 0 max(var(--space-4), calc((100% - var(--content-max)) / 2 + var(--space-6))) 0 max(var(--space-6), calc((100% - var(--content-max)) / 2 + var(--space-6))); background: color-mix(in srgb, var(--canvas) 92%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
 .dash-top .crumbs { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
 .dash-top .crumbs a, .dash-top .crumbs svg.lucide { flex: none; }
-.dash-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.dash-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; margin-left: auto; }
 /* Who else has the draft open: a face each, an outline for those editing */
 .presence { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .presence-changed { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1444,8 +1444,22 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .assume-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .assume-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
 .assume-list li:first-child { border-top: 0; padding-top: 0; }
+/* A canvas page's header (dashboard, analysis) follows the width the page has, not the window's: the menu, a docked
+   panel and the studio's columns take from it. Narrow, the buttons keep their icons (their names stay for screen
+   readers, and in their titles) and Publish keeps its word; narrower, the breadcrumb goes (the title switcher and the
+   heading say where you are) and Comments and Share move into More. */
+@container dash (max-width: 880px) {
+  .dash-top .btn:not(.btn-primary) .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container dash (max-width: 560px) {
+  .dash-top .crumbs { display: none; }
+  .dash-top .act-folds { display: none; }
+  .dash-top .menu-item.more-narrow { display: flex; }
+}
+.menu-item.more-narrow { display: none; }
+/* Other pages' headers, by the window. */
 @media (max-width: 1100px) {
-  .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .head-actions .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* The ask bar: while the assistant is closed, it floats at the foot of the report. */
 .ask-dock { position: sticky; bottom: 16px; z-index: var(--z-dock); display: flex; justify-content: center; margin-top: calc(-1 * var(--space-8)); padding: 0 var(--space-4) env(safe-area-inset-bottom); pointer-events: none; }
@@ -1556,7 +1570,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 /* Analysis: the thread in the middle, the evidence beside it */
 .ana-page { display: grid; grid-template-columns: minmax(0, 1fr); height: var(--sheet-h); }
 .ana-page.has-inspector { grid-template-columns: minmax(0, 1fr) var(--inspector-width); }
-.ana-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ana-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; container: dash / inline-size; }
 .ana-thread { flex: 1; min-height: 0; display: flex; justify-content: center; padding: 0 var(--space-6); }
 .ana-thread .chat { width: 100%; max-width: 760px; height: 100%; min-height: 0; position: static; border: 0; border-radius: 0; background: transparent; }
 .ana-thread .chat-log { padding: var(--space-6) 0; gap: var(--space-3); }

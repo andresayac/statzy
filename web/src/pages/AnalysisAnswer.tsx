@@ -5,7 +5,7 @@ import { useNavigate } from '../router';
 import { useTabActive } from '../tabs';
 import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
 import { compare, parseCondition } from '../../../src/shared/template';
-import { CopyButton, ErrorText, Icon, useDialogFocus } from '../ui';
+import { CopyButton, ErrorText, Icon, OnTop, useDialogFocus } from '../ui';
 import { answerScriptRequest } from '../frameScripts';
 
 /**
@@ -236,19 +236,21 @@ export function EvidenceDialog({ conversation, id, onClose }: { conversation: st
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, active]);
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="evidence-title" onClick={(e) => e.stopPropagation()} ref={box}>
-        <div className="modal-head">
-          <h2 id="evidence-title">{t('ana.evidence.title', { id })}</h2>
-          <button type="button" className="btn" onClick={onClose} data-autofocus>
-            {t('ana.evidence.close')}
-          </button>
-        </div>
-        <div className="modal-body">
-          <EvidenceBody conversation={conversation} id={id} />
+    <OnTop>
+      <div className="modal-backdrop" onClick={onClose}>
+        <div className="modal" role="dialog" aria-modal="true" aria-labelledby="evidence-title" onClick={(e) => e.stopPropagation()} ref={box}>
+          <div className="modal-head">
+            <h2 id="evidence-title">{t('ana.evidence.title', { id })}</h2>
+            <button type="button" className="btn" onClick={onClose} data-autofocus>
+              {t('ana.evidence.close')}
+            </button>
+          </div>
+          <div className="modal-body">
+            <EvidenceBody conversation={conversation} id={id} />
+          </div>
         </div>
       </div>
-    </div>
+    </OnTop>
   );
 }
 
@@ -553,21 +555,23 @@ export const AnalysisAnswer = memo(function AnalysisAnswer({
         </figure>
       ))}
       {shown && (
-        <div className="modal-backdrop" onClick={() => setExpanded(null)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label={shown.title} onClick={(e) => e.stopPropagation()} ref={dialog}>
-            <div className="modal-head">
-              <h2>
-                {shown.title} {chips([shown.evidence])}
-              </h2>
-              <button type="button" className="btn" onClick={() => setExpanded(null)} data-autofocus>
-                {t('ana.evidence.close')}
-              </button>
-            </div>
-            <div className="modal-body">
-              <VisualFrame conversation={conversation} visual={shown} locale={locale} wide />
+        <OnTop>
+          <div className="modal-backdrop" onClick={() => setExpanded(null)}>
+            <div className="modal" role="dialog" aria-modal="true" aria-label={shown.title} onClick={(e) => e.stopPropagation()} ref={dialog}>
+              <div className="modal-head">
+                <h2>
+                  {shown.title} {chips([shown.evidence])}
+                </h2>
+                <button type="button" className="btn" onClick={() => setExpanded(null)} data-autofocus>
+                  {t('ana.evidence.close')}
+                </button>
+              </div>
+              <div className="modal-body">
+                <VisualFrame conversation={conversation} visual={shown} locale={locale} wide />
+              </div>
             </div>
           </div>
-        </div>
+        </OnTop>
       )}
       {answer.findings.length > 0 && (
         <section>

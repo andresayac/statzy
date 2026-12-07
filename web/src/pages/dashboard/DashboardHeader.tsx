@@ -76,7 +76,7 @@ export function DashboardHeader(props: {
           </button>
         )}
         {props.aiEnabled && !archived && (
-          <button type="button" className="btn btn-ai" aria-pressed={props.shown === 'assistant'} onClick={() => props.onToggle('assistant')}>
+          <button type="button" className="btn btn-ai" aria-pressed={props.shown === 'assistant'} title={`${t('chat.open')} (Ctrl J)`} onClick={() => props.onToggle('assistant')}>
             <Icon icon={Sparkles} />
             <span className="btn-label">{t('chat.open')}</span>
           </button>
@@ -84,8 +84,9 @@ export function DashboardHeader(props: {
         {props.comments !== undefined && !props.studio && (
           <button
             type="button"
-            className="btn"
+            className="btn act-folds"
             aria-pressed={props.shown === 'comments'}
+            title={t('cm.title')}
             onClick={() => props.onToggle('comments')}
             aria-label={props.comments ? plural(props.comments, 'cm.buttonCount.one', 'cm.buttonCount.other') : t('cm.title')}
           >
@@ -95,7 +96,7 @@ export function DashboardHeader(props: {
           </button>
         )}
         {dash.can_edit && !archived && !props.studio && (
-          <button type="button" className="btn" aria-pressed={props.shown === 'share'} onClick={() => props.onToggle('share')}>
+          <button type="button" className="btn act-folds" aria-pressed={props.shown === 'share'} title={t('share.button')} onClick={() => props.onToggle('share')}>
             <Icon icon={Share2} />
             <span className="btn-label">{t('share.button')}</span>
           </button>

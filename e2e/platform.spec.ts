@@ -1154,6 +1154,33 @@ test('on a tablet, a menu opened from the top bar opens above the panel that cov
   }
 });
 
+test('the dashboard header follows the room it has: the menu folds beside a docked panel, and a narrow header moves Comments and Share into More', async () => {
+  const size = page.viewportSize()!;
+  try {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto(`/d/${DASHBOARD}`);
+    await expectSampleDrawn(page);
+    await expect(page.locator('.shell')).toHaveAttribute('data-menu', 'shown');
+    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    // Beside the menu and the panel the dashboard would have a phone's width: the menu folds.
+    await expect(page.locator('.shell')).toHaveAttribute('data-menu', 'hidden');
+    // The menu's column closes with a short transition.
+    await expect.poll(async () => (await page.locator('iframe.dash-frame').boundingBox())!.width).toBeGreaterThan(500);
+    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    await expect(page.locator('.shell')).toHaveAttribute('data-menu', 'shown');
+
+    await page.setViewportSize({ width: 400, height: 800 });
+    await expect(page.locator('.dash-top .crumbs')).toBeHidden();
+    await expect(page.locator('.dash-top').getByRole('button', { name: 'Share' })).toBeHidden();
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Share' }).click();
+    await expect(page.getByRole('tabpanel', { name: 'Share' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close the panel' }).click();
+  } finally {
+    await page.setViewportSize(size);
+  }
+});
+
 test('the ask bar tucks into a corner button while the dashboard scrolls down, and comes back on the way up', async () => {
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1280, height: 600 });

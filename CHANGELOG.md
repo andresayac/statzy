@@ -25,6 +25,9 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Menus opened from the top bar open above a panel that covers the page (tablets); layers follow one scale.
 - The "Ask about this dashboard" bar tucks into a corner button while the dashboard scrolls down, so it covers no chart, and comes back on the way up and at the end of the page. Keyboard hints are not shown on touch screens.
 - A draft identical to the published version is tagged "Same as published", not "Unpublished changes".
+- The dashboard's header follows the width the page has, not the window's: narrow, its buttons keep their icons (with titles) and Publish keeps its word; narrower, the breadcrumb goes and Comments and Share move into More. On wide screens it lines up with the content.
+- While a side panel is docked on a 1024–1439 px window, the menu folds, so the dashboard keeps a usable width (560 px instead of 312 at 1024). Its button still shows it.
+- Dialogs (rows behind a figure, evidence, an enlarged chart) are drawn above everything, outside the page that opens them.
 - The Areas tab no longer says areas cannot limit data: it points to Access by area on each connection.
 
 ### Editing

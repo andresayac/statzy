@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { CircleCheck, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { errorText, type DataFormat, type Delivery } from './api';
 import { currentLanguage, LANGUAGES, localized, pickLanguage, t, type Language } from './i18n';
@@ -554,4 +555,13 @@ export function Popover(props: {
       )}
     </div>
   );
+}
+
+/**
+ * A dialog drawn at the end of the document, outside the page that opens it: no
+ * container, transform or overflow of that page can trap or clip it, and it is
+ * above every layer (--z-modal).
+ */
+export function OnTop({ children }: { children: ReactNode }) {
+  return createPortal(children, document.body);
 }
