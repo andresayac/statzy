@@ -16,6 +16,9 @@
   --shell: #ffffff;
   --shell-hover: #e8eaee;
   --shell-active: #edeff2;
+  /* Around the app: the menu sits on it, and the page is a card inset in it. */
+  --frame: #f6f7f9;
+  --shadow-inset: 0 0 0 1px rgba(21, 23, 27, 0.05), 0 1px 3px rgba(21, 23, 27, 0.08), 0 1px 2px -1px rgba(21, 23, 27, 0.08);
   /* The ground a report's cards sit on. */
   --canvas: #f4f5f7;
   --ink: #15171b;
@@ -76,12 +79,17 @@
   --topbar-height: 52px;
   /* The app's top bar, with the tabs; the sheet below it is the page, and what scrolls. */
   --shell-top: 52px;
-  --sheet-h: calc(100vh - var(--shell-top) - 1px);
+  /* The frame around the page's card, on each side (none on a phone). */
+  --inset: 8px;
+  --sheet-h: calc(100vh - var(--shell-top) - 1px - 2 * var(--inset));
   --content-max: 1440px;
   color-scheme: light;
 }
 @supports (height: 100dvh) {
-  :root { --sheet-h: calc(100dvh - var(--shell-top) - 1px); }
+  :root { --sheet-h: calc(100dvh - var(--shell-top) - 1px - 2 * var(--inset)); }
+}
+@media (max-width: 767px) {
+  :root { --inset: 0px; }
 }
 :root[data-theme='dark'] {
   --bg: #17191e;
@@ -91,6 +99,9 @@
   --shell: #17191e;
   --shell-hover: #262a31;
   --shell-active: #1f2228;
+  /* A shadow does not show on dark: a fine line edges the page instead. */
+  --frame: #101216;
+  --shadow-inset: 0 0 0 1px rgba(255, 255, 255, 0.06);
   --canvas: #0e1013;
   --ink: #edeff2;
   --muted: #a2a8b2;
@@ -1194,12 +1205,15 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .team-region-fields .field input { width: 13em; }
 .team-region-fields .field input.code { width: 5.5em; text-transform: uppercase; }
 
-/* ───────────── Shell: the report is the canvas. A white top bar; the menu sits beside the page, shown or hidden with the button in the bar ───────────── */
-.shell { display: grid; grid-template-columns: 0px minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; overflow: clip; background: var(--shell); transition: grid-template-columns 0.2s ease; }
+/* ───────────── Shell: the report is the canvas. The menu sits on the frame beside the page, shown or hidden with the button
+   in the bar; the page (its top bar and content) is a card inset in the frame, with rounded corners. ───────────── */
+.shell { display: grid; grid-template-columns: 0px minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; overflow: clip; background: var(--frame); transition: grid-template-columns 0.2s ease; }
 .shell[data-menu='shown'] { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
-.shell-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.shell-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: var(--inset) var(--inset) var(--inset) 0; border-radius: var(--radius-xl); background: var(--bg); box-shadow: var(--shadow-inset); overflow: hidden; overflow: clip; transition: margin-left 0.2s ease; }
+.shell[data-menu='hidden'] .shell-body { margin-left: var(--inset); }
 .topbar { flex: none; display: flex; align-items: center; gap: 8px; height: var(--shell-top); min-width: 0; padding: 0 12px 0 8px; background: var(--shell); border-bottom: 1px solid var(--line); }
 .topbar-menu { flex: none; }
+.topbar-sep { flex: none; width: 1px; height: 16px; margin: 0 4px 0 2px; background: var(--line); }
 .topbar-tabs { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; }
 .topbar-title { padding-left: 8px; font-weight: 600; }
 .topbar-search { flex: none; display: inline-flex; align-items: center; gap: 8px; width: 240px; height: 36px; padding: 0 6px 0 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; font-weight: 400; text-align: left; cursor: pointer; }
@@ -1218,51 +1232,53 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 
 /* The menu: in its own column beside the page. Hidden, the column closes and the menu slides out with it
    (inert, so nothing in it takes the focus). On a phone there is no room beside the page: it opens over it. */
-.sidebar-slot { display: flex; justify-content: flex-end; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--line); }
-.shell[data-menu='hidden'] .sidebar-slot { border-right-color: transparent; }
+.sidebar-slot { display: flex; justify-content: flex-end; min-width: 0; min-height: 0; overflow: hidden; }
+/* The menu has no edge of its own: it sits on the frame, its items 16px in from the sides. */
 .sidebar {
   flex: none; width: var(--sidebar-width); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
-  display: flex; flex-direction: column; gap: 2px; padding: 0 12px 12px;
-  background: var(--shell);
+  display: flex; flex-direction: column; gap: 4px; padding: 8px 16px 16px;
+  background: var(--frame);
 }
 .sidebar > * { flex-shrink: 0; }
 .drawer-scrim { position: fixed; inset: 0; z-index: 55; background: var(--scrim); }
-.sidebar-top { display: flex; align-items: center; gap: 2px; height: var(--shell-top); margin-bottom: 4px; }
+.sidebar-top { display: flex; align-items: center; gap: 2px; height: 48px; margin-bottom: 8px; }
 .sidebar-top .pop { flex: 1; min-width: 0; }
 .sidebar-close { display: none; }
 @media (max-width: 767px) {
-  .shell, .shell[data-menu='shown'] { grid-template-columns: minmax(0, 1fr); }
-  .sidebar-slot { position: fixed; left: 0; top: 0; bottom: 0; z-index: 60; width: min(var(--sidebar-width), calc(100vw - 48px)); border-right: 0; transform: translateX(-102%); visibility: hidden; transition: transform 0.2s ease, visibility 0.2s; }
+  /* A phone: the page takes the whole screen, and the menu opens over it. */
+  .shell, .shell[data-menu='shown'] { grid-template-columns: minmax(0, 1fr); background: var(--bg); }
+  .shell-body, .shell[data-menu='hidden'] .shell-body { margin: 0; border-radius: 0; box-shadow: none; }
+  .sidebar-slot { position: fixed; left: 0; top: 0; bottom: 0; z-index: 60; width: min(var(--sidebar-width), calc(100vw - 48px)); transform: translateX(-102%); visibility: hidden; transition: transform 0.2s ease, visibility 0.2s; }
   .sidebar { width: 100%; }
   .shell[data-menu='shown'] .sidebar-slot { transform: none; visibility: visible; box-shadow: var(--shadow-lg); }
   .sidebar-close { display: inline-flex; }
 }
-.sidebar-new { justify-content: center; width: 100%; margin-bottom: 10px; }
-.team-switch { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 4px 6px 4px 4px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sidebar-new { justify-content: center; width: 100%; min-height: 32px; margin-bottom: 8px; border-radius: var(--radius-lg); }
+.team-switch { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 48px; padding: 8px; border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background-color 0.12s ease; }
 .team-switch:hover { background: var(--shell-hover); }
 .team-switch.static { cursor: default; }
 .team-switch.static:hover { background: transparent; }
-.team-mark { width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--ink); color: var(--surface); display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+.team-mark { width: 32px; height: 32px; border-radius: var(--radius-lg); background: var(--ink); color: var(--surface); display: grid; place-items: center; font-weight: 600; font-size: 14px; flex: none; }
 .team-mark.small { width: 24px; height: 24px; font-size: 12px; border-radius: var(--radius-md); }
-.app-icon { width: 28px; height: 28px; flex: none; }
+.app-icon { width: 32px; height: 32px; flex: none; }
 .team-names { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .team-name { font-size: 14px; font-weight: 600; line-height: 18px; letter-spacing: -0.01em; }
 .team-org { font-size: 12px; line-height: 16px; color: var(--muted); }
 .team-chevron { color: var(--muted); }
-.nav-group { display: flex; flex-direction: column; gap: 2px; }
-.nav-label { padding: 16px 8px 6px; font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.nav-item { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px 0 4px; border-radius: var(--radius-md); color: var(--ink); font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap; min-width: 0; transition: background-color 0.12s ease, color 0.12s ease; }
-.nav-ico { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--muted); transition: color 0.12s ease; }
+.nav-group { display: flex; flex-direction: column; gap: 4px; }
+.nav-group + .nav-group { margin-top: 8px; }
+.nav-label { display: flex; align-items: center; height: 32px; margin: 0; padding: 0 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted); }
+.nav-item { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: var(--radius-lg); color: var(--ink); font-size: 14px; font-weight: 400; text-decoration: none; white-space: nowrap; min-width: 0; transition: background-color 0.12s ease, color 0.12s ease; }
+.nav-ico { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; color: var(--muted); transition: color 0.12s ease; }
 .nav-item:hover { background: var(--shell-hover); }
-.nav-item[aria-current='page'] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+.nav-item[aria-current='page'] { background: var(--accent-soft); color: var(--ink); font-weight: 500; }
 .nav-item[aria-current='page'] .nav-ico { color: var(--accent); }
-.nav-item.sub { font-weight: 400; min-height: 32px; font-size: 13px; color: var(--muted); }
+.nav-item.sub { min-height: 28px; color: var(--muted); }
 .nav-item.sub:hover { color: var(--ink); }
-.nav-item.sub .nav-ico { height: 24px; }
 .nav-item.sub[aria-current='page'] { color: var(--ink); }
 .nav-item .count { margin-left: auto; background: transparent; }
-.area-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin: 0 10px; }
-.sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding-top: 10px; }
+.area-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin: 0 4px; }
+.sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; padding-top: 8px; }
 .person { display: flex; align-items: center; gap: 10px; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .person:hover .avatar { box-shadow: 0 0 0 2px var(--line); }
 .menu-code { width: 22px; font-size: 11px; font-weight: 600; color: var(--muted); }
@@ -1301,7 +1317,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .topbar-search .topbar-search-text:first-of-type { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .shell, .sidebar-slot { transition: none; }
+  .shell, .shell-body, .sidebar-slot { transition: none; }
 }
 
 /* Dashboard: the report on the grey ground, one status line, and one side panel: on the left while reading
@@ -1376,9 +1392,9 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 /* Tablets: the side panel slides over the report, with a scrim. */
 @media (max-width: 1023px) {
   .dash.has-inspector, .dash.is-reading.has-inspector { grid-template-columns: minmax(0, 1fr); }
-  .inspector, .dash.is-reading .inspector { position: fixed; top: var(--shell-top); bottom: 0; left: 0; z-index: 45; width: min(var(--inspector-width), calc(100vw - 48px)); height: auto; border-left: 0; border-right: 1px solid var(--line); box-shadow: var(--shadow-lg); }
+  .inspector, .dash.is-reading .inspector { position: fixed; top: calc(var(--shell-top) + var(--inset)); bottom: 0; left: 0; z-index: 45; width: min(var(--inspector-width), calc(100vw - 48px)); height: auto; border-left: 0; border-right: 1px solid var(--line); box-shadow: var(--shadow-lg); }
   .dash.is-editing .inspector { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--line); }
-  .inspector-scrim { display: block; position: fixed; inset: var(--shell-top) 0 0 0; z-index: 44; background: var(--scrim); }
+  .inspector-scrim { display: block; position: fixed; inset: calc(var(--shell-top) + var(--inset)) 0 0 0; z-index: 44; background: var(--scrim); }
 }
 @media (max-width: 900px) {
   .dash-top { padding: 0 var(--space-3); }
@@ -1667,6 +1683,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   body { background: #fff; }
   .sidebar-slot, .sidebar, .topbar, .dash-top, .inspector, .inspector-scrim, .studio-outline, .strip, .dash-data, .shared-top, .shared-foot, .frame-progress, .dash-tabs button[aria-selected='false'], .form-error, .ask-dock, .modal-backdrop, .app-toast, .skip-link { display: none !important; }
   .shell, .shell-body, .dash, .dash.has-inspector, .dash.is-editing { display: block; height: auto; min-height: 0; overflow: visible; background: #fff; }
+  .shell-body { margin: 0; border-radius: 0; box-shadow: none; }
   .content { overflow: visible; border: 0; border-radius: 0; }
   .dash-body, .page, .page.wide { max-width: none; padding: 0; }
   .frame-wrap, .dash-frame { opacity: 1 !important; filter: none !important; }

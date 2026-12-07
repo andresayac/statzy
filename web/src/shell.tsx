@@ -541,6 +541,7 @@ export function Shell(props: {
               >
                 <Icon icon={PanelLeft} />
               </button>
+              <span className="topbar-sep" aria-hidden="true" />
               <div className="topbar-tabs" ref={setSlot}>
                 {!team && <span className="topbar-title ellipsis">{t('app.name')}</span>}
               </div>
