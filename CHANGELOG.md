@@ -18,6 +18,10 @@ Improvements from the interface review in `docs/ui-review.md`.
   - the funnel uses the page's accent, draws no bar below zero, works out no rate from a negative stage, and refuses several currencies.
 - Sorting a table puts empty cells last in both directions, instead of ranking them as zeros.
 
+### Downloads
+- **Download › PDF** is drawn by the server, as the person sees the dashboard (version, filters and tab), on sheets of the team's paper size with a heading and page numbers, and no block cut in two when it fits on a sheet. It used to print the browser page, which lost table rows and whole blocks.
+- Where the server has no browser (`PDF_BROWSER=off`), the browser prints the page as before, but first draws the dashboard at the width of a landscape sheet, so no rows are lost.
+
 ## 0.1.0 — 2026-12-06
 
 The first version. Statzy is a self-hosted, open source platform where people create reports and dashboards from their own data by asking an AI assistant. They adjust them by talking or by touching, see where every number comes from, and get them to the people who need them.

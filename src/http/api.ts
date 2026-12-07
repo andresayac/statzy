@@ -39,6 +39,7 @@ import type { checkApiKey } from '../ai/agent.js';
 import type { checkOpenAiKey } from '../ai/openai-compatible.js';
 import type { McpServices } from '../mcp.js';
 import type { PageRenderer } from '../render.js';
+import { printDashboard } from '../dashboards/print.js';
 import { adminRoutes } from './admin-api.js';
 import { chatRoutes, type ChatApiOptions } from './chat-api.js';
 import { filesRoutes } from './files-api.js';
@@ -77,6 +78,8 @@ function script(c: Ctx, code: string | null): Response {
 
 /** Single sign-ons started from one address in 15 minutes: each keeps a state for ten minutes. */
 const SSO_STARTS = new Limiter('sso-start', 30, 15 * 60_000);
+/** PDFs one person may print in ten minutes: each one opens a page in the server's browser. */
+const PDF_PRINTS = new Limiter('pdf-print', 10, 10 * 60_000);
 
 /** JSON API used by the web app. Every call is scoped to the session's active team. */
 
@@ -1061,6 +1064,34 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       const r = await ctx.dashboards.sourceRows(name, q.kind, q.values, c.req.param('source'), c.req.raw.signal);
       const { locale } = await ctx.dashboards.regionOf({});
       return await dataResponse(c, { name: [name, r.label], title: r.label, columns: r.columns, rows: r.rows, truncated: r.truncated, locale });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  /**
+   * The dashboard as a PDF, as the person sees it (version, filters, tab), drawn
+   * by the server's browser. Without one (PDF_BROWSER=off, or it does not start)
+   * the answer is 503 with pdf.unavailable, and the web app prints the page
+   * itself instead.
+   */
+  app.get('/api/dashboards/:name/pdf', async (c) => {
+    const ctx = withTeam(c);
+    if (ctx.error) return ctx.error;
+    const q = dataQuery(c);
+    const renderer = services.renderer;
+    if (!renderer || !(await renderer.available())) return c.json({ error: 'This server has no browser to print with.', code: 'pdf.unavailable' }, 503);
+    const who = ctx.session.principal!;
+    if (!(await PDF_PRINTS.take(db, who.userId))) return c.json({ error: 'Too many PDFs in a few minutes. Try again in a while.', code: 'pdf.too_many' }, 429);
+    try {
+      const name = c.req.param('name');
+      const file = await printDashboard(services, who, renderer, { name, version: q.kind, values: q.values, tab: q.tab, signal: c.req.raw.signal });
+      const day = new Date().toISOString().slice(0, 10);
+      return c.body(new Uint8Array(file), 200, {
+        'content-type': 'application/pdf',
+        'content-disposition': `attachment; filename="${dataFileName('pdf', name, day)}"`,
+        'cache-control': 'no-store',
+      });
     } catch (err) {
       return fail(c, err);
     }

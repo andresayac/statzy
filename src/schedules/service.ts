@@ -167,7 +167,7 @@ function parseFilters(doc: DashboardDoc, input: unknown): FilterValues {
 }
 
 /** The period each date filter covered: the delivery's preset, or the filter's default, as resolved. */
-function periodsOf(doc: DashboardDoc, resolved: Record<string, FilterState>) {
+export function periodsOf(doc: DashboardDoc, resolved: Record<string, FilterState>) {
   const out: { label: string; preset: DatePreset; range: DateRange }[] = [];
   for (const f of doc.filters ?? []) {
     const range = f.type === 'date_range' ? resolved[f.name] : undefined;

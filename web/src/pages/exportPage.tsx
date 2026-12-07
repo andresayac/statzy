@@ -2,8 +2,58 @@ import { Download, FileImage, FileSpreadsheet, FileText, LoaderCircle } from 'lu
 import { t } from '../i18n';
 import { Icon, Popover } from '../ui';
 
-/** Prints the page: the browser saves it as a PDF. Controls are left out by the print style sheet. */
-export function printPage() {
+/**
+ * The printable width of a landscape sheet, in CSS pixels: Letter's, the narrower
+ * of Letter and A4, less the print style sheet's 12 mm margins. Wide enough that a
+ * dashboard keeps its desktop layout (blocks side by side from 900 px).
+ */
+const SHEET_WIDTH = 965;
+/** The longest the frame is given to draw again at the sheet's width before printing anyway. */
+const SETTLE_MS = 3000;
+
+/** Resolves when every frame's height has stayed the same for two checks in a row (or after SETTLE_MS). */
+function settled(frames: HTMLIFrameElement[]): Promise<void> {
+  return new Promise((done) => {
+    const started = Date.now();
+    let last = '';
+    let same = 0;
+    const check = () => {
+      const now = frames.map((f) => f.offsetHeight).join(',');
+      same = now === last ? same + 1 : 0;
+      last = now;
+      if (same >= 2 || Date.now() - started > SETTLE_MS) done();
+      else setTimeout(check, 120);
+    };
+    setTimeout(check, 120);
+  });
+}
+
+/**
+ * Prints the page: the browser saves it as a PDF, on landscape sheets. The
+ * dashboard's frame is first given the sheet's width and its new height is
+ * waited for: printed at the screen's width, the sheet narrows the page inside
+ * the frame, which grows taller than the frame's box, and the rows past it were
+ * lost. Controls are left out by the print style sheet. The server's PDF
+ * (one block never cut in two) is better; this is for when it has no browser.
+ */
+export async function printPage() {
+  const frames = Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe.dash-frame'));
+  const sheet = document.createElement('style');
+  sheet.textContent = `@page { size: landscape; margin: 12mm; } .dash-frame.for-print { width: ${SHEET_WIDTH}px !important; max-width: none !important; }`;
+  document.head.appendChild(sheet);
+  for (const f of frames) f.classList.add('for-print');
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    for (const f of frames) f.classList.remove('for-print');
+    sheet.remove();
+  };
+  // Back to the screen's width once printing is over: afterprint, which every browser sends
+  // (some only after print() has returned), or a minute later if it never comes.
+  window.addEventListener('afterprint', restore, { once: true });
+  setTimeout(restore, 60_000);
+  if (frames.length) await settled(frames);
   window.print();
 }
 
@@ -28,16 +78,20 @@ export function exportName(name: string, extension: string) {
 export function ExportMenu(props: {
   sources: { id: string; label: string }[];
   onCsv: (source: string) => void;
+  /** The page as a PDF made by the server; left out, the browser prints the page. */
+  onPdf?: (() => void) | undefined;
+  pdfBusy?: boolean | undefined;
   /** The page as an image; left out where the page cannot picture itself (a page made outside the platform). */
   onImage?: (() => void) | undefined;
   imageBusy: boolean;
   disabled?: boolean;
 }) {
+  const busy = props.imageBusy || Boolean(props.pdfBusy);
   return (
     <Popover
       className="btn btn-icon btn-ghost"
       title={t('dash.download')}
-      label={<Icon icon={props.imageBusy ? LoaderCircle : Download} className={props.imageBusy ? 'spin' : undefined} />}
+      label={<Icon icon={busy ? LoaderCircle : Download} className={busy ? 'spin' : undefined} />}
       panelClass="menu export-menu"
       role="menu"
       align="end"
@@ -50,14 +104,16 @@ export function ExportMenu(props: {
             type="button"
             role="menuitem"
             className="menu-item"
+            disabled={props.pdfBusy}
             onClick={() => {
               close();
+              if (props.onPdf) props.onPdf();
               // After the menu closes, so it is not in the PDF.
-              setTimeout(printPage, 50);
+              else setTimeout(() => void printPage(), 50);
             }}
           >
             <Icon icon={FileText} />
-            <span>{t('dash.export.pdf')}</span>
+            <span>{props.pdfBusy ? t('dash.export.pdfBusy') : t('dash.export.pdf')}</span>
           </button>
           {props.onImage && (
             <button
@@ -74,7 +130,7 @@ export function ExportMenu(props: {
               <span>{props.imageBusy ? t('dash.export.imageBusy') : t('dash.export.image')}</span>
             </button>
           )}
-          <p className="menu-note">{t('dash.export.hint')}</p>
+          <p className="menu-note">{t(props.onPdf ? 'dash.export.hintServer' : 'dash.export.hint')}</p>
           {props.sources.length > 0 && (
             <>
               <hr className="menu-sep" />

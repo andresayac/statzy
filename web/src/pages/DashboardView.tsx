@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Sparkles } from 'lucide-react';
-import { api, chat, downloadFile, errorText, installationExtras, type AiUsage, type ChatChange, type ChatContext, type CreatedLink, type Me } from '../api';
+import { api, ApiError, chat, downloadFile, errorText, fetchFile, installationExtras, type AiUsage, type ChatChange, type ChatContext, type CreatedLink, type Me } from '../api';
 import { ChatPanel } from './ChatPanel';
 import { SharePanel } from './SharePanel';
 import { AccessPanel } from './dashboard/AccessPanel';
 import { ComponentControls, contextOf, useComponentSpecs } from './dashboard/ComponentControls';
 import { SchedulePanel } from './dashboard/SchedulePanel';
 import { TeamSharePanel } from './dashboard/TeamSharePanel';
-import { downloadDataUrl, exportName } from './exportPage';
+import { downloadDataUrl, exportName, printPage } from './exportPage';
 import { LookPicker, useDesignChoices } from './LookPicker';
 import { SelectionCard, selectionLabel } from './SelectionCard';
 import { HistoryPanel } from './HistoryPanel';
@@ -103,6 +103,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   const [copied, setCopied] = useState(false);
   // Downloading the page as an image, and the housekeeping of the menu: duplicate, move to an area, archive.
   const [snapshotting, setSnapshotting] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState('');
   // The studio: the block picked to change, and a request prepared for the assistant.
@@ -338,6 +339,26 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
 
   /** Shows a version: the latest draft by its name, an earlier one by its number. */
   const viewVersion = (n: number, latest: boolean) => address.open(latest ? 'draft' : String(n));
+
+  /**
+   * The page as a PDF, drawn by the server as it is on screen (version, filters,
+   * tab). A server without a browser to draw with says so, and the browser
+   * prints the page instead.
+   */
+  const pdf = async () => {
+    if (printing) return;
+    setPrinting(true);
+    try {
+      const params = dataParams();
+      if (activeTab) params.set('tab', activeTab);
+      await fetchFile(`/api/dashboards/${encodeURIComponent(name)}/pdf?${params.toString()}`, exportName(name, 'pdf'));
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'pdf.unavailable') await printPage();
+      else setError(errorText(err, t('dash.export.pdf')));
+    } finally {
+      setPrinting(false);
+    }
+  };
 
   const download = (source: string) => {
     if (!own(dash.doc.data, source)) return;
@@ -634,6 +655,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
             loading={loading}
             onRefresh={refresh}
             onCsv={download}
+            onPdf={() => void pdf()}
+            pdfBusy={printing}
             onImage={
               outside
                 ? undefined

@@ -1664,6 +1664,8 @@ export const en = {
   'shared.password.open': 'Open',
   'dash.export.page': 'The page, as you see it',
   'dash.export.pdf': 'PDF',
+  'dash.export.pdfBusy': 'Preparing the PDF…',
+  'dash.export.hintServer': 'The PDF is drawn on sheets by the server; when it cannot, the print dialog opens: choose "Save as PDF". The image uses your system’s fonts.',
   'dash.export.image': 'Image (PNG)',
   'dash.export.imageBusy': 'Preparing…',
   'dash.export.hint': 'PDF opens the print dialog: choose "Save as PDF". The image uses your system\'s fonts.',

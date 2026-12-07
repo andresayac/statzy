@@ -163,7 +163,19 @@ export async function downloadFile(path: string, fallbackName: string, shareKey?
     a.remove();
     return;
   }
-  const res = await call('GET', path, { shareKey });
+  await saveResponse(await call('GET', path, { shareKey }), fallbackName);
+}
+
+/**
+ * Fetches a file the API takes a while to make (a PDF) and saves it, under the
+ * name the server gives. A refusal comes back as an ApiError, so the caller can
+ * do something else instead.
+ */
+export async function fetchFile(path: string, fallbackName: string, signal?: AbortSignal): Promise<void> {
+  await saveResponse(await call('GET', path, signal ? { signal } : {}), fallbackName);
+}
+
+async function saveResponse(res: Response, fallbackName: string) {
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');
   a.href = url;

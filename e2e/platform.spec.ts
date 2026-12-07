@@ -151,6 +151,52 @@ test('changing the period asks for the data of that period and draws it', async 
   await expectSampleDrawn(page);
 });
 
+test('Download › PDF gives the dashboard as the server draws it, at the period on screen', async () => {
+  const asked = page.waitForRequest((r) => r.url().includes(`/api/dashboards/${DASHBOARD}/pdf?`));
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download data' }).click();
+  await page.getByRole('menuitem', { name: 'PDF' }).click();
+  // The filters and the version on screen go with it.
+  expect((await asked).url()).toMatch(/period=last_7_days/);
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toMatch(/^sample-sales-\d{4}-\d{2}-\d{2}\.pdf$/);
+  const path = test.info().outputPath('download.pdf');
+  await file.saveAs(path);
+  const printed = readFileSync(path);
+  expect(printed.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(printed.length).toBeGreaterThan(10_000);
+  // The menu is ready for another one.
+  await expect(page.getByRole('button', { name: 'Download data' })).toBeEnabled();
+});
+
+test('without a browser on the server, Download › PDF prints the page with the frame at the sheet’s width', async () => {
+  await page.route(`**/api/dashboards/${DASHBOARD}/pdf?*`, (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'This server has no browser to print with.', code: 'pdf.unavailable' }) }),
+  );
+  const frame = page.locator('iframe.dash-frame');
+  const before = await frame.evaluate((f) => f.getBoundingClientRect().width);
+  // The print dialog is played here: what the frame measures when it opens, then the end of printing.
+  // (Written as text: the suite's types know no DOM.)
+  await page.evaluate(`
+    window.print = () => {
+      const f = document.querySelector('iframe.dash-frame');
+      const rules = (s) => { try { return Array.from(s.cssRules); } catch { return []; } };
+      const landscape = Array.from(document.styleSheets).some((s) => rules(s).some((r) => r.cssText.startsWith('@page') && r.cssText.includes('landscape')));
+      window.printedAt = { width: f.getBoundingClientRect().width, page: landscape ? 'landscape' : '' };
+      window.dispatchEvent(new Event('afterprint'));
+    };
+  `);
+  await page.getByRole('button', { name: 'Download data' }).click();
+  await page.getByRole('menuitem', { name: 'PDF' }).click();
+  await expect.poll(() => page.evaluate('window.printedAt ?? null')).not.toBeNull();
+  const printedAt = (await page.evaluate('window.printedAt')) as { width: number; page: string };
+  expect(printedAt.width).toBe(965);
+  expect(printedAt.page).toBe('landscape');
+  // And back as it was on screen afterwards.
+  await expect.poll(() => frame.evaluate((f) => Math.round(f.getBoundingClientRect().width))).toBe(Math.round(before));
+  await page.unroute(`**/api/dashboards/${DASHBOARD}/pdf?*`);
+});
+
 test('the draft is published for its owner only, naming the version that was reviewed', async () => {
   const meta = await page.locator('.dash-meta').textContent();
   const reviewed = Number(/Version (\d+)/.exec(meta ?? '')?.[1]);

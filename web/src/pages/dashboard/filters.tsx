@@ -274,6 +274,9 @@ export function FilterBar(props: {
   /** Reads the data again, skipping the cache. Without it, no refresh button. */
   onRefresh?: (() => void) | undefined;
   onCsv: (source: string) => void;
+  /** The page as a PDF from the server; left out, the browser prints it. */
+  onPdf?: (() => void) | undefined;
+  pdfBusy?: boolean | undefined;
   onImage?: (() => void) | undefined;
   imageBusy: boolean;
   /** List filters whose choices follow other filters, and which (filter_deps of the page). */
@@ -319,6 +322,8 @@ export function FilterBar(props: {
         <ExportMenu
           sources={loaded.map((s) => ({ id: s, label: own(props.sources, s)?.label ?? s }))}
           onCsv={props.onCsv}
+          onPdf={props.onPdf}
+          pdfBusy={props.pdfBusy}
           onImage={props.onImage}
           imageBusy={props.imageBusy}
           disabled={!data}
