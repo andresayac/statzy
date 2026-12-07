@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { files as filesApi, type FilesState, type ImportedTable, type ImportWarning } from '../api';
 import { currentLanguage, plural, t, translateError } from '../i18n';
 import { Link } from '../router';
-import { confirmAction, ErrorText, formatDate, Notice, useAction, useLoad } from '../ui';
+import { confirmAction, ErrorText, FilePicker, formatDate, Notice, useAction, useLoad } from '../ui';
 
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.json';
 
@@ -42,7 +42,7 @@ export function FilesPanel(props: {
   return (
     <div className="stack">
       {data.can_import && <ImportForm state={data} reload={reload} onImported={props.onImported} />}
-      {data.can_import && props.sample && <SampleData reload={reload} onSample={props.onSample} />}
+      {data.can_import && props.sample && <SampleData reload={reload} onSample={props.onSample} loaded={data.tables.some((x) => x.name === 'sample_orders')} />}
       {!data.can_import && <p className="muted small">{t('files.viewer')}</p>}
       {!props.compact && <TableList state={data} reload={reload} />}
     </div>
@@ -88,10 +88,7 @@ function ImportForm({ state, reload, onImported }: { state: FilesState; reload: 
     <form className="stack-tight files-import" onSubmit={submit}>
       <p className="muted small">{t('files.intro', { mb: Math.round(state.limits.bytes / 1024 / 1024), rows: number(state.limits.rows) })}</p>
       <div className="row files-pick">
-        <label className="field">
-          <span>{t('files.file')}</span>
-          <input ref={input} type="file" accept={ACCEPT} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
-        </label>
+        <FilePicker label={t('files.file')} accept={ACCEPT} file={file} onPick={pick} inputRef={input} />
         {file && (
           <label className="field">
             <span>{t('files.table')}</span>
@@ -139,7 +136,16 @@ function ImportForm({ state, reload, onImported }: { state: FilesState; reload: 
   );
 }
 
-function SampleData({ reload, onSample }: { reload: () => Promise<void>; onSample?: ((result: { dashboard: string; created: boolean }) => void | Promise<void>) | undefined }) {
+function SampleData({
+  reload,
+  onSample,
+  loaded,
+}: {
+  reload: () => Promise<void>;
+  onSample?: ((result: { dashboard: string; created: boolean }) => void | Promise<void>) | undefined;
+  /** The sample's tables are already there (loaded before, in this visit or another). */
+  loaded: boolean;
+}) {
   const action = useAction();
   const [done, setDone] = useState<string | null>(null);
   return (
@@ -162,7 +168,7 @@ function SampleData({ reload, onSample }: { reload: () => Promise<void>; onSampl
             })
           }
         >
-          {action.busy ? t('files.importing') : done ? t('files.sample.again') : t('files.sample.go')}
+          {action.busy ? t('files.importing') : done || loaded ? t('files.sample.again') : t('files.sample.go')}
         </button>
       </div>
       <ErrorText>{action.error}</ErrorText>
@@ -184,14 +190,18 @@ function TableList({ state, reload }: { state: FilesState; reload: () => Promise
     <div className="stack-tight files-list">
       <ErrorText>{action.error}</ErrorText>
       <div className="table-wrap">
-        <table className="admin-table">
+        <table className="admin-table files-table">
           <thead>
             <tr>
               <th>{t('files.col.table')}</th>
-              <th>{t('files.col.file')}</th>
+              <th className="files-col-file">{t('files.col.file')}</th>
               <th>{t('files.col.rows')}</th>
               <th>{t('files.col.imported')}</th>
-              {state.can_import && <th />}
+              {state.can_import && (
+                <th>
+                  <span className="sr-only">{t('common.actions')}</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -206,11 +216,11 @@ function TableList({ state, reload }: { state: FilesState; reload: () => Promise
                     })}
                   </div>
                 </td>
-                <td>{x.file_name}</td>
+                <td className="files-col-file">{x.file_name}</td>
                 <td>{number(x.rows)}</td>
                 <td className="small">
                   {formatDate(x.imported_at)}
-                  {x.imported_by && <div className="muted">{x.imported_by}</div>}
+                  {x.imported_by && <div className="muted files-by">{x.imported_by}</div>}
                 </td>
                 {state.can_import && (
                   <td className="actions">
@@ -218,6 +228,7 @@ function TableList({ state, reload }: { state: FilesState; reload: () => Promise
                       type="button"
                       className="btn btn-small btn-ghost"
                       disabled={action.busy}
+                      aria-label={t('files.deleteTable', { name: x.name })}
                       onClick={async () => {
                         if (!(await confirmAction(t('files.confirmDelete', { name: x.name }), { danger: true, confirm: t('common.delete') }))) return;
                         void action.run(async () => {

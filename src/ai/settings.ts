@@ -157,7 +157,7 @@ export function offeredModel(value: string | null | undefined): AiModel | null {
 /** For people using the assistant: the organization's model is gone until an admin chooses another one. */
 export function retiredModelError(model: string): UserError {
   return new UserError(
-    `The assistant's model (${model}) is no longer offered. An organization admin needs to choose another one in Administration.`,
+    `The assistant's model (${model}) is no longer offered. An organization admin needs to choose another one in Settings.`,
     'invalid',
     'ai.model_retired',
     { p1: model },

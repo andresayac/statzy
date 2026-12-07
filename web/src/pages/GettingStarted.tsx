@@ -1,73 +1,23 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, gettingStarted, type GettingStartedStatus } from '../api';
+import { useEffect, useState } from 'react';
+import { files as filesApi, gettingStarted, type GettingStartedStatus } from '../api';
 import { t, type MessageKey } from '../i18n';
 import { Link, useNavigate } from '../router';
 import { useTabReturns } from '../tabs';
-import { ErrorText } from '../ui';
+import { ErrorText, useAction } from '../ui';
 import { AssistantSettings } from './AdminAssistant';
 import { NewConnection } from './AdminTeam';
 import { FilesPanel } from './FilesPanel';
-
-/**
- * First run of an installation: its admin names the organization and the
- * first team, and works in that team from then on.
- */
-export function Setup({ onDone }: { onDone: () => Promise<void> }) {
-  const navigate = useNavigate();
-  const [organization, setOrganization] = useState('');
-  const [team, setTeam] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await gettingStarted.setup(organization.trim(), team.trim());
-      await onDone();
-      navigate('/');
-    } catch (err) {
-      setError(err instanceof ApiError || err instanceof Error ? err.message : t('app.error'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className="page setup">
-      <form className="panel setup-card" onSubmit={(e) => void submit(e)}>
-        <h1>{t('setup.title')}</h1>
-        <p className="muted">{t('setup.intro')}</p>
-        <label className="field">
-          <span>{t('setup.organization')}</span>
-          <input value={organization} onChange={(e) => setOrganization(e.target.value)} placeholder={t('setup.organizationHint')} maxLength={80} autoFocus required />
-        </label>
-        <label className="field">
-          <span>{t('setup.team')}</span>
-          <input value={team} onChange={(e) => setTeam(e.target.value)} placeholder={t('setup.teamHint')} maxLength={80} required />
-        </label>
-        <p className="muted small">{t('setup.later')}</p>
-        <ErrorText>{error}</ErrorText>
-        <div className="row">
-          <button type="submit" className="btn btn-primary" disabled={busy || !organization.trim() || !team.trim()}>
-            {busy ? t('app.loading') : t('setup.create')}
-          </button>
-        </div>
-      </form>
-    </section>
-  );
-}
 
 /**
  * What is left before the team can make its first dashboard: its data, the
  * assistant's key and the dashboard itself. Each step is done right here, by
  * whoever may do it; the list goes away once all three are done.
  */
-export function GettingStarted() {
+export function GettingStarted({ onShown }: { onShown?: (shown: boolean) => void } = {}) {
   const navigate = useNavigate();
   const [status, setStatus] = useState<GettingStartedStatus | null>(null);
   const [open, setOpen] = useState<'connection' | 'files' | 'ai' | null>(null);
+  const sample = useAction();
 
   const load = () => gettingStarted.status().then(setStatus, () => setStatus(null));
   // Read again when the home tab comes back in front: what was done in another tab (a connection, the
@@ -77,8 +27,13 @@ export function GettingStarted() {
     void load();
   }, [returns]);
 
-  if (!status || (status.connection && status.ai && status.dashboard)) return null;
-  if (!status.can_connect && !status.can_set_ai && status.connection && status.ai) return null;
+  const shown = Boolean(status) && !(status!.connection && status!.ai && status!.dashboard) && !(!status!.can_connect && !status!.can_set_ai && status!.connection && status!.ai);
+  // The page around says less while these steps lead the way.
+  useEffect(() => {
+    onShown?.(shown);
+  }, [shown, onShown]);
+
+  if (!status || !shown) return null;
 
   const ready = status.connection && status.ai;
   const steps = [
@@ -121,10 +76,28 @@ export function GettingStarted() {
                       {t('start.connection.fileGo')}
                     </button>
                   )}
+                  {s.key === 'connection' && status.can_import && (
+                    // The quickest way to see the platform: made-up data with its datasets and a dashboard, opened right away.
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={sample.busy}
+                      onClick={() =>
+                        void sample.run(async () => {
+                          const r = await filesApi.sample();
+                          await load();
+                          navigate(`/d/${encodeURIComponent(r.dashboard)}`);
+                        })
+                      }
+                    >
+                      {sample.busy ? t('files.importing') : t('start.connection.sampleGo')}
+                    </button>
+                  )}
                 </span>
               )}
               {s.done && <span className="tag good">{t('start.doneTag')}</span>}
             </div>
+            {s.key === 'connection' && <ErrorText>{sample.error}</ErrorText>}
             {open === 'connection' && s.key === 'connection' && (
               <NewConnection
                 team={status.team}

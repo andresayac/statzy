@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound } from 'lucide-react';
 import { account, api, errorText, isApiError } from '../api';
 import { t, type MessageKey } from '../i18n';
@@ -27,6 +27,10 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [sso, setSso] = useState<{ label: string } | 'discover' | null>(null);
   /** The password was right: a code (or setting up two-step sign-in) comes next, with this ticket. */
   const [second, setSecond] = useState<{ step: 'code' | 'enroll'; ticket: string } | null>(null);
+  /** Which fields the error is about: both for a wrong email or password, the email for a single sign-on without it. */
+  const [wrong, setWrong] = useState<'both' | 'email' | null>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     account.options().then(
@@ -44,6 +48,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
     e.preventDefault();
     setBusy(true);
     setError('');
+    setWrong(null);
     try {
       const r = await api.login(email, password);
       if ('two_factor' in r) {
@@ -55,7 +60,11 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
     } catch (err) {
       // Only a 401 means the email or the password is wrong; anything else (offline, the server, a wrong
       // PUBLIC_URL that refuses the request) says what happened, so nobody types their password again for nothing.
-      setError(isApiError(err, 401) ? t('login.failed') : errorText(err, t('app.error')));
+      const credentials = isApiError(err, 401);
+      setError(credentials ? t('login.failed') : errorText(err, t('app.error')));
+      setWrong(credentials ? 'both' : null);
+      // Most often the password was mistyped: the caret goes back to it, with it chosen to type over.
+      if (credentials) requestAnimationFrame(() => passwordField.current?.select());
     } finally {
       setBusy(false);
     }
@@ -64,8 +73,11 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   /** Goes to the organization's identity provider; with several, the one of the email's domain. */
   const single = async () => {
     setError('');
+    setWrong(null);
     if (sso === 'discover' && !email.trim()) {
       setError(t('login.sso.emailFirst'));
+      setWrong('email');
+      emailField.current?.focus();
       return;
     }
     setBusy(true);
@@ -104,22 +116,48 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
         )}
         <label className="field">
           <span>{t('login.email')}</span>
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          {/* The page is only this form: the email is where everyone starts typing. */}
+          <input
+            type="email"
+            autoComplete="username"
+            required
+            autoFocus
+            ref={emailField}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={wrong ? true : undefined}
+            aria-describedby={wrong ? 'login-error' : undefined}
+          />
         </label>
-        {sso === 'discover' && (
-          <button type="button" className="btn btn-sso" disabled={busy} onClick={() => void single()}>
-            <Icon icon={KeyRound} />
-            {t('login.sso.discover')}
-          </button>
-        )}
         <label className="field">
           <span>{t('login.password')}</span>
-          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input
+            type="password"
+            autoComplete="current-password"
+            required
+            ref={passwordField}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-invalid={wrong === 'both' ? true : undefined}
+            aria-describedby={wrong === 'both' ? 'login-error' : undefined}
+          />
         </label>
-        <ErrorText>{error}</ErrorText>
+        <ErrorText id="login-error">{error}</ErrorText>
         <button type="submit" className="btn btn-primary" disabled={busy}>
           {busy ? t('login.submitting') : t('login.submit')}
         </button>
+        {/* Single sign-on by the email's domain comes after the password form, so the keys go email, password, sign in. */}
+        {sso === 'discover' && (
+          <>
+            <p className="auth-or">
+              <span>{t('login.or')}</span>
+            </p>
+            <button type="button" className="btn btn-sso" disabled={busy} onClick={() => void single()}>
+              <Icon icon={KeyRound} />
+              {t('login.sso.discover')}
+            </button>
+          </>
+        )}
         {mail === true && (
           <Link href="/forgot" className="auth-fine">
             {t('login.forgotLink')}

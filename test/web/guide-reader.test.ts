@@ -8,6 +8,7 @@ import {
   guideUrl,
   highlight,
   linkTarget,
+  missingFile,
   nextAfter,
   outlineOf,
   readingLine,
@@ -221,5 +222,18 @@ describe('the words a search found, marked in a line', () => {
       { text: '<img src=x onerror=alert(1)> ', hit: false },
       { text: 'refund', hit: true },
     ]);
+  });
+});
+
+describe('links to files a guide does not have', () => {
+  it('are told apart from web addresses, sections and plain words', () => {
+    expect(missingFile('references/traffic.md')).toBe('references/traffic.md');
+    expect(missingFile('./notes.txt#top')).toBe('./notes.txt');
+    expect(missingFile('data/')).toBe('data/');
+    expect(missingFile('https://example.com/a.md')).toBeNull();
+    expect(missingFile('mailto:someone@example.com')).toBeNull();
+    expect(missingFile('javascript:alert(1)')).toBeNull();
+    expect(missingFile('#refunds')).toBeNull();
+    expect(missingFile('just words')).toBeNull();
   });
 });

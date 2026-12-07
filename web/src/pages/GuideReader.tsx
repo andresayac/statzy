@@ -526,7 +526,7 @@ export function GuideReader(props: {
                   <dd>{t('team.guides.reader.stats.changedValue', { when: relativeTime(changedAt), who: changedBy ?? '–' })}</dd>
                 </div>
               </dl>
-              <p className="muted small">{t('team.guides.filesHint')}</p>
+              <p className="muted small">{t(files.length ? 'team.guides.filesHint' : 'team.guides.filesHintSingle')}</p>
               {removed.length > 0 && (
                 <div className="guide-removed small">
                   <p>{t('team.guides.removed', { files: removed.join(', ') })}</p>

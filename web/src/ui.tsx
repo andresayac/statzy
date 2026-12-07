@@ -178,10 +178,10 @@ export function useAction() {
 }
 
 /** An error, in the signal colour and always with its icon: colour alone does not say it. */
-export function ErrorText({ children, small, action }: { children: ReactNode; small?: boolean; action?: ReactNode }) {
+export function ErrorText({ children, small, action, id }: { children: ReactNode; small?: boolean; action?: ReactNode; /** For the fields it is about to point at (aria-describedby). */ id?: string }) {
   if (!children) return null;
   return (
-    <p className={`form-error${small ? ' small' : ''}`} role="alert">
+    <p className={`form-error${small ? ' small' : ''}`} role="alert" id={id}>
       <Icon icon={TriangleAlert} />
       <span className="form-error-text">{children}</span>
       {action}
@@ -308,6 +308,78 @@ export function WarnTag({ children }: { children: ReactNode }) {
  * A short note in a page. info is neutral (something to know); good says a thing
  * worked; warn is the signal colour, and always comes with its icon.
  */
+/**
+ * Choosing a file, in the app's words and language: the browser's own control says "Choose File" in the
+ * browser's language whatever the app's. The real input stays in the page, out of sight but focusable,
+ * so keys, screen readers and tests reach it as before; the button and the chosen name are what show.
+ */
+export function FilePicker({
+  label,
+  accept,
+  file,
+  onPick,
+  inputRef,
+}: {
+  /** What the file is for: the field's caption. */
+  label: string;
+  accept: string;
+  /** The file chosen, if any, to show its name. */
+  file: File | null;
+  onPick: (file: File | null) => void;
+  inputRef?: RefObject<HTMLInputElement | null>;
+}) {
+  const id = useId();
+  return (
+    <div className="field file-picker">
+      <span id={`${id}-caption`}>{label}</span>
+      <span className="file-picker-row">
+        <input ref={inputRef} id={id} type="file" accept={accept} className="file-picker-input" aria-labelledby={`${id}-caption`} onChange={(e) => onPick(e.target.files?.[0] ?? null)} />
+        <label htmlFor={id} className="btn btn-small file-picker-button" aria-hidden="true">
+          {file ? t('files.pickAnother') : t('files.pick')}
+        </label>
+        <span className={`small file-picker-name${file ? '' : ' muted'}`} aria-hidden="true">
+          {file ? file.name : t('files.noneChosen')}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * A page or panel with nothing to show yet: what is missing, why, and the one thing to do about it.
+ * The same look everywhere, so an empty place reads as a next step and not as something broken.
+ */
+export function EmptyState({ title, children, actions, className }: { title?: ReactNode; children?: ReactNode; actions?: ReactNode; className?: string }) {
+  return (
+    <div className={`empty${className ? ` ${className}` : ''}`}>
+      {title && <h2>{title}</h2>}
+      {children && <div className="muted empty-body">{children}</div>}
+      {actions && <div className="row empty-actions">{actions}</div>}
+    </div>
+  );
+}
+
+/**
+ * The assistant is off for the organization. Whoever runs the organization gets the way to turn it on;
+ * everyone else learns who can.
+ */
+export function AssistantOff({ setup }: { setup: string | null }) {
+  return (
+    <EmptyState
+      title={t('chat.off.title')}
+      actions={
+        setup && (
+          <Link href={setup} className="btn btn-primary">
+            {t('nav.newTurnOnAssistant')}
+          </Link>
+        )
+      }
+    >
+      <p>{t(setup ? 'chat.off.bodyAdmin' : 'chat.off.body')}</p>
+    </EmptyState>
+  );
+}
+
 export function Notice({
   tone = 'info',
   children,

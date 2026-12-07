@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { Check, Copy, ExternalLink, Image } from 'lucide-react';
+import { Check, Copy, ExternalLink, Image, TriangleAlert } from 'lucide-react';
 import { parseInline, type MdBlock, type MdSpan } from '../markdown';
-import { formatOf, linkTarget, resolveGuidePath, type GuideIndex, type GuideTarget, type OutlineEntry } from '../guideReader';
+import { formatOf, linkTarget, missingFile, resolveGuidePath, type GuideIndex, type GuideTarget, type OutlineEntry } from '../guideReader';
 import { t } from '../i18n';
 import { copyText, Icon } from '../ui';
 
@@ -98,8 +98,22 @@ function Span({ span, links, linked }: { span: MdSpan; links: DocLinks; linked: 
         </>
       );
       const target = linked ? linkTarget(span, links.from, links.index) : null;
-      // Unsafe or unknown addresses (javascript:, data:, a file the guide does not have): just the words.
-      if (!target) return words;
+      if (!target) {
+        // A file the guide does not have: marked, with its sign, since the assistant would look for it.
+        const missing = linked ? missingFile(span.href) : null;
+        if (missing) {
+          const why = t('team.guides.reader.missing', { path: missing });
+          return (
+            <span className="md-link-missing" title={why}>
+              <Icon icon={TriangleAlert} className="md-link-ico" />
+              {words}
+              <span className="sr-only"> ({why})</span>
+            </span>
+          );
+        }
+        // Unsafe or unknown addresses (javascript:, data:): just the words.
+        return words;
+      }
       if (target.kind === 'web') {
         return (
           <a className="md-link" href={target.href} target="_blank" rel="noopener noreferrer">

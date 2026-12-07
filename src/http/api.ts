@@ -17,6 +17,8 @@ import {
   readInvitation,
   readPasswordReset,
   resetPassword,
+  changePassword,
+  hasPassword,
 } from '../access.js';
 import { Dashboards, type FilterValues, type VersionRef, type Visibility } from '../dashboards/service.js';
 import { DashboardComments, type CommentNotice } from '../dashboards/comments.js';
@@ -645,6 +647,38 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     try {
       await turnOff(db, services.pool.box, s.userId, codeOf(await body(c)));
       await twoFactorAudit(s, 'two_factor.off');
+      return c.json({ ok: true });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  // ---- the person's own password ----
+
+  /** Whether the person can change a password here: they have one, and no organization of theirs signs in only with its provider. */
+  app.get('/api/me/password', async (c) => {
+    const s = needSession(c);
+    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    try {
+      const has = await hasPassword(db, s.userId);
+      return c.json({ has_password: has, allowed: has && (await passwordAllowed(db, s.userId, s.email)) });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  /** Changes it with the current one. Every session and personal token of the person ends; this browser gets a new session. */
+  app.post('/api/me/password', async (c) => {
+    const s = needSession(c);
+    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    const b = await body(c);
+    try {
+      if (!(await passwordAllowed(db, s.userId, s.email))) {
+        throw new UserError('Your organization signs in with single sign-on: use its button instead of a password.', 'forbidden', 'auth.sso_required');
+      }
+      await changePassword(db, { id: s.userId, email: s.email }, str(b, 'current') ?? '', str(b, 'password') ?? '', addressOf(c));
+      setSessionCookie(c, await openSession(db, s.userId), secure);
+      if (s.principal) await audit(db, { organizationId: s.principal.organizationId, teamId: s.principal.teamId, actorId: s.userId, action: 'password.change', target: s.email });
       return c.json({ ok: true });
     } catch (err) {
       return fail(c, err);

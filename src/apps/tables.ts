@@ -51,7 +51,7 @@ async function readableTool(db: Db, teamId: string, app: string, tool: string): 
     [teamId, app, tool],
   );
   if (!row) {
-    throw new UserError(`The team has no application "${app}" with a tool "${tool}". Its leads add applications in Administration › Applications.`, 'invalid', 'dataset.app_missing', {
+    throw new UserError(`The team has no application "${app}" with a tool "${tool}". Its leads add applications in Settings › Applications.`, 'invalid', 'dataset.app_missing', {
       p1: app,
       p2: tool,
     });

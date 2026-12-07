@@ -128,9 +128,11 @@ test("getting started: the assistant's key is added", async () => {
 
 test('the sample data loads and its dashboard draws in the frame', async () => {
   const start = page.getByRole('region', { name: 'Getting started' });
-  await start.getByRole('button', { name: 'Import a file' }).click();
+  // While the steps lead the way, the empty library below says one quiet line instead of a second call to action.
+  await expect(page.getByText('No dashboards yet. The steps above lead to the first one.')).toBeVisible();
   const firstData = page.waitForResponse((r) => isDataRequest(r.url()) && r.ok());
-  await start.getByRole('button', { name: 'Load sample data' }).click();
+  // One click from the steps: the sample data, then its dashboard.
+  await start.getByRole('button', { name: 'Try with sample data' }).click();
   await expect(page).toHaveURL(new RegExp(`/d/${DASHBOARD}`));
   await expect(page.getByRole('heading', { name: 'Sample shop sales', level: 1 })).toBeVisible();
   await firstData;

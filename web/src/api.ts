@@ -2012,6 +2012,10 @@ export const security = {
   confirm: (code: string) => request<{ recovery_codes: string[] }>('POST', '/api/me/two-factor/confirm', { code }),
   recovery: (code: string) => request<{ recovery_codes: string[] }>('POST', '/api/me/two-factor/recovery', { code }),
   off: (code: string) => request<{ ok: true }>('POST', '/api/me/two-factor/off', { code }),
+  /** Whether the person has a password here that they may change. */
+  password: () => request<{ has_password: boolean; allowed: boolean }>('GET', '/api/me/password'),
+  /** Changes it with the current one: the person's other sessions and personal tokens end. */
+  changePassword: (current: string, password: string) => request<{ ok: true }>('POST', '/api/me/password', { current, password }),
 };
 
 export const api = {

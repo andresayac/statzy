@@ -12,7 +12,7 @@ import { hueStyle } from '../shell';
 import { useTabActive, useTabBusy, useTabTitle } from '../tabs';
 import { parseInline, parseMarkdown, webAddress, type MdBlock } from '../markdown';
 import { ArrowUp, CalendarClock, Check, ChevronRight, Eye, GitMerge, History, Lock, Plus, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users, X } from 'lucide-react';
-import { ErrorText, formatUsd, Icon, Popover } from '../ui';
+import { AssistantOff, ErrorText, formatUsd, Icon, Popover } from '../ui';
 
 /**
  * The assistant: a conversation next to a dashboard (or on its own page, to
@@ -922,6 +922,9 @@ export function ChatPanel(props: ChatPanelProps) {
                 {t('chat.mode.analysis')}
               </button>
             </div>
+          ) : props.mode === 'analysis' ? (
+            // The analysis page says it only reads data at its top: not twice.
+            <span />
           ) : (
             <span className="muted small">{t(analysis ? 'chat.foot.analysis' : 'chat.foot.build')}</span>
           )}
@@ -961,6 +964,7 @@ export function AnalysisPage({
   initial,
   locale,
   me,
+  assistantSetup,
 }: {
   conversation: string | null;
   /** A question written elsewhere (the question box on the home page), put in the box to send. */
@@ -968,6 +972,8 @@ export function AnalysisPage({
   locale: string;
   /** The person's email: who a scheduled question goes to, to start with. */
   me: string;
+  /** Where an organization admin turns the assistant on. */
+  assistantSetup?: string | null;
 }) {
   const navigate = useNavigate();
   const [usage, setUsage] = useState<AiUsage | null>(null);
@@ -1031,12 +1037,7 @@ export function AnalysisPage({
   // A conversation of the person's, or one another member shared.
   useTabTitle(list.find((c) => c.id === current)?.title ?? here?.title);
   if (usage && !usage.enabled) {
-    return (
-      <div className="empty">
-        <h2>{t('chat.off.title')}</h2>
-        <p className="muted">{t('chat.off.body')}</p>
-      </div>
-    );
+    return <AssistantOff setup={assistantSetup ?? null} />;
   }
   const title = list.find((c) => c.id === current)?.title ?? here?.title;
   return (
@@ -1261,21 +1262,18 @@ export function AnalysisPage({
 }
 
 /** A page to start a new dashboard by talking with the assistant. */
-export function AssistantPage({ conversation }: { conversation: string | null }) {
+export function AssistantPage({ conversation, assistantSetup }: { conversation: string | null; /** Where an organization admin turns the assistant on. */ assistantSetup?: string | null }) {
   const [usage, setUsage] = useState<AiUsage | null>(null);
   useEffect(() => {
     chat.status().then(setUsage, () => setUsage(null));
   }, []);
   if (usage && !usage.enabled) {
-    return (
-      <div className="empty">
-        <h2>{t('chat.off.title')}</h2>
-        <p className="muted">{t('chat.off.body')}</p>
-      </div>
-    );
+    return <AssistantOff setup={assistantSetup ?? null} />;
   }
   return (
     <section className="page chat-page">
+      {/* The page's heading, for those who move by headings. */}
+      <h1 className="sr-only">{t('chat.title')}</h1>
       <ChatPanel usage={usage} conversation={conversation} context={() => ({})} />
     </section>
   );

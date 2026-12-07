@@ -18,7 +18,7 @@ const pageFiles = {
   login: () => import('./pages/Login'),
   account: () => import('./pages/Account'),
   shared: () => import('./pages/SharedView'),
-  setup: () => import('./pages/GettingStarted'),
+  setup: () => import('./pages/Setup'),
   home: () => import('./pages/Home'),
   connect: () => import('./pages/Connect'),
   files: () => import('./pages/FilesPanel'),
@@ -234,10 +234,6 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
       }
       // The person's own sign-in settings, with a team or without.
       if (path === '/security') return <SecurityPage />;
-      if (!team && me.admin.installation && me.teams.length === 0 && me.admin.organizations.length === 0) {
-        // First run: the installation admin sets up the organization and its first team.
-        return <Setup onDone={load} />;
-      }
       if (!team) {
         return (
           <div className="empty">
@@ -250,10 +246,13 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
           </div>
         );
       }
+      // Where whoever runs the team's organization turns the assistant on, when it is off.
+      const org = team.id.split('/')[0] ?? '';
+      const assistantSetup = me.admin.organizations.some((o) => o.id === org) ? `/admin/o/${encodeURIComponent(org)}?tab=assistant` : null;
       if (path.startsWith('/d/')) return <DashboardView key={`${team.id}${path}`} name={safeDecode(path.slice(3))} me={me} team={team} theme={theme.resolved} />;
       // A dashboard another team shared with this one, with its data: read-only.
       if (path.startsWith('/from/')) return <SharedView key={path} source={{ kind: 'team', id: safeDecode(path.slice(6)) }} theme={theme.resolved} />;
-      if (path === '/connect') return <Connect key={team.id} team={team} />;
+      if (path === '/connect') return <Connect key={team.id} team={team} mcpUrl={me.mcp_url} />;
       if (path === '/files') return <FilesPage key={team.id} />;
       if (path === '/data') return <DataPage key={team.id} />;
       if (path === '/new') {
@@ -265,12 +264,13 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
             template={query.get('template')}
             from={query.get('from')}
             theme={theme.resolved}
+            assistantSetup={assistantSetup}
           />
         );
       }
-      if (path === '/assistant') return <AssistantPage key={`${team.id}:${query.get('chat') ?? ''}`} conversation={query.get('chat')} />;
+      if (path === '/assistant') return <AssistantPage key={`${team.id}:${query.get('chat') ?? ''}`} conversation={query.get('chat')} assistantSetup={assistantSetup} />;
       if (path === '/analysis') {
-        return <AnalysisPage key={`${team.id}:${query.get('chat') ?? ''}:${query.get('q') ?? ''}`} conversation={query.get('chat')} initial={query.get('q')} locale={me.locale} me={me.user.email} />;
+        return <AnalysisPage key={`${team.id}:${query.get('chat') ?? ''}:${query.get('q') ?? ''}`} conversation={query.get('chat')} initial={query.get('q')} locale={me.locale} me={me.user.email} assistantSetup={assistantSetup} />;
       }
       if (path === '/') return <Home key={team.id} team={team} />;
       // A mistyped or stale link says so, instead of looking like it worked.
@@ -333,6 +333,10 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
 
   const team = me.teams.find((x) => x.id === me.active_team) ?? null;
   const canAdmin = me.admin.installation || me.admin.organizations.length > 0 || me.admin.teams.length > 0;
+  // First run: the installation admin names the organization and its first team, before any app around it.
+  if (!team && me.admin.installation && me.teams.length === 0 && me.admin.organizations.length === 0 && !path.startsWith('/admin') && path !== '/security') {
+    return loaded(<Setup onDone={load} />);
+  }
 
   const switchTeam = async (id: string) => {
     try {

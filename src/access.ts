@@ -3,8 +3,8 @@ import type { Db } from './db.js';
 import { hashToken } from './crypto.js';
 import { UserError } from './errors.js';
 import { checkPassword, createUser, isEmail, keepOneLead, ROLES, storePasswordHash, type Role } from './admin.js';
-import { hashPassword } from './sessions.js';
-import { addressKey, Limiter, MAX_EMAIL_LENGTH } from './limiter.js';
+import { hashPassword, SIGN_IN_BRAKES, verifyPassword } from './sessions.js';
+import { addressKey, Limiter, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from './limiter.js';
 
 /**
  * Who administers what, invitations and password recovery.
@@ -424,6 +424,37 @@ export async function readPasswordReset(db: Db, token: string): Promise<{ email:
     [hashToken(token)],
   );
   return rows[0] ?? null;
+}
+
+/** Whether the person has a password of their own here (someone who only signs in with single sign-on has none). */
+export async function hasPassword(db: Db, userId: string): Promise<boolean> {
+  const rows = await db.query<{ has: boolean }>('SELECT password_hash IS NOT NULL AS has FROM users WHERE id = $1', [userId]);
+  return rows[0]?.has ?? false;
+}
+
+/**
+ * A signed-in person changes their own password, with the current one. As with a reset, every session
+ * and personal token of theirs stops working (the caller opens a new session for the browser that asked).
+ * Trying current passwords counts against the same brake as signing in, so this is no way around it.
+ */
+export async function changePassword(db: Db, user: { id: string; email: string }, current: string, next: string, address?: string): Promise<void> {
+  checkPassword(next);
+  const email = user.email.trim().toLowerCase();
+  const from = address ? addressKey(address) : undefined;
+  const visitor = `${email}\n${from ?? ''}`;
+  if (!(await SIGN_IN_BRAKES.visitor.take(db, visitor, `signin\n${email}`))) {
+    throw new UserError('Too many tries. Wait a few minutes and try again.', 'forbidden', 'password.too_many');
+  }
+  const rows = await db.query<{ password_hash: string | null }>('SELECT password_hash FROM users WHERE id = $1', [user.id]);
+  const stored = rows[0]?.password_hash;
+  if (!stored) throw new UserError('Your account has no password here: it signs in with single sign-on.', 'invalid', 'password.none');
+  if (!current || current.length > MAX_PASSWORD_LENGTH || !(await verifyPassword(current, stored))) {
+    throw new UserError('The current password is not right.', 'invalid', 'password.wrong');
+  }
+  await SIGN_IN_BRAKES.visitor.clear(db, visitor);
+  // Hashing takes a moment: it happens before the transaction, which then only writes.
+  const hash = await hashPassword(next);
+  await db.transaction((tx) => storePasswordHash(tx, { id: user.id, email }, hash));
 }
 
 /** Sets the new password and closes the person's open sessions. */

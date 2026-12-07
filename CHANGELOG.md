@@ -60,6 +60,23 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Dialogs (rows behind a figure, evidence, an enlarged chart) are drawn above everything, outside the page that opens them.
 - The Areas tab no longer says areas cannot limit data: it points to Access by area on each connection.
 
+
+### Getting started, sign-in and accounts
+- "Getting started" has a "Try with sample data" button that loads the sample and opens its dashboard in one click. While the steps show, the empty library below says one quiet line instead of a second call to action.
+- Suggested questions and examples no longer talk about campaigns and leads: they fit any data, the sample shop's included.
+- A dashboard described on the home page opens the wizard on the data step, with the first step done. Making the plan stays a click, and says it uses the assistant.
+- The wizard says why "Next" is still off (a few more words, a file, a template, an idea, or the plan), next to the button and for screen readers. On phones its steps show as numbers with the current one named, and the ways to start keep only the chosen one's explanation.
+- The two modes of the assistant are called Build and Ask everywhere; the analysis page no longer says "Only reads data" twice.
+- "The assistant is off" offers organization admins a button to turn it on; everyone else is told who can. Empty states share one look.
+- Security has a **Password** section: change it with the current one, without signing out. Your other sessions and personal tokens end; this one stays open. Wrong current passwords count against the sign-in brake. People who sign in only with single sign-on are told their provider looks after it.
+- Sign-in puts the focus on the email, ties an error to the fields it is about, and goes back to the password after a wrong one; the keys reach the form before the brand's link and the language. Single sign-on by email domain comes after the password form.
+- The first run of an installation (naming the organization and its first team) uses the sign-in page's frame instead of an empty app.
+- The Connect page covers Claude Desktop too, with the block to add to its settings file, and shows the instructions with a `<token>` placeholder before the token exists.
+- Files: each Delete button names its table, the actions column has a name, the table keeps Delete in view on phones, choosing a file uses the app's words and language, and the sample's button says "Load again" once it is loaded.
+- A guide's link to a file the guide does not have is marked, with its sign, instead of turning into plain words. The overview counts "Reference files", and its hint fits guides written in the app.
+- The assistant's page fills the window down to a small margin; on the analysis page, the suggestions sit just above the box to type in on tall screens.
+- On phones, the library's search has a row of its own. Home names its tab after the area shown.
+- Texts that sent people to "Administration" now say "Settings", as the menu does.
 ### Phones, tablets and short screens
 - On touch screens fields are 16 px (iOS no longer zooms in on focus) and buttons, chips, menu items and tabs are at least 40 px tall; frame controls grow too. Keyboard hints are hidden.
 - A phone held sideways gets the phone layout (the menu opens over the page), and on very short screens (a phone on its side, 200 % zoom) the dashboard's header no longer sticks, its description takes one line and the ask bar is a corner button.

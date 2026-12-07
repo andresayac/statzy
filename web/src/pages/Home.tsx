@@ -5,7 +5,7 @@ import { plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation, useNavigate } from '../router';
 import { areaColor, areasOf, recentDashboards } from '../shell';
 import { ErrorText, Icon, initials } from '../ui';
-import { useTabReturns } from '../tabs';
+import { useTabReturns, useTabTitle } from '../tabs';
 import { GettingStarted } from './GettingStarted';
 import { PageUploadMenu } from './PageUpload';
 import { Wireframe } from './Wireframe';
@@ -109,6 +109,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
   const scope: Scope = (SCOPES as string[]).includes(asked) ? (asked as Scope) : 'all';
   const area = query.get('area') ?? '';
   const [search, setSearch] = useState(query.get('q') ?? '');
+  const [startShown, setStartShown] = useState(false);
   const [items, setItems] = useState<Entry[] | null>(null);
   const [received, setReceived] = useState<ReceivedShare[]>([]);
   /** The template gallery, read when its tab is open. */
@@ -224,6 +225,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
       words.every((w) => fold(`${d.title} ${d.owner} ${d.area?.name ?? ''}`).includes(w)),
   );
   const areaName = areas.find((a) => a.id === area)?.name;
+  useTabTitle(areaName ?? t('home.title'));
 
   // Grouped by area in name order; dashboards without an area go last. Made on each draw, like the list it
   // groups: it is short, and the name of the group without an area follows the language.
@@ -293,7 +295,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
         </div>
       </div>
 
-      {scope === 'all' && !area && !words.length && <GettingStarted />}
+      {scope === 'all' && !area && !words.length && <GettingStarted onShown={setStartShown} />}
       {assistant && scope === 'all' && !area && <AskBox />}
 
       <div className="lib-bar">
@@ -335,7 +337,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
       {scope === 'templates' && <Templates gallery={gallery} words={words} area={area} />}
 
       {scope !== 'templates' && items !== null && shown.length === 0 && !(scope === 'shared' && fromTeams.length > 0) && (
-        <Empty scope={scope} team={team.name} search={search} total={all.length} assistant={assistant} />
+        <Empty scope={scope} team={team.name} search={search} total={all.length} assistant={assistant} quiet={startShown && scope === 'all' && !area} />
       )}
 
       {scope !== 'templates' && shown.length > 0 && view === 'list' && (
@@ -551,8 +553,10 @@ function Card({ d, color }: { d: Entry; color: string }) {
   );
 }
 
-function Empty({ scope, team, search, total, assistant }: { scope: Scope; team: string; search: string; total: number; assistant: boolean }) {
+function Empty({ scope, team, search, total, assistant, quiet }: { scope: Scope; team: string; search: string; total: number; assistant: boolean; quiet: boolean }) {
   if (search) return <div className="empty">{t('home.empty.search', { query: search })}</div>;
+  // The getting-started steps above already lead to the first dashboard: one line, not a second call to action.
+  if (total === 0 && quiet) return <p className="muted home-empty-quiet">{t('home.empty.first.quiet')}</p>;
   if (total === 0 && scope !== 'archived') {
     return (
       <div className="empty">

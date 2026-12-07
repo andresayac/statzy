@@ -4,6 +4,7 @@ import { account, errorText, security, type TwoFactorSetup, type TwoFactorStatus
 import { t } from '../i18n';
 import { CopyButton, ErrorText, formatDate, Icon, Notice } from '../ui';
 import { MyAppsSection } from './MyApps';
+import { PasswordSection } from './PasswordSection';
 
 /**
  * Two-step sign-in in the web app: the code after the password, setting it
@@ -251,6 +252,7 @@ export function SecurityPage() {
   return (
     <div className="page narrow security-page">
       <h1>{t('tf.page.title')}</h1>
+      <PasswordSection />
       <section className="panel stack">
         <h2 className="row">
           <Icon icon={ShieldCheck} />

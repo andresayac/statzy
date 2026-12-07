@@ -249,6 +249,18 @@ export type LinkTarget = { kind: 'web'; href: string } | { kind: 'anchor'; ancho
  * address or, failing that, by its words. Anything else (javascript:, data:,
  * mailto:, a file the guide does not have) goes nowhere: null.
  */
+/**
+ * A link that points at a file of the guide (a relative path, not a web address or a section) when the
+ * guide has no such file: its path, so the reader can mark it; null for any other link. The assistant would
+ * look for that file, so its author must see that it is not there.
+ */
+export function missingFile(href: string): string | null {
+  const h = href.trim();
+  if (!h || h.startsWith('#') || h.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(h)) return null;
+  const path = h.split('#')[0]!.split('?')[0]!;
+  return /\.[a-z0-9]{1,8}$/i.test(path) || path.includes('/') ? path : null;
+}
+
 export function linkTarget(link: { text: string; href: string }, from: string, index: GuideIndex): LinkTarget | null {
   const web = webAddress(link.href);
   if (web) return { kind: 'web', href: web };

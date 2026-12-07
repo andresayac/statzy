@@ -52,7 +52,12 @@ export function AuthFrame({ children }: { children: ReactNode }) {
   }, []);
 
   return (
+    // The form comes first in the page, so the keys reach it before the brand's link and the language;
+    // the grid (or, on narrow screens, the order) still shows the brand first.
     <div className="auth">
+      <main className="auth-main">
+        <div className="auth-form">{children}</div>
+      </main>
       <header className="auth-brand">
         <canvas ref={scene} className="auth-scene" aria-hidden="true" />
         <div className="auth-hero">
@@ -65,9 +70,6 @@ export function AuthFrame({ children }: { children: ReactNode }) {
       <div className="auth-tools">
         <LanguageSelect className="auth-lang" />
       </div>
-      <main className="auth-main">
-        <div className="auth-form">{children}</div>
-      </main>
     </div>
   );
 }

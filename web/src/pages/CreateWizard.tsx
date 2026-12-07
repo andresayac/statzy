@@ -23,7 +23,7 @@ import { Link, useNavigate } from '../router';
 import { useTab, useTabBusy } from '../tabs';
 import { AppWindow, Check, TriangleAlert } from 'lucide-react';
 import { FilesPanel } from './FilesPanel';
-import { ErrorText, formatUsd, Icon, Notice } from '../ui';
+import { AssistantOff, ErrorText, FilePicker, formatUsd, Icon, Notice } from '../ui';
 import { StepMark, toolLabel } from './ChatPanel';
 import { LookPicker, useDesignChoices } from './LookPicker';
 import { PlanCard, ProposalList } from './PlanCard';
@@ -116,7 +116,10 @@ export function CreateWizard({
   template,
   from,
   theme,
+  assistantSetup,
 }: {
+  /** Where an organization admin turns the assistant on. */
+  assistantSetup?: string | null;
   conversation: string | null;
   /** A description written elsewhere (the question box on the home page), to start from. */
   initial?: string | null | undefined;
@@ -134,7 +137,12 @@ export function CreateWizard({
   const startFrom = useRef(restored ? null : (from ?? null));
   /** The template gallery: the team's templates and those other teams share. */
   const [gallery, setGallery] = useState<{ team: TeamTemplate[]; shared: SharedTemplate[] } | null>(null);
-  const [s, setS] = useState<Saved>(() => restored ?? { ...fresh(), text: (initial ?? '').slice(0, 4000) });
+  /**
+   * A description written on the home page is already the first step's answer: the wizard opens on the data,
+   * with the first step done. Making the plan stays a click of the person's own, since it uses the assistant.
+   */
+  const [described] = useState(() => !restored && !conversation && !template && !from && (initial ?? '').trim().length >= 8);
+  const [s, setS] = useState<Saved>(() => restored ?? { ...fresh(), text: (initial ?? '').slice(0, 4000), ...(described ? { start: 'describe' as const, step: 'data' as const } : {}) });
   const set = (patch: Partial<Saved>) => setS((cur) => ({ ...cur, ...patch }));
   // The organization's design systems, offered with the look.
   const designChoices = useDesignChoices(s.step === 'look');
@@ -152,7 +160,7 @@ export function CreateWizard({
   const [error, setError] = useState('');
   const abort = useRef<AbortController | null>(null);
   // Coming back to a wizard as it was left (a reload) does not start a plan by itself again.
-  const autoPlanned = useRef(restored !== null);
+  const autoPlanned = useRef(restored !== null || described);
   /** The conversation, as soon as it exists: a step may create it and go on in the same call. */
   const convRef = useRef<string | null>(s.conv);
   /** The conversation being created, so two steps at once create one. */
@@ -451,6 +459,17 @@ export function CreateWizard({
     (s.start === 'template' && s.template !== null) ||
     (s.start === 'explore' && s.chosen !== null);
 
+  /** Why Next is still off on the first step: the one thing left to do. */
+  const startWhy: MessageKey | null = startReady
+    ? null
+    : s.start === 'describe'
+      ? 'wizard.why.describe'
+      : s.start === 'report'
+        ? 'wizard.why.report'
+        : s.start === 'template'
+          ? 'wizard.why.template'
+          : 'wizard.why.explore';
+
   const goData = () => {
     autoPlanned.current = false;
     set({ step: 'data' });
@@ -458,12 +477,7 @@ export function CreateWizard({
 
   const overLimit = usage ? usage.enabled && usage.used_usd >= usage.limit_usd : false;
   if (usage && !usage.enabled) {
-    return (
-      <div className="empty">
-        <h2>{t('chat.off.title')}</h2>
-        <p className="muted">{t('chat.off.body')}</p>
-      </div>
-    );
+    return <AssistantOff setup={assistantSetup ?? null} />;
   }
 
   const current = STEPS.indexOf(s.step);
@@ -551,10 +565,7 @@ export function CreateWizard({
 
             {s.start === 'report' && (
               <>
-                <label className="field">
-                  <span>{t('wizard.report.label')}</span>
-                  <input type="file" accept={ACCEPT} onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
-                </label>
+                <FilePicker label={t('wizard.report.label')} accept={ACCEPT} file={file} onPick={pickFile} />
                 <p className="muted small">{t('wizard.report.hint')}</p>
                 {!file && s.fileSent && <p className="small">{t('wizard.report.sent', { name: s.fileName })}</p>}
                 <ErrorText small>{fileError}</ErrorText>
@@ -682,7 +693,12 @@ export function CreateWizard({
           </div>
 
           <div className="row end wizard-foot">
-            <button type="button" className="btn btn-primary" disabled={!startReady || running} onClick={goData}>
+            {startWhy && !running && (
+              <span className="muted small wizard-why" id="wizard-why-start">
+                {t(startWhy)}
+              </span>
+            )}
+            <button type="button" className="btn btn-primary" disabled={!startReady || running} onClick={goData} aria-describedby={startWhy && !running ? 'wizard-why-start' : undefined}>
               {t('wizard.next.data')}
             </button>
           </div>
@@ -717,8 +733,8 @@ export function CreateWizard({
               />
             )}
             {!planCurrent && !running && (
-              <div className="row">
-                {s.plan && <span className="muted small">{t('wizard.data.planStale')}</span>}
+              <div className="row wizard-plan-row">
+                {s.plan ? <span className="muted small">{t('wizard.data.planStale')}</span> : <span className="muted small">{t('wizard.data.planNote')}</span>}
                 <button type="button" className="btn btn-primary" onClick={() => void plan()} disabled={overLimit || !options?.connections.length}>
                   {t('wizard.data.plan')}
                 </button>
@@ -756,9 +772,16 @@ export function CreateWizard({
             <button type="button" className="btn btn-ghost" onClick={() => set({ step: 'start' })} disabled={running}>
               {t('wizard.back')}
             </button>
-            <button type="button" className="btn btn-primary" disabled={!planCurrent || running} onClick={() => set({ step: 'look' })}>
-              {t('wizard.next.look')}
-            </button>
+            <span className="row wizard-foot-end">
+              {!planCurrent && !running && (
+                <span className="muted small wizard-why" id="wizard-why-data">
+                  {t('wizard.why.plan')}
+                </span>
+              )}
+              <button type="button" className="btn btn-primary" disabled={!planCurrent || running} onClick={() => set({ step: 'look' })} aria-describedby={!planCurrent && !running ? 'wizard-why-data' : undefined}>
+                {t('wizard.next.look')}
+              </button>
+            </span>
           </div>
         </div>
       )}
