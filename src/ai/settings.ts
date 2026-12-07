@@ -3,6 +3,7 @@ import type { BetaUsage } from '@anthropic-ai/sdk/resources/beta/messages/messag
 import type { SecretBox } from '../crypto.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
+import { reservedHost } from '../outbound.js';
 import { metrics } from '../metrics.js';
 
 /**
@@ -240,8 +241,7 @@ export function checkBaseUrl(value: string): string {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new UserError('The address must start with http:// or https://.', 'invalid', 'ai.bad_base_url', { p1: value });
   if (url.username || url.password) throw new UserError('Do not put a user or password inside the address.', 'invalid', 'ai.bad_base_url', { p1: value });
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (/^169\.254\./.test(host) || /^fe[89ab][0-9a-f]:/.test(host) || host === 'metadata.google.internal' || host === 'fd00:ec2::254') {
+  if (reservedHost(url.hostname)) {
     throw new UserError('That address is reserved for the machine itself, not for a model API.', 'invalid', 'ai.bad_base_url', { p1: value });
   }
   return url.toString().replace(/\/+$/, '');

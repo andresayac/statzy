@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from './db.js';
 import { newToken, type SecretBox } from './crypto.js';
+import { checkHost, reservedHost } from './outbound.js';
 import { UserError } from './errors.js';
 import { pinnedVersions } from './catalog.js';
 import type { ConnectionSettings } from './connectors/types.js';
@@ -375,6 +376,7 @@ export async function createConnection(db: Db, box: SecretBox, input: Connection
     maxRows: input.maxRows ?? CONNECTION_DEFAULTS.maxRows,
     maxConcurrent: input.maxConcurrent ?? CONNECTION_DEFAULTS.maxConcurrent,
   };
+  await checkConnectionHost(settings.url);
   const id = randomUUID();
   try {
     await db.query(
@@ -508,6 +510,7 @@ export async function updateConnection(
     if (connectionKind(settings.url) !== conn.kind) {
       throw new UserError('A connection keeps its kind of database. Create a new connection for the other one.', 'invalid', 'connection.kind_changed');
     }
+    await checkConnectionHost(settings.url);
   }
   if (input.username !== undefined) {
     if (usesCredentials(conn.kind) && !input.username.trim()) throw new UserError('The connection needs a database user.', 'invalid', 'connection.user_required');
@@ -556,11 +559,22 @@ export function connectionUrl(value: string): string {
     throw new UserError('Put the name of the database at the end of the address, for example postgres://10.0.0.5:5432/sales.', 'invalid', 'connection.url_database');
   }
   // Link-local addresses hold cloud metadata services (credentials of the machine itself), never a database.
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (/^169\.254\./.test(host) || /^fe[89ab][0-9a-f]:/.test(host) || host === 'metadata.google.internal' || host === 'fd00:ec2::254') {
-    throw new UserError('That address is reserved for the machine itself, not for a database.', 'invalid', 'connection.url_reserved');
-  }
+  if (reservedHost(url.hostname)) throw reservedForDatabase();
   return url.toString().replace(/\/$/, '');
+}
+
+const reservedForDatabase = () => new UserError('That address is reserved for the machine itself, not for a database.', 'invalid', 'connection.url_reserved');
+
+/** Kinds whose address names a server the platform (or its agent) connects to; BigQuery's and Snowflake's name an account. */
+const SERVER_SCHEMES = new Set(['http:', 'https:', 'postgres:', 'postgresql:', 'mysql:', 'mariadb:', 'sqlserver:', 'mssql:']);
+
+/**
+ * A connection's server is not the machine's metadata service by its name
+ * either: what the name resolves to is checked too, before anything connects.
+ */
+export async function checkConnectionHost(url: string): Promise<void> {
+  const u = new URL(url);
+  if (SERVER_SCHEMES.has(u.protocol)) await checkHost(u.hostname, reservedForDatabase);
 }
 
 /** Deletes a connection that no dataset uses. */

@@ -12,6 +12,7 @@ import {
 } from '@modelcontextprotocol/client';
 // Not from mcp.ts: the workspace reads applications' tools, and mcp.ts is built on the workspace.
 import { SERVER_INFO } from '../server-info.js';
+import { outboundFetch } from '../outbound.js';
 
 /**
  * Talking to an application's MCP server: only remote servers, over
@@ -148,6 +149,8 @@ export async function openApp(end: AppEndpoint, signal?: AbortSignal): Promise<A
   const client = new Client({ name: `${SERVER_INFO.name}-apps`, version: SERVER_INFO.version }, { listMaxPages: 10 });
   const transport = new StreamableHTTPClientTransport(url, {
     requestInit: { headers: end.header ? { [end.header.name]: end.header.value } : {} },
+    // Every request, the OAuth ones too and each redirect, is checked: none reaches the machine's metadata service.
+    fetch: outboundFetch,
     // With a person's account, the transport sends its token and refreshes it when the application says it expired.
     ...(end.account ? { authProvider: end.account } : {}),
   });

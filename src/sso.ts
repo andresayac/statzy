@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTPayload } from 'jose';
+import { createRemoteJWKSet, customFetch, errors as joseErrors, jwtVerify, type JWTPayload } from 'jose';
 import { isEmail, MAX_NAME_LENGTH, removeMember, ROLES, type Role } from './admin.js';
 import { audit } from './audit.js';
 import type { SecretBox } from './crypto.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
+import { outboundFetch } from './outbound.js';
 import { certificateInfo, checkSamlResponse, claimedIssuer, fetchIdpMetadata, newRequestId, readCertificates, readIdpMetadata, samlSignInUrl, serviceProvider, type CertificateInfo, type SamlProvider, type ServiceProvider } from './saml.js';
 import { parseDomains } from './schedules/outside.js';
 
@@ -125,7 +126,8 @@ const trimSlash = (s: string) => s.replace(/\/+$/, '');
 async function readJson(url: URL | string, init: RequestInit = {}): Promise<Record<string, unknown>> {
   let res: Response;
   try {
-    res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    // Not the machine's metadata service: the issuer, and the addresses its discovery names, are checked.
+    res = await outboundFetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   } catch (err) {
     throw fail(`The identity provider could not be reached (${err instanceof Error ? err.message : String(err)}).`, 'sso.unreachable');
   }
@@ -177,7 +179,7 @@ export async function discover(issuer: string): Promise<Discovery> {
 function keysOf(jwksUri: string) {
   let set = keySets.get(jwksUri);
   if (!set) {
-    set = createRemoteJWKSet(new URL(jwksUri), { timeoutDuration: FETCH_TIMEOUT_MS, cooldownDuration: 30_000, cacheMaxAge: DISCOVERY_CACHE_MS });
+    set = createRemoteJWKSet(new URL(jwksUri), { timeoutDuration: FETCH_TIMEOUT_MS, cooldownDuration: 30_000, cacheMaxAge: DISCOVERY_CACHE_MS, [customFetch]: outboundFetch });
     keySets.set(jwksUri, set);
   }
   return set;

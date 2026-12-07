@@ -1,0 +1,98 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { checkConnectionHost, connectionUrl } from '../src/admin.js';
+import { checkBaseUrl } from '../src/ai/settings.js';
+import { appUrl } from '../src/apps/apps.js';
+import { checkHost, outboundFetch, reservedAddress, reservedHost } from '../src/outbound.js';
+
+/**
+ * Addresses people set never reach the machine's metadata service (its cloud
+ * credentials): not as written, not in another form of the same address, not
+ * by a name, and not through a redirect. Private networks and this machine
+ * stay reachable: databases and local model servers live there.
+ */
+
+describe('addresses reserved for the machine itself', () => {
+  it('knows the metadata services in every form of their address', () => {
+    for (const a of ['169.254.169.254', '169.254.0.1', '100.100.100.200', 'fe80::1', 'FE80::abcd%eth0', 'fd00:ec2::254', '::ffff:169.254.169.254', '::ffff:a9fe:a9fe', '64:ff9b::a9fe:a9fe', '[::ffff:a9fe:a9fe]']) {
+      expect(reservedAddress(a), a).toBe(true);
+    }
+    for (const a of ['127.0.0.1', '10.0.0.5', '192.168.1.10', '172.16.0.1', '::1', '8.8.8.8', '::ffff:10.0.0.5', '2001:db8::1', 'not-an-ip']) {
+      expect(reservedAddress(a), a).toBe(false);
+    }
+    expect(reservedHost('metadata.google.internal')).toBe(true);
+    expect(reservedHost('METADATA.google.internal.')).toBe(true);
+    expect(reservedHost('db.internal')).toBe(false);
+  });
+
+  it('reads addresses as the browser’s URL parser writes them: decimal, hexadecimal and IPv6 forms are the same place', () => {
+    for (const written of ['http://2852039166/', 'http://0xa9.0xfe.0xa9.0xfe/', 'http://[::ffff:169.254.169.254]/', 'http://169.254.169.254.:80/']) {
+      expect(reservedHost(new URL(written).hostname), written).toBe(true);
+    }
+  });
+
+  it('refuses them where people set addresses: a database, an application, a model’s API', async () => {
+    expect(() => connectionUrl('http://[::ffff:169.254.169.254]:8123')).toThrow(/reserved for the machine itself/);
+    // Database schemes keep the numeric forms the web's parser rewrites; drivers resolve them all the same.
+    expect(() => connectionUrl('postgres://2852039166:5432/sales')).toThrow(/reserved for the machine itself/);
+    expect(() => connectionUrl('mysql://169.254.43518:3306')).toThrow(/reserved for the machine itself/);
+    expect(() => connectionUrl('postgres://0251.0376.0251.0376:5432/sales')).toThrow(/reserved for the machine itself/);
+    expect(() => appUrl('http://169.254.169.254/latest/meta-data/')).toThrow(/reserved for the machine itself/);
+    expect(() => appUrl('https://metadata.google.internal/computeMetadata/v1/')).toThrow(/reserved for the machine itself/);
+    expect(() => checkBaseUrl('http://[fd00:ec2::254]/v1')).toThrow(/reserved for the machine itself/);
+    // This machine and private networks are fine.
+    expect(connectionUrl('http://127.0.0.1:8123')).toBe('http://127.0.0.1:8123');
+    expect(appUrl('http://10.0.0.5:3000/mcp')).toBe('http://10.0.0.5:3000/mcp');
+    expect(checkBaseUrl('http://localhost:11434/v1')).toBe('http://localhost:11434/v1');
+    // A name is checked by what it resolves to; an address that names an account, not a server, is not looked up.
+    await expect(checkConnectionHost('http://localhost:8123')).resolves.toBeUndefined();
+    await expect(checkConnectionHost('bigquery://my-project')).resolves.toBeUndefined();
+    await expect(checkHost('localhost')).resolves.toBeUndefined();
+    await expect(checkHost('169.254.169.254')).rejects.toThrow(/reserved/);
+  });
+});
+
+describe('requests to addresses people set', () => {
+  let server: Server;
+  let base = '';
+  const seen: string[] = [];
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      seen.push(`${req.method} ${req.url} ${req.headers['authorization'] ?? ''}`);
+      const to = (where: string, status = 302) => {
+        res.writeHead(status, { location: where });
+        res.end();
+      };
+      if (req.url === '/to-metadata') return to('http://169.254.169.254/latest/meta-data/iam/security-credentials/');
+      if (req.url === '/to-mapped') return to('http://[::ffff:a9fe:a9fe]/');
+      if (req.url === '/hop') return to('/end', 307);
+      if (req.url === '/see-other') return to('/end', 303);
+      if (req.url === '/loop') return to('/loop');
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => res.end(JSON.stringify({ method: req.method, body })));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  it('refuses a redirect to the metadata service, in any form, before connecting to it', async () => {
+    await expect(outboundFetch(`${base}/to-metadata`)).rejects.toThrow(/reserved for the machine itself/);
+    await expect(outboundFetch(`${base}/to-mapped`)).rejects.toThrow(/reserved for the machine itself/);
+    await expect(outboundFetch('http://169.254.169.254/')).rejects.toThrow(/reserved for the machine itself/);
+  });
+
+  it('follows other redirects as fetch does: the body again on a 307, a GET after a 303, at most five', async () => {
+    const kept = await outboundFetch(`${base}/hop`, { method: 'POST', body: '{"a":1}', headers: { authorization: 'Bearer k', 'content-type': 'application/json' } });
+    expect(await kept.json()).toEqual({ method: 'POST', body: '{"a":1}' });
+    expect(seen.filter((s) => s.startsWith('POST /end')).at(-1)).toBe('POST /end Bearer k');
+    const got = await outboundFetch(`${base}/see-other`, { method: 'POST', body: 'x' });
+    expect(await got.json()).toEqual({ method: 'GET', body: '' });
+    await expect(outboundFetch(`${base}/loop`)).rejects.toThrow(/too many redirects/);
+    // Asked not to follow, it does not.
+    expect((await outboundFetch(`${base}/hop`, { redirect: 'manual' })).status).toBe(307);
+    await expect(outboundFetch(`${base}/to-metadata`, { redirect: 'error' })).rejects.toThrow();
+  });
+});

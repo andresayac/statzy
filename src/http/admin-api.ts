@@ -2,6 +2,7 @@ import {
   addAreaMember,
   CONNECTION_DEFAULTS,
   connectionKind,
+  checkConnectionHost,
   connectionUrl,
   createArea,
   createConnection,
@@ -1320,6 +1321,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
     const name = str(b, 'name');
     const stored = name ? await getConnection(db, teamRef(team), name).catch(() => null) : null;
     const url = str(b, 'url') !== undefined ? connectionUrl(str(b, 'url')!) : stored?.settings.url;
+    if (url) await checkConnectionHost(url);
     const username = str(b, 'username')?.trim() || stored?.settings.username;
     const typed = str(b, 'password');
     const agentId = await agentFor(team, b, url, stored);
@@ -1353,6 +1355,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
       const url = connectionUrl(str(b, 'url') ?? '');
+      await checkConnectionHost(url);
       const credentials = usesCredentials(connectionKind(url));
       const username = credentials ? (str(b, 'username') ?? '').trim() : '';
       const password = credentials ? (str(b, 'password') ?? '') : '';

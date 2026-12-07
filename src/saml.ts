@@ -4,6 +4,7 @@ import { isTag, type ChildNode, type Element } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
 import { isEmail, MAX_NAME_LENGTH } from './admin.js';
 import { UserError } from './errors.js';
+import { outboundFetch } from './outbound.js';
 
 /**
  * Single sign-on with SAML 2.0 (AUT-4), for identity providers that do not
@@ -154,7 +155,8 @@ export function readIdpMetadata(xml: string): SamlProvider {
 export async function fetchIdpMetadata(url: URL): Promise<SamlProvider> {
   let res: Response;
   try {
-    res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { accept: 'application/samlmetadata+xml, application/xml, text/xml' } });
+    // Not the machine's metadata service, by its name either.
+    res = await outboundFetch(url, { redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { accept: 'application/samlmetadata+xml, application/xml, text/xml' } });
   } catch (err) {
     throw fail(`The identity provider could not be reached (${err instanceof Error ? err.message : String(err)}).`, 'sso.unreachable');
   }

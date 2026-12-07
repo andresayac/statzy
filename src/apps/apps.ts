@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { SecretBox } from '../crypto.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
+import { checkAddress, reservedHost } from '../outbound.js';
 import { AppError, openApp, type AppEndpoint, type ListedTool } from './client.js';
 
 /**
@@ -85,8 +86,12 @@ export function appUrl(raw: string): string {
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new UserError('Give the address of the MCP server, starting with https://.', 'invalid', 'app.bad_url');
   if (url.username || url.password) throw new UserError('Put the key in the header, not in the address.', 'invalid', 'app.url_credentials');
+  // Link-local addresses hold cloud metadata services (the machine's own credentials), never an application.
+  if (reservedHost(url.hostname)) throw reservedForApp();
   return url.toString();
 }
+
+const reservedForApp = () => new UserError('That address is reserved for the machine itself, not for an application.', 'invalid', 'app.url_reserved');
 
 function headerName(raw: string): string {
   const name = raw.trim();
@@ -225,6 +230,7 @@ export async function createApp(db: Db, box: SecretBox, input: AppInput): Promis
     throw new UserError('The name is lowercase letters, digits and _, starting with a letter, at most 24.', 'invalid', 'app.bad_name');
   }
   const url = appUrl(input.url);
+  await checkAddress(url, reservedForApp);
   const header = input.header_name?.trim() ? headerName(input.header_name) : null;
   const secret = input.secret ?? '';
   if (header && !secret) throw new UserError('Give the value of the header.', 'invalid', 'app.secret_required');
@@ -266,6 +272,7 @@ export async function updateApp(
 ): Promise<{ added: string[]; changed: string[]; removed: string[] }> {
   const app = await findApp(db, input.teamId, input.name);
   const url = input.url !== undefined ? appUrl(input.url) : app.url;
+  if (input.url !== undefined) await checkAddress(url, reservedForApp);
   const header = input.header_name === null || input.header_name?.trim() === '' ? null : input.header_name !== undefined ? headerName(input.header_name) : app.header_name;
   let secret: string | null = null;
   if (header) {

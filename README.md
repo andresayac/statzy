@@ -361,6 +361,10 @@ Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run
 | `docs/` | Requirements |
 | `Dockerfile`, `deploy/` | Image and Docker Compose installation |
 
+## Security
+
+How the platform protects people, teams and their data, what an installation should set up, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md).
+
 ## License
 
 [GNU Affero General Public License v3.0 or later](LICENSE) (AGPL-3.0-or-later). You may use, study, change and share the platform, also inside a company. If you change it and offer it to others over a network (for example as a hosted service), you must make your changed source available to them under the same license. How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).

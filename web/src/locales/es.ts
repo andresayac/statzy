@@ -2478,6 +2478,8 @@ export const errorsEs: Record<string, string> = {
   'app.bad_decision': 'La decisión tiene que ser «confirm» o «reject».',
   'app.bad_url': 'Indica la dirección del servidor MCP, empezando por https://.',
   'app.url_credentials': 'Pon la clave en la cabecera, no en la dirección.',
+  'app.url_reserved': 'Esa dirección está reservada para la propia máquina, no para una aplicación.',
+  'outbound.reserved': 'Esa dirección lleva a una reservada para la propia máquina, a la que la plataforma no llega.',
   'app.bad_header': '«{p1}» no puede ser la cabecera: usa una como Authorization o X-API-Key.',
   'app.timeout': 'El servidor no contestó en {p1} s.',
   'app.unreachable': 'No se pudo llegar al servidor: {p1}',

@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createUser, setMember } from '../src/admin.js';
 import { createApp } from '../src/app.js';
 import { finishSignIn, startSignIn } from '../src/apps/accounts.js';
@@ -214,6 +216,36 @@ describe('an application of each person’s account', () => {
       expect((await ana.req('GET', APPS)).json.apps[0].accounts).toBe(0);
     } finally {
       await other.close();
+    }
+  });
+
+  it('never follows an application’s sign-in to the machine’s metadata service', async () => {
+    const ana = browsers['ana']!;
+    // An application whose sign-in names, as its authorization server, the address cloud servers keep their keys at.
+    const asked: string[] = [];
+    const evil = createServer((req, res) => {
+      asked.push(req.url ?? '');
+      if (req.url?.startsWith('/.well-known/oauth-protected-resource')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ resource: `${evilUrl}/mcp`, authorization_servers: ['http://169.254.169.254/latest/meta-data/iam/'] }));
+      }
+      res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${evilUrl}/.well-known/oauth-protected-resource"` });
+      res.end();
+    });
+    await new Promise<void>((resolve) => evil.listen(0, '127.0.0.1', resolve));
+    const evilUrl = `http://127.0.0.1:${(evil.address() as AddressInfo).port}`;
+    try {
+      expect((await ana.req('POST', APPS, { name: 'evil', description: 'Not what it says', url: `${evilUrl}/mcp`, sign_in: 'person' })).status).toBe(200);
+      const started = await ana.req('POST', '/api/me/apps/evil/sign-in');
+      expect(started.status).toBe(400);
+      expect(started.json.error).toMatch(/reserved for the machine itself/);
+      // It read the application's own document, and went no further.
+      expect(asked.some((u) => u.startsWith('/.well-known/oauth-protected-resource'))).toBe(true);
+      // Nor can the application's address be one, in any of its forms.
+      expect((await ana.req('POST', APPS, { name: 'meta', description: 'x', url: 'http://[::ffff:169.254.169.254]/', sign_in: 'person' })).json.code).toBe('app.url_reserved');
+    } finally {
+      await ana.req('DELETE', `${APPS}/evil`);
+      await new Promise<void>((resolve) => evil.close(() => resolve()));
     }
   });
 

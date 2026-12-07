@@ -1,0 +1,47 @@
+# Security
+
+## Reporting a vulnerability
+
+Please report vulnerabilities privately, through GitHub's **Security** tab of this repository (**Report a vulnerability**), not in a public issue. Say what is affected, how to reproduce it, and what it lets someone do. You will get an answer within a week.
+
+Fixes go into the latest release; older versions are not patched.
+
+## How Statzy is protected
+
+What follows is what an installation can rely on, and what it is left to set up.
+
+### People and sessions
+
+- Passwords are hashed with scrypt. Sign-in attempts are slowed per email, per address and per visitor, and timing does not reveal whether an email has an account.
+- Two-step sign-in (TOTP, with recovery codes) can be required by an organization. Changing a password, or turning two-step sign-in on, closes the person's other sessions and revokes their personal tokens.
+- Single sign-on (OpenID Connect with PKCE, or SAML 2.0) ties each sign-in to the browser that started it, and checks the provider's signature, issuer, audience and time. Installation admins, and people who belong to another organization, never sign in through an organization's provider.
+- State-changing requests must come from the platform's own pages (the `Origin` header is checked). Session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` when `PUBLIC_URL` is https.
+
+### Teams and data
+
+- The team is the unit of isolation: its connections, datasets, dashboards, files and assistant are its own.
+- Queries are checked before they run: one read statement, only the team's databases, no table functions that reach files, other servers or the network. This is a second line: the first is the database user each connection uses, which should only be able to read what the team may read. For rows that differ by area, see [Row access](docs/row-access.md).
+- Imported files live in a DuckDB database per team with external access, extensions and settings locked.
+- Secrets (database passwords, application keys, the assistant's key) are encrypted with `SECRET_KEY`. Keep that key safe and backed up: without it they cannot be read again.
+
+### What people write
+
+- Dashboards are drawn in a sandboxed frame with an opaque origin: no cookies, no session, no network, and only the platform's scripts run, by hash. Their HTML is checked against a short list of tags.
+- Pages made outside the platform are served in a sandbox of their own, from addresses that expire, and only reach other sites once a team lead allows it.
+- Downloads guard against spreadsheet formulas.
+
+### Addresses the server reaches
+
+Team leads and organization admins set addresses the server connects to: databases, applications (MCP), identity providers, a model's API. None of them may be the machine's own metadata service (169.254.0.0/16, fe80::/10 and the clouds' known addresses), which hands out the machine's cloud credentials. That address is refused as written, in its other forms, by what a name resolves to, and at every redirect. Private networks and the machine itself stay reachable, because databases usually live there.
+
+## What an installation should do
+
+- Run it behind a reverse proxy with HTTPS, set `PUBLIC_URL` to its https address, and set `TRUST_PROXY` to the number of proxies so sign-in limits see real visitors. Send `Strict-Transport-Security` from the proxy.
+- Give each connection a database user that can only read, and only what the team may see.
+- Choose installation admins with care: they install plugins, and a plugin's server code runs with the platform's rights when `SERVER_PLUGINS` names it.
+- If the server runs in a cloud, prefer IMDSv2 (AWS) or the equivalent, as a second line behind the check above.
+
+## Known limits
+
+- Component code (a plugin's, or a team's own component) runs inside the dashboard's frame with the data it draws. It cannot make requests, but it can navigate its own frame to another site, taking data in the address. That is why a team's own components are reviewed by a team lead before published dashboards use them, and why plugins should come from sources you trust. A draft uses a component's latest version, so a draft is only as trustworthy as the people who edit it.
+- A database's address is checked by what its name resolves to when the connection is saved and tested. A name that later resolves elsewhere (DNS rebinding) is not checked again for database connections; requests the server makes over HTTP to applications, identity providers and model APIs are checked on each request.

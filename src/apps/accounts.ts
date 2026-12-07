@@ -3,6 +3,7 @@ import { auth, type OAuthClientMetadata, type OAuthClientProvider, type StoredOA
 import type { SecretBox } from '../crypto.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
+import { outboundFetch } from '../outbound.js';
 import { endpointOf, type AppRow } from './apps.js';
 import { AccountNeeded, AppError, appFailure, type AppEndpoint } from './client.js';
 
@@ -132,7 +133,7 @@ export async function startSignIn(s: { db: Db; box: SecretBox; publicUrl: string
   await s.db.query(`DELETE FROM app_sign_ins WHERE created_at < now() - interval '1 hour'`);
   const provider = new AccountProvider(s.db, s.box, app, userId, s.publicUrl, 'start');
   try {
-    await auth(provider, { serverUrl: app.url });
+    await auth(provider, { serverUrl: app.url, fetchFn: outboundFetch });
   } catch (err) {
     throw signInFailed(app.name, err);
   }
@@ -152,7 +153,7 @@ export async function finishSignIn(s: { db: Db; box: SecretBox; publicUrl: strin
   if (!app) throw new UserError('This sign-in is not valid any more: start it again.', 'invalid', 'app.sign_in_expired');
   const provider = new AccountProvider(s.db, s.box, app, input.userId, s.publicUrl, 'finish', s.box.open(row.verifier));
   try {
-    await auth(provider, { serverUrl: app.url, authorizationCode: input.code });
+    await auth(provider, { serverUrl: app.url, authorizationCode: input.code, fetchFn: outboundFetch });
   } catch (err) {
     throw signInFailed(app.name, err);
   }

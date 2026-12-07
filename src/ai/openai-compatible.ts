@@ -8,6 +8,7 @@ import type {
   BetaUsage,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ModelCall, StreamHandlers } from './agent.js';
+import { outboundFetch } from '../outbound.js';
 
 /**
  * Models served through the OpenAI chat completions API: OpenAI itself, and
@@ -227,7 +228,7 @@ const RETRIES = 2;
 const retryable = (status: number) => status === 408 || status === 409 || status === 429 || status >= 500;
 
 /** One streamed chat completion as a message of the Messages API. */
-export function openAiCompatibleModel(target: OpenAiTarget, fetcher: typeof fetch = fetch): ModelCall {
+export function openAiCompatibleModel(target: OpenAiTarget, fetcher: typeof fetch = outboundFetch): ModelCall {
   const url = `${target.baseUrl.replace(/\/+$/, '')}/chat/completions`;
   return async (params: BetaMessageStreamParams, on: StreamHandlers, signal: AbortSignal): Promise<BetaMessage> => {
     const request = toChatRequest(params);
@@ -352,7 +353,7 @@ export function openAiCompatibleModel(target: OpenAiTarget, fetcher: typeof fetc
  * Checks an address and key without spending: listing the models needs a
  * valid key on every service that speaks this API.
  */
-export async function checkOpenAiKey(target: OpenAiTarget, fetcher: typeof fetch = fetch): Promise<{ ok: true } | { ok: false; reason: 'rejected' | 'unreachable' | 'other'; message: string }> {
+export async function checkOpenAiKey(target: OpenAiTarget, fetcher: typeof fetch = outboundFetch): Promise<{ ok: true } | { ok: false; reason: 'rejected' | 'unreachable' | 'other'; message: string }> {
   try {
     const res = await fetcher(`${target.baseUrl.replace(/\/+$/, '')}/models`, {
       headers: target.apiKey ? { authorization: `Bearer ${target.apiKey}` } : {},
