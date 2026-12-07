@@ -1,5 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, MousePointerClick, PanelLeftClose, PanelRightClose, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, MousePointerClick, PanelRightClose, Sparkles, Trash2, X } from 'lucide-react';
 import { useMedia } from '../../shell';
 import type { TouchEdit } from '../../api';
 import { t, type MessageKey } from '../../i18n';
@@ -121,7 +121,7 @@ export function Inspector(props: {
               ))}
             </div>
             <button type="button" className="btn btn-icon btn-ghost" onClick={() => onShow(null)} aria-label={t('insp.close')} title={t('insp.close')}>
-              <Icon icon={sheet ? X : props.studio ? PanelRightClose : PanelLeftClose} />
+              <Icon icon={sheet ? X : PanelRightClose} />
             </button>
           </div>
           {props.chat && (
