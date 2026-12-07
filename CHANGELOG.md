@@ -103,7 +103,7 @@ Improvements from the interface review in `docs/ui-review.md`.
 
 ### Language and accessibility
 - Components inside a dashboard speak the viewer's language (their buttons, notes and descriptions), while numbers and dates keep the team's region; the frame's page language follows. Plugins' ctx.t does the same.
-- The sample dashboard's words (title, filters, figures, chart titles and headers) come in the language of the person who loads it.
+- The sample comes in the language of the person who loads it: the dashboard's words (title, filters, figures, chart titles and headers) and its data's (products, categories, stores and channels), with the same numbers in every language.
 - What only a mouse could read in a hover title, a touch screen now shows: the value a figure's change is compared with (also read out to screen readers), the word beside a table's status light, and, on a tap, why a total is marked partial.
 - The app's notices are announced reliably (live regions always in the page), sit above the dashboard's ask bar, and do not go while the pointer or the focus is on them.
 - A "Skip to Ask about this dashboard" link, shown on focus, gets past the dashboard to the ask bar.

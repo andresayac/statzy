@@ -112,7 +112,7 @@ ORDER BY sessions DESC`,
 const period = { from: '{{filters.period.from}}', to: '{{filters.period.to}}' };
 const filtered = { ...period, channels: '{{filters.channel}}' };
 
-/** The sample dashboard's own words, in the language of the person who loads it. The data stays as it is. */
+/** The sample dashboard's own words, in the language of the person who loads it (its data's words follow too: sampleTables). */
 const SAMPLE_TEXTS = {
   en: {
     title: 'Sample shop sales',
@@ -210,7 +210,7 @@ export async function loadSample(services: PlatformServices, who: Principal, tod
   if (who.role === 'viewer') throw new UserError('Viewers cannot load sample data. Ask an editor or a team lead.', 'forbidden', 'import.viewer');
   let connection = '';
   const tables: string[] = [];
-  for (const t of sampleTables(today)) {
+  for (const t of sampleTables(today, language)) {
     const saved = await importTable(services.db, services.files, services.pool, who, {
       table: t.name,
       fileName: t.fileName,

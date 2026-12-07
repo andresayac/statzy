@@ -122,6 +122,23 @@ describe('reading files', () => {
     expect(a[0]!.rows.at(-1)![1]).toBe('2026-12-04');
     expect(a[0]!.rows.length).toBeGreaterThan(2000);
   });
+
+  it('writes the sample’s words in the language asked for, with the same numbers', () => {
+    const day = new Date('2026-12-04T12:00:00Z');
+    const [en, es] = [sampleTables(day), sampleTables(day, 'es')];
+    const column = (table: (typeof en)[number], name: string) => new Set(table.rows.map((r) => r[table.header.indexOf(name)]));
+    expect([...column(es[0]!, 'category')].sort()).toEqual(['Electrónica', 'Hogar', 'Jardín', 'Juguetes', 'Ropa']);
+    expect([...column(es[0]!, 'store')].sort()).toEqual(['Centro', 'Norte', 'Online', 'Sur']);
+    expect([...column(es[0]!, 'channel')].sort()).toEqual(['App', 'Tienda', 'Web']);
+    expect([...column(es[1]!, 'channel')].sort()).toEqual(['Búsqueda', 'Correo', 'Directo', 'Redes sociales']);
+    expect(es[0]!.fileName).toBe('datos de ejemplo');
+    // Only the words change: every number, date and id is the same.
+    const numbers = (t: (typeof en)[number]) => t.rows.map((r) => r.filter((_, i) => !['store', 'channel', 'category', 'product'].includes(t.header[i]!)));
+    expect(numbers(es[0]!)).toEqual(numbers(en[0]!));
+    expect(numbers(es[1]!)).toEqual(numbers(en[1]!));
+    // A language it does not know keeps English.
+    expect(sampleTables(day, 'fr')).toEqual(en);
+  });
 });
 
 describe('importing files', () => {

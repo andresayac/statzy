@@ -493,12 +493,49 @@ function random(seed: number) {
 
 const day = (base: Date, offset: number) => new Date(base.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
 
+/** The sample's words in other languages: its products, categories, stores and channels. Its columns keep their names. */
+const SAMPLE_WORDS: Record<string, { fileName: string; words: Record<string, string> }> = {
+  es: {
+    fileName: 'datos de ejemplo',
+    words: {
+      'Wireless headphones': 'Auriculares inalámbricos',
+      'Phone charger': 'Cargador de móvil',
+      'Smart speaker': 'Altavoz inteligente',
+      'Desk lamp': 'Lámpara de escritorio',
+      'Coffee maker': 'Cafetera',
+      'Bath towel set': 'Juego de toallas',
+      'Garden hose': 'Manguera de jardín',
+      'Plant pot': 'Maceta',
+      'Board game': 'Juego de mesa',
+      'Building blocks': 'Bloques de construcción',
+      'Running shoes': 'Zapatillas de correr',
+      'Rain jacket': 'Chubasquero',
+      Electronics: 'Electrónica',
+      Home: 'Hogar',
+      Garden: 'Jardín',
+      Toys: 'Juguetes',
+      Clothing: 'Ropa',
+      North: 'Norte',
+      South: 'Sur',
+      Center: 'Centro',
+      Store: 'Tienda',
+      Search: 'Búsqueda',
+      Social: 'Redes sociales',
+      Email: 'Correo',
+      Direct: 'Directo',
+    },
+  },
+};
+
 /**
  * Sample data to try the platform without a database: the orders of a small
  * shop with three stores and a website over the last 120 days, and its web
- * traffic by channel. Made up, the same every time, ending today.
+ * traffic by channel. Made up, the same every time, ending today. Its words
+ * are in the language asked for; its numbers are the same in all of them.
  */
-export function sampleTables(today = new Date()): { name: string; fileName: string; header: string[]; rows: string[][] }[] {
+export function sampleTables(today = new Date(), language = 'en'): { name: string; fileName: string; header: string[]; rows: string[][] }[] {
+  const local = SAMPLE_WORDS[language];
+  const word = (w: string) => local?.words[w] ?? w;
   const next = random(20261204);
   const pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)]!;
   const products = [
@@ -539,7 +576,7 @@ export function sampleTables(today = new Date()): { name: string; fileName: stri
       const quantity = 1 + Math.floor(next() * next() * 4);
       const discount = next() < 0.15 ? 0.1 : 0;
       const revenue = Math.round(quantity * price * (1 - discount) * 100) / 100;
-      orders.push([String(id++), date, store, channel, category, product, String(quantity), price.toFixed(2), revenue.toFixed(2), discount ? 'true' : 'false', next() < 0.04 ? 'true' : 'false']);
+      orders.push([String(id++), date, word(store), word(channel), word(category), word(product), String(quantity), price.toFixed(2), revenue.toFixed(2), discount ? 'true' : 'false', next() < 0.04 ? 'true' : 'false']);
     }
     for (const [channel, share] of [
       ['Search', 0.42],
@@ -549,16 +586,16 @@ export function sampleTables(today = new Date()): { name: string; fileName: stri
     ] as const) {
       const sessions = Math.round((web * 38 + 400) * share * (0.85 + next() * 0.3));
       const visitors = Math.round(sessions * (0.7 + next() * 0.15));
-      traffic.push([date, channel, String(sessions), String(visitors), String(Math.round(web * share * (0.8 + next() * 0.4)))]);
+      traffic.push([date, word(channel), String(sessions), String(visitors), String(Math.round(web * share * (0.8 + next() * 0.4)))]);
     }
   }
   return [
     {
       name: 'sample_orders',
-      fileName: 'sample data',
+      fileName: local?.fileName ?? 'sample data',
       header: ['order_id', 'order_date', 'store', 'channel', 'category', 'product', 'quantity', 'unit_price', 'revenue', 'discounted', 'returned'],
       rows: orders,
     },
-    { name: 'sample_web_traffic', fileName: 'sample data', header: ['day', 'channel', 'sessions', 'visitors', 'orders'], rows: traffic },
+    { name: 'sample_web_traffic', fileName: local?.fileName ?? 'sample data', header: ['day', 'channel', 'sessions', 'visitors', 'orders'], rows: traffic },
   ];
 }
