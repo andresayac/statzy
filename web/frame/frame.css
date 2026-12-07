@@ -45,6 +45,16 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
+/* Scrollbars as in the app (wide tables, cards): thin, no arrows or track, a rounded thumb. */
+:root { --scroll-thumb: color-mix(in srgb, var(--ink) 20%, transparent); --scroll-thumb-hover: color-mix(in srgb, var(--ink) 38%, transparent); }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { min-height: 32px; min-width: 32px; border: 3px solid transparent; border-radius: 6px; background: var(--scroll-thumb) padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+}
 /* The parent page sizes the frame to its content, so the frame itself never scrolls…
    …unless the page is taller than the parent lets the frame be (30,000 px). */
 html { overflow: hidden; }
