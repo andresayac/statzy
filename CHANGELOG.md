@@ -49,6 +49,12 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Menus opened from the top bar open above a panel that covers the page (tablets); layers follow one scale.
 - The "Ask about this dashboard" bar tucks into a corner button while the dashboard scrolls down, so it covers no chart, and comes back on the way up and at the end of the page. Keyboard hints are not shown on touch screens.
 - A draft identical to the published version is tagged "Same as published", not "Unpublished changes".
+- A side panel that covers the dashboard (tablets) is a dialog: it takes the focus, closes with Escape and gives the focus back to the button that opened it. Docked, Escape closes it too. Its tabs move with the arrow keys.
+- The assistant's button rests like the others (its icon in the accent) instead of looking pressed.
+- A filter's chips are a group named by the filter, its label stays beside the first row of chips, and the period's dates no longer touch the select.
+- The Share panel starts with what is used most (a link), then who sees it, emails, other teams and templates.
+- A shared or embedded dashboard sits on its own ground colour, not a grey slab on white. The More menu no longer shows a lone "No area" when the team has no areas.
+- The editing tips fold to one line once hidden, and the studio's outline and properties are narrower, leaving the canvas closer to the readers' width.
 - The dashboard's header follows the width the page has, not the window's: narrow, its buttons keep their icons (with titles) and Publish keeps its word; narrower, the breadcrumb goes and Comments and Share move into More. On wide screens it lines up with the content.
 - While a side panel is docked on a 1024–1439 px window, the menu folds, so the dashboard keeps a usable width (560 px instead of 312 at 1024). Its button still shows it.
 - Dialogs (rows behind a figure, evidence, an enlarged chart) are drawn above everything, outside the page that opens them.

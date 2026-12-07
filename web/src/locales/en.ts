@@ -593,6 +593,9 @@ export const en = {
 
   'edit.mode': 'Edit',
   'edit.modeHint': 'Type over texts and arrange blocks. Changes are saved as a draft.',
+  'edit.noticeShort': 'Editing the draft: every change is saved as a draft.',
+  'edit.tipsShow': 'Tips',
+  'edit.tipsHide': 'Hide tips',
   'edit.notice': 'Click a title or a text to type over it. Move blocks with ⠿ or the arrows; change their width, duplicate or remove them from the bar that appears over each block. Every change is saved as a draft.',
   'live.here': 'Also on this draft',
   'live.looking': '{name} has it open',

@@ -154,7 +154,8 @@ export function MoreMenu(props: {
                 <Icon icon={CopyPlus} />
                 <span>{t('dash.duplicate')}</span>
               </button>
-              {dash.can_edit && areas !== null && (
+              {/* A team without areas has nowhere to move a dashboard: no lone "No area" to pick. */}
+              {dash.can_edit && areas !== null && areas.length > 0 && (
                 <>
                   <p className="menu-label">
                     <Icon icon={FolderInput} />

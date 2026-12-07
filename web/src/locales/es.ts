@@ -595,6 +595,9 @@ export const es: Record<MessageKey, string> = {
 
   'edit.mode': 'Editar',
   'edit.modeHint': 'Escribe encima de los textos y ordena los bloques. Los cambios se guardan como borrador.',
+  'edit.noticeShort': 'Editando el borrador: cada cambio se guarda como borrador.',
+  'edit.tipsShow': 'Consejos',
+  'edit.tipsHide': 'Ocultar consejos',
   'edit.notice': 'Pulsa un título o un texto para escribir encima. Mueve los bloques con ⠿ o con las flechas; cambia su ancho, duplícalos o quítalos desde la barra que aparece sobre cada bloque. Cada cambio se guarda como borrador.',
   'live.here': 'También en este borrador',
   'live.looking': '{name} lo tiene abierto',

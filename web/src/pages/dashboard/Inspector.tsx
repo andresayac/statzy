@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, MousePointerClick, PanelLeftClose, PanelRightClose, Sparkles, Trash2, X } from 'lucide-react';
 import { useMedia } from '../../shell';
 import type { TouchEdit } from '../../api';
 import { t, type MessageKey } from '../../i18n';
-import { Icon } from '../../ui';
+import { Icon, useDialogFocus } from '../../ui';
 import { WIDTHS, type OutlineBlock } from './outline';
 import { DescriptionField } from './ReadingPanel';
 
@@ -60,16 +60,49 @@ export function Inspector(props: {
   chat: ReactNode;
   children: ReactNode;
 }) {
-  const { shown } = props;
+  const { shown, onShow } = props;
   // On a phone the panel is a sheet from the bottom: it closes with an X, not a side panel's glyph.
   const sheet = useMedia('(max-width: 639px)');
+  // Below 1024 px, reading, the panel covers the page with a scrim: it is a dialog then, which keeps the focus
+  // until it closes and gives it back to the button that opened it.
+  const covers = useMedia('(max-width: 1023px)') && !props.studio && Boolean(shown);
+  const aside = useRef<HTMLElement>(null);
+  useDialogFocus(aside, covers);
+  // Escape closes it, docked or not, unless something inside used the key (a thread being written, a menu).
+  useEffect(() => {
+    if (!shown) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (!covers && !aside.current?.contains(document.activeElement)) return;
+      onShow(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [shown, covers, onShow]);
+  // The tabs as a tab list is used: only the selected one in the Tab order, the arrows move between them.
+  const onTabsKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const ids = props.panels.map((p) => p.id);
+    const at = ids.indexOf(shown ?? ids[0]!);
+    const next = e.key === 'ArrowRight' ? at + 1 : e.key === 'ArrowLeft' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;
+    if (next === null || !ids.length) return;
+    e.preventDefault();
+    const id = ids[(next + ids.length) % ids.length]!;
+    onShow(id);
+    requestAnimationFrame(() => document.getElementById(`insp-tab-${id}`)?.focus());
+  };
   return (
     <>
-      {shown && <div className="inspector-scrim" onClick={() => props.onShow(null)} aria-hidden="true" />}
+      {shown && <div className="inspector-scrim" onClick={() => onShow(null)} aria-hidden="true" />}
       {(shown || props.chat) && (
-        <aside className="inspector" aria-label={t('insp.label')} hidden={!shown}>
+        <aside
+          ref={aside}
+          className="inspector"
+          aria-label={t('insp.label')}
+          hidden={!shown}
+          {...(covers ? { role: 'dialog', 'aria-modal': true } : {})}
+        >
           <div className="inspector-head">
-            <div className="tabs inspector-tabs" role="tablist" aria-label={t('insp.label')}>
+            <div className="tabs inspector-tabs" role="tablist" aria-label={t('insp.label')} onKeyDown={onTabsKey}>
               {props.panels.map((p) => (
                 <button
                   key={p.id}
@@ -78,14 +111,15 @@ export function Inspector(props: {
                   id={`insp-tab-${p.id}`}
                   aria-selected={shown === p.id}
                   aria-controls={`insp-${p.id}`}
-                  onClick={() => props.onShow(p.id)}
+                  tabIndex={shown === p.id ? 0 : -1}
+                  onClick={() => onShow(p.id)}
                 >
                   {p.label}
                   {p.count ? <span className="count">{p.count}</span> : null}
                 </button>
               ))}
             </div>
-            <button type="button" className="btn btn-icon btn-ghost" onClick={() => props.onShow(null)} aria-label={t('insp.close')} title={t('insp.close')}>
+            <button type="button" className="btn btn-icon btn-ghost" onClick={() => onShow(null)} aria-label={t('insp.close')} title={t('insp.close')}>
               <Icon icon={sheet ? X : props.studio ? PanelRightClose : PanelLeftClose} />
             </button>
           </div>

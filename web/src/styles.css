@@ -204,15 +204,17 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn-ghost:hover:not(:disabled) { color: var(--ink); background: var(--sunken); border-color: transparent; }
-.btn-ai { background: var(--ai-soft); border-color: transparent; color: var(--ai); font-weight: 600; }
-.btn-ai:hover:not(:disabled) { border-color: var(--ai); }
+/* The assistant's button rests like the others, its icon in the accent; pressed (its panel open) it is filled as
+   every toggle is. A resting fill would read as "open". */
+.btn-ai svg.lucide { color: var(--ai); }
+.btn-ai:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ai) 45%, var(--line-button)); }
 .btn-danger { color: var(--bad); }
 .btn-danger:hover:not(:disabled) { border-color: var(--bad); }
 .btn-small { min-height: 28px; padding: 0 11px; font-size: 12px; }
 .btn-icon { width: 32px; padding: 0; }
 .btn-small.btn-icon { width: 28px; }
 .btn[aria-pressed='true'], .btn.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.btn-ai[aria-pressed='true'] { background: var(--ai); color: var(--surface); }
+.btn-ai[aria-pressed='true'] svg.lucide { color: currentColor; }
 .btn[aria-current='page'] { color: var(--ink); }
 .kbd { font-family: var(--mono); font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: var(--radius-sm); border: 1px solid var(--line); color: var(--muted); background: var(--surface); white-space: nowrap; font-weight: 400; }
 
@@ -1443,8 +1445,10 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 /* The filters keep their room: when they and the data status do not fit on one line, the status moves to its own line (right-aligned) instead of overlapping them. */
 .dash-filters { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-height: 36px; }
 .dash-filter-list { flex: 1 1 320px; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
-.dash-filter-list .list-filter { flex: 0 1 auto; align-items: center; }
-.dash-filter-list .filter-label { min-width: 0; padding-top: 0; }
+/* Its label stays at the first row of chips when they wrap. */
+.dash-filter-list .list-filter { flex: 0 1 auto; align-items: flex-start; }
+.dash-filter-list .filter-label { min-width: 0; padding-top: 6px; }
+.dash-filters .filter > .muted.small { padding-left: var(--space-2); }
 .dash-filters .field.inline select, .dash-filters .field.inline input { min-height: 32px; }
 .dash-data { margin-left: auto; flex: none; display: flex; align-items: center; gap: 2px; min-height: 32px; }
 .dash-data > .muted { margin-right: 6px; }
@@ -1639,8 +1643,9 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .inspector .sel-sql { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Studio: the outline and the palette, the page as a canvas, the picked block's properties */
-.dash.is-editing { grid-template-columns: 248px minmax(0, 1fr); }
-.dash.is-editing.has-inspector { grid-template-columns: 248px minmax(0, 1fr) var(--inspector-width); }
+/* A narrower outline and properties in the studio leave the canvas closer to the width readers get. */
+.dash.is-editing { grid-template-columns: 232px minmax(0, 1fr); }
+.dash.is-editing.has-inspector { grid-template-columns: 232px minmax(0, 1fr) min(var(--inspector-width), 340px); }
 .studio-outline { position: sticky; top: 0; height: var(--sheet-h); overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4) var(--space-3); background: var(--surface); border-right: 1px solid var(--line); }
 .studio-section { display: flex; flex-direction: column; gap: var(--space-2); }
 .studio-section .nav-label { margin: 0; padding: 0 6px; }
@@ -1831,7 +1836,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .app-toast-text { flex: 1; min-width: 0; }
 
 /* A dashboard opened with a share link: no sidebar, a slim bar with the product's name */
-.shared-page { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
+/* The shared page on the dashboard's own ground, as in the app, so the dashboard is not a grey slab on white. */
+.shared-page { min-height: 100vh; display: flex; flex-direction: column; background: var(--canvas); }
 .shared-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--topbar-height); padding: 0 var(--space-6); border-bottom: 1px solid var(--line); background: var(--surface); }
 .shared-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
 .shared-brand-mark { width: 32px; height: 20px; flex: none; }

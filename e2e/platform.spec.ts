@@ -1249,6 +1249,28 @@ test('Data shows where the team’s numbers come from: datasets, connections and
   await expect(page).toHaveURL(/\/admin\/t\/.*tab=datasets/);
 });
 
+test('over the page on a tablet, a side panel keeps the focus, closes with Escape and gives the focus back', async () => {
+  const size = page.viewportSize()!;
+  try {
+    await page.setViewportSize({ width: 820, height: 1000 });
+    await page.goto(`/d/${DASHBOARD}`);
+    await expectSampleDrawn(page);
+    // The filter's chips are a group named by the filter.
+    await expect(page.getByRole('group', { name: 'Channel' })).toBeVisible();
+    // (At this width Comments and Share are in More; the assistant's button stays in the header.)
+    const opener = page.getByRole('button', { name: 'Assistant', exact: true });
+    await opener.click();
+    const panel = page.getByRole('dialog', { name: 'Side panel' });
+    await expect(panel).toBeVisible();
+    await expect.poll(() => page.evaluate("document.activeElement?.closest('aside.inspector') !== null")).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(opener).toBeFocused();
+  } finally {
+    await page.setViewportSize(size);
+  }
+});
+
 test('the ask bar tucks into a corner button while the dashboard scrolls down, and comes back on the way up', async () => {
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1280, height: 600 });

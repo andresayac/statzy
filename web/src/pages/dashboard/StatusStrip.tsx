@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Archive, CircleCheck, FilePen, History, MousePointerClick, Pencil, TriangleAlert, X } from 'lucide-react';
 import type { Dashboard } from '../../api';
 import { relativeTime, t } from '../../i18n';
@@ -59,19 +60,54 @@ export function StatusStrip(props: {
     );
   }
   if (props.editing) {
-    return (
-      <div className="strip accent" role="status">
-        <Icon icon={Pencil} />
-        <span className="strip-text">{t('edit.notice')}</span>
-        {props.editStatus && (
-          <strong className={`edit-status ${props.editStatus.kind}`}>
-            {props.editStatus.kind === 'error' && <Icon icon={TriangleAlert} />}
-            {props.editStatus.text}
-          </strong>
-        )}
-      </div>
-    );
+    return <EditingStrip editStatus={props.editStatus} />;
   }
+  return <OtherStrips {...props} />;
+}
+
+/** Whether this browser was told the editing tips are known: they shrink to one line, with a link to show them. */
+const TIPS_KEY = 'edit-tips';
+function tipsHidden() {
+  try {
+    return localStorage.getItem(TIPS_KEY) === 'hidden';
+  } catch {
+    return false;
+  }
+}
+
+/** Editing: the tips (until hidden, then one line) and how saving went. */
+function EditingStrip(props: { editStatus?: EditStatus | null | undefined }) {
+  const [hidden, setHidden] = useState(tipsHidden);
+  const toggle = () => {
+    const next = !hidden;
+    setHidden(next);
+    try {
+      if (next) localStorage.setItem(TIPS_KEY, 'hidden');
+      else localStorage.removeItem(TIPS_KEY);
+    } catch {
+      // Storage blocked: for this visit only.
+    }
+  };
+  return (
+    <div className="strip accent" role="status">
+      <Icon icon={Pencil} />
+      <span className="strip-text">{hidden ? t('edit.noticeShort') : t('edit.notice')}</span>
+      <button type="button" className="btn btn-ghost btn-small" onClick={toggle} aria-expanded={!hidden}>
+        {hidden ? t('edit.tipsShow') : t('edit.tipsHide')}
+      </button>
+      {props.editStatus && (
+        <strong className={`edit-status ${props.editStatus.kind}`}>
+          {props.editStatus.kind === 'error' && <Icon icon={TriangleAlert} />}
+          {props.editStatus.text}
+        </strong>
+      )}
+    </div>
+  );
+}
+
+/** The states after editing: selecting, a notice, a draft. */
+function OtherStrips(props: Parameters<typeof StatusStrip>[0]) {
+  const { dash } = props;
   if (props.selecting) {
     return (
       <div className="strip accent" role="status">

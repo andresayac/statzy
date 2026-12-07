@@ -481,10 +481,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   } else if (shown === 'share') {
     body = (
       <>
-        {dash.can_share && <AccessPanel name={name} onChanged={reloadDoc} />}
-        {dash.can_share && <TeamSharePanel name={name} published={dash.published} visibility={dash.visibility} />}
-        {dash.can_share && <TemplatePanel dash={dash} onChanged={reloadDoc} />}
-        <SchedulePanel name={name} published={dash.published} me={props.me.user.email} />
+        {/* By how often each is used: a link to send first, then who sees it, emails, other teams, the team's templates. */}
         <SharePanel
           name={name}
           title={dash.doc.title}
@@ -494,6 +491,10 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
           onCreated={setSharedLink}
           onDismiss={() => setSharedLink(null)}
         />
+        {dash.can_share && <AccessPanel name={name} onChanged={reloadDoc} />}
+        <SchedulePanel name={name} published={dash.published} me={props.me.user.email} />
+        {dash.can_share && <TeamSharePanel name={name} published={dash.published} visibility={dash.visibility} />}
+        {dash.can_share && <TemplatePanel dash={dash} onChanged={reloadDoc} />}
       </>
     );
   } else if (shown === 'versions') {

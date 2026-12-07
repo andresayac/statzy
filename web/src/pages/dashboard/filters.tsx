@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../api';
 import { t, type MessageKey } from '../../i18n';
@@ -103,6 +103,8 @@ export function ListFilter(props: {
   const stale = (value: string) => follows && complete && !read.some((o) => o.value === value);
   const choices = [...known, ...selected.filter((v) => !known.some((o) => o.value === v)).map((value) => ({ value }))];
   const fmt = new Intl.NumberFormat(locale);
+  // Unique in the document: dashboards kept open in other tabs have filters of the same name.
+  const labelId = useId();
   const toggle = (value: string) => {
     const next = selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value];
     const out = { ...values };
@@ -112,8 +114,11 @@ export function ListFilter(props: {
   };
   return (
     <div className="filter list-filter">
-      <span className="filter-label">{filter.label ?? filter.name}</span>
-      <div className="chips">
+      <span className="filter-label" id={labelId}>
+        {filter.label ?? filter.name}
+      </span>
+      {/* The chips are one group named by the filter, so a screen reader says "Channel" before "All, pressed". */}
+      <div className="chips" role="group" aria-labelledby={labelId}>
         <button
           type="button"
           className={`chip-btn${selected.length === 0 ? ' on' : ''}`}
