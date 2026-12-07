@@ -187,6 +187,12 @@ export function areasOf(list: DashboardSummary[]): { id: string; name: string; c
 const NAV_KEY = 'nav';
 /** From this width the menu sits beside the page; below it (phones) there is no room, and it opens over the page. */
 const BESIDE_QUERY = '(min-width: 768px)';
+/**
+ * Up to this width the studio has no room for its three columns: the outline folds
+ * above the canvas and the picked block's properties float over it, on the right
+ * (styles.css, the same width).
+ */
+export const STUDIO_NARROW = '(max-width: 1100px)';
 
 /** Whether a media query matches now, following it as the window changes. */
 export function useMedia(query: string): boolean {

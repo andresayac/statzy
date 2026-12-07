@@ -2076,6 +2076,7 @@ export const es: Record<MessageKey, string> = {
   'chat.steps.other': '{n} pasos',
   'chat.steps.notes': 'Notas',
   'studio.outline': 'Esquema',
+  'studio.outlineCount': 'Esquema · {n} bloques',
   'studio.elements': 'Añadir con el asistente',
   'studio.elementsHint': 'Cada uno empieza una petición en el asistente: termínala diciendo qué debe mostrar.',
   'studio.el.kpi': 'Cifra clave',

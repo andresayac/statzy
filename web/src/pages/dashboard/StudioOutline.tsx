@@ -1,4 +1,5 @@
-import { ChartColumn, ChartLine, Hash, Table2, Type, type LucideIcon } from 'lucide-react';
+import { ChartColumn, ChartLine, ChevronDown, ChevronUp, Hash, Table2, Type, type LucideIcon } from 'lucide-react';
+import { useState } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../ui';
 import type { OutlineBlock } from './outline';
@@ -21,9 +22,20 @@ export function StudioOutline(props: {
   canAsk: boolean;
   /** Opens the assistant with a request ready to finish and send. */
   onPrepare: (text: string) => void;
+  /** No room for a column of its own: it folds above the canvas, closed until opened. */
+  folds?: boolean | undefined;
 }) {
+  const [open, setOpen] = useState(false);
+  const shut = Boolean(props.folds) && !open;
   return (
-    <aside className="studio-outline" aria-label={t('studio.outline')}>
+    <aside className={`studio-outline${props.folds ? ' folds' : ''}`} aria-label={t('studio.outline')}>
+      {props.folds && (
+        <button type="button" className="studio-fold" aria-expanded={open} aria-controls="studio-outline-body" onClick={() => setOpen((o) => !o)}>
+          <Icon icon={open ? ChevronUp : ChevronDown} />
+          <span>{t('studio.outlineCount', { n: props.blocks.length })}</span>
+        </button>
+      )}
+      <div id="studio-outline-body" className="studio-outline-body" hidden={shut}>
       <div className="studio-section">
         <p className="nav-label">{t('studio.outline')}</p>
         <ol className="outline-list">
@@ -54,6 +66,7 @@ export function StudioOutline(props: {
           <p className="muted small">{t('studio.elementsHint')}</p>
         </div>
       )}
+      </div>
     </aside>
   );
 }

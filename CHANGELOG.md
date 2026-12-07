@@ -18,6 +18,10 @@ Improvements from the interface review in `docs/ui-review.md`.
   - the funnel uses the page's accent, draws no bar below zero, works out no rate from a negative stage, and refuses several currencies.
 - Sorting a table puts empty cells last in both directions, instead of ranking them as zeros.
 
+### Editing
+- The studio works in windows from 1024 to 1100 px wide (an iPad held sideways), where the picked block's properties used to appear below the whole dashboard. Up to 1100 px the outline folds under the header ("Outline · 5 blocks") and the properties float over the right of the canvas when a block is picked, without dimming it; Done and Publish stay in reach.
+- On phones the properties are a sheet over the lower half of the screen, closed with an X, and a block picked on the canvas is brought above it.
+
 ### Downloads
 - **Download › PDF** is drawn by the server, as the person sees the dashboard (version, filters and tab), on sheets of the team's paper size with a heading and page numbers, and no block cut in two when it fits on a sheet. It used to print the browser page, which lost table rows and whole blocks.
 - Where the server has no browser (`PDF_BROWSER=off`), the browser prints the page as before, but first draws the dashboard at the width of a landscape sheet, so no rows are lost.

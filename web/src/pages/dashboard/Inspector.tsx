@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, MousePointerClick, PanelLeftClose, PanelRightClose, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, MousePointerClick, PanelLeftClose, PanelRightClose, Sparkles, Trash2, X } from 'lucide-react';
+import { useMedia } from '../../shell';
 import type { TouchEdit } from '../../api';
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../ui';
@@ -60,6 +61,8 @@ export function Inspector(props: {
   children: ReactNode;
 }) {
   const { shown } = props;
+  // On a phone the panel is a sheet from the bottom: it closes with an X, not a side panel's glyph.
+  const sheet = useMedia('(max-width: 639px)');
   return (
     <>
       {shown && <div className="inspector-scrim" onClick={() => props.onShow(null)} aria-hidden="true" />}
@@ -83,7 +86,7 @@ export function Inspector(props: {
               ))}
             </div>
             <button type="button" className="btn btn-icon btn-ghost" onClick={() => props.onShow(null)} aria-label={t('insp.close')} title={t('insp.close')}>
-              <Icon icon={props.studio ? PanelRightClose : PanelLeftClose} />
+              <Icon icon={sheet ? X : props.studio ? PanelRightClose : PanelLeftClose} />
             </button>
           </div>
           {props.chat && (

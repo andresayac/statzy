@@ -14,7 +14,7 @@ import { HistoryPanel } from './HistoryPanel';
 import { t } from '../i18n';
 import { Link, useLocation, useNavigate } from '../router';
 import { useTab, useTabActive, useTabTitle } from '../tabs';
-import { useShell } from '../shell';
+import { STUDIO_NARROW, useMedia, useShell } from '../shell';
 import { chooseDataFormat, confirmAction, copyText, ErrorText, Icon, scrollToPoint } from '../ui';
 import { DashboardHeader, DashboardTitle } from './dashboard/DashboardHeader';
 import { DrillPanel } from './dashboard/DrillPanel';
@@ -211,12 +211,16 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     setSelecting(true);
   };
 
+  // Below this width the studio's properties float over the canvas: they open when a block is picked, not on entering.
+  const studioNarrow = useMedia(STUDIO_NARROW);
+  // On a phone they are a sheet over the lower half: a block picked on the canvas is brought up above it.
+  const studioSheet = useMedia('(max-width: 639px)');
   const toggleEditing = () => {
     const on = !editing;
     setSelecting(false);
     setEditing(on);
     setPicked(null);
-    setPanel(on ? 'block' : (p) => (p === 'block' || p === 'look' ? null : p));
+    setPanel(on ? (studioNarrow ? null : 'block') : (p) => (p === 'block' || p === 'look' ? null : p));
     // Editing is always on the latest draft.
     if (on && version !== 'draft') reloadDraft();
   };
@@ -552,9 +556,13 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     body = <AssumptionsBody assumptions={assumptions} busy={drafts.busy} onChecked={(keep) => drafts.applyEdit({ op: 'assumptions', keep })} />;
   }
 
+  const outlinePanel = (
+    <StudioOutline blocks={pageBlocks} picked={picked} onPick={(block) => pick(block, true)} canAsk={Boolean(aiUsage?.enabled)} onPrepare={prepare} folds={studioNarrow} />
+  );
+
   return (
     <div className={`dash${shown ? ' has-inspector' : ''}${studio ? ' is-editing' : ' is-reading'}`}>
-      {studio && <StudioOutline blocks={pageBlocks} picked={picked} onPick={(block) => pick(block, true)} canAsk={Boolean(aiUsage?.enabled)} onPrepare={prepare} />}
+      {studio && !studioNarrow && outlinePanel}
       <div className="dash-main">
         <DashboardHeader
           dash={dash}
@@ -599,6 +607,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
             onStale={reloadDraft}
           />
         </DashboardHeader>
+        {/* No room for its column: the outline folds under the header, which stays at the top with Done and Publish. */}
+        {studio && studioNarrow && outlinePanel}
 
         <div className="dash-body">
           <DashboardTitle dash={dash} copied={copied} onRead={panels.some((p) => p.id === 'reading') ? () => setPanel('reading') : undefined} />
@@ -710,7 +720,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
                   if (dash.can_edit && drafts.keysActive) (k === 'undo' ? drafts.undo : drafts.redo)();
                 },
                 pick: (block) => {
-                  if (studio && outline.some((b) => b.name === block)) pick(block, false);
+                  if (studio && outline.some((b) => b.name === block)) pick(block, studioSheet);
                 },
               }}
               onSnapshot={(url, reason) => {

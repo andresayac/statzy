@@ -443,6 +443,34 @@ test('editing by touching saves drafts that undo and redo, with the buttons and 
   await expectSampleDrawn(page);
 });
 
+test('with no room for three columns (a 1024 px window), the studio folds its outline and floats the block’s properties beside the canvas', async () => {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1024, height: 768 });
+  try {
+    await page.getByRole('button', { name: 'Edit' }).click();
+    // Nothing is picked yet: no panel over the canvas.
+    await expect(page.getByRole('tabpanel', { name: 'Block' })).toBeHidden();
+    const fold = page.getByRole('button', { name: /^Outline · \d+ blocks$/ });
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await fold.click();
+    const outline = page.getByRole('complementary', { name: 'Outline' });
+    await outline.getByRole('button', { name: /Stores/ }).click();
+    const block = page.getByRole('tabpanel', { name: 'Block' });
+    await expect(block).toBeVisible();
+    // The properties are on screen, beside the canvas, and Done stays in reach above them.
+    const box = (await page.locator('aside.inspector').boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(100);
+    expect(box.y + box.height).toBeLessThanOrEqual(768);
+    expect(box.x + box.width).toBeLessThanOrEqual(1024);
+    await expect(page.getByRole('button', { name: 'Done' })).toBeInViewport();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(block).toBeHidden();
+  } finally {
+    await page.setViewportSize(size);
+  }
+  await expectSampleDrawn(page);
+});
+
 test('two people edit the same draft: each sees the other, the block they work on, and the other’s changes as they are saved', async ({ browser }) => {
   const team = ((await (await page.request.get('/api/me')).json()) as { active_team: string }).active_team;
   const origin = { origin: new URL(BASE_URL).origin };

@@ -2074,6 +2074,7 @@ export const en = {
   'chat.steps.other': '{n} steps',
   'chat.steps.notes': 'Notes',
   'studio.outline': 'Outline',
+  'studio.outlineCount': 'Outline · {n} blocks',
   'studio.elements': 'Add with the assistant',
   'studio.elementsHint': 'Each one starts a request in the assistant: finish it with what it should show.',
   'studio.el.kpi': 'Key figure',
