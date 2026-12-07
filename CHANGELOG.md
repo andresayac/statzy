@@ -14,6 +14,7 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 
 ### Changing data
 - A dashboard can let people change a table of the team's imported files from the page, such as each person's schedule, which a real report kept in a separate spreadsheet. The page declares it in `edits` (the table, the columns that name a row, the columns that change) and a `pt-table` with `edit="…"` turns those cells into fields: Enter saves, Escape leaves it as it was. A row that does not exist yet is added. Each value is checked against its column's type ("eight" is not a number of hours, 8.5 is not a whole number) before anything is written; viewers and share links cannot change data; the page's data is read again at once; and every change is in the activity log, with what changed.
+- A file with only its column names imports as an empty table (every column text), to fill in from a page.
 
 ### Components
 - A component's text attributes take up to 4,000 characters (500 before), so the headers and formats of a wide table fit: a real report's table of 24 columns did not.

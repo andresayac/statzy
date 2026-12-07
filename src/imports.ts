@@ -193,7 +193,8 @@ export function readTable(fileName: string, bytes: Uint8Array): { header: string
     // In files that separate cells with ";" numbers usually have decimal commas.
     commaDecimals = parsed.delimiter !== ',';
   }
-  if (all.length < 2) throw unreadable('it needs a first row with the column names and at least one row of data.', 'import.no_rows');
+  // Only the column names is an empty table, every column text: one people fill in from a page (a dashboard's "edits").
+  if (!all.length || !all[0]!.some((name) => name.trim() !== '')) throw unreadable('it needs a first row with the column names.', 'import.no_rows');
   if (all.length - 1 > MAX_IMPORT_ROWS) tooManyRows();
   let width = 0;
   for (const r of all) if (r.length > width) width = r.length;

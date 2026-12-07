@@ -2859,7 +2859,7 @@ export const errorsEs: Record<string, string> = {
   'import.bad_json': 'No se pudo leer el archivo: no es un JSON válido.',
   'import.json_shape': 'No se pudo leer el archivo: el JSON debe ser una lista de objetos, o un objeto con una lista «data».',
   'import.empty_sheet': 'No se pudo leer el archivo: la primera hoja del libro está vacía.',
-  'import.no_rows': 'No se pudo leer el archivo: necesita una primera fila con los nombres de las columnas y al menos una fila de datos.',
+  'import.no_rows': 'No se pudo leer el archivo: necesita una primera fila con los nombres de las columnas.',
   'import.too_many_rows': 'El archivo tiene más de {max} filas. Divídelo o cárgalo en una base de datos.',
   'import.too_many_columns': 'El archivo tiene más de {max} columnas.',
   'import.too_many_tables': 'Un equipo puede guardar {max} tablas importadas. Borra antes alguna.',

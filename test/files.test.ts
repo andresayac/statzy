@@ -99,7 +99,9 @@ describe('reading files', () => {
       ['2', '', 'true'],
     ]);
     expect(() => readTable('x.csv', new Uint8Array())).toThrow(/empty/);
-    expect(() => readTable('x.csv', new TextEncoder().encode('only a header'))).toThrow(/at least one row/);
+    // Only the column names: an empty table, to fill in from a page.
+    expect(readTable('x.csv', new TextEncoder().encode('ext,starts,ends'))).toEqual({ header: ['ext', 'starts', 'ends'], rows: [], commaDecimals: false });
+    expect(() => readTable('x.csv', new TextEncoder().encode(',,'))).toThrow(/column names/);
     expect(() => readTable('x.json', new TextEncoder().encode('{"a":1}'))).toThrow(/list of objects/);
   });
 

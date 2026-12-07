@@ -5,7 +5,7 @@ import { listAudit } from '../src/audit.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import { editDashboardData } from '../src/data-edits.js';
-import { importTable } from '../src/imports.js';
+import { importTable, readTable } from '../src/imports.js';
 import { MemoryResults } from '../src/results.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
@@ -114,6 +114,26 @@ describe('changing data from a dashboard', () => {
     await expect(editDashboardData(world.services, anaColombia, { dashboard: 'schedules', edit: 'schedules', key: { ext: 1001 }, values: { starts: '06:00' } })).rejects.toMatchObject({
       code: 'data_edit.viewer',
     });
+  });
+
+  it('fills in a table that starts empty: a file with only its column names', async () => {
+    const empty = await importTable(world.db, world.files, world.services.pool, ana, {
+      table: 'targets',
+      fileName: 'targets.csv',
+      ...readTable('targets.csv', new TextEncoder().encode('campaign,target\n')),
+      replace: false,
+    });
+    expect(empty).toMatchObject({ name: 'targets', rows: 0, columns: [{ name: 'campaign', type: 'VARCHAR' }, { name: 'target', type: 'VARCHAR' }] });
+    const boards = new Dashboards(world.services, ana);
+    await boards.save({
+      name: 'targets',
+      doc: { ...doc({ targets: { table: 'targets', key: ['campaign'], columns: ['target'] } }), html: '<section data-block="Targets"><p>Targets</p></section>' },
+      source: 'mcp',
+    });
+    const r = await editDashboardData(world.services, ana, { dashboard: 'targets', version: 'draft', edit: 'targets', key: { campaign: 'Spring' }, values: { target: 120 } });
+    expect(r).toEqual({ table: 'targets', inserted: true, rows: 1 });
+    const [row] = await world.files.use(ana.teamId, async (conn) => (await conn.runAndReadAll('SELECT campaign, target FROM targets')).getRowsJson());
+    expect(row).toEqual(['Spring', '120']);
   });
 
   it('keeps every change in the activity log, with what changed', async () => {
