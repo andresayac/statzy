@@ -26,6 +26,7 @@ Improvements from the interface review in `docs/ui-review.md`.
 
 ### Navigation and pages
 - One name per place: the library is "Dashboards" in the menu as in its tab and heading, settings are "Settings" everywhere, and "Connect Claude" is now "Claude desktop and Claude Code", apart from data connections.
+- **Data** in the menu shows everyone in the team where its numbers come from, in one place: the datasets (certified first, with their connection and filters), the connections they may query, and the imported files. Leads manage them from there in the team's settings. It replaces the separate Files item and the leads-only shortcut to the datasets.
 - Settings opens on the current team for its leads, and the team switcher offers "Team settings" and "Invite people". Settings tabs and windows are named after the team and the section ("Sales · Members"), or the organization.
 - Shortcuts show ⌘ on a Mac, and Ctrl+K, Ctrl+B and Ctrl+J work with the focus inside a dashboard too.
 - After going to a page from the menu or the search, its name is announced to screen readers and the focus is on its heading. On a phone the open menu takes the focus.

@@ -356,7 +356,7 @@ export function Shell(props: {
   const known = new Set(library.map((d) => d.name));
   const recentShown = recent.filter((r) => library.length === 0 || known.has(r.name)).slice(0, 5);
   const onHome = path === '/';
-  const section = path.startsWith('/admin') ? 'admin' : path.startsWith('/analysis') ? 'analysis' : path === '/new' || path === '/assistant' ? 'new' : path === '/connect' ? 'connect' : path === '/files' ? 'files' : 'home';
+  const section = path.startsWith('/admin') ? 'admin' : path.startsWith('/analysis') ? 'analysis' : path === '/new' || path === '/assistant' ? 'new' : path === '/connect' ? 'connect' : path === '/files' || path === '/data' ? 'data' : 'home';
 
   const nav = (
     <nav className="sidebar" id="app-menu" aria-label={t('nav.main')} ref={menuRef} inert={!shown} {...(over ? { role: 'dialog', 'aria-modal': true } : {})}>
@@ -474,8 +474,8 @@ export function Shell(props: {
         <div className="nav-group">
           <NavLink href="/" look={moduleOf('/')} label={t('nav.home')} current={section === 'home' && onHome && !props.area} />
           <NavLink href="/analysis" look={moduleOf('/analysis')} label={t('nav.analysis')} current={section === 'analysis'} />
-          <NavLink href="/files" look={moduleOf('/files')} label={t('nav.files')} current={section === 'files'} />
-          {canAdmin && team.role === 'lead' && <NavLink href={`/admin/t/${team.id}?tab=datasets`} look={moduleOf('/data')} label={t('nav.data')} current={false} />}
+          {/* Where the data comes from, in one place for everyone in the team: datasets, connections and files. */}
+          <NavLink href="/data" look={moduleOf('/data')} label={t('nav.data')} current={section === 'data'} />
         </div>
       )}
 
@@ -698,6 +698,7 @@ function CommandPalette(props: { library: DashboardSummary[]; assistant: boolean
     ...(props.assistant && q.trim() ? [page('ask', t('palette.ask'), `/analysis?q=${encodeURIComponent(q.trim())}`, { icon: Sparkles, hue: 'var(--hue-create)' })] : []),
     ...(props.canAdmin ? [page('settings', t('nav.settings'), '/admin')] : []),
     ...(props.team.role === 'lead' ? [{ ...page('team-settings', t('nav.teamSettings'), `/admin/t/${props.team.id}`, moduleOf('/admin')), keywords: t('palette.teamKeywords') }] : []),
+    { ...page('data', t('nav.data'), '/data'), keywords: t('palette.dataKeywords') },
     page('files', t('nav.files'), '/files'),
     page('security', t('nav.security'), '/security'),
     page('connect', t('nav.connect'), '/connect'),

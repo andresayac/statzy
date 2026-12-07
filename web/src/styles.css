@@ -1539,6 +1539,18 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .library .head-actions .search-field { width: 260px; max-width: 100%; }
 .lib-bar { display: flex; align-items: flex-end; gap: var(--space-4); border-bottom: 1px solid var(--line); }
 .lib-bar .tabs { flex: 1; min-width: 0; border-bottom: 0; }
+/* The Data page: its sections as tabs, and lists of what the team reads. */
+.data-tabs { margin-bottom: var(--space-4); }
+.tab-link { display: inline-flex; align-items: center; gap: 6px; padding: 8px 0; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); text-decoration: none; white-space: nowrap; font-weight: 500; }
+.tab-link:hover { color: var(--ink); }
+.tab-link[aria-current='page'] { color: var(--ink); border-bottom-color: var(--ink); }
+.section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.section-head > p { flex: 1 1 280px; max-width: 72ch; }
+.data-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.data-list li { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.data-list li:first-child { border-top: 0; }
+.data-name { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.data-name .tag svg.lucide { width: 12px; height: 12px; }
 .lib-bar .tabs .count { margin-left: 2px; }
 .lib-area { align-self: center; margin-bottom: 6px; }
 .lib-area svg.lucide { width: 14px; height: 14px; }

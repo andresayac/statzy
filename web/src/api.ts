@@ -901,6 +901,15 @@ export interface ComponentAttribute {
   default?: string | number | boolean;
 }
 
+/** Where a team's data comes from, as anyone in it sees it. */
+export interface TeamData {
+  connections: { name: string; kind: string; databases: string[] }[];
+  datasets: { name: string; certified: boolean; description: string; connection: string; parameters: string[]; built_on?: string[] }[];
+  /** A lead: changes them in the team's settings. */
+  can_manage: boolean;
+  team: string;
+}
+
 /** A component the team's dashboards can use. */
 export interface ComponentSpec {
   tag: string;
@@ -2045,6 +2054,8 @@ export const api = {
   designSystems: () => request<DesignChoices>('GET', '/api/design-systems'),
   /** The components the team's dashboards can use, with their attributes: the controls to set them by hand. */
   components: () => request<{ components: ComponentSpec[] }>('GET', '/api/components'),
+  /** Where the team's data comes from: its connections and datasets, for everyone in the team. */
+  teamData: () => request<TeamData>('GET', '/api/data'),
   /** Saves an earlier version as the new draft (undo and redo). */
   revert: (name: string, version: number, base: number) =>
     request<{ version: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/revert`, { version, base_version: base }),

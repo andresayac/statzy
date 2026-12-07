@@ -1227,6 +1227,21 @@ test('shortcuts work with the focus inside the dashboard, the phone menu takes t
   await expect(page).toHaveTitle(/^Sales · Members · /);
 });
 
+test('Data shows where the team’s numbers come from: datasets, connections and files, in one place', async () => {
+  await page.goto('/');
+  await page.locator('#app-menu').getByRole('link', { name: 'Data', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Data', level: 1 })).toBeVisible();
+  await expect(page.locator('.data-list code', { hasText: 'sample_sales_totals' })).toBeVisible();
+  await page.getByRole('link', { name: 'Connections' }).click();
+  await expect(page.locator('.data-list strong').first()).toBeVisible();
+  await page.getByRole('link', { name: 'Files' }).click();
+  await expect(page.getByText('sample_orders').first()).toBeVisible();
+  // A lead manages them in the team's settings.
+  await page.getByRole('link', { name: 'Datasets' }).click();
+  await page.getByRole('link', { name: 'Manage in settings' }).click();
+  await expect(page).toHaveURL(/\/admin\/t\/.*tab=datasets/);
+});
+
 test('the ask bar tucks into a corner button while the dashboard scrolls down, and comes back on the way up', async () => {
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1280, height: 600 });

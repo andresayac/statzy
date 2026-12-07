@@ -22,6 +22,7 @@ const pageFiles = {
   home: () => import('./pages/Home'),
   connect: () => import('./pages/Connect'),
   files: () => import('./pages/FilesPanel'),
+  data: () => import('./pages/DataPage'),
   dashboard: () => import('./pages/DashboardView'),
   wizard: () => import('./pages/CreateWizard'),
   chat: () => import('./pages/ChatPanel'),
@@ -40,6 +41,7 @@ const Setup = lazy(() => pageFiles.setup().then((m) => ({ default: m.Setup })));
 const Home = lazy(() => pageFiles.home().then((m) => ({ default: m.Home })));
 const Connect = lazy(() => pageFiles.connect().then((m) => ({ default: m.Connect })));
 const FilesPage = lazy(() => pageFiles.files().then((m) => ({ default: m.FilesPage })));
+const DataPage = lazy(() => pageFiles.data().then((m) => ({ default: m.DataPage })));
 const SecurityPage = lazy(() => pageFiles.security().then((m) => ({ default: m.SecurityPage })));
 const DashboardView = lazy(() => pageFiles.dashboard().then((m) => ({ default: m.DashboardView })));
 const CreateWizard = lazy(() => pageFiles.wizard().then((m) => ({ default: m.CreateWizard })));
@@ -61,6 +63,7 @@ const pageAt: [match: (path: string) => boolean, file: () => Promise<unknown>][]
   [(p) => p === '/new', pageFiles.wizard],
   [(p) => p === '/assistant' || p === '/analysis', pageFiles.chat],
   [(p) => p === '/files', pageFiles.files],
+  [(p) => p === '/data', pageFiles.data],
   [(p) => p === '/connect', pageFiles.connect],
   [(p) => p === '/security', pageFiles.security],
 ];
@@ -252,6 +255,7 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
       if (path.startsWith('/from/')) return <SharedView key={path} source={{ kind: 'team', id: safeDecode(path.slice(6)) }} theme={theme.resolved} />;
       if (path === '/connect') return <Connect key={team.id} team={team} />;
       if (path === '/files') return <FilesPage key={team.id} />;
+      if (path === '/data') return <DataPage key={team.id} />;
       if (path === '/new') {
         return (
           <CreateWizard
