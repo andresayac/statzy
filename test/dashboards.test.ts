@@ -145,6 +145,16 @@ describe('validateDashboard', () => {
     expect(errorsOf(block('<pt-kpi label="x" data="sales" value="sales">text</pt-kpi>'))[0]).toMatch(/draws itself/);
   });
 
+  it('takes the headers and formats of a wide table, and refuses text attributes past a few thousand characters', () => {
+    const block = (inner: string) => `<section data-block="A">${inner}</section>`;
+    // 60 columns' headers and formats: well past the old limit of 500 characters.
+    const headers = Array.from({ length: 60 }, (_, i) => `Columna número ${i + 1}`).join(', ');
+    const formats = Array.from({ length: 60 }, () => 'sales:int').join(', ');
+    expect(headers.length).toBeGreaterThan(1000);
+    expect(errorsOf(block(`<pt-table data="sales" headers="${headers}" formats="${formats}"></pt-table>`))).toEqual([]);
+    expect(errorsOf(block(`<pt-table data="sales" headers="${'x'.repeat(4001)}"></pt-table>`))[0]).toMatch(/headers=".*" is too long \(at most 4000 characters\)/);
+  });
+
   it('checks the charts of distributions, flows, time and people like any component', () => {
     const block = (inner: string) => `<section data-block="A">${inner}</section>`;
     const fine = [

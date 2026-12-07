@@ -9,6 +9,7 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - **Connect Claude** names the platform `statzy` in Claude Code and Claude Desktop, instead of `dashboards`. A connection added with the old name keeps working.
 
 ### Components
+- A component's text attributes take up to 4,000 characters (500 before), so the headers and formats of a wide table fit: a real report's table of 24 columns did not.
 - On touch screens, a key figure's change says the earlier value once ("Before: $75,154") instead of repeating "vs previous period".
 
 ## 0.2.1 — 2026-12-07

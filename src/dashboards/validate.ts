@@ -175,6 +175,8 @@ const FILTER_FIELDS = new Set<string>([...DATE_RANGE_FIELDS, 'preset']);
 export const PARAM_FILTER_REF = /^\{\{\s*filters\.([A-Za-z_]\w*)(?:\.(from|to|previous_from|previous_to))?\s*\}\}$/;
 const CLASS_VALUE = /^[A-Za-z0-9_\- ]{0,200}$/;
 const MAX_ERRORS = 40;
+/** The longest text attribute of a component: headers and formats of a wide table fit. */
+export const MAX_STRING_ATTRIBUTE = 4000;
 
 /** A value from the page, short enough to quote in a message. */
 function q(value: string): string {
@@ -515,7 +517,8 @@ class Checker {
       const label = `${spec.tag} ${name}="${q(value)}"`;
       switch (attr.type) {
         case 'string':
-          if (value.length > 500) this.error(where, `${label} is too long.`);
+          // Room for a wide table's headers and formats: a few thousand characters, as for 60 columns.
+          if (value.length > MAX_STRING_ATTRIBUTE) this.error(where, `${label} is too long (at most ${MAX_STRING_ATTRIBUTE} characters).`);
           this.checkText(value, scope, where);
           break;
         case 'number': {
