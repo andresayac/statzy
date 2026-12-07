@@ -120,6 +120,7 @@ Improvements from the interface review in `docs/ui-review.md`.
 ### Scaling
 - Block widths follow the room their content needs (quarter 240 px, third 300, half 380, two-thirds 520): a block spans more before it would get narrower than that, so a narrower window never gives a block more room than a wider one did.
 - Each dashboard block is a size container: columns inside it (grid-2, grid-3, grid-4), a table's search and a tree's bars follow the block's width, and plugins can use `@container block (…)` in their style sheets. Components get ctx.width() and ctx.size ('xs', 'sm', 'md', 'lg').
+- A table in an analysis answer or a component preview taller than the space it gets scrolls inside, instead of being cut off with its paging out of reach.
 - The app's breakpoints are one set (480, 640, 768, 900, 1024, 1100, 1280), written as ranges so an edge belongs to one side only, and shared with scripts in web/src/breakpoints.ts.
 
 ### Editing

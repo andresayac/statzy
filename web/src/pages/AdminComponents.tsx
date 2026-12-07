@@ -202,6 +202,8 @@ function Preview({ version, locale }: { version: OwnComponentVersion; locale: st
         theme: document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light',
         locale,
         language: currentLanguage(),
+        // The preview shows at most 1,200 px: past that the example scrolls inside.
+        maxHeight: 1200,
       },
       '*',
     );

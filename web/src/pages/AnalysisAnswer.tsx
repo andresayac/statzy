@@ -126,6 +126,8 @@ function VisualFrame({
         theme: document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light',
         locale: frameLocale(locale),
         language: currentLanguage(),
+        // As tall as this view shows it; a longer table scrolls inside, its paging and Show more in reach.
+        maxHeight: wide ? 4000 : 900,
       },
       '*',
     );

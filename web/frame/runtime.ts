@@ -76,6 +76,8 @@ interface RenderMessage {
   rev?: number;
   /** Drawn for paper or a picture: a story or a summary shows everything at once, nothing moving. */
   still?: boolean;
+  /** The most of the frame's height its host shows: past it, the page scrolls inside the frame, so nothing is cut off unseen. */
+  maxHeight?: number;
 }
 
 /** A data point inside a component: a table cell, a bar. */
@@ -1857,6 +1859,7 @@ function render(msg: RenderMessage) {
   drawn = [];
   printing = false;
   locale = msg.locale || 'en-US';
+  scrollPast = typeof msg.maxHeight === 'number' && msg.maxHeight > 0 ? Math.min(MAX_FRAME_HEIGHT, msg.maxHeight) : MAX_FRAME_HEIGHT;
   language = (msg.language || locale).split('-')[0]!.toLowerCase() || 'en';
   // Screen readers read the page in the language of its words.
   document.documentElement.lang = language;
@@ -2102,6 +2105,8 @@ async function snapshot(copied: () => void = () => undefined): Promise<string> {
 
 /** The parent never makes the frame taller than this; a longer page scrolls inside the frame. */
 const MAX_FRAME_HEIGHT = 30_000;
+/** The height past which the page scrolls inside: the host's cap, when it shows less than the most. */
+let scrollPast = MAX_FRAME_HEIGHT;
 
 /**
  * The height of what is drawn. The document's scrollHeight never drops below the
@@ -2116,7 +2121,7 @@ function reportHeight() {
   // Nothing drawn yet: the parent keeps its placeholder height.
   if (!document.querySelector('.pt-page')) return;
   const height = contentHeight();
-  document.documentElement.classList.toggle('pt-scroll', height > MAX_FRAME_HEIGHT);
+  document.documentElement.classList.toggle('pt-scroll', height > scrollPast);
   if (height !== lastHeight) {
     lastHeight = height;
     toParent({ type: 'height', height });
