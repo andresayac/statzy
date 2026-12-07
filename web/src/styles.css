@@ -318,6 +318,8 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .field-button { align-self: flex-end; }
 .subhead { font-size: 13px; font-weight: 600; color: var(--muted); margin: 4px 0 0; }
 .btn[aria-current='page'] { color: var(--ink); border-color: var(--line); }
+/* A primary button that is the current page (New dashboard, in the menu, while creating one) keeps its own colors. */
+.btn-primary[aria-current='page'] { color: var(--on-accent); border-color: var(--accent); }
 .notice { position: relative; }
 .notice:has(.notice-close) { padding-right: 40px; }
 .notice-close { position: absolute; top: 4px; right: 4px; min-height: 28px; padding: 0 8px; font-size: 16px; line-height: 1; }
@@ -1192,12 +1194,11 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .team-region-fields .field input { width: 13em; }
 .team-region-fields .field input.code { width: 5.5em; text-transform: uppercase; }
 
-/* ───────────── Shell: the report is the canvas. A white top bar; the menu opens over the page and may be pinned beside it from 1440px ───────────── */
-.shell { display: grid; grid-template-columns: minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; overflow: clip; background: var(--shell); }
-.shell[data-docked] { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+/* ───────────── Shell: the report is the canvas. A white top bar; the menu sits beside the page, shown or hidden with the button in the bar ───────────── */
+.shell { display: grid; grid-template-columns: 0px minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; overflow: clip; background: var(--shell); transition: grid-template-columns 0.2s ease; }
+.shell[data-menu='shown'] { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
 .shell-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .topbar { flex: none; display: flex; align-items: center; gap: 8px; height: var(--shell-top); min-width: 0; padding: 0 12px 0 8px; background: var(--shell); border-bottom: 1px solid var(--line); }
-.shell[data-docked] .topbar { padding-left: 12px; }
 .topbar-menu { flex: none; }
 .topbar-tabs { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; }
 .topbar-title { padding-left: 8px; font-weight: 600; }
@@ -1215,23 +1216,27 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .skip-link { position: absolute; left: 8px; top: -60px; z-index: 100; padding: 8px 12px; background: var(--surface-raised); border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
 .skip-link:focus { top: 8px; }
 
-/* The menu: over the page, from the left, with a scrim; closed by choosing, Escape or a click beside it. */
+/* The menu: in its own column beside the page. Hidden, the column closes and the menu slides out with it
+   (inert, so nothing in it takes the focus). On a phone there is no room beside the page: it opens over it. */
+.sidebar-slot { display: flex; justify-content: flex-end; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--line); }
+.shell[data-menu='hidden'] .sidebar-slot { border-right-color: transparent; }
 .sidebar {
-  min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  flex: none; width: var(--sidebar-width); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   display: flex; flex-direction: column; gap: 2px; padding: 0 12px 12px;
   background: var(--shell);
 }
 .sidebar > * { flex-shrink: 0; }
-.shell:not([data-docked]) .sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 60; width: min(var(--sidebar-width), calc(100vw - 48px)); transform: translateX(-102%); visibility: hidden; transition: transform 0.2s ease, visibility 0.2s; }
-.shell[data-drawer='open'] .sidebar { transform: none; visibility: visible; box-shadow: var(--shadow-lg); }
-.shell[data-docked] .sidebar { border-right: 1px solid var(--line); }
 .drawer-scrim { position: fixed; inset: 0; z-index: 55; background: var(--scrim); }
 .sidebar-top { display: flex; align-items: center; gap: 2px; height: var(--shell-top); margin-bottom: 4px; }
 .sidebar-top .pop { flex: 1; min-width: 0; }
-/* Pinning is offered only where the page keeps room beside the menu. */
-.sidebar-pin { display: none; }
-@media (min-width: 1440px) { .sidebar-pin { display: inline-flex; } }
-.shell[data-docked] .sidebar-close { display: none; }
+.sidebar-close { display: none; }
+@media (max-width: 767px) {
+  .shell, .shell[data-menu='shown'] { grid-template-columns: minmax(0, 1fr); }
+  .sidebar-slot { position: fixed; left: 0; top: 0; bottom: 0; z-index: 60; width: min(var(--sidebar-width), calc(100vw - 48px)); border-right: 0; transform: translateX(-102%); visibility: hidden; transition: transform 0.2s ease, visibility 0.2s; }
+  .sidebar { width: 100%; }
+  .shell[data-menu='shown'] .sidebar-slot { transform: none; visibility: visible; box-shadow: var(--shadow-lg); }
+  .sidebar-close { display: inline-flex; }
+}
 .sidebar-new { justify-content: center; width: 100%; margin-bottom: 10px; }
 .team-switch { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 4px 6px 4px 4px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .team-switch:hover { background: var(--shell-hover); }
@@ -1296,7 +1301,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .topbar-search .topbar-search-text:first-of-type { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sidebar { transition: none; }
+  .shell, .sidebar-slot { transition: none; }
 }
 
 /* Dashboard: the report on the grey ground, one status line, and one side panel: on the left while reading
@@ -1660,7 +1665,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 @media print {
   @page { margin: 12mm; }
   body { background: #fff; }
-  .sidebar, .topbar, .dash-top, .inspector, .inspector-scrim, .studio-outline, .strip, .dash-data, .shared-top, .shared-foot, .frame-progress, .dash-tabs button[aria-selected='false'], .form-error, .ask-dock, .modal-backdrop, .app-toast, .skip-link { display: none !important; }
+  .sidebar-slot, .sidebar, .topbar, .dash-top, .inspector, .inspector-scrim, .studio-outline, .strip, .dash-data, .shared-top, .shared-foot, .frame-progress, .dash-tabs button[aria-selected='false'], .form-error, .ask-dock, .modal-backdrop, .app-toast, .skip-link { display: none !important; }
   .shell, .shell-body, .dash, .dash.has-inspector, .dash.is-editing { display: block; height: auto; min-height: 0; overflow: visible; background: #fff; }
   .content { overflow: visible; border: 0; border-radius: 0; }
   .dash-body, .page, .page.wide { max-width: none; padding: 0; }

@@ -10,8 +10,6 @@ import {
   Monitor,
   Moon,
   PanelLeft,
-  Pin,
-  PinOff,
   Plug,
   Plus,
   ScanSearch,
@@ -33,7 +31,7 @@ import { Icon, initials, Popover, useDialogFocus } from './ui';
 
 /** What pages may ask of the frame around them. */
 interface ShellApi {
-  /** Folds the navigation to icons while a page needs the width (the editor). */
+  /** Hides the menu while a page needs the width (the editor); the menu button still shows it there. */
   setCompact(on: boolean): void;
   /** The dashboards changed (published, created): the navigation counts again. */
   refreshLibrary(): void;
@@ -185,10 +183,10 @@ export function areasOf(list: DashboardSummary[]): { id: string; name: string; c
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Kept in this browser: 'pinned' keeps the menu beside the page on wide screens. */
+/** Kept in this browser: 'closed' when the person hid the menu; shown otherwise. */
 const NAV_KEY = 'nav';
-/** From this width the menu may be pinned beside the page; below it, it only opens over the page. */
-const PIN_QUERY = '(min-width: 1440px)';
+/** From this width the menu sits beside the page; below it (phones) there is no room, and it opens over the page. */
+const BESIDE_QUERY = '(min-width: 768px)';
 
 /** Whether a media query matches now, following it as the window changes. */
 export function useMedia(query: string): boolean {
@@ -221,17 +219,20 @@ export function Shell(props: {
   children: ReactNode;
 }) {
   const { me, team, canAdmin, path } = props;
-  // The menu opens over the page; on a wide screen it may be pinned beside it, never by default.
-  const [pinned, setPinned] = useState(() => {
+  // The menu sits beside the page, shown or hidden as the person last left it (shown at first).
+  const [open, setOpen] = useState(() => {
     try {
-      return localStorage.getItem(NAV_KEY) === 'pinned';
+      return localStorage.getItem(NAV_KEY) !== 'closed';
     } catch {
-      return false;
+      return true;
     }
   });
-  const wide = useMedia(PIN_QUERY);
+  const beside = useMedia(BESIDE_QUERY);
+  // A page that needs the width (the editor) hides it; the button still shows it there, for that page only.
   const [compact, setCompact] = useState(false);
-  const [drawer, setDrawer] = useState(false);
+  const [compactOpen, setCompactOpen] = useState(false);
+  // On a phone it opens over the page, and closes on choosing.
+  const [phoneOpen, setPhoneOpen] = useState(false);
   const menuRef = useRef<HTMLElement>(null);
   /** The search: closed, to go somewhere, or to open what is picked in a new tab. */
   const [palette, setPalette] = useState<false | 'go' | 'tab'>(false);
@@ -261,10 +262,28 @@ export function Shell(props: {
     );
   }, [team]);
 
-  // Pinned, on a wide screen, and not given up to a page that needs the width (the editor).
-  const docked = pinned && wide && !compact;
+  useEffect(() => {
+    if (compact) setCompactOpen(false);
+  }, [compact]);
+  const shown = !beside ? phoneOpen : compact ? compactOpen : open;
+  const over = !beside && phoneOpen;
 
-  // Ctrl+K (⌘K) searches from anywhere; Ctrl+B (⌘B) opens or closes the menu.
+  // The button in the top bar, and Ctrl+B (⌘B): shows or hides the menu. Beside the page, the choice is remembered.
+  const toggle = useCallback(() => {
+    if (!beside) setPhoneOpen((v) => !v);
+    else if (compact) setCompactOpen((v) => !v);
+    else
+      setOpen((v) => {
+        try {
+          localStorage.setItem(NAV_KEY, v ? 'closed' : 'open');
+        } catch {
+          // Storage blocked: the choice lasts for this visit.
+        }
+        return !v;
+      });
+  }, [beside, compact]);
+
+  // Ctrl+K (⌘K) searches from anywhere; Ctrl+B (⌘B) shows or hides the menu.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
@@ -272,40 +291,28 @@ export function Shell(props: {
       if (key === 'k') {
         e.preventDefault();
         setPalette((v) => (v ? false : 'go'));
-      } else if (key === 'b' && !docked && !typing(e)) {
+      } else if (key === 'b' && !typing(e)) {
         e.preventDefault();
-        setDrawer((v) => !v);
+        toggle();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [docked]);
+  }, [toggle]);
 
-  // Choosing a page closes the menu; so do Escape and a click beside it.
-  useEffect(() => setDrawer(false), [path, props.area]);
+  // Over the page (a phone), choosing a page closes the menu; so do Escape and a tap beside it.
+  useEffect(() => setPhoneOpen(false), [path, props.area, beside]);
   useEffect(() => {
-    if (docked) setDrawer(false);
-  }, [docked]);
-  useEffect(() => {
-    if (!drawer) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setDrawer(false);
+    if (!over) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setPhoneOpen(false);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drawer]);
+  }, [over]);
   // Open over the page, the menu keeps the focus until it closes; then it goes back to where it was.
-  useDialogFocus(menuRef, drawer && !docked);
+  useDialogFocus(menuRef, over);
 
   const shellApi = useMemo<ShellApi>(() => ({ setCompact, refreshLibrary: () => setLibraryKey((n) => n + 1) }), []);
   const topBar = useMemo<TopBar>(() => ({ slot, search: (newTab) => setPalette(newTab ? 'tab' : 'go') }), [slot]);
-  const pin = (next: boolean) => {
-    setPinned(next);
-    setDrawer(false);
-    try {
-      localStorage.setItem(NAV_KEY, next ? 'pinned' : 'over');
-    } catch {
-      // Storage blocked: the choice lasts for this visit.
-    }
-  };
 
   const areas = areasOf(library);
   const known = new Set(library.map((d) => d.name));
@@ -314,7 +321,7 @@ export function Shell(props: {
   const section = path.startsWith('/admin') ? 'admin' : path.startsWith('/analysis') ? 'analysis' : path === '/new' || path === '/assistant' ? 'new' : path === '/connect' ? 'connect' : path === '/files' ? 'files' : 'home';
 
   const nav = (
-    <nav className="sidebar" id="app-menu" aria-label={t('nav.main')} ref={menuRef}>
+    <nav className="sidebar" id="app-menu" aria-label={t('nav.main')} ref={menuRef} inert={!shown}>
       <div className="sidebar-top">
         {team ? (
           <Popover
@@ -370,17 +377,7 @@ export function Shell(props: {
             </span>
           </span>
         )}
-        <button
-          type="button"
-          className="btn btn-ghost btn-small btn-icon sidebar-pin"
-          onClick={() => pin(!pinned)}
-          aria-pressed={docked}
-          title={docked ? t('nav.unpin') : t('nav.pin')}
-          aria-label={docked ? t('nav.unpin') : t('nav.pin')}
-        >
-          <Icon icon={docked ? PinOff : Pin} />
-        </button>
-        <button data-autofocus type="button" className="btn btn-ghost btn-small btn-icon sidebar-close" onClick={() => setDrawer(false)} aria-label={t('nav.menuClose')} title={t('nav.menuClose')}>
+        <button data-autofocus type="button" className="btn btn-ghost btn-small btn-icon sidebar-close" onClick={() => setPhoneOpen(false)} aria-label={t('nav.menuClose')} title={t('nav.menuClose')}>
           <Icon icon={X} />
         </button>
       </div>
@@ -524,27 +521,26 @@ export function Shell(props: {
   return (
     <ShellContext.Provider value={shellApi}>
       <TopBarContext.Provider value={topBar}>
-        <div className="shell" data-docked={docked ? 'true' : undefined} data-drawer={drawer && !docked ? 'open' : undefined}>
+        <div className="shell" data-menu={shown ? 'shown' : 'hidden'}>
           <a className="skip-link" href="#main">
             {t('nav.skip')}
           </a>
-          {nav}
-          {drawer && !docked && <div className="drawer-scrim" onClick={() => setDrawer(false)} aria-hidden="true" />}
+          <div className="sidebar-slot">{nav}</div>
+          {over && <div className="drawer-scrim" onClick={() => setPhoneOpen(false)} aria-hidden="true" />}
           <div className="shell-body">
             <header className="topbar">
-              {!docked && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon topbar-menu"
-                  onClick={() => setDrawer((v) => !v)}
-                  aria-expanded={drawer}
-                  aria-controls="app-menu"
-                  aria-label={t('nav.menu')}
-                  title={`${t('nav.menu')} (Ctrl B)`}
-                >
-                  <Icon icon={PanelLeft} />
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon topbar-menu"
+                onClick={toggle}
+                aria-expanded={shown}
+                aria-controls="app-menu"
+                aria-label={t('nav.menu')}
+                title={`${shown ? t('nav.hide') : t('nav.show')} (Ctrl B)`}
+                aria-keyshortcuts="Control+B"
+              >
+                <Icon icon={PanelLeft} />
+              </button>
               <div className="topbar-tabs" ref={setSlot}>
                 {!team && <span className="topbar-title ellipsis">{t('app.name')}</span>}
               </div>
