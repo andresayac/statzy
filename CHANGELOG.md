@@ -42,6 +42,8 @@ Improvements from the interface review in `docs/ui-review.md`.
 - No more half-pixel font sizes or synthesized bold.
 - A theme chosen in one tab applies in the others, and a phone's browser bar takes the frame's colour.
 - Dashboards shows one primary "New dashboard" while the menu is in view.
+- Dialogs (rows behind a figure, a piece of evidence, an enlarged chart) are one component: the same backdrop, focus kept inside and given back, Escape and backdrop clicks, and a press that starts inside does not close them.
+- Every box to write in shares one style; text hidden for screen readers is hidden one way; spacing has 2 and 6 px steps; duplicated and restated rules were merged, and the studio's block tiles no longer share a name with the command palette.
 
 ### Navigation and pages
 - One name per place: the library is "Dashboards" in the menu as in its tab and heading, settings are "Settings" everywhere, and "Connect Claude" is now "Claude desktop and Claude Code", apart from data connections.
@@ -85,6 +87,7 @@ Improvements from the interface review in `docs/ui-review.md`.
 - The Connect page covers Claude Desktop too, with the block to add to its settings file, and shows the instructions with a `<token>` placeholder before the token exists.
 - Files: each Delete button names its table, the actions column has a name, the table keeps Delete in view on phones, choosing a file uses the app's words and language, and the sample's button says "Load again" once it is loaded.
 - A guide's link to a file the guide does not have is marked, with its sign, instead of turning into plain words. The overview counts "Reference files", and its hint fits guides written in the app.
+- Talking freely with the assistant shows where it belongs, under New dashboard, with a way back to the other ways to start.
 - The assistant's page fills the window down to a small margin; on the analysis page, the suggestions sit just above the box to type in on tall screens.
 - On phones, the library's search has a row of its own. Home names its tab after the area shown.
 - Texts that sent people to "Administration" now say "Settings", as the menu does.

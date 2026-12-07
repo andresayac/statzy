@@ -57,9 +57,9 @@ export function StudioOutline(props: {
       {props.canAsk && (
         <div className="studio-section">
           <p className="nav-label">{t('studio.elements')}</p>
-          <div className="palette-grid">
+          <div className="block-palette">
             {ELEMENTS.map((el) => (
-              <button key={el.id} type="button" className="palette-tile" onClick={() => props.onPrepare(t(el.prompt))}>
+              <button key={el.id} type="button" className="block-tile" onClick={() => props.onPrepare(t(el.prompt))}>
                 <Icon icon={el.icon} />
                 <span>{t(el.label)}</span>
               </button>

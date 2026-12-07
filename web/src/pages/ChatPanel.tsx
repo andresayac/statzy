@@ -12,7 +12,7 @@ import { hueStyle } from '../shell';
 import { useTabActive, useTabBusy, useTabTitle } from '../tabs';
 import { parseInline, parseMarkdown, webAddress, type MdBlock } from '../markdown';
 import { ArrowUp, CalendarClock, Check, ChevronRight, Eye, GitMerge, History, Lock, Plus, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users, X } from 'lucide-react';
-import { AssistantOff, ErrorText, formatUsd, Icon, Popover } from '../ui';
+import { AssistantOff, Breadcrumbs, ErrorText, formatUsd, Icon, Popover } from '../ui';
 
 /**
  * The assistant: a conversation next to a dashboard (or on its own page, to
@@ -1272,6 +1272,8 @@ export function AssistantPage({ conversation, assistantSetup }: { conversation: 
   }
   return (
     <section className="page chat-page">
+      {/* Talking freely is one way to make a dashboard: it says so, and leads back to the other ways. */}
+      <Breadcrumbs items={[{ label: t('wizard.title'), href: '/new' }, { label: t('wizard.freeChat') }]} />
       {/* The page's heading, for those who move by headings. */}
       <h1 className="sr-only">{t('chat.title')}</h1>
       <ChatPanel usage={usage} conversation={conversation} context={() => ({})} />

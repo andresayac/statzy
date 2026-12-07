@@ -157,6 +157,51 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, active = true
   }, [ref, active]);
 }
 
+/**
+ * A dialog over the page, the one way the app opens one: above everything (OnTop), the focus kept inside and
+ * given back on closing, Escape and a click on the backdrop close it. Its content brings its own head and body
+ * (.modal-head, .modal-body). `active` is false while its tab is behind another.
+ */
+export function Dialog({
+  onClose,
+  labelledBy,
+  label,
+  active = true,
+  className,
+  children,
+}: {
+  onClose: () => void;
+  /** The id of its heading, which names it; or `label` when it has none. */
+  labelledBy?: string;
+  label?: string;
+  active?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box, active);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [active]);
+  return (
+    <OnTop>
+      {/* A press that starts inside the dialog and ends on the backdrop (selecting text) does not close it. */}
+      <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div className={`modal${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy} aria-label={label} ref={box}>
+          {children}
+        </div>
+      </div>
+    </OnTop>
+  );
+}
+
 /** Runs an action, shows its error, and reports when it is busy. */
 export function useAction() {
   const [busy, setBusy] = useState(false);

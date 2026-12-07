@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { downloadFile, errorText, getJson, type DataFormat, type DrillRows } from '../../api';
 import { plural, t } from '../../i18n';
 import { useTabActive } from '../../tabs';
-import { ErrorText, OnTop, useDialogFocus } from '../../ui';
+import { Dialog, ErrorText } from '../../ui';
 import { exportName } from '../exportPage';
 import type { FrameRequest } from './frame';
 
@@ -23,7 +23,6 @@ export function DrillPanel(props: {
   const { base, request, onClose, shareKey } = props;
   const [rows, setRows] = useState<DrillRows | null>(null);
   const [error, setError] = useState('');
-  const box = useRef<HTMLDivElement>(null);
   const active = useTabActive();
   const params = new URLSearchParams(props.params);
   for (const [k, v] of Object.entries(request.inputs)) params.set(`in.${k}`, v);
@@ -40,13 +39,6 @@ export function DrillPanel(props: {
     return () => controller.abort();
   }, [base, request.name, qs, shareKey]);
 
-  useDialogFocus(box, active);
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, active]);
 
   const number = new Intl.NumberFormat(props.locale, { maximumFractionDigits: 2 });
   // The rows behind a figure are mostly ids (a lead, an order) and counts: whole numbers as written, never 845.992.
@@ -58,9 +50,7 @@ export function DrillPanel(props: {
   const csv = `${base}/drill/${encodeURIComponent(request.name)}/csv?${qs}`;
 
   return (
-    <OnTop>
-      <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-        <div className="modal" role="dialog" aria-modal="true" aria-labelledby="drill-title" ref={box}>
+    <Dialog onClose={onClose} labelledBy="drill-title" active={active}>
           <div className="modal-head">
             <div className="stack-tight">
               <h2 id="drill-title">{request.title || props.label}</h2>
@@ -128,8 +118,6 @@ export function DrillPanel(props: {
               </table>
             </div>
           )}
-        </div>
-      </div>
-    </OnTop>
+    </Dialog>
   );
 }

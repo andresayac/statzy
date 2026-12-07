@@ -5,7 +5,7 @@ import { useNavigate } from '../router';
 import { useTabActive } from '../tabs';
 import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
 import { compare, parseCondition } from '../../../src/shared/template';
-import { CopyButton, ErrorText, Icon, OnTop, useDialogFocus } from '../ui';
+import { CopyButton, Dialog, ErrorText, Icon } from '../ui';
 import { answerScriptRequest } from '../frameScripts';
 
 /**
@@ -228,30 +228,18 @@ export function EvidenceBody({ conversation, id }: { conversation: string; id: s
 /** A piece of evidence over the page, where there is no side panel for it. */
 export function EvidenceDialog({ conversation, id, onClose }: { conversation: string; id: string; onClose: () => void }) {
   const active = useTabActive();
-  const box = useRef<HTMLDivElement>(null);
-  useDialogFocus(box, active);
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, active]);
   return (
-    <OnTop>
-      <div className="modal-backdrop" onClick={onClose}>
-        <div className="modal" role="dialog" aria-modal="true" aria-labelledby="evidence-title" onClick={(e) => e.stopPropagation()} ref={box}>
-          <div className="modal-head">
-            <h2 id="evidence-title">{t('ana.evidence.title', { id })}</h2>
-            <button type="button" className="btn" onClick={onClose} data-autofocus>
-              {t('ana.evidence.close')}
-            </button>
-          </div>
-          <div className="modal-body">
-            <EvidenceBody conversation={conversation} id={id} />
-          </div>
-        </div>
+    <Dialog onClose={onClose} labelledBy="evidence-title" active={active}>
+      <div className="modal-head">
+        <h2 id="evidence-title">{t('ana.evidence.title', { id })}</h2>
+        <button type="button" className="btn" onClick={onClose} data-autofocus>
+          {t('ana.evidence.close')}
+        </button>
       </div>
-    </OnTop>
+      <div className="modal-body">
+        <EvidenceBody conversation={conversation} id={id} />
+      </div>
+    </Dialog>
   );
 }
 
@@ -505,15 +493,7 @@ export const AnalysisAnswer = memo(function AnalysisAnswer({
   const [pinning, setPinning] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const active = useTabActive();
-  useEffect(() => {
-    if (expanded === null || !active) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setExpanded(null);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [expanded, active]);
   const shown = expanded === null ? null : answer.visuals[expanded];
-  const dialog = useRef<HTMLDivElement>(null);
-  useDialogFocus(dialog, active && shown !== null && shown !== undefined);
   const chips = (ids: string[]) =>
     ids.length > 0 && (
       <span className="ana-chips">
@@ -556,23 +536,19 @@ export const AnalysisAnswer = memo(function AnalysisAnswer({
         </figure>
       ))}
       {shown && (
-        <OnTop>
-          <div className="modal-backdrop" onClick={() => setExpanded(null)}>
-            <div className="modal" role="dialog" aria-modal="true" aria-label={shown.title} onClick={(e) => e.stopPropagation()} ref={dialog}>
-              <div className="modal-head">
-                <h2>
-                  {shown.title} {chips([shown.evidence])}
-                </h2>
-                <button type="button" className="btn" onClick={() => setExpanded(null)} data-autofocus>
-                  {t('ana.evidence.close')}
-                </button>
-              </div>
-              <div className="modal-body">
-                <VisualFrame conversation={conversation} visual={shown} locale={locale} wide />
-              </div>
-            </div>
+        <Dialog onClose={() => setExpanded(null)} label={shown.title} active={active}>
+          <div className="modal-head">
+            <h2>
+              {shown.title} {chips([shown.evidence])}
+            </h2>
+            <button type="button" className="btn" onClick={() => setExpanded(null)} data-autofocus>
+              {t('ana.evidence.close')}
+            </button>
           </div>
-        </OnTop>
+          <div className="modal-body">
+            <VisualFrame conversation={conversation} visual={shown} locale={locale} wide />
+          </div>
+        </Dialog>
       )}
       {answer.findings.length > 0 && (
         <section>
