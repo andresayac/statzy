@@ -9,6 +9,7 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - **Connect Claude** names the platform `statzy` in Claude Code and Claude Desktop, instead of `dashboards`. A connection added with the old name keeps working.
 
 ### Filters
+- A list filter with more than eight choices is a button that says what is chosen ("All", the one choice, "3 chosen") and opens a panel to find and check them: a real report's 19 queues took five rows of chips.
 - A list filter can open with some choices picked (`default`), as a report that is almost always read for one instance or one role. **All** is still one click away and stays in the address; deliveries, PDFs and share links without a choice use the default.
 
 ### Components

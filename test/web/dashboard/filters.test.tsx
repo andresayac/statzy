@@ -33,6 +33,42 @@ function list(values: FilterValues, data: DashboardData | null, filter: ListDef 
 }
 
 describe('ListFilter', () => {
+  it('with many choices, is a button that says what is chosen and opens a panel to find and check them', () => {
+    const many = brands(Array.from({ length: 19 }, (_, i) => [`Queue ${i + 1}`, 100 - i]));
+    const { onChange, rerender } = list({}, many);
+    // No rows of chips: one button, named by the filter and what is chosen.
+    expect(screen.queryByRole('button', { name: 'Queue 1' })).toBeNull();
+    const button = screen.getByRole('button', { name: `Brand: ${t('filter.all')}` });
+    fireEvent.click(button);
+    const panel = screen.getByRole('dialog');
+    expect(panel.querySelectorAll('.list-menu-item')).toHaveLength(20);
+    // Finding narrows the choices; checking one chooses it.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'queue 1' } });
+    expect(Array.from(panel.querySelectorAll('.list-menu-value')).map((e) => e.textContent)).toEqual([
+      t('filter.all'),
+      'Queue 1',
+      'Queue 10',
+      'Queue 11',
+      'Queue 12',
+      'Queue 13',
+      'Queue 14',
+      'Queue 15',
+      'Queue 16',
+      'Queue 17',
+      'Queue 18',
+      'Queue 19',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: /^Queue 12/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ brand: ['Queue 12'] });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } });
+    expect(screen.getByText(t('filter.noMatch'))).toBeTruthy();
+    // The button says the one chosen, or how many.
+    rerender({ brand: ['Queue 2'] }, many);
+    expect(screen.getByRole('button', { name: 'Brand: Queue 2' })).toBeTruthy();
+    rerender({ brand: ['Queue 2', 'Queue 3'] }, many);
+    expect(screen.getByRole('button', { name: `Brand: ${t('filter.picked', { n: 2 })}` })).toBeTruthy();
+  });
+
   it('offers each value of its source once, with how many it counts', () => {
     const { chips } = list({}, brands([['Acme', 1200], ['Beta', 3], ['Acme', 34], [null, 5], ['', 1], ['Gamma', 'n/a']]));
     expect(chips()).toEqual([

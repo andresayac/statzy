@@ -418,6 +418,21 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .list-filter .chips { flex: 1; }
 .chip-count { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .chip-btn.on .chip-count { color: inherit; }
+/* A list of many choices: a button that says what is chosen, and a panel to find and check them. */
+.list-menu-btn { max-width: 280px; }
+.list-menu-btn .list-menu-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.list-menu-btn svg.lucide { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.list-menu-btn.on svg.lucide { color: inherit; }
+.pop-panel.list-menu { width: min(320px, calc(100vw - 32px)); padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
+.list-menu-items { display: flex; flex-direction: column; max-height: min(360px, 50vh); overflow-y: auto; }
+.list-menu-item { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.list-menu-item:hover { background: var(--sunken); }
+.list-menu-item[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
+.list-menu-check { width: 16px; flex: none; display: inline-grid; place-items: center; }
+.list-menu-check svg.lucide { width: 14px; height: 14px; }
+.list-menu-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-menu-item.stale .list-menu-value { color: var(--muted); text-decoration: line-through; }
+.list-menu-none { margin: 0; padding: 4px 8px; }
 .frame-wrap { position: relative; }
 .dash-frame { display: block; width: 100%; border: 0; background: transparent; transition: opacity 0.15s ease, filter 0.15s ease; }
 /* Before the first data there is nothing to show (the frame draws placeholders while it loads). */

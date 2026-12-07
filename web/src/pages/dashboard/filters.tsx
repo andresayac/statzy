@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { Check, ChevronDown, RefreshCw, Search } from 'lucide-react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../api';
 import { t, type MessageKey } from '../../i18n';
-import { Icon } from '../../ui';
+import { Icon, Popover } from '../../ui';
 import { ExportMenu } from '../exportPage';
 import { own } from './payload';
 
@@ -63,7 +63,10 @@ export function updatedText(data: DashboardData, locale: string): string {
   return data.refresh_seconds ? t('dash.updatedLive', { time, n: data.refresh_seconds }) : t('dash.updated', { time });
 }
 
-/** Multi-select chips. The choices come from a data source of the dashboard. */
+/** Past this many choices a list is a menu with a search box, not rows of chips (19 queues took five rows). */
+export const CHIPS_AT_MOST = 8;
+
+/** Multi-select chips, or a menu when there are many choices. The choices come from a data source of the dashboard. */
 export function ListFilter(props: {
   filter: ListFilterDef;
   values: FilterValues;
@@ -118,6 +121,25 @@ export function ListFilter(props: {
   // Unique in the document: dashboards kept open in other tabs have filters of the same name.
   const labelId = useId();
   const toggle = (value: string) => choose(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
+  if (choices.length > CHIPS_AT_MOST) {
+    return (
+      <div className="filter list-filter">
+        <span className="filter-label" id={labelId}>
+          {filter.label ?? filter.name}
+        </span>
+        <ListMenu
+          labelId={labelId}
+          name={filter.label ?? filter.name}
+          choices={choices}
+          selected={selected}
+          stale={stale}
+          format={(n) => fmt.format(n)}
+          onToggle={toggle}
+          onAll={() => choose([])}
+        />
+      </div>
+    );
+  }
   return (
     <div className="filter list-filter">
       <span className="filter-label" id={labelId}>
@@ -148,6 +170,80 @@ export function ListFilter(props: {
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * A list of many choices: a button that says what is chosen ("All", the one value, "3 chosen") and opens
+ * a panel with a box to find a choice, All, and a check box for each, with its count.
+ */
+function ListMenu(props: {
+  labelId: string;
+  name: string;
+  choices: { value: string; count?: number }[];
+  selected: string[];
+  stale: (value: string) => boolean;
+  format: (n: number) => string;
+  onToggle: (value: string) => void;
+  onAll: () => void;
+}) {
+  const { choices, selected } = props;
+  const [find, setFind] = useState('');
+  const shown = useMemo(() => {
+    const q = find.trim().toLocaleLowerCase();
+    return q ? choices.filter((o) => o.value.toLocaleLowerCase().includes(q)) : choices;
+  }, [choices, find]);
+  const summary = selected.length === 0 ? t('filter.all') : selected.length === 1 ? selected[0]! : t('filter.picked', { n: selected.length });
+  return (
+    <Popover
+      role="dialog"
+      align="start"
+      className={`chip-btn list-menu-btn${selected.length ? ' on' : ''}`}
+      ariaLabel={`${props.name}: ${summary}`}
+      panelClass="list-menu"
+      label={
+        <>
+          <span className="list-menu-summary">{summary}</span>
+          <Icon icon={ChevronDown} />
+        </>
+      }
+    >
+      {() => (
+        <>
+          <label className="search-field list-menu-find">
+            <Icon icon={Search} />
+            <span className="sr-only">{t('filter.find')}</span>
+            <input type="search" value={find} placeholder={t('filter.find')} onChange={(e) => setFind(e.target.value)} />
+          </label>
+          <div className="list-menu-items" role="group" aria-labelledby={props.labelId}>
+            <button type="button" className="list-menu-item" aria-pressed={selected.length === 0} onClick={props.onAll}>
+              <span className="list-menu-check">{selected.length === 0 && <Icon icon={Check} />}</span>
+              <span className="list-menu-value">{t('filter.all')}</span>
+            </button>
+            {shown.map((o) => {
+              const on = selected.includes(o.value);
+              const stale = props.stale(o.value);
+              return (
+                <button
+                  key={o.value}
+                  type="button"
+                  className={`list-menu-item${stale ? ' stale' : ''}`}
+                  aria-pressed={on}
+                  title={stale ? t('filter.stale') : undefined}
+                  onClick={() => props.onToggle(o.value)}
+                >
+                  <span className="list-menu-check">{on && <Icon icon={Check} />}</span>
+                  <span className="list-menu-value">{o.value}</span>
+                  {/* Counts are of the whole list: hidden while something is chosen, as on chips. */}
+                  {o.count !== undefined && selected.length === 0 && <span className="chip-count tnum">{props.format(o.count)}</span>}
+                </button>
+              );
+            })}
+            {!shown.length && <p className="muted small list-menu-none">{t('filter.noMatch')}</p>}
+          </div>
+        </>
+      )}
+    </Popover>
   );
 }
 
