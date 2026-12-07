@@ -171,7 +171,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 }
 
 /** The project's own gallery: the index in the gallery folder of its repository. */
-export const DEFAULT_GALLERY = 'https://raw.githubusercontent.com/andresayac/ojeo/master/gallery/index.json';
+export const DEFAULT_GALLERY = 'https://raw.githubusercontent.com/andresayac/statzy/master/gallery/index.json';
 
 /** PLUGIN_GALLERY: an https address or a file path of an index; "off" for none; unset for the project's. */
 function galleryOf(value: string | undefined): string | null {
