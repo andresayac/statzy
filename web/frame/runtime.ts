@@ -22,6 +22,7 @@ import {
   WIDTHS,
   aggregate,
   compare,
+  compactValue,
   formatValue,
   isAggregate,
   parseBinding,
@@ -128,6 +129,8 @@ export interface ComponentContext {
    * currencies" instead of a figure that adds them up.
    */
   format(value: unknown, format?: string, rows?: Record<string, unknown> | Record<string, unknown>[]): string;
+  /** The same value in its short form ($1.2M, 12.3K), for a figure too wide for its box. */
+  compact(value: unknown, format?: string, rows?: Record<string, unknown> | Record<string, unknown>[]): string;
   /** The currencies a money format uses over some rows: one code, several, or none for other formats. */
   currencies(format: string | undefined, rows: Record<string, unknown>[]): string[];
   /** A format with its currency fixed for these rows ("money:COP"), or null when they mix currencies. */
@@ -695,12 +698,13 @@ function formatCurrencies(spec: FormatSpec | null, rows: Row | Row[] | undefined
   return codes.length ? codes : [currency];
 }
 
-function componentFormat(value: unknown, format: string | undefined, rows?: Row | Row[]): string {
+function componentFormat(value: unknown, format: string | undefined, rows?: Row | Row[], short = false): string {
   const spec = specOf(format);
-  if (!spec) return formatValue(value, undefined, locale, currency);
+  const write = short ? compactValue : formatValue;
+  if (!spec) return write(value, undefined, locale, currency);
   const codes = formatCurrencies(spec, rows);
   if (codes.length > 1) return translate('money.mixed');
-  return formatValue(value, spec.format, locale, codes[0] ?? currency);
+  return write(value, spec.format, locale, codes[0] ?? currency);
 }
 
 function test(condition: string | null, scope: Scope): boolean {
@@ -931,6 +935,7 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     aggregate: (values, fn) => aggregate(Array.isArray(values) ? values : [], fn && isAggregate(fn) ? fn : 'first'),
     isFormat: (format) => specOf(format) !== null,
     format: componentFormat,
+    compact: (value, format, rows) => componentFormat(value, format, rows, true),
     currencies: (format, rows) => formatCurrencies(specOf(format), rows).slice(),
     resolveFormat: (format, rows) => {
       const spec = specOf(format);

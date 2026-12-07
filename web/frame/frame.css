@@ -119,7 +119,7 @@ ul, ol { margin: 0; padding-left: 20px; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius, 8px); padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kpi-label { color: var(--muted); font-size: 13px; }
-.kpi-value { font-family: var(--display); font-size: 28px; line-height: 1.15; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kpi-value { position: relative; font-family: var(--display); font-size: 28px; line-height: 1.15; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi-note { color: var(--muted); font-size: 12px; }
 
 /* Tables */

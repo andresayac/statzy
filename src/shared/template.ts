@@ -600,6 +600,21 @@ export function isCurrency(value: unknown): value is string {
   return ok;
 }
 
+/**
+ * A number in its short form (12.3K, $1.2M), for a figure too wide for its box:
+ * money keeps its currency; percentages, dates and text stay as formatValue
+ * writes them.
+ */
+export function compactValue(value: unknown, format: Format | undefined, locale: string, currency: string = DEFAULT_CURRENCY): string {
+  const n = toNumber(value);
+  if (n === null || format === 'pct' || format === 'ratio' || format === 'text' || format === 'date' || format === 'datetime' || format === 'month') {
+    return formatValue(value, format, locale, currency);
+  }
+  const code = format === 'money' || format === 'money0' ? currency : format === 'eur' || format === 'eur0' ? 'EUR' : format === 'usd' ? 'USD' : null;
+  if (code) return numberFormat(locale, `compact:${code}`, { style: 'currency', currency: code, notation: 'compact', maximumFractionDigits: 1 }).format(n);
+  return numberFormat(locale, 'compact', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+}
+
 export function formatValue(value: unknown, format: Format | undefined, locale: string, currency: string = DEFAULT_CURRENCY): string {
   if (value === null || value === undefined || value === '') return EMPTY_VALUE;
   // "text" is the value as it is: a year or an id is not a quantity to group.

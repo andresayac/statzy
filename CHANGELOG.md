@@ -17,6 +17,7 @@ Improvements from the interface review in `docs/ui-review.md`.
   - a map with no numbers shows the empty state instead of an "Infinity" scale;
   - the funnel uses the page's accent, draws no bar below zero, works out no rate from a negative stage, and refuses several currencies.
 - Sorting a table puts empty cells last in both directions, instead of ranking them as zeros.
+- Key figures fit their card: a long amount gets smaller (down to 22 px), then is written short ($12.3M, keeping its currency), never on two lines nor over the next card; a row of figures shares one size; the exact value stays in the title and is what screen readers hear. A figure with no rows says so under its dash. Plugins get the short form as `ctx.compact`.
 
 ### Editing
 - The studio works in windows from 1024 to 1100 px wide (an iPad held sideways), where the picked block's properties used to appear below the whole dashboard. Up to 1100 px the outline folds under the header ("Outline · 5 blocks") and the properties float over the right of the canvas when a block is picked, without dimming it; Done and Publish stay in reach.
