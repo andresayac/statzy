@@ -3,7 +3,7 @@ import { AppWindow, Blocks, BookOpen, Database, FileCode2, History, Plug, Puzzle
 import { admin, installationExtras, type DatabaseAgent, type Delivery, type Invitation, type Me, type Role, type TeamAdmin } from '../api';
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
-import { confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, useAction, useLoad, WarnTag } from '../ui';
+import { confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, useAction, useLoad, WarnTag, PageLoading } from '../ui';
 import { AssistantUsage } from './AdminAssistant';
 import { Guides } from './AdminGuides';
 import { GuideReader } from './GuideReader';
@@ -185,7 +185,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
   const teamAudit = useCallback((before?: number) => admin.teamAudit(team, before), [team]);
 
   if (error) return <div className="empty">{error}</div>;
-  if (!data) return <div className="center muted">{t('app.loading')}</div>;
+  if (!data) return <PageLoading />;
 
   const refresh = async () => {
     await reload();

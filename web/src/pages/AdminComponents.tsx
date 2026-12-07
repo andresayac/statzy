@@ -3,7 +3,7 @@ import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
 import { admin, type OwnComponentVersion, type TeamAdmin } from '../api';
 import { answerScriptRequest } from '../frameScripts';
 import { relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag } from '../ui';
+import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading } from '../ui';
 import { frameAddress } from './dashboard/frame';
 
 /**
@@ -53,7 +53,7 @@ function OwnComponentReview(props: { team: string; tag: string; locale: string; 
   const [note, setNote] = useState('');
   const action = useAction();
   if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data) return <div className="center muted">{t('app.loading')}</div>;
+  if (!data) return <PageLoading />;
   const version = data.versions.find((v) => v.version === chosen) ?? data.versions[0]!;
 
   const decide = (decision: 'approve' | 'reject') =>

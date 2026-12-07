@@ -25,6 +25,16 @@ export function StatzyMark({ className }: { className?: string }) {
   );
 }
 
+/** While the app starts: the mark in the middle of the page, its bars lighting up in turn, and the words under it. */
+export function BootLoading({ label }: { label: string }) {
+  return (
+    <div className="boot" role="status">
+      <StatzyMark className="boot-mark" />
+      <span className="boot-text">{label}</span>
+    </div>
+  );
+}
+
 /** The mark on its tile, as the app's icon: where a square is wanted. */
 export function StatzyIcon({ className }: { className?: string }) {
   return (

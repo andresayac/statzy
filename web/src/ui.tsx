@@ -382,9 +382,14 @@ export function DeliveryNote({ delivery, onClose }: { delivery: Delivery; onClos
   );
 }
 
-/** What a page shows while its file loads (the first time it is opened). */
+/** What a page shows while it, or its data, loads: a small turning ring and the words. */
 export function PageLoading() {
-  return <div className="center muted">{t('app.loading')}</div>;
+  return (
+    <div className="center page-loading" role="status">
+      <span className="spinner" aria-hidden="true" />
+      <span>{t('app.loading')}</span>
+    </div>
+  );
 }
 
 /**

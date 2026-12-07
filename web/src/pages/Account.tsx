@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { account, api, errorText, isApiError, type InvitationView } from '../api';
 import { t, type MessageKey } from '../i18n';
 import { Link, navigate } from '../router';
-import { ErrorText, formatDate, Notice, useAction } from '../ui';
+import { ErrorText, formatDate, Notice, useAction, PageLoading } from '../ui';
 import { AuthFrame } from './AuthFrame';
 import { SecondStepCard } from './TwoFactor';
 
@@ -140,7 +140,7 @@ export function ResetPassword({ token, onDone }: { token: string; onDone: () => 
       await onDone();
     });
 
-  if (state === null) return <div className="center muted">{t('app.loading')}</div>;
+  if (state === null) return <PageLoading />;
   if (typeof state === 'object' && 'error' in state) {
     return (
       <ReadFailed
@@ -210,7 +210,7 @@ export function AcceptInvitation({ token, onJoined }: { token: string; onJoined:
       </AuthFrame>
     );
   }
-  if (inv === null) return <div className="center muted">{t('app.loading')}</div>;
+  if (inv === null) return <PageLoading />;
   if (typeof inv === 'object' && 'error' in inv) {
     return (
       <ReadFailed

@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent } from 'react';
 import { admin, RETENTION_CHOICES, type Delivery, type Retention } from '../api';
 import { plural, t, type MessageKey } from '../i18n';
 import { Link } from '../router';
-import { DeliveryNote, ErrorText, useAction, useLoad, confirmAction } from '../ui';
+import { DeliveryNote, ErrorText, useAction, useLoad, confirmAction, PageLoading } from '../ui';
 import { PendingInvitations } from './AdminTeam';
 import { AssistantSettings } from './AdminAssistant';
 import { AuditLog } from './AdminAudit';
@@ -175,7 +175,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
   const action = useAction();
 
   if (error) return <div className="empty">{error}</div>;
-  if (!data) return <div className="center muted">{t('app.loading')}</div>;
+  if (!data) return <PageLoading />;
 
   const invite = (e: FormEvent) => {
     e.preventDefault();

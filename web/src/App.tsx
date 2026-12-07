@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { Info, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { api, errorText, isApiError, onSessionEnded, onTeamChanged, setActiveTeam, setInstallationExtras, type Me } from './api';
 import { currentLanguage, onLanguageChange, t } from './i18n';
+import { BootLoading } from './brand';
 import { Icon, PageErrorBoundary, PageLoading } from './ui';
 import { forgetStoredWork, setStorageUser, Shell } from './shell';
 import { Link, safeDecode, setAddress, useAddress, type Location } from './router';
@@ -286,7 +287,7 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
   if (path.startsWith('/reset/')) return loaded(<ResetPassword token={safeDecode(path.slice(7))} onDone={load} />);
 
   if (me === undefined) {
-    if (!failed) return <div className="center muted">{t('app.loading')}</div>;
+    if (!failed) return <BootLoading label={t('app.loading')} />;
     return (
       <div className="empty" role="alert">
         <h2>{t('app.unreachable.title')}</h2>

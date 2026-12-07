@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { admin, api, type AppCall, type AppInput, type AppSignIn, type AppTool, type AppToolChanges, type AppToolClass, type TeamApp } from '../api';
 import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, Notice, useAction, useLoad, WarnTag } from '../ui';
+import { confirmAction, ErrorText, Icon, Notice, useAction, useLoad, WarnTag, PageLoading } from '../ui';
 
 /**
  * The team's other applications (a CRM, a ticketing tool), through their MCP
@@ -18,7 +18,7 @@ export function Apps({ team, reload }: { team: string; reload: () => Promise<voi
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
   if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data) return <div className="center muted">{t('app.loading')}</div>;
+  if (!data) return <PageLoading />;
   const refresh = async () => {
     await reloadApps();
     await reload();
