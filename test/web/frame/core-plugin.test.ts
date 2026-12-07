@@ -376,6 +376,72 @@ describe('pt-table', () => {
     ],
   );
 
+  it('lets people change the cells of an editable table, saving through the page, and says when it could not', async () => {
+    const people = source({ ext: 'Int64', name: 'String', starts: 'String', hours: 'Float64' }, [
+      [1001, 'Ana', '09:00', 8],
+      [1002, 'Luis', null, null],
+    ]);
+    const edits = { schedules: { key: ['ext'], columns: ['starts', 'hours'] } };
+    const el = show('<pt-table data="people" edit="schedules" headers="Ext,Name,Starts,Hours"></pt-table>', { people }, { edits });
+    const cell = (row: number, col: number) => el.querySelectorAll('tbody tr')[row]!.children[col] as HTMLElement;
+    // Only the columns the page lets change are fields; the key and the rest are as always.
+    expect([0, 1, 2, 3].map((c) => cell(0, c).classList.contains('pt-editable'))).toEqual([false, false, true, true]);
+    // The cell stays a cell of the table; the button that opens it is inside, saying what it changes.
+    expect(cell(0, 2).getAttribute('role')).toBeNull();
+    const button = (row: number) => cell(row, 2).querySelector<HTMLElement>('[role="button"]')!;
+    expect(button(0).getAttribute('aria-label')).toBe('Change Starts: 09:00');
+    expect(button(1).getAttribute('aria-label')).toBe('Change Starts: —');
+    expect(button(0).tabIndex).toBe(0);
+
+    // Escape leaves it as it was.
+    click(cell(0, 2));
+    let input = cell(0, 2).querySelector('input')!;
+    expect(input.value).toBe('09:00');
+    key(input, { key: 'Escape' });
+    expect(text(cell(0, 2))).toBe('09:00');
+    expect(sent('data-edit')).toEqual([]);
+
+    // Enter saves: the frame asks the page, which answers.
+    click(cell(1, 2));
+    input = cell(1, 2).querySelector('input')!;
+    input.value = '10:00';
+    key(input, { key: 'Enter' });
+    const [asked] = sent('data-edit');
+    expect(asked).toEqual({ type: 'data-edit', id: expect.any(Number), name: 'schedules', key: { ext: 1002 }, values: { starts: '10:00' } });
+    expect(text(cell(1, 2).querySelector('.pt-edit-note'))).toBe('Saving…');
+    expect(input.disabled).toBe(true);
+    send({ type: 'data-edit-done', id: asked!['id'], ok: false, error: '"x" is not a value of "starts".' });
+    await vi.waitFor(() => expect(text(cell(1, 2).querySelector('.pt-edit-note'))).toBe('"x" is not a value of "starts".'));
+    expect(input.disabled).toBe(false);
+    key(input, { key: 'Enter' });
+    const again = sent('data-edit')[1]!;
+    send({ type: 'data-edit-done', id: again['id'], ok: true });
+    await vi.waitFor(() => expect(cell(1, 2).querySelector('input')).toBeNull());
+    expect(text(cell(1, 2))).toBe('10:00');
+    expect(button(1).getAttribute('aria-label')).toBe('Change Starts: 10:00');
+    expect(document.activeElement).toBe(button(1));
+    // From the keyboard too.
+    key(button(0), { key: 'Enter' });
+    expect(cell(0, 2).querySelector('input')).not.toBeNull();
+
+    // The page drawn again (its data came) while someone types: the box opens again with what they typed,
+    // and the box taken away saves nothing.
+    key(cell(0, 2).querySelector('input')!, { key: 'Escape' });
+    click(cell(0, 3));
+    cell(0, 3).querySelector('input')!.value = '18:3';
+    cell(0, 3).querySelector('input')!.dispatchEvent(new Event('input', { bubbles: true }));
+    const askedBefore = sent('data-edit').length;
+    const redrawn = show('<pt-table data="people" edit="schedules" headers="Ext,Name,Starts,Hours"></pt-table>', { people }, { edits });
+    await vi.waitFor(() => expect(redrawn.querySelector<HTMLInputElement>('tbody tr td:nth-child(4) input')?.value).toBe('18:3'));
+    expect(document.activeElement).toBe(redrawn.querySelector('tbody tr td:nth-child(4) input'));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sent('data-edit')).toHaveLength(askedBefore);
+
+    // Someone who may not change data gets no edits from the page: a plain table.
+    const plain = show('<pt-table data="people" edit="schedules"></pt-table>', { people });
+    expect(plain.querySelector('.pt-editable')).toBeNull();
+  });
+
   it('shows every column by default, numbers aligned right, under its title', () => {
     const el = show('<pt-table data="camp" title="Campaigns"></pt-table>', { camp });
     const headers = Array.from(el.querySelectorAll('th'));

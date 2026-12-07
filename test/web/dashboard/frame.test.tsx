@@ -229,6 +229,58 @@ describe('DashboardFrame', () => {
     expect(f.onRequest).toHaveBeenCalledTimes(3);
   });
 
+  it('saves a change of data only as the page lets it, right after a click, and answers the frame', async () => {
+    const edits = { schedules: { key: ['ext'], columns: ['starts', 'hours'] } };
+    const onDataEdit = vi.fn<NonNullable<Props['onDataEdit']>>(async (change) => {
+      if (change.values['hours'] === 'eight') throw new Error('"eight" is not a value of "hours" (DOUBLE).');
+    });
+    const f = setup({ payload: { ...payload, edits }, onDataEdit });
+    const answers = () => f.sentToFrame().filter((m) => m['type'] === 'data-edit-done');
+    f.fromFrame({ type: 'data-edit', id: 1, name: 'schedules', key: { ext: 1001 }, values: { starts: '08:30' } });
+    f.fromFrame({ type: 'data-edit', id: 2, name: 'schedules', key: { ext: 1001 }, values: { hours: 'eight' } });
+    await vi.waitFor(() => expect(answers()).toHaveLength(2));
+    expect(onDataEdit.mock.calls).toEqual([
+      [{ name: 'schedules', key: { ext: 1001 }, values: { starts: '08:30' } }],
+      [{ name: 'schedules', key: { ext: 1001 }, values: { hours: 'eight' } }],
+    ]);
+    expect(answers()).toEqual([
+      { type: 'data-edit-done', id: 1, ok: true },
+      { type: 'data-edit-done', id: 2, ok: false, error: '"eight" is not a value of "hours" (DOUBLE).' },
+    ]);
+
+    // What the page does not let change is refused here, before the server: another table, the key itself,
+    // another column, a row named by other columns, a value that is not plain.
+    const refused = [
+      { name: 'budgets', key: { ext: 1 }, values: { starts: 'x' } },
+      { name: 'schedules', key: { ext: 1 }, values: { ext: 2 } },
+      { name: 'schedules', key: { ext: 1 }, values: { secret: 'x' } },
+      { name: 'schedules', key: { ext: 1 }, values: {} },
+      { name: 'schedules', key: { starts: '09:00' }, values: { hours: 8 } },
+      { name: 'schedules', key: { ext: 1, starts: '09:00' }, values: { hours: 8 } },
+      { name: 'schedules', key: { ext: 1 }, values: { starts: { sql: 'DROP TABLE' } } },
+      { name: 'schedules', key: { ext: 1 }, values: { starts: 'x'.repeat(1001) } },
+      { name: 'toString', key: { ext: 1 }, values: { starts: 'x' } },
+    ];
+    refused.forEach((m, i) => f.fromFrame({ type: 'data-edit', id: 10 + i, ...m }));
+    // Without a click or a key just before, nothing is saved either.
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { isActive: false } });
+    try {
+      f.fromFrame({ type: 'data-edit', id: 30, name: 'schedules', key: { ext: 1 }, values: { starts: 'x' } });
+    } finally {
+      delete (navigator as { userActivation?: unknown }).userActivation;
+    }
+    // A message without its number gets no answer.
+    f.fromFrame({ type: 'data-edit', name: 'schedules', key: { ext: 1 }, values: { starts: 'x' } });
+    expect(onDataEdit).toHaveBeenCalledTimes(2);
+    expect(answers().slice(2)).toEqual([...refused.map((_, i) => 10 + i), 30].map((id) => ({ type: 'data-edit-done', id, ok: false, error: 'This page cannot change that.' })));
+
+    // A person who may not change data (a viewer, a share link) has no edits, and nothing is passed on.
+    f.rerender({ payload, onDataEdit: undefined });
+    f.fromFrame({ type: 'data-edit', id: 40, name: 'schedules', key: { ext: 1 }, values: { starts: 'x' } });
+    expect(answers().at(-1)).toEqual({ type: 'data-edit-done', id: 40, ok: false, error: 'This page cannot change that.' });
+    expect(onDataEdit).toHaveBeenCalledTimes(2);
+  });
+
   it('answers the frame asking for its scripts, and passes that on to nobody', async () => {
     const fetchMock = vi.fn(async () => new Response('code'));
     vi.stubGlobal('fetch', fetchMock);

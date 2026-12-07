@@ -17,7 +17,7 @@ import { DESIGN_SLUG, readTokens, type DesignTokens } from './shared/design.js';
  * whoever runs the server allows (SERVER_PLUGINS), see server-plugins.ts.
  */
 
-export const ATTRIBUTE_TYPES = ['string', 'number', 'boolean', 'enum', 'data', 'column', 'columns', 'format', 'condition', 'drill'] as const;
+export const ATTRIBUTE_TYPES = ['string', 'number', 'boolean', 'enum', 'data', 'column', 'columns', 'format', 'condition', 'drill', 'edit'] as const;
 
 export { PLATFORM_CONTRACT };
 

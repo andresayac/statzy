@@ -2425,6 +2425,7 @@ export const en = {
   'tabs.pinsFull': 'At most {n} tabs can be pinned: one place always stays free. Unpin one first.',
   'dash.frameError': 'This page could not be drawn: {message}',
   'dash.frameError.unknown': 'an error in the page',
+  'dash.dataEditRefused': 'This page cannot change that.',
   'share.createdDone': 'Done',
   'share.passwordShow': 'Show the password',
   'share.passwordHide': 'Hide the password',

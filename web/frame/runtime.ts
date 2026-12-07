@@ -78,6 +78,17 @@ interface RenderMessage {
   still?: boolean;
   /** The most of the frame's height its host shows: past it, the page scrolls inside the frame, so nothing is cut off unseen. */
   maxHeight?: number;
+  /**
+   * Tables of the team's files the person looking may change from this page (its "edits"), by name: the columns
+   * that name a row and those that change. Left out when they may not: a viewer, a shared link, paper.
+   */
+  edits?: Record<string, EditableTable>;
+}
+
+/** A table the page lets people change: the columns that name a row, and those that change. */
+export interface EditableTable {
+  key: string[];
+  columns: string[];
 }
 
 /** A data point inside a component: a table cell, a bar. */
@@ -155,6 +166,17 @@ export interface ComponentContext {
   showError(message: string): void;
   /** Opens a detail list declared in the page's "drill", with values for its inputs. */
   drill(name: string, inputs?: Record<string, unknown>, title?: string): void;
+  /**
+   * A table the page lets people change (its "edits"), when the person looking may change it: the columns that
+   * name a row and those that change. Undefined otherwise: a viewer, a shared link, paper.
+   */
+  editable(name: string): EditableTable | undefined;
+  /**
+   * Asks to change a row of an editable table: the values of its key, and the new values. Settles once it is
+   * saved (the page is then drawn again with the data as it is now), or fails with the reason, in the viewer's
+   * language. A row that does not exist yet is added.
+   */
+  saveEdit(name: string, key: Record<string, unknown>, values: Record<string, unknown>): Promise<void>;
   /** Asks the platform to download a data source of the page as CSV. */
   download(source: string): void;
   /** Interface text in the page's language. Plugins pass a fallback for keys the platform does not know. */
@@ -278,6 +300,10 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'pivot.columnsLimited': 'Showing {n} of {total} columns; the totals count them all.',
     'pivot.rowsLimited': 'Showing {n} of {total} rows.',
     'drill.hint': 'Show the rows behind this figure',
+    'edit.cell': 'Change {column}: {value}',
+    'edit.saving': 'Saving…',
+    'edit.failed': 'It could not be saved. Try again.',
+    'edit.notAllowed': 'This page does not let you change that.',
     'component.missing': 'The component <{tag}> is not available.',
     'component.failed': 'This component failed to draw: {message}',
     'attr.column': '{attribute}: "{column}" is not a column of the data source.',
@@ -410,6 +436,10 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'pivot.columnsLimited': 'Se muestran {n} de {total} columnas; los totales las cuentan todas.',
     'pivot.rowsLimited': 'Se muestran {n} de {total} filas.',
     'drill.hint': 'Ver las filas que hay detrás de esta cifra',
+    'edit.cell': 'Cambiar {column}: {value}',
+    'edit.saving': 'Guardando…',
+    'edit.failed': 'No se pudo guardar. Inténtalo de nuevo.',
+    'edit.notAllowed': 'Esta página no te deja cambiar eso.',
     'component.missing': 'El componente <{tag}> no está disponible.',
     'component.failed': 'Este componente no se pudo dibujar: {message}',
     'attr.column': '{attribute}: "{column}" no es una columna de los datos.',
@@ -540,6 +570,11 @@ let filters: Record<string, DateRange> = {};
 let locale = 'en-US';
 /** The language of the components' words (en, es): the viewer's, which may differ from how numbers are written. */
 let language = 'en';
+/** What the person looking may change (see RenderMessage.edits). */
+let edits: Record<string, EditableTable> = {};
+/** Changes asked of the parent, by their number, waiting for its answer. */
+const editsWaiting = new Map<number, { resolve: () => void; reject: (err: Error) => void }>();
+let editCount = 0;
 let currency = DEFAULT_CURRENCY;
 /** What each drawn component asked to be undone before it is drawn again (its chart, its observers). */
 let cleanups = new Map<HTMLElement, (() => void)[]>();
@@ -1064,6 +1099,8 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     },
     showError: (message) => errorBox(el, message),
     drill: (name, inputs, title) => openDrill(name, inputs, title),
+    editable: (name) => (Object.hasOwn(edits, name) ? { key: [...edits[name]!.key], columns: [...edits[name]!.columns] } : undefined),
+    saveEdit: (name, key, values) => askEdit(name, key, values),
     download: (source) => toParent({ type: 'download', source }),
     t: translate,
     mark: (part, point) => {
@@ -1851,6 +1888,41 @@ window.addEventListener('afterprint', () => {
   else drawIn(shownMode);
 });
 
+/** The editable tables a render message gives, as plain lists of column names. */
+function editsOf(given: unknown): Record<string, EditableTable> {
+  const out: Record<string, EditableTable> = Object.create(null);
+  if (!given || typeof given !== 'object') return out;
+  const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  for (const [name, def] of Object.entries(given as Record<string, unknown>)) {
+    if (!def || typeof def !== 'object') continue;
+    const key = names((def as { key?: unknown }).key);
+    const columns = names((def as { columns?: unknown }).columns);
+    if (key.length && columns.length) out[name] = { key, columns };
+  }
+  return out;
+}
+
+/** Only text, numbers, yes/no and empty go to the parent: the values of a row, not whatever a component holds. */
+function plainCells(values: Record<string, unknown>): Record<string, string | number | boolean | null> {
+  const out: Record<string, string | number | boolean | null> = {};
+  for (const [k, v] of Object.entries(values ?? {})) {
+    if (v === null || v === undefined) out[k] = null;
+    else if (typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) out[k] = v;
+    else if (typeof v === 'bigint') out[k] = String(v);
+  }
+  return out;
+}
+
+/** A change for the parent to save (it alone reaches the platform), settled by its answer. */
+function askEdit(name: string, key: Record<string, unknown>, values: Record<string, unknown>): Promise<void> {
+  if (!Object.hasOwn(edits, name)) return Promise.reject(new Error(translate('edit.notAllowed')));
+  const id = ++editCount;
+  return new Promise<void>((resolve, reject) => {
+    editsWaiting.set(id, { resolve, reject });
+    toParent({ type: 'data-edit', id, name, key: plainCells(key), values: plainCells(values) });
+  });
+}
+
 function render(msg: RenderMessage) {
   presenter?.stop();
   presenter = null;
@@ -1866,6 +1938,7 @@ function render(msg: RenderMessage) {
   // Screen readers read the page in the language of its words.
   document.documentElement.lang = language;
   currency = isCurrency(msg.currency) ? msg.currency : DEFAULT_CURRENCY;
+  edits = editsOf(msg.edits);
   filters = msg.filters ?? {};
   tables = new Map(Object.entries(msg.data ?? {}).map(([k, v]) => [k, toTable(v)]));
   kinds = new WeakMap();
@@ -2135,6 +2208,15 @@ new ResizeObserver(() => reportHeight()).observe(document.documentElement);
 window.addEventListener('message', (event: MessageEvent) => {
   if (event.source !== window.parent) return;
   const control = event.data as { type?: string; on?: unknown; depth?: unknown } | undefined;
+  if (control?.type === 'data-edit-done') {
+    const answer = event.data as { id?: unknown; ok?: unknown; error?: unknown };
+    const waiting = typeof answer.id === 'number' ? editsWaiting.get(answer.id) : undefined;
+    if (!waiting) return;
+    editsWaiting.delete(answer.id as number);
+    if (answer.ok === true) waiting.resolve();
+    else waiting.reject(new Error(typeof answer.error === 'string' && answer.error ? answer.error.slice(0, 300) : translate('edit.failed')));
+    return;
+  }
   if (control?.type === 'select-mode') {
     setSelecting(control.on === true);
     return;

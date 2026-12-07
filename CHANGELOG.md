@@ -12,6 +12,9 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - A list filter with more than eight choices is a button that says what is chosen ("All", the one choice, "3 chosen") and opens a panel to find and check them: a real report's 19 queues took five rows of chips.
 - A list filter can open with some choices picked (`default`), as a report that is almost always read for one instance or one role. **All** is still one click away and stays in the address; deliveries, PDFs and share links without a choice use the default.
 
+### Changing data
+- A dashboard can let people change a table of the team's imported files from the page, such as each person's schedule, which a real report kept in a separate spreadsheet. The page declares it in `edits` (the table, the columns that name a row, the columns that change) and a `pt-table` with `edit="…"` turns those cells into fields: Enter saves, Escape leaves it as it was. A row that does not exist yet is added. Each value is checked against its column's type ("eight" is not a number of hours, 8.5 is not a whole number) before anything is written; viewers and share links cannot change data; the page's data is read again at once; and every change is in the activity log, with what changed.
+
 ### Components
 - A component's text attributes take up to 4,000 characters (500 before), so the headers and formats of a wide table fit: a real report's table of 24 columns did not.
 - On touch screens, a key figure's change says the earlier value once ("Before: $75,154") instead of repeating "vs previous period".

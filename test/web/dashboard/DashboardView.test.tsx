@@ -84,6 +84,50 @@ describe('DashboardView', () => {
     expect(badge()).toBe(t('dash.version.draft'));
   });
 
+  it('lets the page change data for a member who may, on the version on screen, and reads the data again', async () => {
+    history.replaceState(null, '', '/d/sales');
+    const edits = { schedules: { table: 'schedules', key: ['ext'], columns: ['starts'], label: 'Schedules' } };
+    let mayChange = true;
+    const server = fakeServer({
+      'GET /api/ai/status': () => ({ enabled: false, used_usd: 0, limit_usd: 10, default_limit: true }),
+      'GET /api/dashboards/sales': () =>
+        dashboard({ published: true, published_version: 2, unpublished_changes: false, version: { kind: 'published', number: 2 }, can_change_data: mayChange, doc: { edits } }),
+      'GET /api/dashboards/sales/data': () => pageData(),
+      'POST /api/dashboards/sales/edits/schedules': () => ({ table: 'schedules', inserted: false, rows: 2 }),
+    });
+    const view = render(<DashboardView name="sales" me={me} team={team} theme="light" />);
+    await screen.findByRole('heading', { name: 'Sales', level: 1 });
+    await waitFor(() => expect(server.to('GET /api/dashboards/sales/data')).toHaveLength(1));
+    const frame = view.container.querySelector('iframe')!.contentWindow!;
+    const toFrame = vi.spyOn(frame, 'postMessage').mockImplementation(() => undefined);
+    const fromFrame = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data, source: frame }));
+    fromFrame({ type: 'ready' });
+    // The frame learns what may change, without the table behind it.
+    await waitFor(() => expect(toFrame.mock.calls.map((c) => c[0] as Record<string, unknown>).find((m) => m['type'] === 'render')).toMatchObject({ edits: { schedules: { key: ['ext'], columns: ['starts'] } } }));
+    const render0 = toFrame.mock.calls.map((c) => c[0] as Record<string, unknown>).find((m) => m['type'] === 'render')!;
+    expect(render0['edits']).toEqual({ schedules: { key: ['ext'], columns: ['starts'] } });
+
+    fromFrame({ type: 'data-edit', id: 1, name: 'schedules', key: { ext: 1001 }, values: { starts: '08:30' } });
+    await waitFor(() => expect(toFrame.mock.calls.map((c) => c[0])).toContainEqual({ type: 'data-edit-done', id: 1, ok: true }));
+    expect(server.to('POST /api/dashboards/sales/edits/schedules').map((r) => r.body)).toEqual([{ version: 'published', key: { ext: 1001 }, values: { starts: '08:30' } }]);
+    // Every block shows the change: the page's data is read again.
+    await waitFor(() => expect(server.to('GET /api/dashboards/sales/data')).toHaveLength(2));
+    view.unmount();
+
+    // A viewer gets no edits, and the page cannot change anything.
+    mayChange = false;
+    const viewer = render(<DashboardView name="sales" me={me} team={team} theme="light" />);
+    await screen.findByRole('heading', { name: 'Sales', level: 1 });
+    const frame2 = viewer.container.querySelector('iframe')!.contentWindow!;
+    const toFrame2 = vi.spyOn(frame2, 'postMessage').mockImplementation(() => undefined);
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'ready' }, source: frame2 }));
+    await waitFor(() => expect(toFrame2.mock.calls.map((c) => c[0] as Record<string, unknown>).some((m) => m['type'] === 'render')).toBe(true));
+    expect(toFrame2.mock.calls.map((c) => c[0] as Record<string, unknown>).find((m) => m['type'] === 'render')!['edits']).toBeUndefined();
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'data-edit', id: 2, name: 'schedules', key: { ext: 1 }, values: { starts: 'x' } }, source: frame2 }));
+    await waitFor(() => expect(toFrame2.mock.calls.map((c) => c[0])).toContainEqual({ type: 'data-edit-done', id: 2, ok: false, error: t('dash.dataEditRefused') }));
+    expect(server.to('POST /api/dashboards/sales/edits/schedules')).toHaveLength(1);
+  });
+
   it('says when there is no such dashboard', async () => {
     history.replaceState(null, '', '/d/nope');
     fakeServer({

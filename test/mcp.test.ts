@@ -198,6 +198,12 @@ describe('dashboards', () => {
     expect(missing.data.errors.join('\n')).toMatch(/data-tab needs tabs declared/);
   });
 
+  it('passes on what a page lets people change ("edits"), as the guide says to write it', async () => {
+    const client = await connect(world.tokens.anaSpain);
+    const r = await call(client, 'validate_dashboard', { doc: { ...sampleDashboard(), edits: { targets: { table: 'targets', key: ['campaign'], columns: ['campaign'] } } } });
+    expect(r.data.errors.join(' ')).toMatch(/"campaign" is both a key and a column to change/);
+  });
+
   it('saves drafts, edits a block and never publishes', async () => {
     const client = await connect(world.tokens.anaSpain);
     const refused = await call(client, 'save_dashboard', { name: 'sales', doc: { ...sampleDashboard(), html: '<p>x</p>' } });

@@ -24,6 +24,8 @@ export interface FramePayload {
   skeleton?: boolean;
   /** The version drawn: the frame names it in every edit, so a text edit applies to the page it was typed on. */
   rev?: number;
+  /** Tables of the team's files the person may change from the page: left out where they may not. */
+  edits?: Record<string, { key: string[]; columns: string[] }>;
 }
 
 /** What a page needs to be drawn: a dashboard, or what a share link shows of one. */
@@ -67,7 +69,16 @@ export function skeletonPayload(dash: FramePage, theme: 'light' | 'dark', tab?: 
 export function useFramePayload(
   page: FramePage | null,
   data: PageData | null,
-  o: { theme: 'light' | 'dark'; loading: boolean; tab?: string | undefined; version?: string | undefined; rev?: number | undefined; highlight?: string[] | undefined },
+  o: {
+    theme: 'light' | 'dark';
+    loading: boolean;
+    tab?: string | undefined;
+    version?: string | undefined;
+    rev?: number | undefined;
+    highlight?: string[] | undefined;
+    /** What the person may change (the page's "edits"), when they may. */
+    edits?: Record<string, { key: string[]; columns: string[] }> | undefined;
+  },
 ): FramePayload | null {
   // The page by what is drawn of it, not by the object: a page read again unchanged makes no new payload.
   const hasPage = page !== null;
@@ -79,6 +90,9 @@ export function useFramePayload(
   const current = data && (o.version === undefined || data.version === o.version) ? data : null;
   const highlightKey = (o.highlight ?? []).join('\n');
   const { theme, tab, rev } = o;
+  // Only what a cell needs: the columns that name a row and the ones that change.
+  const editsKey =
+    o.edits && Object.keys(o.edits).length ? JSON.stringify(Object.fromEntries(Object.entries(o.edits).map(([n, e]) => [n, { key: e.key, columns: e.columns }]))) : '';
   const language = currentLanguage();
   const drawn = useMemo<FramePayload | null>(() => {
     if (!hasPage || !current) return null;
@@ -97,8 +111,9 @@ export function useFramePayload(
       ...(designKey ? { design: JSON.parse(designKey) as DesignTokens } : {}),
       currency,
       ...(rev !== undefined ? { rev } : {}),
+      ...(editsKey ? { edits: JSON.parse(editsKey) as FramePayload['edits'] } : {}),
     };
-  }, [hasPage, html, locale, language, currency, lookKey, designKey, current, theme, highlightKey, rev]);
+  }, [hasPage, html, locale, language, currency, lookKey, designKey, current, theme, highlightKey, rev, editsKey]);
   const waiting = !data && o.loading;
   const skeleton = useMemo<FramePayload | null>(() => {
     if (!hasPage || !waiting) return null;

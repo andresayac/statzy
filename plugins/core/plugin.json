@@ -325,6 +325,10 @@
           "type": "string",
           "description": "Input of the detail list that receives the value from drill-cells. Default: figure."
         },
+        "edit": {
+          "type": "edit",
+          "description": "An editable table the page declares in \"edits\": the cells of its columns can be changed by team members who are not viewers, and a row that does not exist yet is added. The data source must have the key and the columns."
+        },
         "drill-row": {
           "type": "string",
           "description": "Inputs taken from the clicked row: input:column pairs, or a column name when both are the same, e.g. \"campaign_ref, brand\"."

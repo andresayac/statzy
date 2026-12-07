@@ -19,7 +19,7 @@ import { chooseDataFormat, confirmAction, copyText, ErrorText, Icon, scrollToPoi
 import { DashboardHeader, DashboardTitle } from './dashboard/DashboardHeader';
 import { DrillPanel } from './dashboard/DrillPanel';
 import { FilterBar, updatedText } from './dashboard/filters';
-import { DashboardFrame, type FrameRequest } from './dashboard/frame';
+import { DashboardFrame, type FrameDataEdit, type FrameRequest } from './dashboard/frame';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { PagePanel } from './dashboard/PagePanel';
 import { AssumptionsBody, BlockProperties, Inspector, InspectorEmpty, inspectorPanels, type Panel } from './dashboard/Inspector';
@@ -33,7 +33,7 @@ import { frameWrapClass, own, useFramePayload } from './dashboard/payload';
 import { PublishPopover } from './dashboard/PublishPopover';
 import { StatusStrip } from './dashboard/StatusStrip';
 import { StudioOutline } from './dashboard/StudioOutline';
-import { shownVersionOf, useDashboardData } from './dashboard/useDashboardData';
+import { shownVersionOf, useDashboardData, versionQuery } from './dashboard/useDashboardData';
 import { useDashboardDoc } from './dashboard/useDashboardDoc';
 import { useDraftHistory } from './dashboard/useDraftHistory';
 import { useDraftPresence } from './dashboard/useDraftPresence';
@@ -185,9 +185,17 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     version: shownVersion,
     rev: page?.version.number,
     highlight: highlight && page && highlight.version === page.version.number ? highlight.blocks : undefined,
+    edits: page?.can_change_data ? page.doc.edits : undefined,
   });
   // A page made outside the platform gets the same data, filters and theme, and draws itself.
   const pageState = usePageState(payload, loading);
+
+  /** Saves a change of data made on the page, then reads the page's data again so every block shows it. */
+  const saveDataEdit = async (change: FrameDataEdit) => {
+    if (!page) throw new Error(t('app.error'));
+    await api.changeData(name, change.name, versionQuery(page), change.key, change.values);
+    refresh();
+  };
 
   /** Goes to the latest draft, or reads it again when it is on screen. */
   const reloadDraft = () => {
@@ -739,6 +747,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
               others={othersEditing}
               command={frameCommand}
               onError={setFrameError}
+              onDataEdit={dash.can_change_data ? saveDataEdit : undefined}
               selection={{
                 select: (s) => {
                   setSelection(s);

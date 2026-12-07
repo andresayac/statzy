@@ -42,6 +42,7 @@ import type { checkOpenAiKey } from '../ai/openai-compatible.js';
 import type { McpServices } from '../mcp.js';
 import type { PageRenderer } from '../render.js';
 import { printDashboard } from '../dashboards/print.js';
+import { editDashboardData } from '../data-edits.js';
 import { adminRoutes } from './admin-api.js';
 import { chatRoutes, type ChatApiOptions } from './chat-api.js';
 import { filesRoutes } from './files-api.js';
@@ -929,6 +930,8 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
         // The page as the frame draws it: every element numbered, so a selection can name it.
         frame_html: numberNodes(dashboard.doc.html),
         frame_plugins: await ctx.dashboards.pluginScripts(),
+        // Data the page lets people change (its "edits"): any member but a viewer.
+        can_change_data: ctx.session.principal!.role !== 'viewer',
         filter_deps: followedFilters(dashboard.doc),
         // Numbers, dates and money as the team reads them.
         locale: region.locale,
@@ -1144,6 +1147,30 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
         rows: r.rows,
         truncated: r.truncated,
       });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  /**
+   * Changes a row of a table of the team's files that the dashboard lets people change ("edits"): from a
+   * pt-table with edit="name". Its key names the row, which is added when it does not exist yet.
+   */
+  app.post('/api/dashboards/:name/edits/:edit', async (c) => {
+    const ctx = withTeam(c);
+    if (ctx.error) return ctx.error;
+    const b = await body(c);
+    try {
+      const version = typeof b['version'] === 'number' ? b['version'] : versionOf(typeof b['version'] === 'string' ? b['version'] : undefined);
+      return c.json(
+        await editDashboardData(services, ctx.session.principal!, {
+          dashboard: c.req.param('name'),
+          ...(version !== undefined ? { version } : {}),
+          edit: c.req.param('edit'),
+          key: b['key'],
+          values: b['values'],
+        }),
+      );
     } catch (err) {
       return fail(c, err);
     }

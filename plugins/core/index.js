@@ -214,6 +214,119 @@
     ctx.onResize(fit);
   }
 
+  /**
+   * A cell of an editable table: a button that turns into a box with the value as it is in the data. Enter or
+   * leaving the box saves it (ctx.saveEdit; the page is then drawn again with the data as it is now), Escape
+   * puts the cell back. While it saves the cell says so; when it cannot, the reason stays beside the box.
+   */
+  /** The cell someone is typing in, so that drawing the page again (its data came) does not lose what they typed. */
+  var typing = null;
+
+  function editableCell(ctx, td, name, column, label, row, key, kind) {
+    var raw = row[column] === null || row[column] === undefined ? '' : String(row[column]);
+    var id = JSON.stringify([name, key, column]);
+    // The cell stays a cell of the table for screen readers; the button is inside it, with what it shows.
+    var button = document.createElement('span');
+    button.className = 'pt-edit-value';
+    button.setAttribute('role', 'button');
+    button.tabIndex = 0;
+    while (td.firstChild) button.appendChild(td.firstChild);
+    function describe() { button.setAttribute('aria-label', ctx.t('edit.cell', { column: label, value: raw || '—' })); }
+    describe();
+    td.classList.add('pt-editable');
+    td.appendChild(button);
+    function open(typed) {
+      if (td.querySelector('input')) return;
+      var input = document.createElement('input');
+      input.className = 'pt-edit-input';
+      input.type = kind === 'date' ? 'date' : 'text';
+      if (kind === 'number') input.inputMode = 'decimal';
+      input.value = typed !== undefined ? typed : kind === 'date' ? raw.slice(0, 10) : raw;
+      typing = { id: id, value: input.value };
+      input.addEventListener('input', function () {
+        if (typing && typing.id === id) typing.value = input.value;
+      });
+      input.setAttribute('aria-label', label);
+      var note = document.createElement('span');
+      note.className = 'pt-edit-note';
+      note.setAttribute('role', 'status');
+      td.replaceChildren(input, note);
+      input.focus();
+      if (typed === undefined) input.select();
+      var done = false;
+      function leave() {
+        if (typing && typing.id === id) typing = null;
+      }
+      function back() {
+        done = true;
+        leave();
+        td.replaceChildren(button);
+        button.focus();
+      }
+      function save() {
+        if (done) return;
+        var value = input.value.trim();
+        if (value === raw) return back();
+        done = true;
+        leave();
+        input.disabled = true;
+        td.setAttribute('aria-busy', 'true');
+        note.textContent = ctx.t('edit.saving');
+        var values = {};
+        values[column] = value;
+        ctx.saveEdit(name, key, values).then(
+          function () {
+            // Saved: the cell shows what was typed until the page's data comes again.
+            raw = value;
+            button.replaceChildren(document.createTextNode(value || '–'));
+            describe();
+            td.removeAttribute('aria-busy');
+            back();
+          },
+          function (err) {
+            done = false;
+            input.disabled = false;
+            td.removeAttribute('aria-busy');
+            note.textContent = err && err.message ? err.message : ctx.t('edit.failed');
+            note.classList.add('bad');
+            input.focus();
+          },
+        );
+      }
+      input.addEventListener('keydown', function (e) {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          save();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          back();
+        }
+      });
+      // Leaving the box saves it; the box taken away with the page drawn again does not.
+      input.addEventListener('blur', function () {
+        setTimeout(function () { if (!done && input.isConnected) save(); }, 0);
+      });
+      input.addEventListener('click', function (e) { e.stopPropagation(); });
+    }
+    // The whole cell opens it, not only its text.
+    td.addEventListener('click', function (e) {
+      e.stopPropagation();
+      open();
+    });
+    button.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    });
+    // The page was drawn again while someone typed here: the box opens again with what they typed.
+    if (typing && typing.id === id) {
+      var again = typing.value;
+      setTimeout(function () { if (td.isConnected) open(again); }, 0);
+    }
+  }
+
   function drillable(ctx, el, open) {
     el.classList.add('pt-drill');
     el.tabIndex = 0;
@@ -1165,6 +1278,17 @@
         drillCells[p[0]] = p[1];
       });
       var drillParam = ctx.attr('drill-param') || 'figure';
+      // edit: a table of the team's files the page lets people change; the cells of its columns change in place,
+      // for whoever may change it (ctx.editable says nothing to a viewer, a shared link, or paper).
+      var editName = ctx.attr('edit');
+      var editDef = editName && ctx.editable ? ctx.editable(editName) : undefined;
+      var editCols = Object.create(null);
+      if (editDef) editDef.columns.forEach(function (c) { if (known.has(c)) editCols[c] = true; });
+      function keyOf(r) {
+        var key = {};
+        editDef.key.forEach(function (k) { key[k] = r[k]; });
+        return key;
+      }
       // where: rows to show; total-row: rows shown at the bottom as totals, never sorted or searched.
       var where = ctx.attr('where');
       var totalRow = ctx.attr('total-row');
@@ -1405,7 +1529,7 @@
               chip.className = 'chip';
               chip.textContent = text;
               td.appendChild(chip);
-            } else if (drill && !computed && col in drillCells && ctx.toNumber(r[col])) {
+            } else if (drill && !computed && col in drillCells && !editCols[col] && ctx.toNumber(r[col])) {
               var link = document.createElement('span');
               link.textContent = text;
               var inputs = Object.create(null);
@@ -1417,6 +1541,7 @@
             } else {
               td.textContent = text;
             }
+            if (editDef && !computed && editCols[col]) editableCell(ctx, td, editName, col, headers[ci] || col, r, keyOf(r), ctx.kind(col));
             var cmp = compares[col];
             if (cmp) {
               var d = delta(ctx, r[col], r[cmp.previous], cmp.better, formats[col], r);

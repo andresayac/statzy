@@ -105,6 +105,19 @@ export const DashboardDocSchema = z.object({
     .refine(...atMost(MAX_SOURCES, 'detail lists'))
     .optional()
     .describe('Detail lists that open when someone clicks a figure.'),
+  edits: z
+    .record(
+      NAME,
+      z.object({
+        table: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).describe("A table of the team's imported files (Data › Files), such as schedules."),
+        key: z.array(z.string().min(1).max(200)).min(1).max(4).describe('The columns that name a row, such as ["ext"].'),
+        columns: z.array(z.string().min(1).max(200)).min(1).max(20).describe('The columns people may change, such as ["entrada", "salida"].'),
+        label: z.string().max(80).optional(),
+      }),
+    )
+    .refine(...atMost(10, 'editable tables'))
+    .optional()
+    .describe("Tables of the team's files that people may change from the page: a pt-table names one with edit=\"name\"."),
   look: z
     .object({
       format: z
@@ -214,6 +227,8 @@ class Checker {
   readonly filters = new Map<string, FilterKind>();
   /** drill name -> the inputs a click may set */
   readonly drills = new Map<string, string[]>();
+  /** edit name -> the key columns and the columns it changes */
+  readonly edits = new Map<string, { key: string[]; columns: string[] }>();
   readonly tabs = new Set<string>();
   /** Data sources the checked blocks read: every reference, loop and component attribute that names one. */
   readonly used = new Set<string>();
@@ -566,6 +581,20 @@ class Checker {
             this.error(where, `${label}: "${q(value)}" is not a declared detail list. Declared in "drill": ${[...this.drills.keys()].join(', ') || 'none'}.`);
           }
           break;
+        case 'edit': {
+          const edit = this.edits.get(value);
+          if (!edit) {
+            this.error(where, `${label}: "${q(value)}" is not a declared editable table. Declared in "edits": ${[...this.edits.keys()].join(', ') || 'none'}.`);
+            break;
+          }
+          // Each row shown must carry its key, and the values it changes, to be changed.
+          const columns = this.sources.get(attrs['data'] ?? '');
+          const missing = columns ? [...edit.key, ...edit.columns].filter((c) => !columns.includes(c)) : [];
+          if (missing.length) {
+            this.error(where, `${label}: data source "${q(attrs['data'] ?? '')}" needs the columns ${missing.map((m) => `"${q(m)}"`).join(', ')} of edit "${q(value)}". Columns: ${columns!.join(', ')}.`);
+          }
+          break;
+        }
         case 'condition': {
           const cond = parseCondition(value);
           const source = attr.of ? attrs[attr.of] : undefined;
@@ -777,6 +806,17 @@ export function validateDashboard(input: unknown, ctx: ValidationContext): Valid
     c.drills.set(name, entry.inputs);
   }
 
+  for (const [name, entry] of Object.entries(doc.edits ?? {})) {
+    const where = `edits.${name}`;
+    if (!validName(name)) {
+      c.error(where, 'Editable table names use letters, digits and underscores.');
+      continue;
+    }
+    const both = entry.key.filter((k) => entry.columns.includes(k));
+    if (both.length) c.error(where, `${both.map((b) => `"${q(b)}"`).join(', ')} is both a key and a column to change: a key names the row and does not change.`);
+    c.edits.set(name, { key: entry.key, columns: entry.columns });
+  }
+
   for (const f of doc.filters ?? []) {
     if (f.type !== 'list') continue;
     const columns = c.sources.get(f.options.data);
@@ -965,6 +1005,7 @@ export function sourcesForTab(doc: DashboardDoc, tab: string | undefined, compon
   for (const name of Object.keys(doc.data ?? {})) if (validName(name) && name !== 'filters') c.sources.set(name, []);
   for (const f of doc.filters ?? []) c.filters.set(f.name, f.type);
   for (const [name, entry] of Object.entries(doc.drill ?? {})) c.drills.set(name, entry.inputs);
+  for (const [name, entry] of Object.entries(doc.edits ?? {})) c.edits.set(name, { key: entry.key, columns: entry.columns });
   for (const t of doc.tabs) c.tabs.add(t.id);
   c.checkPage(active);
   const used = new Set(c.used);

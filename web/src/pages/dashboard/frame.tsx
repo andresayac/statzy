@@ -10,6 +10,31 @@ export type FrameRequest =
   | { type: 'download'; source: string };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** A change of data the page asks to save, as checked here: a table it may change, its key, and values of its columns. */
+export interface FrameDataEdit {
+  name: string;
+  key: Record<string, string | number | boolean | null>;
+  values: Record<string, string | number | boolean | null>;
+}
+
+/**
+ * Reads a change the frame asks to save. Only for a table the person may change on this page (allowed: what the
+ * payload gave the frame), named by exactly its key columns, and changing only its columns, with plain values.
+ */
+export function frameDataEdit(msg: unknown, allowed: FramePayload['edits']): FrameDataEdit | null {
+  if (!isRecord(msg) || msg['type'] !== 'data-edit' || typeof msg['name'] !== 'string' || !allowed) return null;
+  const def = Object.hasOwn(allowed, msg['name']) ? allowed[msg['name']] : undefined;
+  if (!def || !isRecord(msg['key']) || !isRecord(msg['values'])) return null;
+  const plain = (v: unknown) => v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 1000);
+  const key = msg['key'];
+  const values = msg['values'];
+  const keyNames = Object.keys(key);
+  if (keyNames.length !== def.key.length || !def.key.every((k) => Object.hasOwn(key, k) && plain(key[k]))) return null;
+  const changed = Object.keys(values);
+  if (!changed.length || !changed.every((c) => def.columns.includes(c) && plain(values[c]))) return null;
+  return { name: msg['name'], key: key as FrameDataEdit['key'], values: values as FrameDataEdit['values'] };
+}
 const clip = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 /** A selection reported by the frame, checked and trimmed: the frame runs page code, so nothing is taken as is. */
@@ -135,6 +160,7 @@ export function DashboardFrame({
   components,
   payload,
   onRequest,
+  onDataEdit,
   onFocus,
   selecting,
   selected = false,
@@ -170,6 +196,8 @@ export function DashboardFrame({
   selection?: SelectionEvents | undefined;
   /** The page could not be drawn (its message), or it was drawn again (null). */
   onError?: ((message: string | null) => void) | undefined;
+  /** Saves a change of data the page lets the person make; settles when saved, fails with the reason. */
+  onDataEdit?: ((edit: FrameDataEdit) => Promise<void>) | undefined;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
@@ -184,6 +212,10 @@ export function DashboardFrame({
   snap.current = onSnapshot;
   const failed = useRef(onError);
   failed.current = onError;
+  const dataEdit = useRef(onDataEdit);
+  dataEdit.current = onDataEdit;
+  const drawnPayload = useRef(payload);
+  drawnPayload.current = payload;
   const modes = useRef({ selecting, selected, editing });
   modes.current = { selecting, selected, editing };
   // Commands given before this frame existed are not for it (a picture asked of the frame before it).
@@ -238,6 +270,20 @@ export function DashboardFrame({
         if (key === 'undo' || key === 'redo') events.current?.key(key);
       } else if (type === 'select-mode') {
         if (msg['on'] === false) events.current?.stopped();
+      } else if (type === 'data-edit') {
+        // A change of data, only right after the person typed or clicked, and only as the page lets them.
+        const id = msg['id'];
+        const reply = (ok: boolean, error?: string) => ref.current?.contentWindow?.postMessage({ type: 'data-edit-done', id, ok, ...(error ? { error } : {}) }, '*');
+        const change = frameDataEdit(msg, drawnPayload.current?.edits);
+        if (typeof id !== 'number') return;
+        if (!change || !dataEdit.current || !userActed()) {
+          reply(false, t('dash.dataEditRefused'));
+          return;
+        }
+        dataEdit.current(change).then(
+          () => reply(true),
+          (err: unknown) => reply(false, err instanceof Error && err.message ? err.message : t('app.error')),
+        );
       } else if (type === 'error') failed.current?.(clip(msg['message'], 300) || t('dash.frameError.unknown'));
       else if (type === 'rendered') failed.current?.(null);
       else {

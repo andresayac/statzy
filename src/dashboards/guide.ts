@@ -40,6 +40,9 @@ A dashboard is a JSON document:
   "drill": { "leads": { "dataset": "lead_list", "label": "Leads", "params": { "from": "{{filters.period.from}}", "to": "{{filters.period.to}}" }, "inputs": ["campaign_ref", "figure"] } }
   params work like a data source's; inputs are the dataset parameters a click fills in (each needs a default in the dataset, e.g. '' meaning all). An input may fill a list parameter (Array(String)): its values come one per line, and an empty one is the default (e.g. [] meaning all). Optional "headers" gives column titles in the page's language: { "lead_id": "Lead" }. The list shows up to 1,000 rows (order them in the SQL, most recent first) and can be downloaded as CSV. Never put personal data (names, phones, emails) in a detail list: ids, dates, campaigns and statuses are enough to find a case.
   Open it from HTML: <td data-drill="leads" data-drill-figure="contacted" data-drill-campaign_ref="{{r.campaign_ref}}" data-drill-title="Contacted · {{r.campaign}}">{{r.contacted|num}}</td>, or from components with their drill attributes.
+- edits (optional): tables of the team's imported files (Data › Files) that people may change from the page, such as each person's schedule or a target per campaign:
+  "edits": { "schedules": { "table": "schedules", "key": ["ext"], "columns": ["starts", "ends", "hours"], "label": "Schedules" } }
+  key: the columns that name a row (they never change); columns: the ones people may change. A pt-table shows them with edit="schedules": its data source must have the key and the columns, and those cells become fields. A row that does not exist yet is added, so a source that lists everyone (a LEFT JOIN of the people with the table) lets people fill in the missing ones. Members who are not viewers may change data, never through a share link; every change is in the activity log. Only for small tables people keep by hand, never for data that comes from a connection.
 
 ## Blocks
 

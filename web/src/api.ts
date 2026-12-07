@@ -750,6 +750,8 @@ export interface Dashboard extends DashboardSummary {
     tabs?: { id: string; label: string }[];
     data?: Record<string, { dataset: string; label?: string }>;
     drill?: Record<string, { dataset: string; label?: string; inputs: string[] }>;
+    /** Tables of the team's files people may change from the page. */
+    edits?: Record<string, { table: string; key: string[]; columns: string[]; label?: string }>;
     look?: Look;
     /** What the assistant assumed, for an editor to check before publishing. */
     assumptions?: string[];
@@ -762,6 +764,8 @@ export interface Dashboard extends DashboardSummary {
   /** The page as the frame draws it: every element numbered, so a selection can name it. */
   frame_html: string;
   frame_plugins: string[];
+  /** Whether the person may change the data the page lets people change (its "edits"): any member but a viewer. */
+  can_change_data?: boolean;
   /** List filters whose choices follow other filters: changing those clears them. */
   filter_deps?: Record<string, string[]>;
   locale: string;
@@ -2046,6 +2050,9 @@ export const api = {
     request<{ thread: CommentThread }>('PUT', `/api/dashboards/${encodeURIComponent(name)}/comments/${encodeURIComponent(thread)}/resolved`, { resolved }),
   data: (name: string, params: URLSearchParams, signal?: AbortSignal) =>
     request<DashboardData>('GET', `/api/dashboards/${encodeURIComponent(name)}/data?${params.toString()}`, undefined, { signal }),
+  /** Changes a row of a table the page lets people change (its "edits"), or adds it; version is the one on screen. */
+  changeData: (name: string, edit: string, version: string, key: Record<string, unknown>, values: Record<string, unknown>) =>
+    request<{ table: string; inserted: boolean; rows: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/edits/${encodeURIComponent(edit)}`, { version, key, values }),
   /** A change made by touching the draft; base is the draft version it was made on. */
   edit: (name: string, edit: TouchEdit, base: number, copyLabel: string, force = false) =>
     request<{ version: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/edit`, { edit, base_version: base, copy_label: copyLabel, ...(force ? { force: true } : {}) }),
