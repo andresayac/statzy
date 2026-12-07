@@ -6,6 +6,7 @@ import { expect, test, type Browser, type BrowserContext, type FrameLocator, typ
 import { SCRIPTED } from './scripted.js';
 import { codeAt, fromBase32, stepOf } from '../src/two-factor.js';
 import { startFakeApp } from '../test/fake-app.js';
+import { SamlIdp } from '../test/saml-idp.js';
 import { parseAllow, runAgent } from '../src/agents/run.js';
 
 /**
@@ -842,6 +843,108 @@ test('an organization admin connects its directory: SCIM adds a person whose gro
   } finally {
     // The sign-in page of the tests that follow offers no provider.
     await page.request.delete(`/api/admin/orgs/${org}/sso`, { headers: { origin: new URL(BASE_URL).origin } });
+    idp.close();
+  }
+});
+
+test('an organization admin sets up SAML with the provider’s metadata, and a person signs in at the provider and lands in the team its group gives', async ({ browser }) => {
+  const team = ((await (await page.request.get('/api/me')).json()) as { active_team: string }).active_team;
+  const org = team.split('/')[0]!;
+  // A SAML provider: its sign-in page names the person, and its button posts the signed answer back, as Keycloak's or Entra's do.
+  let saml: SamlIdp | null = null;
+  const asked: { id: string; issuer: string }[] = [];
+  const pages: string[] = [];
+  const idp = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    // The first answer's page again: what someone who copied it would post.
+    if (url.pathname === '/again' && pages[0]) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(pages[0]);
+      return;
+    }
+    if (!saml || url.pathname !== new URL(saml.ssoUrl).pathname) {
+      res.writeHead(404).end();
+      return;
+    }
+    const request = SamlIdp.request(url.href);
+    asked.push({ id: request.id, issuer: request.issuer });
+    const answer = saml.answer({
+      inResponseTo: request.id,
+      audience: request.issuer,
+      acs: request.acs,
+      nameId: 'sam@example.org',
+      attributes: { givenName: 'Sam', sn: 'Ortiz', groups: ['Analysts', 'Everyone'] },
+      sign: 'both',
+    });
+    const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const html = `<!doctype html><html lang="en"><title>Test provider</title><main><h1>Test provider</h1>
+<form method="post" action="${attr(request.acs)}"><input type="hidden" name="SAMLResponse" value="${attr(answer)}"><input type="hidden" name="RelayState" value="${attr(request.relayState)}"><button>Sign in as Sam Ortiz</button></form></main></html>`;
+    pages.push(html);
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+  });
+  await new Promise<void>((resolve) => idp.listen(0, '127.0.0.1', resolve));
+  const idpBase = `http://127.0.0.1:${(idp.address() as AddressInfo).port}`;
+  saml = new SamlIdp(idpBase);
+  const signInPath = new URL(saml.ssoUrl).pathname;
+  const signedOut = await newContext(browser);
+  const another = await newContext(browser);
+  try {
+    await page.goto(`/admin/o/${org}`);
+    await page.getByRole('button', { name: 'Set up single sign-on' }).click();
+    await page.getByRole('radio', { name: /SAML 2\.0/ }).check();
+    await page.getByRole('radio', { name: 'Paste its metadata' }).check();
+    await page.getByLabel('Metadata (XML)').fill(saml.metadata());
+    await page.getByLabel('Name on the button').fill('Company SAML');
+    await page.getByLabel('Email domains').fill('example.org');
+    await page.getByRole('button', { name: 'Add a rule' }).click();
+    await page.getByLabel('Group of rule 1').fill('Analysts');
+    await page.getByLabel('Team of rule 1').selectOption({ label: 'Sales' });
+    await page.getByLabel('Role of rule 1').selectOption('viewer');
+    await page.getByRole('form', { name: 'Single sign-on' }).getByRole('button', { name: 'Save' }).click();
+
+    // Saved: what the metadata said, and what to give the provider.
+    const panel = page.locator('.panel').filter({ has: page.getByRole('heading', { name: 'Single sign-on' }) });
+    await expect(panel.getByText('Company SAML', { exact: true })).toBeVisible();
+    await expect(panel).toContainText(saml.entityId);
+    await expect(panel).toContainText(saml.ssoUrl);
+    await expect(panel).toContainText('For your provider');
+    const acs = (await panel.locator('.sso-sp-row', { hasText: 'Reply URL (ACS)' }).locator('code').textContent()) ?? '';
+    expect(acs).toBe(`${BASE_URL}/api/auth/sso/saml/acs`);
+    const entityId = (await panel.locator('.sso-sp-row', { hasText: 'Entity ID (Identifier)' }).locator('code').textContent()) ?? '';
+    const metadataUrl = (await panel.locator('.sso-sp-row').filter({ has: page.locator('dt', { hasText: /^Metadata$/ }) }).locator('code').textContent()) ?? '';
+    const metadata = await fetch(metadataUrl);
+    expect(metadata.headers.get('content-type')).toContain('application/samlmetadata+xml');
+    expect(await metadata.text()).toContain(acs);
+    await settled(page);
+    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(result.violations.map((v) => `${v.id} at ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+
+    // Someone who never had an account signs in with the button, at the provider.
+    const person = await signedOut.newPage();
+    await person.goto('/login');
+    await person.getByRole('button', { name: 'Sign in with Company SAML' }).click();
+    await expect(person.getByRole('heading', { name: 'Test provider' })).toBeVisible();
+    await person.getByRole('button', { name: 'Sign in as Sam Ortiz' }).click();
+    await person.waitForURL((u) => u.origin === new URL(BASE_URL).origin && !u.pathname.startsWith('/login') && !u.pathname.startsWith('/api/'));
+    const me = (await (await person.request.get('/api/me')).json()) as { user: { email: string; name: string }; active_team: string };
+    expect(me).toMatchObject({ user: { email: 'sam@example.org', name: 'Sam Ortiz' }, active_team: team });
+    // The request named the platform as the admin was told to set it up at the provider.
+    expect(entityId).toMatch(/^http/);
+    expect(asked.map((a) => a.issuer)).toEqual([entityId]);
+    const members = ((await (await page.request.get(`/api/admin/teams/${team}`)).json()) as { members: { email: string; role: string; sso: boolean }[] }).members;
+    expect(members.filter((m) => m.email === 'sam@example.org')).toMatchObject([{ role: 'viewer', sso: true }]);
+
+    // The same answer, posted again from another browser, signs no one in: it starts a sign-in of its own at the provider.
+    const copied = await another.newPage();
+    await copied.goto(`${idpBase}/again`);
+    await copied.getByRole('button', { name: 'Sign in as Sam Ortiz' }).click();
+    await copied.waitForURL((u) => u.origin === idpBase && u.pathname === signInPath);
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.id).not.toBe(asked[0]!.id);
+    expect((await copied.request.get(`${BASE_URL}/api/me`)).status()).toBe(401);
+  } finally {
+    await page.request.delete(`/api/admin/orgs/${org}/sso`, { headers: { origin: new URL(BASE_URL).origin } });
+    await signedOut.close();
+    await another.close();
     idp.close();
   }
 });
