@@ -142,6 +142,13 @@ export interface ComponentContext {
   locale: string;
   /** Shared libraries the frame provides. */
   libs: { echarts?: unknown };
+  /** The component's width in pixels, as it is drawn now: for choices that depend on the room it has. */
+  width(): number;
+  /**
+   * The same as a size: 'xs' under 320 px, 'sm' under 480, 'md' under 720, 'lg' from there. Read it again in
+   * onResize; a style sheet can use @container block (width < 480px) instead.
+   */
+  readonly size: ComponentSize;
   onResize(callback: () => void): void;
   showError(message: string): void;
   /** Opens a detail list declared in the page's "drill", with values for its inputs. */
@@ -154,6 +161,13 @@ export interface ComponentContext {
   mark(part: Element, point: SelectionPoint): void;
   /** For drawings without an element per data point (charts): the point under the pointer, or null. */
   hover(point: SelectionPoint | null): void;
+}
+
+export type ComponentSize = 'xs' | 'sm' | 'md' | 'lg';
+
+/** A width as a size class, the same for every component (see ComponentContext.size). */
+export function sizeOf(width: number): ComponentSize {
+  return width < 320 ? 'xs' : width < 480 ? 'sm' : width < 720 ? 'md' : 'lg';
 }
 
 export interface ComponentImpl {
@@ -1010,6 +1024,10 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     theme,
     locale,
     libs: { echarts: window.echarts },
+    width: () => Math.round(el.getBoundingClientRect().width),
+    get size() {
+      return sizeOf(Math.round(el.getBoundingClientRect().width));
+    },
     onResize: (callback) => {
       // A ResizeObserver reports once as soon as it observes: that is the size the
       // component was just drawn at, not a change. Only real changes call back,

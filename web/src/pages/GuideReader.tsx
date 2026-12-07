@@ -28,6 +28,7 @@ import { GUIDE_READ, SKILL_FILE, skillFile } from '../../../src/shared/skill';
 import { GuideForm, saveFile } from './AdminGuides';
 import { CodeDocument, CopyTextButton, lineElement, MarkdownBody, type DocLinks } from './GuideDocument';
 import { FileTree, fileKey, SearchResults, type SearchState } from './GuideTree';
+import { MEDIA } from '../breakpoints';
 
 /**
  * A guide opened in Administration › Guides, to read it and prune it: the
@@ -136,7 +137,7 @@ export function GuideReader(props: {
   const [unmentioned, setUnmentioned] = useState(props.unmentioned ?? false);
   const [search, setSearch] = useState<SearchState>({ status: 'short' });
   // Opened to see the files nothing mentions: on a narrow screen, where the tree is a panel, it opens with them.
-  const [filesOpen, setFilesOpen] = useState(() => Boolean(props.unmentioned) && matchMedia('(max-width: 899px)').matches);
+  const [filesOpen, setFilesOpen] = useState(() => Boolean(props.unmentioned) && matchMedia(MEDIA.oneColumn).matches);
   const [active, setActive] = useState<string | null>(null);
   const action = useAction();
   const jump = useRef<Jump | null>(null);

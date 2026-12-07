@@ -30,6 +30,7 @@ import { currentLanguage, LANGUAGES, pickLanguage, t, type Language, type Messag
 import { Link, navigate } from './router';
 import type { ThemeChoice } from './theme';
 import { Icon, initials, Popover, shortcutLabel, useDialogFocus } from './ui';
+import { MEDIA } from './breakpoints';
 
 /** What pages may ask of the frame around them. */
 interface ShellApi {
@@ -197,13 +198,13 @@ const NAV_KEY = 'nav';
  * their side) there is no room, and it opens over the page. The same as the
  * phone rule in styles.css.
  */
-const BESIDE_QUERY = '(min-width: 768px) and (min-height: 560px)';
+const BESIDE_QUERY = MEDIA.menuBeside;
 /**
  * Up to this width the studio has no room for its three columns: the outline folds
  * above the canvas and the picked block's properties float over it, on the right
  * (styles.css, the same width).
  */
-export const STUDIO_NARROW = '(max-width: 1100px)';
+export const STUDIO_NARROW = MEDIA.studioNarrow;
 
 /** Whether a media query matches now, following it as the window changes. */
 export function useMedia(query: string): boolean {

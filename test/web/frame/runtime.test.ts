@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../web/frame/runtime';
-import type { ComponentContext } from '../../../web/frame/runtime';
+import { sizeOf, type ComponentContext } from '../../../web/frame/runtime';
 import { click, draw, key, listen, page, send, sent, source, text } from './harness';
 
 /*
@@ -342,6 +342,13 @@ describe('components', () => {
     expect(ctx.list('cols')).toEqual(['a', 'b', 'c']);
     expect(ctx.list('missing')).toEqual([]);
     expect(ctx.locale).toBe('en-US');
+    // Its room, in pixels and as a size (jsdom lays nothing out: no width).
+    expect(ctx.width()).toBe(0);
+    expect(ctx.size).toBe('xs');
+  });
+
+  it('name sizes the same for every component', () => {
+    expect([0, 319, 320, 479, 480, 719, 720, 1400].map(sizeOf)).toEqual(['xs', 'xs', 'sm', 'sm', 'md', 'md', 'lg', 'lg']);
   });
 
   it('give a component its data, and what each column holds whatever database it came from', () => {

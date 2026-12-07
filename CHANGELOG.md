@@ -114,6 +114,11 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Safe areas: the phone sheet and the top bar keep clear of the home indicator and the notch; the sheet uses the visible screen height.
 - Long descriptions keep to about 65 characters per line.
 
+### Scaling
+- Block widths follow the room their content needs (quarter 240 px, third 300, half 380, two-thirds 520): a block spans more before it would get narrower than that, so a narrower window never gives a block more room than a wider one did.
+- Each dashboard block is a size container: columns inside it (grid-2, grid-3, grid-4), a table's search and a tree's bars follow the block's width, and plugins can use `@container block (…)` in their style sheets. Components get ctx.width() and ctx.size ('xs', 'sm', 'md', 'lg').
+- The app's breakpoints are one set (480, 640, 768, 900, 1024, 1100, 1280), written as ranges so an edge belongs to one side only, and shared with scripts in web/src/breakpoints.ts.
+
 ### Editing
 - **All components…** in the studio opens a library of every component the team's dashboards can use (the platform's, plugins' and the team's own), grouped by what they show, with a search. Picking one starts a request in the assistant, as the quick tiles do. The studio used to offer five of the seventeen.
 - The studio works in windows from 1024 to 1100 px wide (an iPad held sideways), where the picked block's properties used to appear below the whole dashboard. Up to 1100 px the outline folds under the header ("Outline · 5 blocks") and the properties float over the right of the canvas when a block is picked, without dimming it; Done and Publish stay in reach.

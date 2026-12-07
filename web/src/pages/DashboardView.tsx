@@ -40,6 +40,7 @@ import { useDraftPresence } from './dashboard/useDraftPresence';
 import { PresenceBar } from './dashboard/PresenceBar';
 import { useFilterAddress } from './dashboard/useFilterAddress';
 import { useFrameSelection } from './dashboard/useFrameSelection';
+import { MEDIA } from '../breakpoints';
 
 /**
  * A dashboard of the team: read with its filters, selected to ask about a
@@ -234,7 +235,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   // Below this width the studio's properties float over the canvas: they open when a block is picked, not on entering.
   const studioNarrow = useMedia(STUDIO_NARROW);
   // On a phone they are a sheet over the lower half: a block picked on the canvas is brought up above it.
-  const studioSheet = useMedia('(max-width: 639px)');
+  const studioSheet = useMedia(MEDIA.phone);
   const toggleEditing = () => {
     const on = !editing;
     setSelecting(false);
@@ -249,7 +250,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   // So does it while a side panel is docked on a laptop-sized window (1024–1439 px): beside the menu and the panel the
   // dashboard would have a phone's width. The menu button still shows it, and the person's own choice is kept.
   const { setCompact } = shell;
-  const panelDocksTight = useMedia('(min-width: 1024px) and (max-width: 1439px)');
+  const panelDocksTight = useMedia(MEDIA.docksTight);
   const docked = panel !== null && panelDocksTight;
   useEffect(() => {
     if (!active) return;

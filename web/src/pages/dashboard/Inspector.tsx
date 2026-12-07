@@ -6,6 +6,7 @@ import { t, type MessageKey } from '../../i18n';
 import { Icon, useDialogFocus } from '../../ui';
 import { WIDTHS, type OutlineBlock } from './outline';
 import { DescriptionField } from './ReadingPanel';
+import { MEDIA } from '../../breakpoints';
 
 /** The panels of the side panel: one is open at a time. */
 export type Panel = 'block' | 'look' | 'assistant' | 'selection' | 'comments' | 'share' | 'versions' | 'assumptions' | 'reading' | 'page';
@@ -62,10 +63,10 @@ export function Inspector(props: {
 }) {
   const { shown, onShow } = props;
   // On a phone the panel is a sheet from the bottom: it closes with an X, not a side panel's glyph.
-  const sheet = useMedia('(max-width: 639px)');
+  const sheet = useMedia(MEDIA.phone);
   // Below 1024 px, reading, the panel covers the page with a scrim: it is a dialog then, which keeps the focus
   // until it closes and gives it back to the button that opened it.
-  const covers = useMedia('(max-width: 1023px)') && !props.studio && Boolean(shown);
+  const covers = useMedia(MEDIA.covered) && !props.studio && Boolean(shown);
   const aside = useRef<HTMLElement>(null);
   useDialogFocus(aside, covers);
   // Escape closes it, docked or not, unless something inside used the key (a thread being written, a menu).

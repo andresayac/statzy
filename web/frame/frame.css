@@ -84,16 +84,26 @@ body { font-family: var(--font); font-size: 14px; line-height: 1.45; -webkit-fon
   gap: 16px;
   padding: 2px;
 }
-.pt-block { grid-column: span 12; min-width: 0; }
+/* A block is a size container: what it holds (and plugins' style sheets, with @container block) can follow the
+   room the block has, not the window's. */
+.pt-block { grid-column: span 12; min-width: 0; container: block / inline-size; }
 .pt-block[data-width='two-thirds'] { grid-column: span 8; }
 .pt-block[data-width='half'] { grid-column: span 6; }
 .pt-block[data-width='third'] { grid-column: span 4; }
 .pt-block[data-width='quarter'] { grid-column: span 3; }
-@media (max-width: 900px) {
+/* Each width has the least room its content needs (quarter 240 px, third 300, half 380, two-thirds 520): before a
+   block would get narrower than that, it spans more. So a narrower frame never gives a block more room than a
+   wider one did. The widths are the frame's own. */
+@media (width < 1040px) {
   .pt-block[data-width='quarter'] { grid-column: span 6; }
+}
+@media (width < 960px) {
   .pt-block[data-width='third'], .pt-block[data-width='two-thirds'] { grid-column: span 12; }
 }
-@media (max-width: 640px) {
+@media (width < 800px) {
+  .pt-block[data-width='half'] { grid-column: span 12; }
+}
+@media (width < 520px) {
   .pt-block[data-width] { grid-column: span 12; }
 }
 
@@ -111,7 +121,9 @@ ul, ol { margin: 0; padding-left: 20px; }
 .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-@media (max-width: 640px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: minmax(0, 1fr); } }
+/* Columns inside a block follow the block's width. */
+@container block (width < 520px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: minmax(0, 1fr); } }
+@container block (520px <= width < 760px) { .grid-3, .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .spacer { height: 8px; }
 
 /* Text */
@@ -296,6 +308,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-tree tr.pt-depth-0 td { font-weight: 600; }
 .pt-tree tr.pt-parent td:first-child { font-weight: 600; }
 .pt-tree .pt-tree-bar { width: 32%; min-width: 90px; }
+/* In a narrow block: the search takes the row, and a tree's bars give their room to the names. */
+@container block (width < 360px) {
+  .pt-table input[type='search'] { min-width: 0; flex: 1 1 100%; }
+  .pt-tree .pt-tree-bar { width: 22%; min-width: 56px; }
+}
 .pt-tree .pt-tree-track { height: 10px; background: var(--sunken); border-radius: var(--radius-mark); overflow: hidden; }
 .pt-tree .pt-tree-fill { height: 100%; border-radius: var(--radius-mark); }
 .pt-tree-tools { display: flex; gap: 12px; justify-content: flex-end; margin-bottom: 6px; }

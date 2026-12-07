@@ -1,4 +1,12 @@
 /*
+ * Breakpoints (window widths): 480, 640 (phones), 768 (the menu goes over the page), 900 (pages in one
+ * column), 1024 (tabs fold, panels cover the page), 1100, 1280. Always written as ranges, "(width < 768px)" and
+ * "(width >= 768px)", so an edge belongs to one side only; the same values for scripts are in breakpoints.ts.
+ * Inside a part that can be narrow whatever the window (a dashboard, settings, the top bar), container
+ * queries follow its own width instead.
+ */
+
+/*
  * Design tokens. Every colour, radius, shadow and size the interface uses is one of these;
  * a value that is not here is not used. The dashboard frame (web/frame/frame.css) mirrors
  * the colours it needs.
@@ -101,7 +109,7 @@
 @supports (height: 100dvh) {
   :root { --sheet-h: calc(100dvh - var(--shell-top) - 1px - 2 * var(--inset)); }
 }
-@media (max-width: 767px) {
+@media (width < 768px) {
   :root { --inset: 0px; }
 }
 :root[data-theme='dark'] {
@@ -363,7 +371,7 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .crumbs [aria-current='page'] { color: var(--ink); font-weight: 500; }
 .crumbs ol { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .crumbs li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-@media (max-width: 760px) {
+@media (width < 768px) {
   .page { padding: var(--space-4) var(--space-4) var(--space-8); }
 }
 
@@ -445,7 +453,7 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .admin-table td.actions { text-align: right; white-space: nowrap; }
 .admin-table td.actions .last-lead { display: inline-block; min-width: 14ch; max-width: 18ch; white-space: normal; text-align: right; line-height: 1.35; }
 /* On phones a wide table scrolls sideways under its row actions, which stay in view at the right edge. */
-@media (max-width: 600px) {
+@media (width < 640px) {
   .admin-table td.actions { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
 }
 .admin-table select { min-height: 32px; }
@@ -483,7 +491,7 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .check input, .switch input { min-height: 0; width: 16px; height: 16px; accent-color: var(--accent); }
 .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500; }
 
-@media (max-width: 640px) {
+@media (width < 640px) {
   h1 { font-size: 23px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -554,13 +562,13 @@ input.tf-code { font-family: var(--mono); letter-spacing: 0.12em; }
 .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 a.auth-fine { color: var(--accent); }
 /* A short window: a smaller brand. */
-@media (min-width: 880px) and (max-height: 700px) {
+@media (width >= 880px) and (height <= 700px) {
   .auth-mark { width: 97px; height: 60px; }
   .auth-name { margin-top: 18px; font-size: 38px; }
   .auth-tagline { font-size: 16px; }
 }
 /* Below 880px: one column, the brand centered on a band of the scene, the form under it. */
-@media (max-width: 879px) {
+@media (width < 880px) {
   .auth { display: flex; flex-direction: column; }
   .auth-brand { order: -1; position: relative; align-self: stretch; height: auto; min-height: 0; flex: none; justify-content: flex-end; padding: 72px 24px 36px; }
   .auth-scene { -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent); mask-image: linear-gradient(to bottom, #000 62%, transparent); }
@@ -872,7 +880,7 @@ svg.lucide.chat-mark { width: 14px; height: 14px; }
 .guide-head-actions { display: flex; align-items: center; gap: var(--space-2); }
 .guide-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--space-8); align-items: start; border-top: 1px solid var(--line); padding-top: var(--space-4); }
 /* The sections' column is kept on wide screens even for a file without sections: the document stays put from file to file. */
-@media (min-width: 1280px) {
+@media (width >= 1280px) {
   .guide-layout { grid-template-columns: 260px minmax(0, 1fr) 208px; }
 }
 
@@ -963,7 +971,7 @@ svg.lucide.guide-node-chevron { width: 14px; height: 14px; }
 .guide-outline-item:focus-visible { outline-offset: -2px; }
 .guide-outline-item[aria-current='location'] { color: var(--ink); font-weight: 500; }
 .guide-outline-item[aria-current='location']::before { content: ''; position: absolute; left: -1px; top: 4px; bottom: 4px; width: 2px; background: var(--accent); }
-@media (min-width: 1280px) {
+@media (width >= 1280px) {
   .guide-outline { display: flex; }
   .guide-sections { display: none; }
 }
@@ -1029,11 +1037,11 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .code-ln { display: inline-block; width: calc(var(--ln, 2ch) + 28px); padding-right: 14px; margin-right: 14px; text-align: right; color: var(--muted); border-right: 1px solid var(--line); user-select: none; opacity: 0.75; }
 
 /* Tablets: the sections become a menu in the document's bar (above). Phones: the tree, a panel over the document. */
-@media (max-width: 1100px) {
+@media (width < 1100px) {
   .guide-layout { gap: var(--space-6); }
   .guide-doc-actions .btn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-@media (max-width: 899px) {
+@media (width < 900px) {
   .guide-layout { grid-template-columns: minmax(0, 1fr); padding-top: 0; border-top: 0; }
   .guide-side { display: none; }
   .guide-reader[data-files='open'] .guide-side { display: flex; position: fixed; z-index: calc(var(--z-overlay) + 1); top: calc(var(--shell-top) + 8px); left: 12px; right: 12px; bottom: 12px; max-height: none; max-width: 420px; padding: var(--space-3); background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
@@ -1049,7 +1057,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .md-h1 { font-size: 23px; }
   .md-h2 { font-size: 19px; }
 }
-@media (min-width: 900px) {
+@media (width >= 900px) {
   .guide-scrim { display: none; }
 }
 
@@ -1145,7 +1153,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .wf-text i + i { width: 55%; }
 .tpl-choice { gap: 6px; }
 .keep-fields .field.inline > span { min-width: 220px; }
-@media (max-width: 639px) {
+@media (width < 640px) {
   /* No room for a label column: each label goes above its field. */
   .keep-fields .field.inline { flex-wrap: wrap; }
   .keep-fields .field.inline > span { min-width: 0; flex-basis: 100%; }
@@ -1163,7 +1171,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .area-access-form fieldset { border: 0; margin: 0; padding: 0; }
 .tpl-card { gap: 8px; }
 .tpl-others > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: var(--space-2); }
-@media (max-width: 900px) {
+@media (width < 900px) {
   .wizard-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .wizard-steps { position: static; flex-direction: row; overflow-x: auto; gap: 4px; }
   .wizard-steps li { flex: none; }
@@ -1172,7 +1180,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 }
 /* Phones: the steps as numbers, with the name of the one in front only; the ways to start without
    their long explanations, except the chosen one. */
-@media (max-width: 600px) {
+@media (width < 640px) {
   .wizard-steps { overflow: visible; justify-content: space-between; }
   .wizard-steps li:not(.current) .wizard-step-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .wizard-steps li > span, .wizard-steps li > button { padding: 6px; gap: 8px; align-items: center; }
@@ -1199,7 +1207,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .plan-measures > div { display: contents; }
 .plan-measures dt { font-weight: 600; }
 .plan-measures dd { margin: 0; color: var(--muted); }
-@media (max-width: 560px) { .plan-measures { grid-template-columns: 1fr; } .plan-measures dd { margin-bottom: 6px; } }
+@media (width < 640px) { .plan-measures { grid-template-columns: 1fr; } .plan-measures dd { margin-bottom: 6px; } }
 .plan-missing { padding: 10px 12px; border-radius: var(--radius-md); background: var(--warn-soft); }
 .plan-missing h3 { display: flex; align-items: center; gap: 6px; color: var(--warn); }
 .plan-missing h3 svg.lucide { width: 14px; height: 14px; }
@@ -1289,7 +1297,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .sso-sp-row { display: contents; }
 .sso-certs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .sso-certs .warn-text { display: inline-flex; align-items: center; gap: 4px; }
-@media (max-width: 640px) { .sso-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (width < 640px) { .sso-pair { grid-template-columns: minmax(0, 1fr); } }
 .sso-rules { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .sso-rules legend { font-size: 12px; font-weight: 500; color: var(--muted); padding: 0 4px; }
 .sso-rules .btn { align-self: flex-start; }
@@ -1304,7 +1312,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .ds-swatches i { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
 .ds-swatches .ds-swatch-accent { width: 16px; height: 16px; margin-right: 3px; }
 .ds-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--space-4); border-top: 1px solid var(--line); padding-top: var(--space-4); }
-@media (max-width: 900px) { .ds-editor { grid-template-columns: minmax(0, 1fr); } }
+@media (width < 900px) { .ds-editor { grid-template-columns: minmax(0, 1fr); } }
 .ds-editor-actions { grid-column: 1 / -1; }
 .ds-editor .seg { align-self: flex-start; }
 .ds-editor-preview { position: sticky; top: var(--space-4); align-self: start; }
@@ -1394,7 +1402,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .sidebar-top { display: flex; align-items: center; gap: 2px; height: 48px; margin-bottom: 8px; }
 .sidebar-top .pop { flex: 1; min-width: 0; }
 .sidebar-close { display: none; }
-@media (max-width: 767px), (max-height: 559px) {
+@media (width < 768px), (height < 560px) {
   /* A phone, upright or on its side: the page takes the whole screen, and the menu opens over it. */
   .shell, .shell[data-menu='shown'] { grid-template-columns: minmax(0, 1fr); background: var(--bg); }
   .shell-body, .shell[data-menu='hidden'] .shell-body { margin: 0; border-radius: 0; box-shadow: none; }
@@ -1460,7 +1468,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .palette-empty { display: flex; align-items: center; gap: 8px; padding: 16px 10px; color: var(--muted); }
 
 /* Tablets and phones: the search folds to its icon. */
-@media (max-width: 1023px) {
+@media (width < 1024px) {
   .topbar { gap: 4px; padding: 0 8px 0 4px; }
   .topbar-search { width: 36px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
   /* Only the icon is seen; the word stays for screen readers and voice control, as the button's name. */
@@ -1548,7 +1556,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 }
 .menu-item.more-narrow { display: none; }
 /* Other pages' headers, by the window. */
-@media (max-width: 1100px) {
+@media (width < 1100px) {
   .head-actions .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* The ask bar: while the assistant is closed, it floats at the foot of the report. */
@@ -1567,18 +1575,18 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .kbd { display: none; }
 }
 /* Tablets: the side panel slides over the report, with a scrim. */
-@media (max-width: 1023px) {
+@media (width < 1024px) {
   .dash.has-inspector, .dash.is-reading.has-inspector { grid-template-columns: minmax(0, 1fr); }
   .inspector, .dash.is-reading .inspector { position: fixed; top: calc(var(--shell-top) + var(--inset)); bottom: 0; left: 0; z-index: var(--z-overlay); width: min(var(--inspector-width), calc(100vw - 48px)); height: auto; border-left: 0; border-right: 1px solid var(--line); box-shadow: var(--shadow-lg); }
   .dash.is-editing .inspector { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--line); }
   .inspector-scrim { display: block; position: fixed; inset: calc(var(--shell-top) + var(--inset)) 0 0 0; z-index: var(--z-overlay-scrim); background: var(--scrim); }
 }
-@media (max-width: 900px) {
+@media (width < 900px) {
   .dash-top { padding: 0 var(--space-3); }
   .dash-body { padding: var(--space-4) var(--space-3) var(--space-8); }
 }
 /* Phones: the side panel is a sheet from the bottom; the ask bar is a touch target. */
-@media (max-width: 639px) {
+@media (width < 640px) {
   .inspector, .dash.is-reading .inspector, .dash.is-editing .inspector { top: auto; left: 0; right: 0; width: auto; height: min(85vh, 680px); height: min(85dvh, 680px); padding-bottom: env(safe-area-inset-bottom); border: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
   .inspector-scrim { inset: 0; }
   .ask-bar { height: 44px; }
@@ -1594,7 +1602,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .ask-box textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 200px; padding: 0; border: 0; outline: none; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: 15px; line-height: 24px; }
 .ask-box textarea::placeholder { color: var(--muted); }
 .ask-foot { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding-left: 32px; }
-@media (max-width: 479px) {
+@media (width < 480px) {
   .ask-foot { padding-left: 0; }
   .ask-foot .seg { flex-wrap: wrap; max-width: 100%; }
 }
@@ -1606,7 +1614,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .lib-bar { display: flex; align-items: flex-end; gap: var(--space-4); border-bottom: 1px solid var(--line); }
 .lib-bar .tabs { flex: 1; min-width: 0; border-bottom: 0; }
 /* One primary action in view: with the menu beside the page, its New dashboard is that action. */
-@media (min-width: 768px) and (min-height: 560px) {
+@media (width >= 768px) and (height >= 560px) {
   .shell[data-menu='shown'] .home-new { display: none; }
 }
 /* The Data page: its sections as tabs, and lists of what the team reads. */
@@ -1656,18 +1664,18 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .lib-name:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .lib-owner { display: inline-flex; align-items: center; gap: 8px; max-width: 220px; }
 .nowrap { white-space: nowrap; }
-@media (max-width: 1100px) { .lib-recent { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 760px) {
+@media (width < 1100px) { .lib-recent { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (width < 768px) {
   .lib-table thead th:nth-child(4), .lib-table td:nth-child(4), .lib-table thead th:nth-child(3), .lib-table td:nth-child(3) { display: none; }
   .library .head-actions { width: 100%; }
   .library .head-actions .search-field { flex: 1; width: auto; }
 }
 /* Phones: the search gets a row of its own, the buttons share the next one. */
-@media (max-width: 560px) {
+@media (width < 640px) {
   .library .head-actions .search-field { flex: 1 1 100%; }
 }
 /* Phones: the imported-files table keeps its delete buttons in view; the file's name and who imported it go. */
-@media (max-width: 600px) {
+@media (width < 640px) {
   .files-table .files-col-file, .files-table .files-by { display: none; }
 }
 
@@ -1705,7 +1713,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .recent-menu .menu-item { gap: 12px; }
 .menu-item[aria-current='true'] { background: var(--accent-soft); }
 .dash-actions > .tag svg.lucide { width: 14px; height: 14px; }
-@media (max-width: 900px) {
+@media (width < 900px) {
   .ana-page, .ana-page.has-inspector { grid-template-columns: minmax(0, 1fr); height: var(--sheet-h); }
   .ana-main { height: 100%; }
   .ana-thread { padding: 0 var(--space-3); }
@@ -1801,7 +1809,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .ctrl-actions { position: sticky; bottom: calc(-1 * var(--space-4)); background: var(--surface); padding: var(--space-2) 0; align-items: center; }
 /* No room for three columns (STUDIO_NARROW in shell.tsx): the outline folds above the canvas, and the picked block's
    properties float over the canvas on the right, without a scrim, so the block being changed stays in view and in reach. */
-@media (max-width: 1100px) {
+@media (width < 1100px) {
   .dash.is-editing, .dash.is-editing.has-inspector { grid-template-columns: minmax(0, 1fr); }
   .studio-outline { position: static; height: auto; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-right: 0; border-bottom: 1px solid var(--line); }
   .studio-outline-body { display: flex; flex-direction: column; gap: var(--space-5); padding-bottom: var(--space-2); }
@@ -1810,7 +1818,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .dash.is-editing .inspector-scrim { display: none; }
 }
 /* Phones: the properties are a sheet from the bottom, half the screen high, so the block stays in view above it. */
-@media (max-width: 639px) {
+@media (width < 640px) {
   .dash.is-editing .inspector { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: min(55dvh, 520px); border: 0; border-top: 1px solid var(--line); border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
 }
 .studio-outline:not(.folds) .studio-outline-body { display: contents; }
@@ -1943,7 +1951,7 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 
 /* A phone on its side, or a laptop at 200 % zoom: little height. The frame's inset and the sticky header go, so the
    dashboard has the screen. */
-@media (max-height: 500px) {
+@media (height <= 500px) {
   .dash-top { position: static; }
   .shell-body { margin: 0; border-radius: 0; }
   .inspector, .dash.is-reading .inspector { top: 0; }
@@ -1955,7 +1963,7 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 }
 
 /* A laptop's short screen (1280×720, 1366×768): the dashboard's heading takes less of it. */
-@media (min-width: 1024px) and (max-height: 820px) {
+@media (width >= 1024px) and (height <= 820px) {
   .dash-body { padding-top: var(--space-4); gap: var(--space-3); }
   .dash-desc { display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 }
@@ -2040,7 +2048,7 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 .tab-menu { position: fixed; z-index: var(--z-context); min-width: 230px; }
 @media (hover: none) { .wtab-close { opacity: 1; } }
 /* Tablets and phones: one button with the tab in front and how many there are; the list opens from it. */
-@media (max-width: 1023px) {
+@media (width < 1024px) {
   .tabbar-list, .tabbar-btn, .tabbar-more-wrap { display: none; }
   .tab-switch { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; height: 36px; padding: 0 10px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .tab-switch:hover, .tab-switch[aria-expanded='true'] { background: var(--shell-hover); }
