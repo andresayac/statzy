@@ -179,8 +179,16 @@ export function GuideReader(props: {
       const missing = foldersOf(current).filter((f) => !base.has(f));
       return missing.length || !prev ? new Set([...base, ...missing]) : prev;
     });
-    setFocusKey(fileKey(current));
   }, [tree, current]);
+
+  // The keyboard's row follows the file when another one opens. Only then: the tree appearing must not take
+  // back a row someone already moved to (the first click can come before this runs).
+  const focusedFile = useRef(current);
+  useEffect(() => {
+    if (focusedFile.current === current) return;
+    focusedFile.current = current;
+    setFocusKey(fileKey(current));
+  }, [current]);
 
   // Searching inside the files: a moment after typing stops, and only the last answer counts.
   useEffect(() => {

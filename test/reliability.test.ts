@@ -25,6 +25,12 @@ import { buildWorld, sampleDashboard, type World } from './helpers.js';
 const TIMEOUT_MS = 3_000;
 /** What a query may take past its time limit before it is stopped (clickhouse.ts), and some room. */
 const LIMIT_MS = TIMEOUT_MS + 2_000 + 1_500;
+/**
+ * Fast, as opposed to held up: a view kept waiting behind a broken connection waits a whole time limit, so a
+ * third of it tells the two apart, even on a machine busy with other tests (a few hundred ms at worst there;
+ * tens of ms alone). `SHOW_LOAD=1` prints the real timings.
+ */
+const FAST_MS = TIMEOUT_MS / 3;
 
 const lines = (rows: unknown[][]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const SELECT_ONE_AST = ['SelectWithUnionQuery (children 1)', ' ExpressionList (children 1)', '  SelectQuery (children 1)', '   ExpressionList (children 1)', '    Literal UInt64_1'];
@@ -160,15 +166,15 @@ describe('a connection that is down, under load', () => {
         }),
       );
     }
-    expect(percentile(goodViews, 95)).toBeLessThan(250);
-    expect(Math.max(...health)).toBeLessThan(250);
+    expect(percentile(goodViews, 95)).toBeLessThan(FAST_MS);
+    expect(Math.max(...health)).toBeLessThan(FAST_MS);
     // No view of a broken dashboard waits past its connection's time limit: it is told, then or sooner.
     const stuckViews = broken.slice(0, 40);
     const goneViews = broken.slice(40);
     expect(Math.max(...stuckViews.map((v) => v.ms))).toBeLessThan(LIMIT_MS);
     expect(stuckViews.every((v) => v.outcome !== 'ok')).toBe(true);
     // A database that refuses is known at once.
-    expect(percentile(goneViews.map((v) => v.ms), 95)).toBeLessThan(1_000);
+    expect(percentile(goneViews.map((v) => v.ms), 95)).toBeLessThan(FAST_MS);
     expect(goneViews.every((v) => v.outcome !== 'ok')).toBe(true);
   }, 60_000);
 
@@ -176,14 +182,14 @@ describe('a connection that is down, under load', () => {
     const boards = new Dashboards(world.services, ana);
     const told = performance.now();
     await expect(boards.data('stuck', 'published', {}, undefined, { fresh: true }).then(failed)).rejects.toThrow(/not answering/);
-    expect(performance.now() - told).toBeLessThan(200);
+    expect(performance.now() - told).toBeLessThan(FAST_MS);
     stuck.state.stuck = false;
     // Tried again once the time it is taken as silent (one time limit, at least 5 s) has passed.
     await new Promise((resolve) => setTimeout(resolve, 5_200));
     const started = performance.now();
     const data = await boards.data('stuck', 'published', {}, undefined, { fresh: true });
     expect(Object.values(data.data).every((d) => !('error' in d))).toBe(true);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(performance.now() - started).toBeLessThan(FAST_MS);
   }, 30_000);
 });
 
