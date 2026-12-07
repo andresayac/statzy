@@ -24,6 +24,17 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Elsewhere in the app: failed dataset runs and the two-step sign-in warnings carry the warning sign; closing a tab no longer turns orange; areas no longer get the palette's orange or red, and their library icons are legible on their tint.
 - Key figures fit their card: a long amount gets smaller (down to 22 px), then is written short ($12.3M, keeping its currency), never on two lines nor over the next card; a row of figures shares one size; the exact value stays in the title and is what screen readers hear. A figure with no rows says so under its dash. Plugins get the short form as `ctx.compact`.
 
+- Every bar keeps a readable name: whole when it fits under its bar, cut to its band, or slanted when long names share narrow bars. Names beside horizontal bars take a third of the width (80 to 180 px) and refit when the block changes width; the amounts at the bars' ends get the room they need.
+- Money axes are short ($15K), so their ticks keep even gaps; a narrow value axis has fewer ticks.
+- Two to four lines are named at their ends without a legend repeating them, cut to fit; on narrow blocks the legend comes back instead.
+- A calendar of a few days still reads as one (at least eight weeks, square days), with one-letter months when the days are small.
+- Charts can be used without a mouse: "Show the data as a table" under bars, lines and combined charts, and the chart takes the focus and walks its points with the arrow keys, the tooltip following.
+- Heat maps, calendars, scatter plots and timelines tell the frame which cell, day, point or bar is under the pointer, so it can be selected and asked about.
+- A 100 % stacked chart refuses negative parts and names the column. A scatter plot draws up to 3,000 points and says how many there were. Counts in charts' descriptions agree with their number ("1 value", "3 values").
+- While data loads, line and combined charts wait as lines, and maps, scatter plots, sankeys, calendars, heat maps and timelines at their own height, so blocks do not jump.
+- Tables and pivots take max-height: long ones scroll inside with their header and totals in view, on screens with a mouse at least 768 px wide.
+- Accordions have a chevron at the right that turns when open; a profile card's name is its heading.
+
 ### Look and feel
 - Dashboards share the app's foundations: field borders that read (3:1), the app's focus colour, corners that follow the design system's radius (controls 2 px inside cards, chips 4 px, data marks 2 px), and shadows in one ink. A chart's switch is selected as the app's segmented controls are (the surface on a sunken track), no longer a black block.
 - Amber in dashboards is a deliberate warning colour (a light that says "watch", a change for the worse), apart from the orange of what is bad; both always come with a sign.

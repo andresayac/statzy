@@ -205,7 +205,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'table.showMore': 'Show {n} more',
     'table.capped': 'Showing the first {shown} of {total} rows. Download the CSV to see them all.',
     'table.download': 'Download data',
-    'table.total': 'Total ({n} rows)',
+    'table.total': 'Total ({n} {n|row|rows})',
     'table.name': 'Table',
     'table.highlighted': 'Highlighted',
     'table.scrolls': '{title}, scrolls sideways',
@@ -228,11 +228,13 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'chart.limited': 'Showing the first {n} of {total} categories.',
     'chart.line': 'Line chart',
     'chart.bar': 'Bar chart',
-    'chart.points': '{n} points, from {from} to {to}',
-    'chart.categories': '{n} categories, from {from} to {to}',
+    'chart.points': '{n} {n|point|points}, from {from} to {to}',
+    'chart.categories': '{n} {n|category|categories}, from {from} to {to}',
     'chart.onePoint': 'One point, {at}',
     'chart.oneCategory': 'One category, {at}',
     'chart.series': '{name}: first {first}, last {last}, lowest {min} ({minAt}), highest {max} ({maxAt})',
+    'chart.showTable': 'Show the data as a table',
+    'chart.hideTable': 'Hide the table',
     'delta.up': 'Up {value}',
     'delta.down': 'Down {value}',
     'delta.same': 'No change',
@@ -241,7 +243,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'kpi.previous': 'vs previous period',
     'chart.combo': 'Bar and line chart',
     'spark.since': 'since {from}',
-    'spark.aria': '{label}: {n} points, from {first} to {last}',
+    'spark.aria': '{label}: {n} {n|point|points}, from {first} to {last}',
     'progress.of': '{value} of {goal}',
     'progress.left': '{value} to go',
     'progress.reached': 'Goal reached',
@@ -274,20 +276,22 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'chart.heatmap': 'Heat map',
     'chart.calendar': 'Calendar',
     'chart.timeline': 'Timeline',
-    'chart.largest': '{n} groups; the largest: {list}',
+    'chart.largest': '{n} {n|group|groups}; the largest: {list}',
     'treemap.leftOut': 'Groups with a total of zero or less, not shown: {n}.',
-    'sankey.aria': '{n} stages; the largest flows: {list}',
+    'sankey.aria': '{n} {n|stage|stages}; the largest flows: {list}',
     'sankey.loop': 'Some flows go back to an earlier stage ({from} → {to}), so they cannot be drawn as stages. Name the stages so each appears once.',
     'sankey.tooMany': 'Too many stages to draw ({n}); at most {max}. Group the smaller ones in the dataset.',
-    'scatter.aria': '{n} points of {y} against {x}',
+    'chart.percentNegative': 'Shares of 100 % need values of zero or more; {column} has negative ones. Draw it stacked without percent instead.',
+    'scatter.aria': '{n} {n|point|points} of {y} against {x}',
+    'scatter.limited': 'Showing the first {n} of {total} points.',
     'histogram.range': '{from} – {to}',
-    'histogram.rows': '{n} rows',
-    'histogram.aria': '{n} values in {bins} ranges, from {from} to {to}; most in {top} ({count})',
+    'histogram.rows': '{n} {n|row|rows}',
+    'histogram.aria': '{n} {n|value|values} in {bins} {bins|range|ranges}, from {from} to {to}; most in {top} ({count})',
     'heatmap.aria': '{y} rows by {x} columns, from {low} to {high}; the highest in {at}',
     'heatmap.limited': 'Showing {x} of {xs} columns and {y} of {ys} rows.',
-    'calendar.aria': '{n} days from {from} to {to}; the highest on {top} ({value})',
+    'calendar.aria': '{n} {n|day|days} from {from} to {to}; the highest on {top} ({value})',
     'calendar.limited': 'Showing the last 53 weeks of the data.',
-    'timeline.aria': '{n} items of {people} people, from {from} to {to}',
+    'timeline.aria': '{n} {n|item|items} of {people} {people|person|people}, from {from} to {to}',
     'timeline.limited': 'Showing {n} of {total} people.',
     'profile.limited': 'Showing {n} of {total}.',
     'pivot.subtotal': 'Subtotal {name}',
@@ -332,7 +336,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'table.showMore': 'Ver {n} más',
     'table.capped': 'Se muestran las primeras {shown} de {total} filas. Descarga el CSV para verlas todas.',
     'table.download': 'Descargar datos',
-    'table.total': 'Total ({n} filas)',
+    'table.total': 'Total ({n} {n|fila|filas})',
     'table.name': 'Tabla',
     'table.highlighted': 'Destacada',
     'table.scrolls': '{title}, se desplaza de lado',
@@ -355,11 +359,13 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'chart.limited': 'Se muestran las primeras {n} de {total} categorías.',
     'chart.line': 'Gráfico de líneas',
     'chart.bar': 'Gráfico de barras',
-    'chart.points': '{n} puntos, de {from} a {to}',
-    'chart.categories': '{n} categorías, de {from} a {to}',
+    'chart.points': '{n} {n|punto|puntos}, de {from} a {to}',
+    'chart.categories': '{n} {n|categoría|categorías}, de {from} a {to}',
     'chart.onePoint': 'Un punto, {at}',
     'chart.oneCategory': 'Una categoría, {at}',
     'chart.series': '{name}: primero {first}, último {last}, mínimo {min} ({minAt}), máximo {max} ({maxAt})',
+    'chart.showTable': 'Ver los datos como tabla',
+    'chart.hideTable': 'Ocultar la tabla',
     'delta.up': 'Sube {value}',
     'delta.down': 'Baja {value}',
     'delta.same': 'Sin cambio',
@@ -368,7 +374,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'kpi.previous': 'frente al periodo anterior',
     'chart.combo': 'Gráfico de barras y líneas',
     'spark.since': 'desde {from}',
-    'spark.aria': '{label}: {n} puntos, de {first} a {last}',
+    'spark.aria': '{label}: {n} {n|punto|puntos}, de {first} a {last}',
     'progress.of': '{value} de {goal}',
     'progress.left': 'faltan {value}',
     'progress.reached': 'Objetivo alcanzado',
@@ -401,20 +407,22 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'chart.heatmap': 'Mapa de calor',
     'chart.calendar': 'Calendario',
     'chart.timeline': 'Línea de tiempo',
-    'chart.largest': '{n} grupos; los mayores: {list}',
+    'chart.largest': '{n} {n|grupo|grupos}; los mayores: {list}',
     'treemap.leftOut': 'Grupos con un total de cero o menos, sin mostrar: {n}.',
-    'sankey.aria': '{n} etapas; los mayores flujos: {list}',
+    'sankey.aria': '{n} {n|etapa|etapas}; los mayores flujos: {list}',
     'sankey.loop': 'Algunos flujos vuelven a una etapa anterior ({from} → {to}), así que no se pueden dibujar como etapas. Nombra las etapas para que cada una aparezca una sola vez.',
     'sankey.tooMany': 'Demasiadas etapas para dibujar ({n}); como mucho {max}. Agrupa las menores en el dataset.',
-    'scatter.aria': '{n} puntos de {y} frente a {x}',
+    'chart.percentNegative': 'Las partes de un 100 % necesitan valores de cero o más; {column} tiene negativos. Dibújalo apilado sin porcentaje.',
+    'scatter.aria': '{n} {n|punto|puntos} de {y} frente a {x}',
+    'scatter.limited': 'Se muestran los primeros {n} de {total} puntos.',
     'histogram.range': '{from} – {to}',
-    'histogram.rows': '{n} filas',
-    'histogram.aria': '{n} valores en {bins} tramos, de {from} a {to}; la mayoría en {top} ({count})',
+    'histogram.rows': '{n} {n|fila|filas}',
+    'histogram.aria': '{n} {n|valor|valores} en {bins} {bins|tramo|tramos}, de {from} a {to}; la mayoría en {top} ({count})',
     'heatmap.aria': '{y} filas por {x} columnas, de {low} a {high}; el más alto en {at}',
     'heatmap.limited': 'Se muestran {x} de {xs} columnas y {y} de {ys} filas.',
-    'calendar.aria': '{n} días del {from} al {to}; el más alto el {top} ({value})',
+    'calendar.aria': '{n} {n|día|días} del {from} al {to}; el más alto el {top} ({value})',
     'calendar.limited': 'Se muestran las últimas 53 semanas de los datos.',
-    'timeline.aria': '{n} elementos de {people} personas, del {from} al {to}',
+    'timeline.aria': '{n} {n|elemento|elementos} de {people} {people|persona|personas}, del {from} al {to}',
     'timeline.limited': 'Se muestran {n} de {total} personas.',
     'profile.limited': 'Se muestran {n} de {total}.',
     'pivot.subtotal': 'Subtotal {name}',
@@ -432,10 +440,28 @@ const MESSAGES: Record<string, Record<string, string>> = {
   },
 };
 
+/** The number in a value a message gets (a count, maybe already written as "1,234" or "1.234"). */
+function countOf(value: string | number | undefined): number | null {
+  if (typeof value === 'number') return value;
+  if (value === undefined) return null;
+  const digits = String(value).replace(/[^\d-]/g, '');
+  return digits ? Number(digits) : null;
+}
+
+/**
+ * A message of the frame in the page's language. {name} puts a value in; {name|one|other} picks the
+ * word that agrees with the number in that value ("1 value", "3 values"), by the language's rules.
+ */
 function translate(key: string, vars: Record<string, string | number> = {}, fallback?: string): string {
   const lang = locale.split('-')[0] ?? 'en';
   const text = MESSAGES[lang]?.[key] ?? MESSAGES['en']![key] ?? fallback ?? key;
-  return text.replace(/\{(\w+)\}/g, (_m, name: string) => String(vars[name] ?? `{${name}}`));
+  const rules = new Intl.PluralRules(locale);
+  return text
+    .replace(/\{(\w+)\|([^|}]*)\|([^}]*)\}/g, (_m, name: string, one: string, other: string) => {
+      const n = countOf(vars[name]);
+      return n !== null && rules.select(n) === 'one' ? one : other;
+    })
+    .replace(/\{(\w+)\}/g, (_m, name: string) => String(vars[name] ?? `{${name}}`));
 }
 
 function toParent(message: Record<string, unknown>) {
@@ -1038,6 +1064,16 @@ function drawComponent(el: HTMLElement, theme: Theme) {
  * A component while its data is on the way: what it will look like, without
  * numbers. Titles and labels are known already, so they are shown as they are.
  */
+/** Charts whose own height is not the usual 280 px when the page gives none (see each plugin). */
+const SKELETON_HEIGHTS: Record<string, number> = {
+  'pt-map': 360,
+  'pt-sankey': 320,
+  'pt-scatter': 320,
+  'pt-calendar': 200,
+  'pt-heatmap': 220,
+  'pt-timeline': 200,
+};
+
 function drawSkeleton(el: HTMLElement) {
   const tag = el.tagName.toLowerCase();
   const piece = (kind: string, style?: string) => {
@@ -1081,7 +1117,24 @@ function drawSkeleton(el: HTMLElement) {
     return;
   }
   const n = Number(el.getAttribute('height'));
-  const height = el.hasAttribute('height') && Number.isFinite(n) && n > 0 ? n : 280;
+  // The height the chart takes by itself, so the block does not jump when the data arrives.
+  const height = el.hasAttribute('height') && Number.isFinite(n) && n > 0 ? n : (SKELETON_HEIGHTS[tag] ?? 280);
+  if (tag === 'pt-line-chart' || tag === 'pt-combo-chart') {
+    // A line's shape: a few grid lines and a soft curve across them.
+    const lines = box('pt-skel-lines', `height: ${height}px`);
+    for (let i = 0; i < 4; i++) lines.appendChild(piece('pt-skel-grid'));
+    const curve = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    curve.setAttribute('viewBox', '0 0 100 40');
+    curve.setAttribute('preserveAspectRatio', 'none');
+    curve.setAttribute('class', 'pt-skel-curve');
+    curve.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M0 30 C 12 26, 18 14, 30 18 S 48 30, 60 20 S 82 8, 100 12');
+    curve.appendChild(path);
+    lines.appendChild(curve);
+    el.appendChild(lines);
+    return;
+  }
   if (tag === 'pt-bar-chart') {
     const horizontal = el.getAttribute('orientation') === 'horizontal';
     const bars = box(`pt-skel-bars ${horizontal ? 'is-across' : 'is-up'}`, `height: ${height}px`);

@@ -236,6 +236,12 @@
       "title": "Table",
       "description": "Rows of a data source as a table the viewer can sort and search. Numbers align right and use the formats you give.",
       "attributes": {
+        "max-height": {
+          "type": "number",
+          "min": 160,
+          "max": 1200,
+          "description": "Keep a long table within this height in pixels, scrolling inside with its header and totals in view. Only with a mouse on screens at least 768 px wide; on phones and tablets the whole table shows."
+        },
         "data": {
           "type": "data",
           "required": true,
@@ -621,6 +627,12 @@
       "title": "Pivot table",
       "description": "Turns rows into a grid: the values of one or more columns become the rows, the values of another column become the columns (a month, a channel…), and each cell combines the value of the rows it covers. Row and column totals count every row. heat shades the cells by size. Use it to compare two dimensions at once.",
       "attributes": {
+        "max-height": {
+          "type": "number",
+          "min": 160,
+          "max": 1200,
+          "description": "Keep a long table within this height in pixels, scrolling inside with its header and totals in view. Only with a mouse on screens at least 768 px wide; on phones and tablets the whole table shows."
+        },
         "data": {
           "type": "data",
           "required": true,
@@ -806,7 +818,7 @@
     {
       "tag": "pt-scatter",
       "title": "Scatter chart",
-      "description": "How two measures relate, one point per row (spend against sales per campaign). size makes bubbles; series colours points by group.",
+      "description": "How two measures relate, one point per row (spend against sales per campaign). size makes bubbles; series colours points by group. It draws up to 3,000 points and says how many there were.",
       "attributes": {
         "data": {
           "type": "data",

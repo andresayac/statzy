@@ -487,7 +487,8 @@ describe('components', () => {
     expect(across!.className).toBe('pt-skel-bars is-across');
     expect(across!.getAttribute('style')).toBe('height: 200px');
     expect(up!.className).toBe('pt-skel-bars is-up');
-    expect(main.querySelector('pt-line-chart .pt-skel-area')!.getAttribute('style')).toBe('height: 280px');
+    // A line chart waits as grid lines and a curve, at its own height.
+    expect(main.querySelector('pt-line-chart .pt-skel-lines')!.getAttribute('style')).toBe('height: 280px');
     expect(sent('rendered')).toHaveLength(1);
   });
 

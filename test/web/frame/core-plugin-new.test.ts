@@ -58,6 +58,15 @@ describe('pt-bar-chart with percent', () => {
     expect(tip).toBe('Oct<br>Web: 30.0% · 30<br>Store: 70.0% · 70');
   });
 
+  it('refuses negative parts of a whole, and says which column has them', () => {
+    const signed = source({ month: 'String', web: 'Int32', store: 'Int32' }, [
+      ['Oct', 30, -10],
+      ['Nov', 50, 50],
+    ]);
+    const el = show('<pt-bar-chart data="signed" x="month" y="web, store" labels="Web, Store" percent></pt-bar-chart>', { signed });
+    expect(text(el.querySelector('.pt-error'))).toContain('Store has negative ones');
+  });
+
   it('is plain bars with one series', () => {
     show('<pt-bar-chart data="channels" x="month" y="web" percent></pt-bar-chart>', { channels });
     expect(lastChart().option.series[0].data).toEqual([30, 50, 0]);
@@ -262,7 +271,9 @@ describe('pt-calendar', () => {
     ]);
     draw('<section data-block="b"><pt-calendar data="days" date="day" value="orders" format="int"></pt-calendar></section>', { data: { days }, locale: 'es-ES' });
     const o = lastChart().option;
-    expect(o.calendar.range).toEqual(['2026-11-02', '2026-11-03']);
+    // Two days still read as a calendar: eight weeks, ending on the last day, with square days.
+    expect(o.calendar.range).toEqual(['2026-09-09', '2026-11-03']);
+    expect(o.calendar.cellSize[0]).toBe(o.calendar.cellSize[1]);
     expect(o.calendar.dayLabel.firstDay).toBe(1);
     expect(o.calendar.monthLabel.nameMap[0]).toBe('ene');
     expect(o.series[0].data.map((d: { value: unknown[] }) => d.value)).toEqual([
@@ -330,5 +341,29 @@ describe('pt-profile', () => {
       ['Conversion', '12.0%'],
     ]);
     expect(text(el.querySelector('.pt-chart-note'))).toBe('Showing 2 of 3.');
+  });
+});
+
+describe('names under upright bars', () => {
+  const long = source({ campaign: 'String', sales: 'Int32' }, Array.from({ length: 10 }, (_, i) => [`Spring campaign number ${i + 1} for the north`, i + 1]));
+  const short = source({ day: 'String', sales: 'Int32' }, [
+    ['Mon', 1],
+    ['Tue', 2],
+  ]);
+
+  it('are all drawn: whole when they fit, slanted and cut when long names share narrow bands', () => {
+    show('<pt-bar-chart data="short" x="day" y="sales"></pt-bar-chart>', { short });
+    expect(lastChart().option.xAxis.axisLabel).toMatchObject({ interval: 0 });
+    expect(lastChart().option.xAxis.axisLabel.rotate).toBeUndefined();
+    show('<pt-bar-chart data="long" x="campaign" y="sales"></pt-bar-chart>', { long });
+    expect(lastChart().option.xAxis.axisLabel).toMatchObject({ interval: 0, rotate: 35, overflow: 'truncate' });
+  });
+});
+
+describe('counts in the words of a chart', () => {
+  it('agree with their number', () => {
+    const one = source({ value: 'Int32' }, [[5]]);
+    const el = show('<pt-histogram data="one" value="value"></pt-histogram>', { one });
+    expect(el.querySelector('.pt-chart')!.getAttribute('aria-label')).toMatch(/1 value in 1 range/);
   });
 });

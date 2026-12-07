@@ -311,12 +311,31 @@
     };
   }
 
-  /** Axis labels: compact for plain numbers, the chosen format for money and percentages. */
+  /**
+   * Axis labels: short ($15K, 1.2M), so the ticks keep even gaps instead of some being dropped for
+   * room; percentages as the chosen format.
+   */
   function axisFormat(ctx, format) {
-    var keep = /^(pct|ratio|money0?|eur|usd)(:|$)/.test(format || '');
-    // Axis labels of money in whole units.
-    var axis = keep ? (format || '').replace(/^money(?=:|$)/, 'money0').replace(/^eur$/, 'eur0') : 'compact';
+    if (/^(pct|ratio)(:|$)/.test(format || '')) return function (v) { return ctx.format(v, format); };
+    var money = /^(money0?|eur0?|usd)(:|$)/.test(format || '');
+    if (money && ctx.compact) return function (v) { return ctx.compact(v, format); };
+    var axis = money ? (format || '').replace(/^money(?=:|$)/, 'money0').replace(/^eur$/, 'eur0') : 'compact';
     return function (v) { return ctx.format(v, axis); };
+  }
+
+  /** A chart's drawing width, for choices that depend on the room it has. */
+  function widthOf(chart) {
+    return chart.getWidth() || chart.getDom().clientWidth || 600;
+  }
+
+  /** The chart's width as last drawn, rounded, to tell a real change of room from a tremor. */
+  function width0(chart) {
+    return Math.round(widthOf(chart));
+  }
+
+  /** Characters of the longest text, for room a label column needs. */
+  function longest(texts) {
+    return texts.reduce(function (m, t) { return Math.max(m, String(t).length); }, 0);
   }
 
   function baseOption(ctx) {
@@ -360,6 +379,19 @@
       var info = (e.axesInfo || []).filter(function (a) { return a.axisDim === axis; })[0];
       ctx.hover(info && typeof info.value === 'number' ? pointAt(info.value) : null);
     });
+    chart.on('globalout', function () { ctx.hover(null); });
+  }
+
+  /**
+   * The same for charts of single items (a cell, a day, a point, a bar of a timeline): the item under the
+   * pointer, so a person can select it and ask about it. toPoint(params) gives { label, column, row } or null.
+   */
+  function itemsOnHover(ctx, chart, toPoint) {
+    if (!ctx.hover) return;
+    chart.off('mouseover');
+    chart.off('globalout');
+    chart.on('mouseover', function (p) { ctx.hover(p && p.data ? toPoint(p) : null); });
+    chart.on('mouseout', function () { ctx.hover(null); });
     chart.on('globalout', function () { ctx.hover(null); });
   }
 
@@ -427,6 +459,120 @@
       parts.push(ctx.t('chart.series', { name: line.name, first: at(first), last: at(last), min: at(min), minAt: labels[min], max: at(max), maxAt: labels[max] }));
     });
     chart.getDom().setAttribute('aria-label', parts.join('. ') + '.');
+    dataView(ctx, chart, labels, lines, format);
+  }
+
+  /** Each chart's table and keys, kept with its drawing so a redraw (another measure) updates them. */
+  var views = new WeakMap();
+  var viewIds = 0;
+  /** At most this many rows in a chart's table: a year of days fits. */
+  var VIEW_ROWS = 400;
+
+  /**
+   * The chart's numbers for those who cannot use a drawing: a "Show the data as a table" link under it,
+   * and the chart itself focusable, its points one by one with the arrow keys (the tooltip follows).
+   */
+  function dataView(ctx, chart, labels, lines, format) {
+    var host = chart.getDom();
+    var view = views.get(host);
+    if (!view) {
+      var bar = document.createElement('div');
+      bar.className = 'pt-data-view';
+      var toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'pt-link';
+      var box = document.createElement('div');
+      box.className = 'pt-data-table';
+      box.id = 'pt-data-' + ++viewIds;
+      box.hidden = true;
+      toggle.setAttribute('aria-controls', box.id);
+      bar.appendChild(toggle);
+      host.insertAdjacentElement('afterend', bar);
+      bar.insertAdjacentElement('afterend', box);
+      view = { toggle: toggle, box: box, open: false, at: -1 };
+      views.set(host, view);
+      var label = function () {
+        toggle.textContent = ctx.t(view.open ? 'chart.hideTable' : 'chart.showTable');
+        toggle.setAttribute('aria-expanded', String(view.open));
+      };
+      toggle.addEventListener('click', function () {
+        view.open = !view.open;
+        label();
+        fill(view);
+      });
+      label();
+      host.tabIndex = 0;
+      host.addEventListener('keydown', function (e) {
+        var n = view.labels.length;
+        if (!n) return;
+        var next = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? Math.min(n - 1, view.at + 1)
+          : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? Math.max(0, view.at < 0 ? 0 : view.at - 1)
+          : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : null;
+        if (e.key === 'Escape') {
+          view.at = -1;
+          chart.dispatchAction({ type: 'hideTip' });
+          return;
+        }
+        if (next === null) return;
+        e.preventDefault();
+        view.at = next;
+        chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: next });
+      });
+      host.addEventListener('blur', function () { chart.dispatchAction({ type: 'hideTip' }); });
+    }
+    view.labels = labels;
+    view.lines = lines.slice(0, MAX_LINES);
+    view.format = format;
+    view.at = -1;
+    function fill(v) {
+      v.box.hidden = !v.open;
+      v.box.textContent = '';
+      if (!v.open) return;
+      var table = document.createElement('table');
+      table.className = 'pt-table';
+      var caption = document.createElement('caption');
+      caption.className = 'pt-sr-only';
+      caption.textContent = ctx.attr('title') || ctx.t('table.name');
+      table.appendChild(caption);
+      var head = document.createElement('tr');
+      [''].concat(v.lines.map(function (l) { return l.name; })).forEach(function (text, i) {
+        var th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = text;
+        if (i > 0) th.className = 'num';
+        head.appendChild(th);
+      });
+      var thead = document.createElement('thead');
+      thead.appendChild(head);
+      table.appendChild(thead);
+      var body = document.createElement('tbody');
+      v.labels.slice(0, VIEW_ROWS).forEach(function (name, i) {
+        var tr = document.createElement('tr');
+        var th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = name;
+        tr.appendChild(th);
+        v.lines.forEach(function (l) {
+          var td = document.createElement('td');
+          td.className = 'num';
+          var value = l.data[i];
+          td.textContent = value === null || value === undefined ? '–' : ctx.format(value, l.format || v.format);
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+      table.appendChild(body);
+      var frame = scrollable(ctx, table, null);
+      v.box.appendChild(frame.frame);
+      frame.update();
+      if (v.labels.length > VIEW_ROWS) {
+        var more = document.createElement('div');
+        more.className = 'pt-chart-note';
+        more.textContent = ctx.t('loop.capped', { n: ctx.format(VIEW_ROWS, 'int'), total: ctx.format(v.labels.length, 'int') });
+        v.box.appendChild(more);
+      }
+    }
+    if (view.open) fill(view);
   }
 
   // ---- pt-kpi -------------------------------------------------------------
@@ -555,8 +701,14 @@
       });
       var showLabels = horizontal && ys.length === 1 && categories.length <= 15;
       var radius = horizontal ? [0, 2, 2, 0] : [2, 2, 0, 0];
+      if (percent) {
+        // Shares of a whole: a negative part has no meaning there.
+        ys.forEach(function (col) {
+          if (rows.some(function (r) { return (ctx.toNumber(r[col]) || 0) < 0; })) fail(ctx, 'chart.percentNegative', { column: labels[ys.indexOf(col)] || col });
+        });
+      }
       var totals = percent
-        ? rows.map(function (r) { return ys.reduce(function (acc, col) { return acc + Math.abs(ctx.toNumber(r[col]) || 0); }, 0); })
+        ? rows.map(function (r) { return ys.reduce(function (acc, col) { return acc + (ctx.toNumber(r[col]) || 0); }, 0); })
         : null;
       var series = ys.map(function (col, i) {
         var last = i === ys.length - 1;
@@ -596,8 +748,25 @@
         inverse: horizontal,
         axisLine: { lineStyle: { color: c.line } },
         axisTick: { show: false },
-        axisLabel: { color: c.muted, hideOverlap: true, width: horizontal ? 140 : undefined, overflow: horizontal ? 'truncate' : undefined },
+        axisLabel: categoryLabels(),
       };
+      /**
+       * Names under (or beside) the bars, fitted to the room there is. Across: a column of a third of the
+       * width (80 to 180 px). Upright: every name in its band, cut to fit; long names in narrow bands
+       * slant instead, so each bar keeps a readable name.
+       */
+      function categoryLabels() {
+        var width = widthOf(chart);
+        if (horizontal) return { color: c.muted, hideOverlap: true, width: Math.round(Math.max(80, Math.min(180, width * 0.32))), overflow: 'truncate' };
+        var band = (width - 56) / Math.max(1, categories.length);
+        var chars = longest(categories);
+        if (band >= chars * 6.5 + 8) return { color: c.muted, interval: 0 };
+        // Cut to the band while about ten letters still show; shorter than that, slanted names read better.
+        if ((band - 6) / 6.5 >= Math.min(chars, 10)) return { color: c.muted, interval: 0, width: band - 6, overflow: 'truncate' };
+        return { color: c.muted, interval: 0, rotate: 35, width: 110, overflow: 'truncate', hideOverlap: true };
+      }
+      // Fewer ticks on a narrow value axis, so its labels keep even gaps.
+      valueAxis.splitNumber = widthOf(chart) < 360 ? 3 : undefined;
       option.xAxis = horizontal ? valueAxis : categoryAxis;
       option.yAxis = horizontal ? categoryAxis : valueAxis;
       option.series = series;
@@ -619,8 +788,24 @@
         option.legend = legend(ctx);
         option.grid.top = 36;
       }
-      if (showLabels) option.grid.right = 56;
+      // Values at the bars' ends: room for the longest one.
+      if (showLabels) {
+        var widest = longest(series[0].data.map(function (v) { return v === null || v === undefined ? '' : ctx.format(v, format); }));
+        option.grid.right = Math.min(140, Math.max(40, widest * 6.5 + 12));
+      }
+      // Slanted names reach left of the first bar: room for them there.
+      if (!horizontal && categoryAxis.axisLabel.rotate) option.grid.left = 64;
       chart.setOption(option);
+      // The names fit the room again when the block changes width.
+      var labelsFor = width0(chart);
+      ctx.onResize(function () {
+        var now = width0(chart);
+        if (Math.abs(now - labelsFor) < 24) return;
+        labelsFor = now;
+        var axis = { axisLabel: categoryLabels() };
+        var grid = horizontal ? {} : { left: axis.axisLabel.rotate ? 64 : 4 };
+        chart.setOption(horizontal ? { yAxis: axis, xAxis: { splitNumber: now < 360 ? 3 : undefined } } : { xAxis: axis, yAxis: { splitNumber: now < 360 ? 3 : undefined }, grid: grid });
+      });
       describe(ctx, chart, 'chart.bar', categories, ys.map(function (col, i) { return { name: labels[i] || col, data: series[i].data }; }), percent ? 'ratio' : format);
       pointsOnHover(ctx, chart, horizontal ? 'y' : 'x', function (i) {
         return rows[i] ? { label: categories[i], column: ys.join(','), row: rows[i] } : null;
@@ -695,6 +880,13 @@
         drawLines();
       }
       var mixedNote = null;
+      /** Whether the lines were last named at their ends: drawn again when the room crosses the line. */
+      var directDrawn = null;
+      ctx.onResize(function () {
+        if (directDrawn === null) return;
+        var room = widthOf(chart) >= 420;
+        if (room !== directDrawn) drawLines();
+      });
       function drawLines() {
       var c = ctx.theme.color;
       // A measure in several currencies is not drawn on one scale.
@@ -760,7 +952,9 @@
           lines.push({ name: labels[n] || col, data: data });
         });
       }
-      var direct = lines.length >= 2 && lines.length <= 4;
+      // Two to four lines are named at their ends, when there is room; then the legend would only repeat them.
+      var direct = lines.length >= 2 && lines.length <= 4 && widthOf(chart) >= 420;
+      var endRoom = Math.min(120, Math.max(40, longest(lines.map(function (l) { return l.name; })) * 6.5 + 12));
       var area = ctx.bool('area', false) && lines.length === 1;
       var dateLabel = dateLabels(ctx, x, categories);
       var labelAt = function (i) { return dateLabel ? dateLabel(categories[i]) : categories[i]; };
@@ -792,19 +986,21 @@
           lineStyle: { width: 2 },
           emphasis: { focus: 'series' },
           areaStyle: area ? { opacity: 0.12 } : undefined,
-          endLabel: direct ? { show: true, formatter: '{a}', color: c.ink, fontSize: 11 } : undefined,
+          endLabel: direct ? { show: true, formatter: '{a}', color: c.ink, fontSize: 11, width: endRoom - 8, overflow: 'truncate' } : undefined,
           labelLayout: direct ? { moveOverlap: 'shiftY' } : undefined,
         };
       });
       option.tooltip.trigger = 'axis';
       option.tooltip.axisPointer = { type: 'line', lineStyle: { color: c.muted, type: 'dashed' } };
       option.tooltip.valueFormatter = function (v) { return ctx.format(v, format); };
-      if (lines.length > 1) {
+      if (lines.length > 1 && !direct) {
         option.legend = legend(ctx);
         option.grid.top = 36;
       }
-      if (direct) option.grid.right = 96;
+      if (direct) option.grid.right = endRoom;
       chart.setOption(option, true);
+      // Only two to four lines can be named at their ends; for the others the room changes nothing.
+      directDrawn = lines.length >= 2 && lines.length <= 4 ? direct : null;
       describe(ctx, chart, 'chart.line', categories.map(function (_, i) { return labelAt(i); }), lines, format);
       var byCategory = new Map();
       if (!split) table.rows.forEach(function (r) { if (!byCategory.has(keyOf(r))) byCategory.set(keyOf(r), r); });
@@ -850,6 +1046,18 @@
     box.addEventListener('scroll', update, { passive: true });
     ctx.onResize(update);
     return { frame: frame, update: update };
+  }
+
+  /**
+   * max-height="560": a long table keeps within that height and scrolls inside, its header (and totals)
+   * in view. Only with a mouse on a screen at least 768 px wide (the style sheet): on touch a scroller
+   * inside the page traps the finger, so there the whole table shows.
+   */
+  function capHeight(ctx, frame) {
+    var max = ctx.number('max-height', 0);
+    if (max <= 0) return;
+    frame.classList.add('pt-scroll-capped');
+    frame.style.setProperty('--pt-max-h', Math.max(160, Math.min(1200, max)) + 'px');
   }
 
   /** Tells screen readers what a table's search or sort just did, in a region of its own. */
@@ -1042,6 +1250,7 @@
       el.appendChild(tbody);
       el.appendChild(tfoot);
       var scroll = scrollable(ctx, el, titleEl);
+      capHeight(ctx, scroll.frame);
       wrap.appendChild(scroll.frame);
       var say = announcer(wrap);
       // Under the table: how many rows are shown, and either more of them or the CSV.
@@ -2107,6 +2316,7 @@
         tableEl.appendChild(tfoot);
       }
       var scroll = scrollable(ctx, tableEl, titleEl);
+      capHeight(ctx, scroll.frame);
       wrap.appendChild(scroll.frame);
       ctx.el.appendChild(wrap);
       scroll.update();
@@ -2474,6 +2684,8 @@
 
   // ---- pt-scatter ------------------------------------------------------------
 
+  var SCATTER_LIMIT = 3000;
+
   define('pt-scatter', {
     render: function (ctx) {
       var table = ctx.data();
@@ -2487,6 +2699,9 @@
       addTitle(ctx);
       var rows = table.rows.filter(function (r) { return ctx.toNumber(r[x]) !== null && ctx.toNumber(r[y]) !== null; });
       if (!rows.length) return empty(ctx);
+      // Past a few thousand points a cloud reads the same and only weighs on the page: the first ones, said.
+      var allPoints = rows.length;
+      if (rows.length > SCATTER_LIMIT) rows = rows.slice(0, SCATTER_LIMIT);
       format = fixFormat(ctx, format, rows);
       xFormat = fixFormat(ctx, xFormat, rows);
       if (format === null || xFormat === null) return mixedCurrencies(ctx);
@@ -2557,12 +2772,17 @@
         return lines.join('<br>');
       };
       chart.setOption(option);
+      itemsOnHover(ctx, chart, function (p) {
+        var r = p.data.row;
+        return r ? { label: labelCol ? nameOf(r[labelCol]) : (ctx.attr('y-label') || y) + ' · ' + ctx.format(r[x], xFormat, r), column: y, row: r } : null;
+      });
       var title = ctx.attr('title');
       said(chart, ctx.t('chart.scatter') + (title ? ': ' + title : '') + '. ' + ctx.t('scatter.aria', {
         n: ctx.format(rows.length, 'int'),
         x: ctx.attr('x-label') || x,
         y: ctx.attr('y-label') || y,
       }) + '.');
+      if (allPoints > rows.length) note(ctx, ctx.t('scatter.limited', { n: ctx.format(rows.length, 'int'), total: ctx.format(allPoints, 'int') }));
       truncatedNote(ctx, table);
       return function () { chart.dispose(); };
     },
@@ -2753,6 +2973,10 @@
         return esc(showY(ys[p.value[1]])) + ' · ' + esc(showX(xs[p.value[0]])) + '<br><strong>' + esc(ctx.format(p.value[2], format, p.data.rows)) + '</strong>';
       };
       chart.setOption(option);
+      itemsOnHover(ctx, chart, function (p) {
+        var rows = p.data.rows || [];
+        return rows.length ? { label: showY(ys[p.value[1]]) + ' · ' + showX(xs[p.value[0]]), column: valueCol, row: rows[0] } : null;
+      });
       var top = data.reduce(function (a, b) { return b.value[2] > a.value[2] ? b : a; });
       var title = ctx.attr('title');
       said(chart, ctx.t('chart.heatmap') + (title ? ': ' + title : '') + '. ' + ctx.t('heatmap.aria', {
@@ -2823,25 +3047,45 @@
       var monthNames = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (i) { return month.format(new Date(Date.UTC(2024, i, 1))); });
       var chart = startChart(ctx);
       if (!chart) return;
-      if (!ctx.attr('height')) {
-        chart.getDom().style.height = '210px';
-        chart.resize();
+      // A few days still read as a calendar: at least eight weeks are drawn, ending on the last day.
+      var start = Date.parse(last) - (8 * 7 - 1) * DAY_MS < Date.parse(from) ? new Date(Date.parse(last) - (8 * 7 - 1) * DAY_MS).toISOString().slice(0, 10) : from;
+      var weeks = Math.ceil((Date.parse(last) - Date.parse(start)) / DAY_MS / 7) + 2;
+      var fixedHeight = ctx.number('height', 0) > 0;
+      var narrowMonth = new Intl.DateTimeFormat(ctx.locale, { month: 'narrow', timeZone: 'UTC' });
+      var narrowNames = monthNames.map(function (_, i) { return narrowMonth.format(new Date(Date.UTC(2024, i, 1))); });
+      /** Square days as large as the width allows (8 to 18 px); months as one letter when the days are small. */
+      function layout() {
+        var cell = Math.max(8, Math.min(18, Math.floor((widthOf(chart) - 38) / weeks)));
+        if (!fixedHeight) {
+          chart.getDom().style.height = 7 * cell + 72 + 'px';
+          chart.resize();
+        }
+        return { cell: cell, months: cell < 12 ? narrowNames : monthNames };
       }
+      var sized = layout();
       var option = baseOption(ctx);
       option.calendar = {
-        range: [from, last],
+        range: [start, last],
         top: 28,
         left: 30,
-        right: 8,
+        // With square days the calendar is as wide as its weeks; only a fixed height stretches it to the edge.
+        right: fixedHeight ? 8 : undefined,
         bottom: 44,
-        cellSize: ['auto', 'auto'],
+        cellSize: fixedHeight ? ['auto', 'auto'] : [sized.cell, sized.cell],
         orient: 'horizontal',
         splitLine: { show: false },
         yearLabel: { show: false },
         dayLabel: { firstDay: 1, nameMap: dayNames, color: c.muted, fontSize: 11 },
-        monthLabel: { nameMap: monthNames, color: c.muted, fontSize: 11 },
+        monthLabel: { nameMap: sized.months, color: c.muted, fontSize: 11 },
         itemStyle: { color: c.sunken, borderColor: c.surface, borderWidth: 2 },
       };
+      var drawnCell = sized.cell;
+      ctx.onResize(function () {
+        var next = layout();
+        if (next.cell === drawnCell) return;
+        drawnCell = next.cell;
+        chart.setOption({ calendar: { cellSize: fixedHeight ? ['auto', 'auto'] : [next.cell, next.cell], monthLabel: { nameMap: next.months } } });
+      });
       option.visualMap = shadeScale(ctx, low, high, format);
       option.series = [{ type: 'heatmap', coordinateSystem: 'calendar', data: data }];
       option.tooltip.trigger = 'item';
@@ -2849,6 +3093,10 @@
         return esc(full.format(new Date(p.value[0] + 'T00:00:00Z'))) + '<br><strong>' + esc(ctx.format(p.value[1], format, p.data.rows)) + '</strong>';
       };
       chart.setOption(option);
+      itemsOnHover(ctx, chart, function (p) {
+        var rows = p.data.rows || [];
+        return rows.length ? { label: full.format(new Date(p.value[0] + 'T00:00:00Z')), column: valueCol, row: rows[0] } : null;
+      });
       var top = data.reduce(function (a, b) { return b.value[1] > a.value[1] ? b : a; });
       var title = ctx.attr('title');
       said(chart, ctx.t('chart.calendar') + (title ? ': ' + title : '') + '. ' + ctx.t('calendar.aria', {
@@ -2971,6 +3219,10 @@
         return '<strong>' + head + '</strong><br>' + span + (statusCol ? '<br>' + esc(nameOf(it.row[statusCol])) : '');
       };
       chart.setOption(option);
+      itemsOnHover(ctx, chart, function (p) {
+        var it = p.data.item;
+        return it ? { label: it.person + (labelCol ? ' · ' + nameOf(it.row[labelCol]) : ''), column: labelCol || personCol, row: it.row } : null;
+      });
       var title = ctx.attr('title');
       var min = Math.min.apply(null, items.map(function (it) { return it.start; }));
       var max = Math.max.apply(null, items.map(function (it) { return it.end; }));
@@ -2989,6 +3241,7 @@
   // ---- pt-profile ------------------------------------------------------------
 
   var PROFILE_LIMIT = 12;
+  var profileIds = 0;
 
   /** Up to two initials of a name, for the round mark of a profile. */
   function initialsOf(name) {
@@ -3030,9 +3283,14 @@
         mark.textContent = initialsOf(name);
         var who = document.createElement('div');
         who.className = 'pt-profile-who';
+        // The name is the card's heading: people move from one card to the next by headings, and the card is named by it.
         var title = document.createElement('div');
         title.className = 'pt-profile-name';
+        title.setAttribute('role', 'heading');
+        title.setAttribute('aria-level', '3');
+        title.id = 'pt-profile-' + ++profileIds;
         title.textContent = name;
+        card.setAttribute('aria-labelledby', title.id);
         who.appendChild(title);
         if (subCol && r[subCol] !== null && r[subCol] !== undefined && r[subCol] !== '') {
           var sub = document.createElement('div');

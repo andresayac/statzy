@@ -214,7 +214,8 @@ describe('pt-bar-chart', () => {
     ]);
     show('<pt-bar-chart data="one" x="k" y="v" format="money:currency"></pt-bar-chart>', { one });
     // Axis labels in whole units; the tooltip with cents.
-    expect(lastChart().option.yAxis.axisLabel.formatter(1200)).toBe('€1,200');
+    // Axes are short, so their ticks keep even gaps.
+    expect(lastChart().option.yAxis.axisLabel.formatter(1200)).toBe('€1.2K');
     expect(lastChart().option.tooltip.valueFormatter(1200)).toBe('€1,200.00');
 
     const mixed = source({ k: 'String', v: 'Float64', currency: 'String' }, [
@@ -276,8 +277,10 @@ describe('pt-line-chart', () => {
       ['Spend', [12, 2]],
     ]);
     expect(option.series[0].endLabel.show).toBe(true);
-    expect(option.grid.right).toBe(96);
-    expect(option.legend).toBeDefined();
+    // Room at the right for the longest name (40 to 120 px), and no legend repeating the names.
+    expect(option.grid.right).toBeGreaterThanOrEqual(40);
+    expect(option.grid.right).toBeLessThanOrEqual(120);
+    expect(option.legend).toBeUndefined();
     expect(dom.getAttribute('aria-label')).toMatch(/^Line chart: Daily\. 2 points, from .+\. Leads: first 4, last 1, lowest 1 \(.+\), highest 4 \(.+\)\. Spend: /);
   });
 
@@ -640,5 +643,29 @@ describe('pt-tree', () => {
     expect(text(empty.querySelector('.pt-empty'))).toBe('No data for this selection.');
     const cut = show('<pt-tree data="l" levels="stage" value="leads"></pt-tree>', { l: { ...levels, truncated: true } });
     expect(text(cut.querySelector('.pt-truncated'))).toBe('Computed from the first 4 rows only; the data source returned more.');
+  });
+});
+
+describe('charts for keyboards and screen readers', () => {
+  it('offer their numbers as a table and their points with the arrow keys', () => {
+    const sales = source({ day: 'String', sales: 'Int32' }, [
+      ['Mon', 3],
+      ['Tue', 5],
+    ]);
+    const el = show('<pt-bar-chart data="sales" x="day" y="sales" title="Sales"></pt-bar-chart>', { sales });
+    const toggle = el.querySelector<HTMLButtonElement>('.pt-data-view button')!;
+    expect(text(toggle)).toBe('Show the data as a table');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    expect(cells(el, '.pt-data-table tbody tr')).toEqual([
+      ['Mon', '3'],
+      ['Tue', '5'],
+    ]);
+    expect(text(toggle)).toBe('Hide the table');
+    const host = el.querySelector<HTMLElement>('.pt-chart')!;
+    expect(host.tabIndex).toBe(0);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(lastChart().actions.at(-1)).toEqual({ type: 'showTip', seriesIndex: 0, dataIndex: 1 });
   });
 });

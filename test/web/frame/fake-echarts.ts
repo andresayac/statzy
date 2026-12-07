@@ -24,6 +24,16 @@ export class FakeChart {
   off(name: string) {
     this.handlers.delete(name);
   }
+  /** The drawing's width, as ECharts measures it (jsdom lays nothing out): a test may set another. */
+  width = 600;
+  getWidth() {
+    return this.width;
+  }
+  /** Actions asked of the chart (showTip from the keyboard…), in order. */
+  actions: unknown[] = [];
+  dispatchAction(action: unknown) {
+    this.actions.push(action);
+  }
   resize() {}
   clear() {
     this.cleared++;
