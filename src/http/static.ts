@@ -173,7 +173,7 @@ async function sendFramePage(c: Context, html: string, headers: Record<string, s
 const PUBLIC_ASSET = { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin', 'content-security-policy': FILE_CSP };
 
 /** The files at the root of the web app that are sent as they are; any other address with a file name is a 404. */
-const ROOT_FILES = ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'manifest.webmanifest'];
+const ROOT_FILES = ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'manifest.webmanifest', 'theme.js'];
 
 /** Cache rule for a file whose address names its version (?v=…): it never changes, so it is kept for good. */
 const versioned = (c: Context, otherwise: string) => (c.req.query('v') ? 'public, max-age=31536000, immutable' : otherwise);

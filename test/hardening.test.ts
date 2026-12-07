@@ -341,6 +341,7 @@ describe('downloads and files', () => {
       ['/favicon.svg', 'image/svg+xml'],
       ['/apple-touch-icon.png', 'image/png'],
       ['/manifest.webmanifest', 'application/manifest+json'],
+      ['/theme.js', 'text/javascript'],
     ] as const) {
       const res = await app.request(`${ORIGIN}${path}`, { headers: { host: 'localhost' } });
       expect(res.status, path).toBe(200);

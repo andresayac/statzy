@@ -80,6 +80,17 @@ The first version. Statzy is a self-hosted, open source platform where people cr
 - A plugin kit in the command line: `plugin new`, `check`, `preview` and `guide`.
 - A plugin gallery an installation admin installs from.
 
+### The interface
+- **The page as a canvas.** The menu sits beside the page. The button in the top bar, or Ctrl+B, shows or hides it, and the browser remembers the choice. On a phone it opens over the page.
+- **A rounded page.** The page is a card inset in a frame, in the style of shadcn/ui.
+- **Light and dark themes**, following the system or chosen per person, with no white flash while a dark page loads.
+- **Controls in the style of shadcn/ui:**
+  - selects with a raised, rounded list and a check by the chosen option, in Chromium-based browsers;
+  - fields with a thin accent border and a soft halo while typing in them;
+  - thin scrollbars.
+- **Statzy's mark** on the sign-in pages, in the menu and while the app loads. Icons for the browser tab, for phones and for an installed app.
+- **Accessibility:** every main page passes an automated WCAG 2.1 AA check in both themes.
+
 ### Languages
 - English and Spanish, for the interface, the emails and the dashboards' components.
 

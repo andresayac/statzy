@@ -22,7 +22,10 @@ function askedTheme(): 'light' | 'dark' | null {
   return v === 'light' || v === 'dark' ? v : null;
 }
 
-/** Puts the theme on the page before anything is drawn, so a dark page never flashes white first. */
+/**
+ * Puts the theme on the page. web/public/theme.js, loaded in the page's head, does the same before the app's
+ * script runs, so a dark page never flashes white while the app loads: keep the two rules alike.
+ */
 export function applyStoredTheme() {
   document.documentElement.dataset['theme'] = askedTheme() ?? resolve(readChoice(), matchMedia(DARK).matches);
 }
