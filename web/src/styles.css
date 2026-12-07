@@ -196,6 +196,10 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 input, select, textarea { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
 input, select { min-height: 32px; padding: 0 10px; font-size: 13px; }
 input:hover, select:hover, textarea:hover { border-color: var(--muted); }
+/* A field being typed in: its own border turns the accent, with a soft halo, instead of the outline around other controls. */
+input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']):focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent);
+}
 input[type='date'] { padding: 0 8px; }
 input[type='file'] { min-height: 40px; padding: 5px 6px; border-style: dashed; border-radius: var(--radius-md); color: var(--muted); }
 input[type='file']::file-selector-button { height: 28px; margin-right: 10px; padding: 0 12px; border: 1px solid var(--line-button); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
@@ -568,7 +572,7 @@ svg.lucide.chat-mark { width: 14px; height: 14px; }
 .chat-empty-title { font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
 .chat-compose { border-top: 1px solid var(--line); padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; }
 .chat-compose textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; max-height: 220px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 8px 10px; }
-.chat-compose textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chat-compose textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent); }
 .chat-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 /* Tables and headings in the assistant's answers */

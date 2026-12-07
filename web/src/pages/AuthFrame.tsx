@@ -17,19 +17,16 @@ function GitHubMark() {
   );
 }
 
-/** Where the source code is: GitHub's mark and a few words, a link once the repository is set. */
+/** Where the source code is: GitHub's mark, a link to the repository (in a new tab) once it is set. */
 function SourceBadge() {
-  const content = (
-    <>
-      <GitHubMark />
-    </>
-  );
   return SOURCE_URL ? (
-    <a className="auth-badge" href={SOURCE_URL} rel="noreferrer">
-      {content}
+    <a className="auth-badge" href={SOURCE_URL} target="_blank" rel="noreferrer" aria-label={t('login.source')} title={t('login.source')}>
+      <GitHubMark />
     </a>
   ) : (
-    <p className="auth-badge">{content}</p>
+    <p className="auth-badge">
+      <GitHubMark />
+    </p>
   );
 }
 
