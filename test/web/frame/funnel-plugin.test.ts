@@ -35,15 +35,31 @@ describe('pt-funnel', () => {
     expect(rows.map((r) => r.querySelector<HTMLElement>('.pt-funnel-bar')!.style.width)).toEqual(['100%', '40%', '0.5%', '5%']);
     // After a stage with nothing in it, its rate is not a number.
     expect(Array.from(el.querySelectorAll('.pt-funnel-rate')).map(text)).toEqual([
-      '↓ 40.0% of previous · 40.0% of first',
-      '↓ 0.0% of previous · 0.0% of first',
-      '↓ – of previous · 5.0% of first',
+      '40.0% of the previous stage · 40.0% of the first',
+      '0.0% of the previous stage · 0.0% of the first',
+      '– of the previous stage · 5.0% of the first',
     ]);
+  });
+
+  it('draws its bars in the page’s accent, and never a rate or a bar below zero', () => {
+    const el = funnel('format="int"', source({ stage: 'String', n: 'Int32' }, [['Leads', 100], ['Refunded', -20], ['Kept', 80]]), { theme: 'light' });
+    const bars = Array.from(el.querySelectorAll<HTMLElement>('.pt-funnel-bar'));
+    expect(bars.map((b) => b.style.width)).toEqual(['100%', '0.5%', '80%']);
+    expect(Array.from(el.querySelectorAll('.pt-funnel-rate')).map(text)).toEqual([
+      '– of the previous stage · – of the first',
+      '– of the previous stage · 80.0% of the first',
+    ]);
+  });
+
+  it('never draws amounts in several currencies on one scale', () => {
+    const el = funnel('format="money:currency"', source({ stage: 'String', n: 'Float64', currency: 'String' }, [['A', 10, 'EUR'], ['B', 5, 'USD']]));
+    expect(el.querySelector('.pt-funnel')).toBeNull();
+    expect(text(el.querySelector('.pt-error'))).toMatch(/several currencies/);
   });
 
   it('speaks the page language, and leaves out the rates when asked', () => {
     const es = funnel('', stages, { locale: 'es-ES' });
-    expect(text(es.querySelector('.pt-funnel-rate'))).toMatch(/^↓ 40,0\s?% de la anterior · 40,0\s?% de la primera$/);
+    expect(text(es.querySelector('.pt-funnel-rate'))).toMatch(/^40,0\s?% de la etapa anterior · 40,0\s?% de la primera$/);
     const plain = funnel('rates="false"', stages);
     expect(plain.querySelector('.pt-funnel-rate')).toBeNull();
   });

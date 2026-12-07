@@ -241,6 +241,14 @@
         if (v < low) low = v;
         if (v > high) high = v;
       });
+      // Countries found, but none with a number: nothing to shade.
+      if (!data.length) {
+        var none = document.createElement('div');
+        none.className = 'pt-empty';
+        none.textContent = ctx.t('data.empty');
+        ctx.el.appendChild(none);
+        return;
+      }
       var c = ctx.theme.color;
       var host = document.createElement('div');
       host.className = 'pt-chart';

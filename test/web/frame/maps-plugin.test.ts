@@ -66,6 +66,15 @@ describe('pt-map', () => {
     expect(text(el)).toContain('No country of the data is on the map: Atlantis, Mu.');
   });
 
+  it('shows the empty state, not an Infinity scale, when no country has a number', () => {
+    const blank = source({ country: 'String', revenue: 'Int32' }, [['ES', null], ['Colombia', null]]);
+    const charted = charts.length;
+    const el = show('<pt-map data="blank" region="country" value="revenue" aggregate="first"></pt-map>', { blank });
+    expect(text(el.querySelector('.pt-empty'))).toBe('No data for this selection.');
+    expect(charts.length).toBe(charted);
+    expect(text(el)).not.toContain('Infinity');
+  });
+
   it('decodes each country where it is', () => {
     show('<pt-map data="sales" region="country" value="revenue"></pt-map>', { sales });
     const spain = maps.get('pt-world').features.find((f: { properties: { name: string } }) => f.properties.name === 'ES');

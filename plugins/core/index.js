@@ -442,7 +442,8 @@
       var percent = ctx.bool('percent', false) && ys.length > 1;
       var stacked = ctx.bool('stacked', false) || percent;
       addTitle(ctx);
-      var rows = table.rows.slice();
+      // Without a sort, dates and numbers in their order; other categories as the rows come.
+      var rows = inOrder(ctx, x, table.rows);
       var sort = ctx.attr('sort');
       if (sort === 'asc' || sort === 'desc') {
         rows.sort(function (a, b) {
@@ -627,10 +628,13 @@
       }
       format = fixed;
       // Keyed by data values: Maps, so a category called "constructor" or "__proto__" is just a category.
+      // Dates and numbers in their order, whatever order the rows came in (a GROUP BY without ORDER BY,
+      // or one line after another in long format); an empty x is "–", after the rest.
+      var keyOf = function (r) { return nameOf(r[x]); };
       var categories = [];
       var index = new Map();
-      table.rows.forEach(function (r) {
-        var key = String(r[x]);
+      inOrder(ctx, x, table.rows).forEach(function (r) {
+        var key = keyOf(r);
         if (!index.has(key)) {
           index.set(key, categories.length);
           categories.push(key);
@@ -650,7 +654,7 @@
             totals.set(name, 0);
           }
           var v = ctx.toNumber(r[y]);
-          var i = index.get(String(r[x]));
+          var i = index.get(keyOf(r));
           line[i] = (line[i] || 0) + (v || 0);
           totals.set(name, totals.get(name) + (v || 0));
         });
@@ -667,7 +671,7 @@
       } else {
         ys.forEach(function (col, n) {
           var data = categories.map(function () { return null; });
-          table.rows.forEach(function (r) { data[index.get(String(r[x]))] = ctx.toNumber(r[col]); });
+          table.rows.forEach(function (r) { data[index.get(keyOf(r))] = ctx.toNumber(r[col]); });
           lines.push({ name: labels[n] || col, data: data });
         });
       }
@@ -718,7 +722,7 @@
       chart.setOption(option, true);
       describe(ctx, chart, 'chart.line', categories.map(function (_, i) { return labelAt(i); }), lines, format);
       var byCategory = new Map();
-      if (!split) table.rows.forEach(function (r) { if (!byCategory.has(String(r[x]))) byCategory.set(String(r[x]), r); });
+      if (!split) table.rows.forEach(function (r) { if (!byCategory.has(keyOf(r))) byCategory.set(keyOf(r), r); });
       pointsOnHover(ctx, chart, 'x', function (i) {
         var key = categories[i];
         if (key === undefined) return null;
@@ -994,11 +998,16 @@
         }
         if (state.sort) {
           var col = state.sort;
+          // Empty cells go last whichever way the column is sorted: a missing value is not a zero,
+          // and should not sit among the top or the bottom of a ranking.
           rows = rows.slice().sort(function (a, b) {
-            var x = a[col];
-            var y = b[col];
-            if (numeric[col]) return ((ctx.toNumber(x) || 0) - (ctx.toNumber(y) || 0)) * state.dir;
-            return String(x === null || x === undefined ? '' : x).localeCompare(String(y === null || y === undefined ? '' : y), ctx.locale) * state.dir;
+            var x = numeric[col] ? ctx.toNumber(a[col]) : a[col];
+            var y = numeric[col] ? ctx.toNumber(b[col]) : b[col];
+            var noX = x === null || x === undefined || x === '';
+            var noY = y === null || y === undefined || y === '';
+            if (noX || noY) return noX === noY ? 0 : noX ? 1 : -1;
+            if (numeric[col]) return (x - y) * state.dir;
+            return String(x).localeCompare(String(y), ctx.locale) * state.dir;
           });
         }
         var shown = rows.slice(0, state.limit);
@@ -1384,7 +1393,8 @@
       var barLabels = ctx.list('bar-labels');
       var lineLabels = ctx.list('line-labels');
       addTitle(ctx);
-      var rows = table.rows.slice();
+      // Dates and numbers in their order; other categories as the rows come.
+      var rows = inOrder(ctx, x, table.rows);
       var limit = ctx.number('limit', 0);
       var allCategories = rows.length;
       var limited = limit <= 0 && rows.length > BAR_LIMIT;
@@ -2064,11 +2074,13 @@
       var format = ctx.attr('format');
       var limit = ctx.number('limit', TREEMAP_LIMIT);
       addTitle(ctx);
-      // Areas show positive amounts: zeros and negatives have no area to draw.
-      var rows = table.rows.filter(function (r) { return (ctx.toNumber(r[valueCol]) || 0) > 0; });
+      // Areas show positive totals: a group whose total is zero or negative has no area. The chart
+      // says how many were left out, so its shares are never read as shares of the whole.
+      var rows = table.rows.filter(function (r) { return ctx.toNumber(r[valueCol]) !== null; });
       if (!rows.length) return empty(ctx);
       format = fixFormat(ctx, format, rows);
       if (format === null) return mixedCurrencies(ctx);
+      var leftOut = 0;
       var byValue = function (a, b) { return b.value - a.value; };
       var groupsOf = function (list) {
         var sums = new Map();
@@ -2076,7 +2088,10 @@
           var k = nameOf(r[groupCol]);
           sums.set(k, (sums.get(k) || 0) + ctx.toNumber(r[valueCol]));
         });
-        return Array.from(sums, function (e) { return { name: e[0], value: e[1] }; }).sort(byValue);
+        var all = Array.from(sums, function (e) { return { name: e[0], value: e[1] }; });
+        var kept = all.filter(function (g) { return g.value > 0; });
+        leftOut += all.length - kept.length;
+        return kept.sort(byValue);
       };
       var nodes;
       if (parentCol) {
@@ -2087,12 +2102,22 @@
           parents.get(p).push(r);
         });
         nodes = Array.from(parents, function (e) {
-          var children = keepLargest(ctx, groupsOf(e[1]), limit);
+          var groups = groupsOf(e[1]);
+          if (!groups.length) return null;
+          var children = keepLargest(ctx, groups, limit);
           return { name: e[0], value: children.reduce(function (acc, c) { return acc + c.value; }, 0), children: children };
-        }).sort(byValue);
-        nodes = nodes.slice(0, limit);
+        })
+          .filter(Boolean)
+          .sort(byValue);
+        // Parents past the limit go into "Other", as children do: their amount stays in the total.
+        nodes = keepLargest(ctx, nodes, limit);
       } else {
         nodes = keepLargest(ctx, groupsOf(rows), limit);
+      }
+      if (!nodes.length) {
+        empty(ctx);
+        if (leftOut) note(ctx, ctx.t('treemap.leftOut', { n: ctx.format(leftOut, 'int') }));
+        return;
       }
       var total = nodes.reduce(function (acc, n) { return acc + n.value; }, 0);
       var colors = seriesColors(ctx, nodes.length);
@@ -2152,6 +2177,7 @@
         n: ctx.format(nodes.length, 'int'),
         list: nodes.slice(0, 5).map(function (n) { return n.name + ' ' + ctx.format(n.value, format) + ' (' + ctx.format(total ? n.value / total : 0, 'ratio') + ')'; }).join(', '),
       }) + '.');
+      if (leftOut) note(ctx, ctx.t('treemap.leftOut', { n: ctx.format(leftOut, 'int') }));
       truncatedNote(ctx, table, true);
       return function () { chart.dispose(); };
     },
@@ -2220,22 +2246,30 @@
       if (!chart) return;
       var c = ctx.theme.color;
       var colors = seriesColors(ctx, names.length);
+      // The last stages (no flow out) are the outcomes: their names go inside the chart, left of
+      // their node, where there is room, instead of past the right edge where they were cut off.
+      // Every name is cut to a share of the width, so a long one never runs over the flows.
+      var labelWidth = Math.max(72, Math.round((ctx.el.clientWidth || 600) * 0.3));
       var option = baseOption(ctx);
       option.series = [
         {
           type: 'sankey',
-          data: names.map(function (n, i) { return { name: chartText(n), itemStyle: { color: colors[i], borderWidth: 0 } }; }),
+          data: names.map(function (n, i) {
+            var node = { name: chartText(n), itemStyle: { color: colors[i], borderWidth: 0 } };
+            if (!out.get(n).length) node.label = { position: 'left' };
+            return node;
+          }),
           links: Array.from(links.values()).map(function (l) { return { source: chartText(l.source), target: chartText(l.target), value: l.value }; }),
           nodeAlign: 'justify',
           nodeWidth: 14,
           nodeGap: 12,
           left: 4,
-          right: '14%',
+          right: 4,
           top: 8,
           bottom: 8,
           emphasis: { focus: 'adjacency' },
           lineStyle: { color: 'gradient', opacity: 0.32, curveness: 0.5 },
-          label: { color: c.ink, fontSize: 12 },
+          label: { color: c.ink, fontSize: 12, width: labelWidth, overflow: 'truncate' },
         },
       ];
       option.tooltip.trigger = 'item';
@@ -2365,10 +2399,14 @@
         if (v !== null) values.push(v);
       });
       if (!values.length) return empty(ctx);
+      // Amounts in several currencies have no common scale to count them on.
+      format = fixFormat(ctx, format, table.rows);
+      if (format === null) return mixedCurrencies(ctx);
       var min = Math.min.apply(null, values);
       var max = Math.max.apply(null, values);
       // As many ranges as asked; else by the number of values (Sturges), from 5 to 30.
-      var wanted = ctx.number('bins', 0) || Math.min(30, Math.max(5, Math.ceil(Math.log2(values.length) + 1)));
+      var asked = Math.min(60, Math.max(0, Math.round(ctx.number('bins', 0))));
+      var wanted = asked || Math.min(30, Math.max(5, Math.ceil(Math.log2(values.length) + 1)));
       var width = max > min ? niceStep((max - min) / wanted) : 1;
       var start = max > min ? Math.floor(min / width) * width : min;
       var count = max > min ? Math.max(1, Math.ceil((max - start) / width + 1e-9)) : 1;

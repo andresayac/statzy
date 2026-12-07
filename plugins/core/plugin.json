@@ -176,7 +176,7 @@
     {
       "tag": "pt-line-chart",
       "title": "Line chart",
-      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series).",
+      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows.",
       "attributes": {
         "data": {
           "type": "data",
@@ -403,7 +403,7 @@
     {
       "tag": "pt-combo-chart",
       "title": "Bars and lines",
-      "description": "Bars and lines on one chart over the same categories or dates: an amount as bars and a rate or average as a line (spend and cost per order, orders and conversion). When the lines are measured another way (line-format differs from format) they get their own axis at the right. Rows are drawn in the order they come: sort them in the dataset.",
+      "description": "Bars and lines on one chart over the same categories or dates: an amount as bars and a rate or average as a line (spend and cost per order, orders and conversion). When the lines are measured another way (line-format differs from format) they get their own axis at the right. Dates and numbers are drawn in their order; other categories in the order of the rows.",
       "attributes": {
         "data": {
           "type": "data",
@@ -708,7 +708,7 @@
     {
       "tag": "pt-treemap",
       "title": "Treemap",
-      "description": "How a total splits: one rectangle per group, its area its share. With parent, groups nest in their parent (category > product). For many parts, where bars would be too many; only positive values have an area.",
+      "description": "How a total splits: one rectangle per group, its area its share. With parent, groups nest in their parent (category > product). For many parts, where bars would be too many; only groups with a positive total have an area, and the chart says how many it leaves out.",
       "attributes": {
         "data": {
           "type": "data",

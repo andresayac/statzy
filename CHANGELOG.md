@@ -9,6 +9,14 @@ Improvements from the interface review in `docs/ui-review.md`.
 ### Components
 - A component whose data source is not loaded says so quietly under its title, instead of failing with a JavaScript error. A column renamed or dropped since the page was saved is named in the component's place, instead of drawing an empty chart.
 - The core plugin ships sample data for every example, so `plugin preview plugins/core` and `plugin check plugins/core` draw all of its components.
+- Charts never misstate their data:
+  - line, combined and unsorted bar charts draw dates and numbers in their order, whatever order the rows came in, and an empty value as "–" (never "null");
+  - a flow chart writes the names of its outcomes inside the chart, where they used to be cut off;
+  - a histogram refuses amounts in several currencies, as the other charts do, and asks for at most 60 ranges;
+  - a treemap says how many groups with a total of zero or less it leaves out, and keeps parents past its limit in "Other";
+  - a map with no numbers shows the empty state instead of an "Infinity" scale;
+  - the funnel uses the page's accent, draws no bar below zero, works out no rate from a negative stage, and refuses several currencies.
+- Sorting a table puts empty cells last in both directions, instead of ranking them as zeros.
 
 ## 0.1.0 — 2026-12-06
 

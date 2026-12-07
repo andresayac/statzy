@@ -25,8 +25,8 @@
    * text first and falls back to what the plugin passes.
    */
   var TEXT = {
-    en: { 'funnel.rates': '↓ {previous} of previous · {first} of first' },
-    es: { 'funnel.rates': '↓ {previous} de la anterior · {first} de la primera' },
+    en: { 'funnel.rates': '{previous} of the previous stage · {first} of the first' },
+    es: { 'funnel.rates': '{previous} de la etapa anterior · {first} de la primera' },
   };
 
   function text(ctx, key, vars) {
@@ -69,6 +69,17 @@
         return;
       }
 
+      // A money value in several currencies has no common scale for its bars.
+      var fixed = ctx.resolveFormat ? ctx.resolveFormat(format, table.rows) : format;
+      if (fixed === null) {
+        var mixed = document.createElement('div');
+        mixed.className = 'pt-error';
+        mixed.textContent = ctx.t('money.mixedChart');
+        ctx.el.appendChild(mixed);
+        return;
+      }
+      format = fixed;
+      // A stage below zero is drawn as an empty bar; its rates are not worked out.
       var values = table.rows.map(function (r) { return ctx.toNumber(r[valueCol]) || 0; });
       var max = Math.max.apply(null, values.concat([1]));
       var first = values[0] || 0;
@@ -82,10 +93,8 @@
           var rate = document.createElement('div');
           rate.className = 'pt-funnel-rate';
           var prev = values[i - 1];
-          rate.textContent = text(ctx, 'funnel.rates', {
-            previous: prev ? ctx.format(value / prev, 'ratio') : '–',
-            first: first ? ctx.format(value / first, 'ratio') : '–',
-          });
+          var share = function (base) { return base > 0 && value >= 0 ? ctx.format(value / base, 'ratio') : '–'; };
+          rate.textContent = text(ctx, 'funnel.rates', { previous: share(prev), first: share(first) });
           list.appendChild(rate);
         }
         var row = document.createElement('div');
@@ -102,8 +111,9 @@
         track.className = 'pt-funnel-track';
         var bar = document.createElement('div');
         bar.className = 'pt-funnel-bar';
-        bar.style.width = Math.max(0.5, (value / max) * 100) + '%';
-        bar.style.background = ctx.theme.series[0];
+        bar.style.width = Math.max(0.5, (Math.max(0, value) / max) * 100) + '%';
+        // One measure: the page's accent, as every chart of a single series.
+        bar.style.background = ctx.theme.single || ctx.theme.series[0];
         track.appendChild(bar);
         var label = document.createElement('div');
         label.className = 'pt-funnel-value';
