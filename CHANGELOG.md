@@ -2,9 +2,9 @@
 
 Statzy's versions, newest first. The [README](README.md) describes what each part does; [docs/requirements.md](docs/requirements.md) lists every requirement and its status.
 
-## Unreleased
+## 0.2.0 — 2026-12-07
 
-Improvements from the interface review in `docs/ui-review.md`.
+The interface, reviewed screen by screen on phones, tablets and small and large computers. Components fit the room they get and never misstate their data, charts can be read and used from the keyboard, settings say when they are saved, the first steps take one click, and a dashboard speaks the language of whoever looks at it.
 
 ### Components
 - A component whose data source is not loaded says so quietly under its title, instead of failing with a JavaScript error. A column renamed or dropped since the page was saved is named in the component's place, instead of drawing an empty chart.
@@ -107,6 +107,7 @@ Improvements from the interface review in `docs/ui-review.md`.
 - What only a mouse could read in a hover title, a touch screen now shows: the value a figure's change is compared with (also read out to screen readers), the word beside a table's status light, and, on a tap, why a total is marked partial.
 - The app's notices are announced reliably (live regions always in the page), sit above the dashboard's ask bar, and do not go while the pointer or the focus is on them.
 - A "Skip to Ask about this dashboard" link, shown on focus, gets past the dashboard to the ask bar.
+- In a guide's file tree, a row picked the moment the tree appears keeps the keyboard: the arrows go on from it, not from the open file.
 - On the narrowest phones the tab switcher gives its icon's room to the title.
 ### Phones, tablets and short screens
 - On touch screens fields are 16 px (iOS no longer zooms in on focus) and buttons, chips, menu items and tabs are at least 40 px tall; frame controls grow too. Keyboard hints are hidden.
