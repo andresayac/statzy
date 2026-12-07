@@ -1,5 +1,6 @@
 import { ChartColumn, ChartLine, ChevronDown, ChevronUp, Hash, Table2, Type, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
+import { BlockLibrary } from './BlockLibrary';
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../ui';
 import type { OutlineBlock } from './outline';
@@ -26,6 +27,7 @@ export function StudioOutline(props: {
   folds?: boolean | undefined;
 }) {
   const [open, setOpen] = useState(false);
+  const [library, setLibrary] = useState(false);
   const shut = Boolean(props.folds) && !open;
   return (
     <aside className={`studio-outline${props.folds ? ' folds' : ''}`} aria-label={t('studio.outline')}>
@@ -64,6 +66,10 @@ export function StudioOutline(props: {
             ))}
           </div>
           <p className="muted small">{t('studio.elementsHint')}</p>
+          <button type="button" className="btn btn-small" onClick={() => setLibrary(true)}>
+            {t('lib.open')}
+          </button>
+          {library && <BlockLibrary onPrepare={props.onPrepare} onClose={() => setLibrary(false)} />}
         </div>
       )}
       </div>

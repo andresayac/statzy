@@ -1626,6 +1626,16 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .palette-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
 .palette-tile:hover { border-color: color-mix(in srgb, var(--ai) 45%, var(--line)); background: var(--ai-soft); }
 .palette-tile svg.lucide { color: var(--ai); }
+/* The library of components: by purpose, each one a request to the assistant. */
+.block-library { width: min(760px, 100%); }
+.block-library-body { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-4); }
+.block-library-group { display: flex; flex-direction: column; gap: var(--space-2); }
+.block-library-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: var(--space-2); }
+.block-library-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; height: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.block-library-item:hover { border-color: color-mix(in srgb, var(--ai) 45%, var(--line)); background: var(--ai-soft); }
+.block-library-text { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.block-library-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.block-library-title svg.lucide { color: var(--ai); }
 .is-editing .frame-wrap { padding: var(--space-4); border-radius: var(--radius-lg); background-color: var(--sunken); background-image: radial-gradient(color-mix(in srgb, var(--muted) 35%, transparent) 1px, transparent 1px); background-size: 16px 16px; }
 .is-editing .dash-frame { border-radius: var(--radius-md); box-shadow: var(--shadow-sm); }
 /* A page made outside the platform: in a frame of its own, with its own look. */

@@ -45,6 +45,7 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Long descriptions keep to about 65 characters per line.
 
 ### Editing
+- **All components…** in the studio opens a library of every component the team's dashboards can use (the platform's, plugins' and the team's own), grouped by what they show, with a search. Picking one starts a request in the assistant, as the quick tiles do. The studio used to offer five of the seventeen.
 - The studio works in windows from 1024 to 1100 px wide (an iPad held sideways), where the picked block's properties used to appear below the whole dashboard. Up to 1100 px the outline folds under the header ("Outline · 5 blocks") and the properties float over the right of the canvas when a block is picked, without dimming it; Done and Publish stay in reach.
 - On phones the properties are a sheet over the lower half of the screen, closed with an X, and a block picked on the canvas is brought above it.
 
