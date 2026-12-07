@@ -26,16 +26,23 @@ const MAX_TEAM_COMPONENTS = 40;
 const MAX_SAMPLE_ROWS = 200;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
-/** Data to preview a component with: data sources by name, as the frame gets them. */
-export const SampleSchema = z
-  .record(
-    z.string().regex(NAME),
-    z.object({
-      columns: z.array(z.object({ name: z.string().min(1).max(200), type: z.string().max(100) })).min(1).max(50),
-      rows: z.array(z.array(z.unknown()).max(50)).max(MAX_SAMPLE_ROWS),
-    }),
-  )
-  .refine((r) => Object.keys(r).length <= 10, 'At most 10 sample data sources.');
+/** Data to preview components with: data sources by name, as the frame gets them, at most `sources` of them. */
+function sampleSchema(sources: number) {
+  return z
+    .record(
+      z.string().regex(NAME),
+      z.object({
+        columns: z.array(z.object({ name: z.string().min(1).max(200), type: z.string().max(100) })).min(1).max(50),
+        rows: z.array(z.array(z.unknown()).max(50)).max(MAX_SAMPLE_ROWS),
+      }),
+    )
+    .refine((r) => Object.keys(r).length <= sources, `At most ${sources} sample data sources.`);
+}
+
+/** A team's component: one component, a few sources. */
+export const SampleSchema = sampleSchema(10);
+/** A plugin's sample-data.json: one file for all its components' examples. */
+export const PluginSampleSchema = sampleSchema(40);
 export type Sample = z.infer<typeof SampleSchema>;
 
 export const ProposalSchema = z.object({

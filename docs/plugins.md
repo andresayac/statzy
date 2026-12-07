@@ -40,7 +40,7 @@ A folder in the plugins folder (`PLUGINS_DIR`, `plugins` by default), named as t
   A plugin written for a newer contract than the server knows is not loaded, and the log says why. So is one that reuses a component tag, connector kind, address scheme or format of a plugin loaded before it, or of the platform.
 - the entry file: plain JavaScript run inside the dashboard's isolated frame.
 - the server module: an ES module. Keep it in a folder of its own (`server/`): the platform never sends that folder to browsers.
-- `sample-data.json` (for the kit): data sources by name, `{ "columns": [{ "name", "type" }], "rows": [[…]] }`, to draw the examples and try the formats with.
+- `sample-data.json` (for the kit): data sources by name, `{ "columns": [{ "name", "type" }], "rows": [[…]] }`, to draw the examples and try the formats with. Up to 40 sources of up to 200 rows; give every source an example names. The core plugin's (`plugins/core/sample-data.json`) is a working one.
 
 The built-in `core` plugin is enabled for every team; team leads enable the others' components in their team's settings. Themes, connectors and formats are there for every team. Tags starting with `pt-x-` are for teams' own components: plugins cannot use them.
 

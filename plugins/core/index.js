@@ -87,6 +87,49 @@
     if (!known.has(column)) fail(ctx, 'attr.column', { attribute: attribute, column: column });
   }
 
+  /**
+   * The attributes of each component that name columns of its data, as plugin.json
+   * declares them (a test keeps the two alike). The server checks them when a page is
+   * saved; a column renamed or dropped in the dataset since then is said here, in the
+   * component's place, rather than drawn as a chart with nothing in it. pt-table is
+   * left out: its columns may name ratios it computes, and it checks its own.
+   */
+  var COLUMN_ATTRIBUTES = {
+    'pt-kpi': ['value', 'compare', 'compare-value'],
+    'pt-bar-chart': ['x', 'y'],
+    'pt-line-chart': ['x', 'y', 'series'],
+    'pt-tree': ['levels', 'value'],
+    'pt-combo-chart': ['x', 'bars', 'lines'],
+    'pt-sparkline': ['x', 'y'],
+    'pt-progress': ['value', 'goal', 'by'],
+    'pt-pivot': ['rows', 'columns', 'value'],
+    'pt-treemap': ['group', 'value', 'parent'],
+    'pt-sankey': ['from', 'to', 'value'],
+    'pt-scatter': ['x', 'y', 'label', 'series', 'size'],
+    'pt-histogram': ['value'],
+    'pt-heatmap': ['x', 'y', 'value'],
+    'pt-calendar': ['date', 'value'],
+    'pt-timeline': ['person', 'start', 'end', 'label', 'status'],
+    'pt-profile': ['name', 'subtitle', 'fields'],
+  };
+
+  /** Registers a component whose column attributes are checked against its data before it draws. */
+  function define(tag, impl) {
+    var attributes = COLUMN_ATTRIBUTES[tag] || [];
+    platform.defineComponent(tag, {
+      render: function (ctx) {
+        var table = ctx.data();
+        if (table && !table.error && attributes.length) {
+          var known = columnSet(table);
+          attributes.forEach(function (attribute) {
+            ctx.list(attribute).forEach(function (column) { checkColumn(ctx, known, attribute, column); });
+          });
+        }
+        return impl.render(ctx);
+      },
+    });
+  }
+
   /** A format the platform knows, whose currency column (money:currency) is in the data. */
   function checkFormat(ctx, known, attribute, format) {
     if (!ctx.isFormat(format)) fail(ctx, 'attr.format', { attribute: attribute, format: format });
@@ -320,7 +363,7 @@
 
   // ---- pt-kpi -------------------------------------------------------------
 
-  platform.defineComponent('pt-kpi', {
+  define('pt-kpi', {
     render: function (ctx) {
       var table = ctx.data();
       var column = ctx.attr('value');
@@ -387,7 +430,7 @@
   /** Categories a bar chart draws when the page sets no limit. */
   var BAR_LIMIT = 50;
 
-  platform.defineComponent('pt-bar-chart', {
+  define('pt-bar-chart', {
     render: function (ctx) {
       var table = ctx.data();
       var x = ctx.attr('x');
@@ -514,7 +557,7 @@
   /** The measure each chart shows, so drawing it again (to print it light) keeps the person's choice. */
   var chosenMeasure = new WeakMap();
 
-  platform.defineComponent('pt-line-chart', {
+  define('pt-line-chart', {
     render: function (ctx) {
       var table = ctx.data();
       var x = ctx.attr('x');
@@ -697,7 +740,7 @@
   /** Milliseconds the search waits for typing to pause. */
   var SEARCH_DELAY = 150;
 
-  platform.defineComponent('pt-table', {
+  define('pt-table', {
     render: function (ctx) {
       var table = ctx.data();
       var columns = ctx.list('columns');
@@ -1075,7 +1118,7 @@
 
   // ---- pt-tree -------------------------------------------------------------
 
-  platform.defineComponent('pt-tree', {
+  define('pt-tree', {
     render: function (ctx) {
       var table = ctx.data();
       var levels = ctx.list('levels');
@@ -1332,7 +1375,7 @@
 
   // ---- pt-combo-chart ------------------------------------------------------
 
-  platform.defineComponent('pt-combo-chart', {
+  define('pt-combo-chart', {
     render: function (ctx) {
       var table = ctx.data();
       var x = ctx.attr('x');
@@ -1482,7 +1525,7 @@
     svg.appendChild(dot);
   }
 
-  platform.defineComponent('pt-sparkline', {
+  define('pt-sparkline', {
     render: function (ctx) {
       var table = ctx.data();
       var x = ctx.attr('x');
@@ -1640,7 +1683,7 @@
     return item;
   }
 
-  platform.defineComponent('pt-progress', {
+  define('pt-progress', {
     render: function (ctx) {
       var table = ctx.data();
       var target = ctx.number('target', NaN);
@@ -1701,7 +1744,7 @@
     return 'rgba(' + (n >> 16) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + alpha.toFixed(3) + ')';
   }
 
-  platform.defineComponent('pt-pivot', {
+  define('pt-pivot', {
     render: function (ctx) {
       var table = ctx.data();
       var rowCols = ctx.list('rows');
@@ -2012,7 +2055,7 @@
 
   var TREEMAP_LIMIT = 30;
 
-  platform.defineComponent('pt-treemap', {
+  define('pt-treemap', {
     render: function (ctx) {
       var table = ctx.data();
       var groupCol = ctx.attr('group');
@@ -2118,7 +2161,7 @@
 
   var SANKEY_NODES = 60;
 
-  platform.defineComponent('pt-sankey', {
+  define('pt-sankey', {
     render: function (ctx) {
       var table = ctx.data();
       var fromCol = ctx.attr('from');
@@ -2214,7 +2257,7 @@
 
   // ---- pt-scatter ------------------------------------------------------------
 
-  platform.defineComponent('pt-scatter', {
+  define('pt-scatter', {
     render: function (ctx) {
       var table = ctx.data();
       var x = ctx.attr('x');
@@ -2310,7 +2353,7 @@
 
   // ---- pt-histogram ----------------------------------------------------------
 
-  platform.defineComponent('pt-histogram', {
+  define('pt-histogram', {
     render: function (ctx) {
       var table = ctx.data();
       var col = ctx.attr('value');
@@ -2390,7 +2433,7 @@
   /** Up to this many cells say their value in the cell; more would be unreadable. */
   var HEAT_LABELS = 160;
 
-  platform.defineComponent('pt-heatmap', {
+  define('pt-heatmap', {
     render: function (ctx) {
       var table = ctx.data();
       var x = ctx.attr('x');
@@ -2510,7 +2553,7 @@
   /** A calendar shows at most a year: its last 371 days (53 weeks). */
   var CALENDAR_DAYS = 371;
 
-  platform.defineComponent('pt-calendar', {
+  define('pt-calendar', {
     render: function (ctx) {
       var table = ctx.data();
       var dateCol = ctx.attr('date');
@@ -2602,7 +2645,7 @@
 
   var TIMELINE_PEOPLE = 40;
 
-  platform.defineComponent('pt-timeline', {
+  define('pt-timeline', {
     render: function (ctx) {
       var table = ctx.data();
       var personCol = ctx.attr('person');
@@ -2732,7 +2775,7 @@
     return (first + second).toUpperCase() || '·';
   }
 
-  platform.defineComponent('pt-profile', {
+  define('pt-profile', {
     render: function (ctx) {
       var table = ctx.data();
       var nameCol = ctx.attr('name');

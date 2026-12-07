@@ -7,7 +7,7 @@ import { componentGuide } from './plugin-contract.js';
 import { parseManifest, PLATFORM_CONTRACT, pluginFrom, PluginRegistry, type Plugin } from './plugins.js';
 import { createPageRenderer } from './render.js';
 import { ServerPlugins } from './server-plugins.js';
-import { SampleSchema, type Sample } from './team-components.js';
+import { PluginSampleSchema, type Sample } from './team-components.js';
 
 /**
  * The plugin kit: what a developer needs to write a plugin outside the
@@ -159,7 +159,7 @@ function readPlugin(dir: string): { plugin: Plugin | null; sample: Sample; probl
   const sampleFile = join(folder, SAMPLE_FILE);
   if (existsSync(sampleFile)) {
     try {
-      const read = SampleSchema.safeParse(JSON.parse(readFileSync(sampleFile, 'utf8')));
+      const read = PluginSampleSchema.safeParse(JSON.parse(readFileSync(sampleFile, 'utf8')));
       if (read.success) sample = read.data;
       else problems.push(`${SAMPLE_FILE}: ${read.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
     } catch (err) {

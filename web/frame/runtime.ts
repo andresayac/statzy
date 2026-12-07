@@ -175,6 +175,7 @@ const COMPONENT_CLASS = 'pt-component';
 const MESSAGES: Record<string, Record<string, string>> = {
   en: {
     'data.empty': 'No data for this selection.',
+    'data.missing': 'No data source named “{name}” is loaded.',
     'block.changed': 'Changed by the assistant',
     'block.otherEditing': '{names} editing',
     'block.note': 'About this block',
@@ -294,6 +295,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
   },
   es: {
     'data.empty': 'No hay datos para esta selección.',
+    'data.missing': 'No hay ninguna fuente de datos «{name}» cargada.',
     'block.changed': 'Cambiado por el asistente',
     'block.otherEditing': '{names} lo edita',
     'block.note': 'Sobre este bloque',
@@ -847,6 +849,28 @@ function errorBox(el: HTMLElement, message: string) {
   el.appendChild(box);
 }
 
+/**
+ * A component whose data source is not among the page's data (renamed or
+ * removed since the page was written, or a preview without sample data): said
+ * quietly in the component's place, under its title, instead of the component
+ * failing on data it never got.
+ */
+function missingBox(el: HTMLElement, name: string) {
+  el.textContent = '';
+  const title = el.getAttribute('title')?.trim();
+  if (title) {
+    const heading = document.createElement('div');
+    heading.className = 'pt-component-title';
+    heading.textContent = title;
+    el.appendChild(heading);
+  }
+  const box = document.createElement('div');
+  box.className = 'pt-empty pt-missing';
+  box.setAttribute('role', 'status');
+  box.textContent = translate('data.missing', { name });
+  el.appendChild(box);
+}
+
 /** A data source with only the rows a where lets through, worked out once per source and condition. */
 let filteredCache = new WeakMap<Table, Map<string, Table>>();
 
@@ -960,6 +984,11 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     },
     hover: (point) => hovered.set(el, point && typeof point === 'object' ? point : null),
   };
+  const named = el.getAttribute('data');
+  if (named && !tables.has(named)) {
+    missingBox(el, named);
+    return;
+  }
   const source = ctx.data();
   if (source?.error) {
     errorBox(el, source.error);

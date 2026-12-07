@@ -229,7 +229,7 @@
           "description": "A switch between measures: column:Label:format items, e.g. \"spend:Spend:eur, clicks:Clicks:int\". The first column in y is selected at first."
         }
       },
-      "example": "<pt-line-chart data=\"daily\" x=\"day\" y=\"leads\" series=\"campaign\" format=\"num\" title=\"Leads per day\"></pt-line-chart>"
+      "example": "<pt-line-chart data=\"daily_by_campaign\" x=\"day\" y=\"leads\" series=\"campaign\" format=\"num\" title=\"Leads per day\"></pt-line-chart>"
     },
     {
       "tag": "pt-table",

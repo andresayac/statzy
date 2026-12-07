@@ -2,6 +2,14 @@
 
 Statzy's versions, newest first. The [README](README.md) describes what each part does; [docs/requirements.md](docs/requirements.md) lists every requirement and its status.
 
+## Unreleased
+
+Improvements from the interface review in `docs/ui-review.md`.
+
+### Components
+- A component whose data source is not loaded says so quietly under its title, instead of failing with a JavaScript error. A column renamed or dropped since the page was saved is named in the component's place, instead of drawing an empty chart.
+- The core plugin ships sample data for every example, so `plugin preview plugins/core` and `plugin check plugins/core` draw all of its components.
+
 ## 0.1.0 — 2026-12-06
 
 The first version. Statzy is a self-hosted, open source platform where people create reports and dashboards from their own data by asking an AI assistant. They adjust them by talking or by touching, see where every number comes from, and get them to the people who need them.
