@@ -555,12 +555,12 @@ describe('pt-tree', () => {
     expect(Array.from(el.querySelectorAll('th')).map(text)).toEqual(['Level', 'Leads', '% of total', '% of parent', '']);
     // Labels such as "constructor" and "__proto__" are labels like any other.
     expect(rowsOf(el)).toEqual([
-      ['▾All leads', '100', '100.0%', ''],
-      ['▾Contacted', '40', '40.0%', '40.0%'],
+      ['All leads', '100', '100.0%', ''],
+      ['Contacted', '40', '40.0%', '40.0%'],
       ['Won', '30', '30.0%', '75.0%'],
       ['Lost', '10', '10.0%', '25.0%'],
       ['New', '60', '60.0%', '60.0%'],
-      ['▾constructor', '0', '0.0%', '0.0%'],
+      ['constructor', '0', '0.0%', '0.0%'],
       ['__proto__', '0', '0.0%', '–'],
     ]);
     // A plain table has no row levels: each level below the top is read out before its label.
@@ -568,7 +568,9 @@ describe('pt-tree', () => {
     expect(Array.from(el.querySelectorAll('tbody tr')).map((tr) => tr.querySelector('.pt-sr-only')?.textContent ?? '')).toEqual(['', 'Level 2, ', 'Level 3, ', 'Level 3, ', 'Level 2, ', 'Level 2, ', 'Level 3, ']);
     // Without a root row, the top level has no parent share.
     const bare = show('<pt-tree data="l" levels="stage,status" value="leads"></pt-tree>', { l: levels });
-    expect(rowsOf(bare)[0]).toEqual(['▾Contacted', '40', '40.0%', '']);
+    expect(rowsOf(bare)[0]).toEqual(['Contacted', '40', '40.0%', '']);
+    // Open branches show it on their fold button (a chevron the style sheet turns).
+    expect(Array.from(el.querySelectorAll('tbody .pt-tree-toggle')).map((b) => b.classList.contains('open'))).toEqual([true, true, true]);
   });
 
   it('colors each branch apart, and its children in a lighter shade of it, with or without a root row', () => {
@@ -594,18 +596,19 @@ describe('pt-tree', () => {
   it('folds and unfolds levels, keeping the focus on the button pressed', () => {
     const el = show('<pt-tree data="l" levels="stage,status" value="leads" open-levels="1"></pt-tree>', { l: levels });
     const labels = () => cells(el).map((r) => r[0]);
-    expect(labels()).toEqual(['▸Contacted', 'New', '▸constructor']);
+    expect(labels()).toEqual(['Contacted', 'New', 'constructor']);
+    expect(Array.from(el.querySelectorAll('tbody .pt-tree-toggle')).map((b) => b.classList.contains('open'))).toEqual([false, false]);
     const toggle = el.querySelector<HTMLButtonElement>('tbody button')!;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.getAttribute('aria-label')).toBe('Expand Contacted');
     click(toggle);
-    expect(labels()).toEqual(['▾Contacted', 'Won', 'Lost', 'New', '▸constructor']);
+    expect(labels()).toEqual(['Contacted', 'Won', 'Lost', 'New', 'constructor']);
     expect(document.activeElement!.getAttribute('aria-label')).toBe('Collapse Contacted');
     const [openAll, closeAll] = Array.from(el.querySelectorAll<HTMLButtonElement>('.pt-tree-tools button'));
     click(openAll);
     expect(labels()).toHaveLength(6);
     click(closeAll);
-    expect(labels()).toEqual(['▸Contacted', 'New', '▸constructor']);
+    expect(labels()).toEqual(['Contacted', 'New', 'constructor']);
   });
 
   it('opens a detail list with the value of each level down to the one clicked', () => {
@@ -625,7 +628,7 @@ describe('pt-tree', () => {
     ]);
     const el = show('<pt-tree data="m" levels="stage" value="amount" format="money:currency" root="All"></pt-tree>', { m: mixed });
     expect(rowsOf(el)).toEqual([
-      ['▾All', 'Mixed currencies', '–', ''],
+      ['All', 'Mixed currencies', '–', ''],
       ['A', '€15.00', '–', '–'],
       ['B', '$20.00', '–', '–'],
     ]);

@@ -811,6 +811,47 @@
     },
   });
 
+  /**
+   * A table that may be wider than its block, in a box that scrolls sideways.
+   * Its first column stays in place (the style sheet), a shade at an edge says
+   * more columns lie that way, and while it overflows the box is a named region
+   * the keyboard can focus and scroll. update() is called after each drawing.
+   */
+  function scrollable(ctx, table, titleEl) {
+    var frame = document.createElement('div');
+    frame.className = 'pt-scroll-frame';
+    var box = document.createElement('div');
+    box.className = 'pt-scroll';
+    box.appendChild(table);
+    frame.appendChild(box);
+    var update = function () {
+      var over = box.scrollWidth > box.clientWidth + 1;
+      frame.classList.toggle('pt-can-left', over && box.scrollLeft > 1);
+      frame.classList.toggle('pt-can-right', over && box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+      if (over) {
+        box.tabIndex = 0;
+        box.setAttribute('role', 'region');
+        box.setAttribute('aria-label', ctx.t('table.scrolls', { title: titleEl ? titleEl.textContent : ctx.t('table.name') }));
+      } else {
+        box.removeAttribute('tabindex');
+        box.removeAttribute('role');
+        box.removeAttribute('aria-label');
+      }
+    };
+    box.addEventListener('scroll', update, { passive: true });
+    ctx.onResize(update);
+    return { frame: frame, update: update };
+  }
+
+  /** Tells screen readers what a table's search or sort just did, in a region of its own. */
+  function announcer(wrap) {
+    var region = document.createElement('div');
+    region.className = 'pt-sr-only';
+    region.setAttribute('role', 'status');
+    wrap.appendChild(region);
+    return function (text) { region.textContent = text; };
+  }
+
   // ---- pt-table ------------------------------------------------------------
 
   /** Rows added by each "Show more". */
@@ -967,7 +1008,8 @@
               if (query === state.query) return;
               state.query = query;
               state.limit = maxRows;
-              draw();
+              var found = draw();
+              say(query ? (found ? ctx.t('table.matches', { n: ctx.format(found, 'int') }) : ctx.t('table.noMatch')) : '');
             }, SEARCH_DELAY);
           });
           tools.appendChild(input);
@@ -990,7 +1032,9 @@
       el.appendChild(thead);
       el.appendChild(tbody);
       el.appendChild(tfoot);
-      wrap.appendChild(el);
+      var scroll = scrollable(ctx, el, titleEl);
+      wrap.appendChild(scroll.frame);
+      var say = announcer(wrap);
       // Under the table: how many rows are shown, and either more of them or the CSV.
       var paging = document.createElement('div');
       paging.className = 'pt-table-paging';
@@ -1048,6 +1092,7 @@
           }
           header();
           draw();
+          say(ctx.t(state.dir > 0 ? 'table.sortedUp' : 'table.sortedDown', { column: headers[i] || col }));
         });
         th.appendChild(b);
         headerRow.appendChild(th);
@@ -1116,6 +1161,8 @@
               tr.appendChild(td);
               return;
             }
+            // The label of a computed total row stays on one line ("Total (5 rows)").
+            if (ci === 0 && computed) td.className = (td.className ? td.className + ' ' : '') + 'pt-total-label';
             var text = ci === 0 && computed ? String(r[col]) : ctx.format(r[col], formats[col], r);
             if (chips[col] && r[col] !== null && r[col] !== undefined && r[col] !== '') {
               var chip = document.createElement('span');
@@ -1192,6 +1239,8 @@
           tbody.appendChild(tr);
         }
         showPaging(rows.length, shown.length);
+        scroll.update();
+        return rows.length;
       }
 
       header();
@@ -1282,7 +1331,8 @@
       closeAll.textContent = ctx.t('tree.collapseAll');
       tools.appendChild(openAll);
       tools.appendChild(closeAll);
-      wrap.appendChild(tools);
+      // Expand and collapse all mean something only when a branch folds.
+      if (root.children.some(function (c) { return c.children.length; })) wrap.appendChild(tools);
       var el = document.createElement('table');
       if (titleEl) el.setAttribute('aria-labelledby', titleEl.id);
       var thead = document.createElement('thead');
@@ -1297,7 +1347,9 @@
       el.appendChild(thead);
       var tbody = document.createElement('tbody');
       el.appendChild(tbody);
-      wrap.appendChild(el);
+      // A tree is as wide as its columns need: narrower than that it scrolls sideways, like a table.
+      var scroll = scrollable(ctx, el, titleEl);
+      wrap.appendChild(scroll.frame);
       ctx.el.appendChild(wrap);
 
       var total = root.value;
@@ -1330,8 +1382,10 @@
           if (node.children.length) {
             var b = document.createElement('button');
             b.type = 'button';
+            b.className = 'pt-tree-toggle';
             var isOpen = !collapsed.has(node.key);
-            b.textContent = isOpen ? '▾' : '▸';
+            // A chevron drawn by the style sheet, turned when the branch is open.
+            b.classList.toggle('open', isOpen);
             b.setAttribute('aria-expanded', String(isOpen));
             b.setAttribute('aria-label', ctx.t(isOpen ? 'tree.collapse' : 'tree.expand', { label: node.label }));
             b.addEventListener('click', function () { toggle(node.key); });
@@ -1393,6 +1447,7 @@
         }
         if (rootLabel) addRow(root, 0);
         else root.children.forEach(function (child) { addRow(child, 0); });
+        scroll.update();
       }
       openAll.addEventListener('click', function () {
         collapsed.clear();
@@ -2034,8 +2089,10 @@
         tfoot.appendChild(footRow);
         tableEl.appendChild(tfoot);
       }
-      wrap.appendChild(tableEl);
+      var scroll = scrollable(ctx, tableEl, titleEl);
+      wrap.appendChild(scroll.frame);
       ctx.el.appendChild(wrap);
+      scroll.update();
       if (colKeys.length > kept.length) {
         var cols = document.createElement('div');
         cols.className = 'pt-chart-note';

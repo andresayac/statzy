@@ -17,6 +17,8 @@ Improvements from the interface review in `docs/ui-review.md`.
   - a map with no numbers shows the empty state instead of an "Infinity" scale;
   - the funnel uses the page's accent, draws no bar below zero, works out no rate from a negative stage, and refuses several currencies.
 - Sorting a table puts empty cells last in both directions, instead of ranking them as zeros.
+- Tables, pivot tables and trees wider than their block scroll in their own box: the first column stays, a shade shows there are more columns, and while it overflows the box is a named region the keyboard can scroll. Trees no longer lose their right-hand columns on phones. Text columns are no longer squeezed into tall cells, and "Total (n rows)" stays on one line.
+- Table headers show they sort on hover; a search or a sort is announced to screen readers; Download stays at the right of the tools. Tree folds are 24 px chevrons, and Expand all / Collapse all appear only when something folds.
 - Key figures fit their card: a long amount gets smaller (down to 22 px), then is written short ($12.3M, keeping its currency), never on two lines nor over the next card; a row of figures shares one size; the exact value stays in the title and is what screen readers hear. A figure with no rows says so under its dash. Plugins get the short form as `ctx.compact`.
 
 ### Navigation and pages
