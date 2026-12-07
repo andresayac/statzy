@@ -103,7 +103,7 @@ describe('pt-histogram', () => {
   it('never counts amounts in several currencies on one scale', () => {
     const orders = source({ amount: 'Float64', cur: 'String' }, [[10, 'EUR'], [20, 'USD'], [30, 'EUR']]);
     const el = show('<pt-histogram data="orders" value="amount" format="money:cur"></pt-histogram>', { orders });
-    expect(text(el.querySelector('.pt-error'))).toMatch(/several currencies/);
+    expect(text(el.querySelector('.pt-notice'))).toMatch(/several currencies/);
     expect(charts).toHaveLength(0);
   });
 
@@ -163,5 +163,40 @@ describe('pt-table sorting', () => {
     expect(firstColumn(el)).toEqual(['c', 'd', 'a', 'f', 'b', 'e']);
     click(header(el, 'note'));
     expect(firstColumn(el)).toEqual(['e', 'c', 'f', 'a', 'b', 'd']);
+  });
+});
+
+describe('signals that are never colour alone', () => {
+  it('a heat map of values crossing zero shades losses in the signal colour, even around zero', () => {
+    const sheet = document.createElement('style');
+    sheet.textContent = ':root { --accent: #047857; --accent-soft: #e6f4ed; --surface: #ffffff; --bad: #b93d0a; }';
+    document.head.appendChild(sheet);
+    try {
+      const profit = source({ m: 'String', r: 'String', p: 'Int32' }, [['Jan', 'A', -50], ['Feb', 'A', 20], ['Mar', 'A', 80], ['Apr', 'A', -10]]);
+      show('<pt-heatmap data="p" x="m" y="r" value="p"></pt-heatmap>', { p: profit });
+      const o = lastChart().option;
+      expect([o.visualMap.min, o.visualMap.max]).toEqual([-80, 80]);
+      expect(o.visualMap.inRange.color).toEqual(['#b93d0a', '#ffffff', '#047857']);
+    } finally {
+      sheet.remove();
+    }
+  });
+
+  it('a component that fails keeps its title, and says so as a status', () => {
+    const t = source({ k: 'String', v: 'Int32' }, [['a', 1]]);
+    const el = show('<pt-bar-chart data="t" x="k" y="nope" title="Sales by store"></pt-bar-chart>', { t });
+    expect(text(el.querySelector('.pt-component-title'))).toBe('Sales by store');
+    expect(el.querySelector('.pt-error')!.getAttribute('role')).toBe('status');
+  });
+
+  it('a key figure in a warning tone, and a highlighted row, say it in words to screen readers', () => {
+    const totals = source({ v: 'Int32' }, [[3]]);
+    const kpi = show('<pt-kpi label="Open tickets" data="t" value="v" tone="bad"></pt-kpi>', { t: totals });
+    expect(kpi.querySelector('.kpi-label .pt-sr-only')!.textContent).toBe(', Off target');
+    const rows = source({ k: 'String', n: 'Int32' }, [['a', 0], ['b', 2]]);
+    const table = show('<pt-table data="r" highlight="n == 0"></pt-table>', { r: rows });
+    const marked = table.querySelector('tr.pt-highlight td')!;
+    expect(marked.querySelector('.pt-sr-only')!.textContent).toBe('Highlighted: ');
+    expect(table.querySelectorAll('tr.pt-highlight')).toHaveLength(1);
   });
 });

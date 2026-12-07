@@ -1012,6 +1012,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .dataset-runs-table th, .dataset-runs-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; }
 .dataset-runs-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .dataset-runs-table tr.failed td:last-child { color: var(--bad); }
+.run-failed { display: inline-flex; align-items: center; gap: 4px; }
 
 /* A connection's recent queries */
 .conn-health { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
@@ -1539,7 +1540,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .lib-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; height: 100%; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--ink); text-decoration: none; transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease; }
 .lib-card:hover { border-color: color-mix(in srgb, var(--area) 35%, var(--line)); box-shadow: var(--shadow-md); }
 .lib-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.lib-card-ico { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--area) 14%, var(--surface)); color: var(--area); }
+/* The area's colour, darkened toward the ink so the icon reads on its tint (3:1 or more for every palette colour). */
+.lib-card-ico { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--area) 14%, var(--surface)); color: color-mix(in srgb, var(--area) 55%, var(--ink)); }
 .lib-card-ico svg.lucide { width: 20px; height: 20px; }
 .lib-card-title { font-size: 15px; font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; }
 .lib-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: auto; min-width: 0; }
@@ -1900,7 +1902,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .wtab[data-pinned] .wtab-dot { position: absolute; top: 5px; right: 5px; }
 .wtab-close { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 6px; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--muted); cursor: pointer; opacity: 0.5; transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease; }
 .wtab:hover .wtab-close, .wtab[data-on] .wtab-close, .wtab-close:focus-visible { opacity: 1; }
-.wtab-close:hover { background: var(--bad-soft); color: var(--bad); }
+/* Closing a tab is not a danger: a neutral hover, as the other small buttons. */
+.wtab-close:hover { background: var(--shell-hover); color: var(--ink); }
 .wtab-close svg.lucide { width: 14px; height: 14px; }
 .tabbar-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 32px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .tabbar-btn:hover, .tabbar-btn[aria-expanded='true'] { background: var(--shell-hover); color: var(--ink); }

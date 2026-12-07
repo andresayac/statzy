@@ -38,10 +38,11 @@
     return ctx.currencies ? ctx.currencies(format, rows) : [];
   }
 
-  /** Amounts in several currencies are never drawn on one scale. */
+  /** Amounts in several currencies are never drawn on one scale: said as information, not as a failure. */
   function mixedCurrencies(ctx) {
     var box = document.createElement('div');
-    box.className = 'pt-error';
+    box.className = 'pt-notice';
+    box.setAttribute('role', 'note');
     box.textContent = ctx.t('money.mixedChart');
     ctx.el.appendChild(box);
   }
@@ -447,6 +448,13 @@
       var tone = ctx.attr('tone');
       number.className = 'kpi-value' + (tone === 'good' || tone === 'bad' || tone === 'warn' ? ' ' + tone : '');
       number.textContent = ctx.format(value, ctx.attr('format'), covered);
+      // The tone is a colour and a sign (the style sheet's); screen readers hear it as a word after the label.
+      if (tone === 'warn' || tone === 'bad' || tone === 'good') {
+        var toneWord = document.createElement('span');
+        toneWord.className = 'pt-sr-only';
+        toneWord.textContent = ', ' + ctx.t('light.' + tone);
+        label.appendChild(toneWord);
+      }
       // With no rows, a dash alone would read as a broken card: it says why.
       var none = table && !table.rows.length;
       card.appendChild(label);
@@ -696,7 +704,8 @@
       if (fixed === null) {
         chart.clear();
         mixedNote = document.createElement('div');
-        mixedNote.className = 'pt-error';
+        mixedNote.className = 'pt-notice';
+        mixedNote.setAttribute('role', 'note');
         mixedNote.textContent = ctx.t('money.mixedChart');
         ctx.el.appendChild(mixedNote);
         describe(ctx, chart, 'chart.line', [], [], format);
@@ -1152,7 +1161,8 @@
         }
         function rowOf(r, computed) {
           var tr = document.createElement('tr');
-          if (highlight && ctx.test(highlight, r)) tr.className = 'pt-highlight';
+          var marked = highlight && ctx.test(highlight, r);
+          if (marked) tr.className = 'pt-highlight';
           columns.forEach(function (col, ci) {
             var td = document.createElement('td');
             if (numeric[col]) td.className = 'num';
@@ -1227,6 +1237,13 @@
             }
             tr.appendChild(td);
           });
+          // A highlighted row has a mark at its start (the style sheet's) and says so to screen readers.
+          if (marked && tr.firstChild) {
+            var flag = document.createElement('span');
+            flag.className = 'pt-sr-only';
+            flag.textContent = ctx.t('table.highlighted') + ': ';
+            tr.firstChild.insertBefore(flag, tr.firstChild.firstChild);
+          }
           return tr;
         }
         if (!shown.length) {
@@ -2155,22 +2172,54 @@
   function shadeScale(ctx, min, max, format) {
     var c = ctx.theme.color;
     var fmt = axisFormat(ctx, format);
+    var s = scaleOf(ctx, min, max);
     return {
       type: 'continuous',
-      min: min,
-      max: max > min ? max : min + 1,
+      min: s.min,
+      max: s.max,
       // Its two ends in numbers, beside the bar of shades.
-      text: [fmt(max), fmt(min)],
+      text: [fmt(s.max), fmt(s.min)],
       calculable: false,
       orient: 'horizontal',
       left: 'center',
       bottom: 0,
       itemWidth: 10,
       itemHeight: 140,
-      inRange: { color: [c.accentSoft, c.accent] },
+      inRange: { color: s.colors },
       textStyle: { color: c.muted, fontSize: 11 },
       formatter: function (v) { return fmt(v); },
     };
+  }
+
+  /**
+   * The shades a range of values is drawn in: from the soft accent to the accent;
+   * or, when the values cross zero (a profit and loss, a change), from the
+   * signal colour through the surface to the accent, even around zero, so a
+   * loss never reads as a small gain.
+   */
+  function scaleOf(ctx, min, max) {
+    var c = ctx.theme.color;
+    if (min < 0 && max > 0) {
+      var m = Math.max(-min, max);
+      return { min: -m, max: m, colors: [c.bad, c.surface, c.accent] };
+    }
+    return { min: min, max: max > min ? max : min + 1, colors: [c.accentSoft, c.accent] };
+  }
+
+  /** The colour a value gets on a scale (as the chart's shades interpolate it), as #rrggbb; null when a colour is not #rrggbb. */
+  function colorOn(scale, v) {
+    var rgb = scale.colors.map(function (col) {
+      var m = /^#([0-9a-f]{6})$/i.exec(String(col).trim());
+      if (!m) return null;
+      var n = parseInt(m[1], 16);
+      return [n >> 16, (n >> 8) & 255, n & 255];
+    });
+    if (rgb.some(function (x) { return x === null; })) return null;
+    var t = Math.min(1, Math.max(0, shareOf(v, scale.min, scale.max))) * (rgb.length - 1);
+    var i = Math.min(rgb.length - 2, Math.floor(t));
+    var f = t - i;
+    var mix = rgb[i].map(function (a, k) { return Math.round(a + (rgb[i + 1][k] - a) * f); });
+    return '#' + mix.map(function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('');
   }
 
   /** The share of the way from min to max, 0 to 1. */
@@ -2658,9 +2707,11 @@
       if (!data.length) return empty(ctx);
       var c = ctx.theme.color;
       var withLabels = data.length <= HEAT_LABELS;
+      var scale = scaleOf(ctx, low, high);
       data.forEach(function (d) {
-        // Numbers on dark cells are light.
-        d.label = { color: shareOf(d.value[2], low, high) > 0.55 ? '#ffffff' : c.ink };
+        // Each number in the colour that reads best on its own cell.
+        var fill = colorOn(scale, d.value[2]);
+        d.label = { color: fill ? textOn(fill) : c.ink };
       });
       var xLabel = dateLabels(ctx, x, xs);
       var yLabel = dateLabels(ctx, y, ys);

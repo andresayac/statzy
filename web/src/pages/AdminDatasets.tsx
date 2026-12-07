@@ -2,7 +2,8 @@ import { useRef, useState, type FormEvent } from 'react';
 import { admin, CACHE_CHOICES, type DatasetRuns, type TeamAdmin, type TeamDatasetDetail } from '../api';
 import { currentLanguage, keptFor, plural, relativeTime, t } from '../i18n';
 import { Link } from '../router';
-import { confirmAction, ErrorText, useAction } from '../ui';
+import { TriangleAlert } from 'lucide-react';
+import { confirmAction, ErrorText, Icon, useAction } from '../ui';
 
 /** The platform's own time: offered once, as the default, unless a lead chose it outright. */
 const DEFAULT_SECONDS = 300;
@@ -54,7 +55,16 @@ export function RunHistory({ runs }: { runs: DatasetRuns }) {
                   <td>{r.by ?? '–'}</td>
                   <td>{sourceText(r.source)}</td>
                   <td className="num">{r.duration_ms.toLocaleString(lang)}</td>
-                  <td className="num">{r.error ? <span title={r.error}>{t('team.datasets.runs.failed')}</span> : (r.rows ?? 0).toLocaleString(lang)}</td>
+                  <td className="num">
+                    {r.error ? (
+                      <span className="run-failed" title={r.error}>
+                        <Icon icon={TriangleAlert} />
+                        {t('team.datasets.runs.failed')}
+                      </span>
+                    ) : (
+                      (r.rows ?? 0).toLocaleString(lang)
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

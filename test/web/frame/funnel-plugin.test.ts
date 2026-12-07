@@ -54,7 +54,7 @@ describe('pt-funnel', () => {
   it('never draws amounts in several currencies on one scale', () => {
     const el = funnel('format="money:currency"', source({ stage: 'String', n: 'Float64', currency: 'String' }, [['A', 10, 'EUR'], ['B', 5, 'USD']]));
     expect(el.querySelector('.pt-funnel')).toBeNull();
-    expect(text(el.querySelector('.pt-error'))).toMatch(/several currencies/);
+    expect(text(el.querySelector('.pt-notice'))).toMatch(/several currencies/);
   });
 
   it('speaks the page language, and leaves out the rates when asked', () => {

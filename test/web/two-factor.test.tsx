@@ -112,6 +112,9 @@ describe('SecurityPage', () => {
     await screen.findByText(t('tf.page.required'));
     expect(screen.queryByRole('button', { name: t('tf.page.turnOff') })).toBeNull();
     // Few recovery codes left: said in the warning colour.
-    expect(screen.getByText(t('tf.page.recoveryLeft', { n: 1 })).className).toContain('schedule-error');
+    // Few codes left: the warning colour, with its sign.
+    const left = screen.getByText(t('tf.page.recoveryLeft', { n: 1 })).closest('p')!;
+    expect(left.className).toContain('schedule-error');
+    expect(left.querySelector('svg')).not.toBeNull();
   });
 });

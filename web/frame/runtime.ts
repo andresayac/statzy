@@ -207,6 +207,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'table.download': 'Download data',
     'table.total': 'Total ({n} rows)',
     'table.name': 'Table',
+    'table.highlighted': 'Highlighted',
     'table.scrolls': '{title}, scrolls sideways',
     'table.sortedUp': 'Sorted by {column}, ascending',
     'table.sortedDown': 'Sorted by {column}, descending',
@@ -333,6 +334,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'table.download': 'Descargar datos',
     'table.total': 'Total ({n} filas)',
     'table.name': 'Tabla',
+    'table.highlighted': 'Destacada',
     'table.scrolls': '{title}, se desplaza de lado',
     'table.sortedUp': 'Ordenada por {column}, de menor a mayor',
     'table.sortedDown': 'Ordenada por {column}, de mayor a menor',
@@ -857,10 +859,23 @@ function readTheme(mode: 'light' | 'dark'): Theme {
   };
 }
 
+/**
+ * A component that could not draw: its title stays, so a page with several
+ * failed blocks says which one failed, and the message is a status screen
+ * readers hear. The style sheet puts a warning sign before it.
+ */
 function errorBox(el: HTMLElement, message: string) {
+  const title = el.querySelector<HTMLElement>(':scope > .pt-component-title')?.textContent ?? el.getAttribute('title')?.trim() ?? '';
   el.textContent = '';
+  if (title) {
+    const heading = document.createElement('div');
+    heading.className = 'pt-component-title';
+    heading.textContent = title;
+    el.appendChild(heading);
+  }
   const box = document.createElement('div');
   box.className = 'pt-error';
+  box.setAttribute('role', 'status');
   box.textContent = message;
   el.appendChild(box);
 }

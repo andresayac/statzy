@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, TriangleAlert } from 'lucide-react';
 import { account, errorText, security, type TwoFactorSetup, type TwoFactorStatus } from '../api';
 import { t } from '../i18n';
 import { CopyButton, ErrorText, formatDate, Icon, Notice } from '../ui';
@@ -283,7 +283,15 @@ export function SecurityPage() {
               <span className="tag good">{t('tf.page.on')}</span>{' '}
               <span className="muted small">{status.enabled_at ? t('tf.page.since', { when: formatDate(status.enabled_at) }) : ''}</span>
             </p>
-            <p className={`small${status.recovery_left <= 2 ? ' schedule-error' : ' muted'}`}>{t('tf.page.recoveryLeft', { n: status.recovery_left })}</p>
+            {/* Few codes left: the warning colour, with its sign. */}
+            {status.recovery_left <= 2 ? (
+              <p className="small schedule-error">
+                <Icon icon={TriangleAlert} />
+                <span>{t('tf.page.recoveryLeft', { n: status.recovery_left })}</span>
+              </p>
+            ) : (
+              <p className="small muted">{t('tf.page.recoveryLeft', { n: status.recovery_left })}</p>
+            )}
             {doing === 'recovery' ? (
               <CodeConfirm
                 label={t('tf.page.newRecovery')}
@@ -320,7 +328,12 @@ export function SecurityPage() {
             <p>
               <span className="tag">{t('tf.page.off')}</span>
             </p>
-            {status.required && <p className="small schedule-error">{t('tf.page.requiredOff')}</p>}
+            {status.required && (
+              <p className="small schedule-error">
+                <Icon icon={TriangleAlert} />
+                <span>{t('tf.page.requiredOff')}</span>
+              </p>
+            )}
             <div>
               <button type="button" className="btn btn-primary" onClick={() => setDoing('enroll')}>
                 {t('tf.page.turnOn')}

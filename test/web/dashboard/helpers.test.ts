@@ -143,7 +143,8 @@ describe('the shell', () => {
       { id: 'a', name: 'Marketing', count: 1 },
       { id: 'b', name: 'Sales', count: 2 },
     ]);
-    expect([0, 7, 8].map(areaColor)).toEqual(['var(--chart-1)', 'var(--chart-8)', 'var(--chart-1)']);
+    // The palette without its orange and red: an area is not a warning.
+    expect([0, 1, 5, 6].map(areaColor)).toEqual(['var(--chart-1)', 'var(--chart-3)', 'var(--chart-7)', 'var(--chart-1)']);
   });
 
   it('gives each part of the app its tab and its look', () => {

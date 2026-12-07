@@ -162,8 +162,11 @@ function useRecent(team: string | null): RecentDashboard[] {
 }
 
 /** Colour of an area, the same everywhere: the chart palette in order of the area list. */
+const AREA_HUES = [1, 3, 4, 5, 6, 7];
+
 export function areaColor(index: number): string {
-  return `var(--chart-${(index % 8) + 1})`;
+  // The palette without its orange (2) and red (8): those read as warnings, and an area is not one.
+  return `var(--chart-${AREA_HUES[index % AREA_HUES.length]})`;
 }
 
 /** Every dashboard the person can open in the active team: theirs and the team's. */

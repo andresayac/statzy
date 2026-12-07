@@ -209,7 +209,8 @@
       if (ctx.resolveFormat) format = ctx.resolveFormat(format, table.rows);
       if (format === null) {
         var mixed = document.createElement('div');
-        mixed.className = 'pt-error';
+        mixed.className = 'pt-notice';
+        mixed.setAttribute('role', 'note');
         mixed.textContent = ctx.t('money.mixedChart');
         ctx.el.appendChild(mixed);
         return;
@@ -250,6 +251,9 @@
         return;
       }
       var c = ctx.theme.color;
+      // Values that cross zero get a scale from the signal colour to the accent, even around zero.
+      var span = Math.max(-low, high);
+      var scale = low < 0 && high > 0 ? { min: -span, max: span, colors: [c.bad, c.surface, c.accent] } : { min: low, max: high > low ? high : low + 1, colors: [c.accentSoft, c.accent] };
       var host = document.createElement('div');
       host.className = 'pt-chart';
       host.style.height = ctx.number('height', 360) + 'px';
@@ -277,16 +281,16 @@
         },
         visualMap: {
           type: 'continuous',
-          min: low,
-          max: high > low ? high : low + 1,
+          min: scale.min,
+          max: scale.max,
           calculable: false,
           orient: 'horizontal',
           left: 'center',
           bottom: 0,
           itemWidth: 10,
           itemHeight: 140,
-          inRange: { color: [c.accentSoft, c.accent] },
-          text: [fmt(high > low ? high : low + 1), fmt(low)],
+          inRange: { color: scale.colors },
+          text: [fmt(scale.max), fmt(scale.min)],
           textStyle: { color: c.muted, fontSize: 11 },
           formatter: function (v) { return fmt(v); },
         },

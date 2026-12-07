@@ -73,7 +73,8 @@
       var fixed = ctx.resolveFormat ? ctx.resolveFormat(format, table.rows) : format;
       if (fixed === null) {
         var mixed = document.createElement('div');
-        mixed.className = 'pt-error';
+        mixed.className = 'pt-notice';
+        mixed.setAttribute('role', 'note');
         mixed.textContent = ctx.t('money.mixedChart');
         ctx.el.appendChild(mixed);
         return;

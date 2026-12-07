@@ -224,7 +224,7 @@ describe('pt-bar-chart', () => {
     charts.length = 0;
     const el = show('<pt-bar-chart data="mixed" x="k" y="v" format="money:currency"></pt-bar-chart>', { mixed });
     expect(charts).toHaveLength(0);
-    expect(text(el.querySelector('.pt-error'))).toMatch(/^These amounts are in several currencies/);
+    expect(text(el.querySelector('.pt-notice'))).toMatch(/^These amounts are in several currencies/);
   });
 
   it('says when there is nothing to draw or no chart library', () => {
@@ -338,7 +338,7 @@ describe('pt-line-chart', () => {
     ]);
     const el = show('<pt-line-chart data="m" x="day" y="v" format="money:currency" title="Spend"></pt-line-chart>', { m: mixed });
     expect(lastChart().cleared).toBe(1);
-    expect(text(el.querySelector('.pt-error'))).toMatch(/^These amounts are in several currencies/);
+    expect(text(el.querySelector('.pt-notice'))).toMatch(/^These amounts are in several currencies/);
     expect(lastChart().dom.getAttribute('aria-label')).toBe('Line chart: Spend.');
   });
 

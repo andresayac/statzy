@@ -12,7 +12,7 @@ import { draw, listen, page, send, source, text } from './harness';
  */
 
 const sheet = document.createElement('style');
-sheet.textContent = ':root { --accent: #047857; }';
+sheet.textContent = ':root { --accent: #047857; --accent-soft: #e6f4ed; --surface: #ffffff; --bad: #b93d0a; }';
 document.head.appendChild(sheet);
 
 beforeEach(() => {
@@ -245,8 +245,10 @@ describe('pt-heatmap', () => {
     expect(o.series[0].data.map((d: { value: number[] }) => d.value).sort()).toEqual([[0, 0, 3], [0, 1, 8], [1, 0, 5]].sort());
     expect(o.series[0].label.show).toBe(true);
     expect([o.visualMap.min, o.visualMap.max]).toEqual([3, 8]);
-    // The darkest cell has light numbers.
+    // Each number in the colour that reads best on its cell: light on the darkest, dark on the lightest.
     expect(o.series[0].data.find((d: { value: number[] }) => d.value[2] === 8).label.color).toBe('#ffffff');
+    expect(o.series[0].data.find((d: { value: number[] }) => d.value[2] === 3).label.color).toBe('#15171b');
+    expect(o.visualMap.inRange.color).toEqual(['#e6f4ed', '#047857']);
     expect(aria()).toMatch(/2 rows by 2 columns, from 3 to 8; the highest in Tue · 9/);
   });
 });
