@@ -104,6 +104,26 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   // Downloading the page as an image, and the housekeeping of the menu: duplicate, move to an area, archive.
   const [snapshotting, setSnapshotting] = useState(false);
   const [printing, setPrinting] = useState(false);
+  // The ask bar tucks into a corner button while the page scrolls down, so it covers no chart, and comes back on the
+  // way up, at the end of the page, or when it has the focus.
+  const askDock = useRef<HTMLDivElement>(null);
+  const [askTucked, setAskTucked] = useState(false);
+  useEffect(() => {
+    const dock = askDock.current;
+    const scroller = dock?.closest<HTMLElement>('.content');
+    if (!dock || !scroller) return;
+    let last = scroller.scrollTop;
+    const onScroll = () => {
+      const top = scroller.scrollTop;
+      const atEnd = top + scroller.clientHeight >= scroller.scrollHeight - 80;
+      if (atEnd || top < 120 || dock.contains(document.activeElement)) setAskTucked(false);
+      else if (top > last + 8) setAskTucked(true);
+      else if (top < last - 8) setAskTucked(false);
+      if (Math.abs(top - last) > 8) last = top;
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  });
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState('');
   // The studio: the block picked to change, and a request prepared for the assistant.
@@ -232,7 +252,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     setCompact(editing);
     return () => setCompact(false);
   }, [editing, active, setCompact]);
-  useTabTitle(page ? page.title : null);
+  // A dashboard that is gone names its tab so, not after the address.
+  useTabTitle(page ? page.title : dash === 'missing' ? t('notFound.title') : null);
 
   const outline = useMemo(() => (page ? outlineOf(page.doc.html) : []), [page]);
 
@@ -744,11 +765,13 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
           )}
         </div>
         {canAsk && !studio && !shown && !editing && !selecting && (
-          <div className="ask-dock">
-            <button type="button" className="ask-bar" onClick={() => setPanel('assistant')} title={`${t('dash.ask')} (Ctrl J)`}>
+          <div ref={askDock} className={`ask-dock${askTucked ? ' is-tucked' : ''}`}>
+            <button type="button" className="ask-bar" onClick={() => setPanel('assistant')} title={`${t('dash.ask')} (Ctrl J)`} aria-keyshortcuts="Control+J Meta+J">
               <Icon icon={Sparkles} />
               <span className="ask-bar-text">{t('dash.ask')}</span>
-              <span className="kbd ask-bar-kbd">Ctrl J</span>
+              <span className="kbd ask-bar-kbd" aria-hidden="true">
+                Ctrl J
+              </span>
             </button>
           </div>
         )}

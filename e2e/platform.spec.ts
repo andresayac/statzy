@@ -1105,6 +1105,74 @@ test('a dashboard whose data is in the cache draws in under two seconds', async 
   expect(Date.now() - started).toBeLessThan(2_000);
 });
 
+test('Security and a broken link open tabs of their own; the library’s tab stays the library', async () => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Dashboards', level: 1 })).toBeVisible();
+  await page.locator('button.person').click();
+  await page.getByRole('menuitem', { name: 'Security' }).click();
+  await expect(page.getByRole('heading', { name: 'Security', level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle(/^Security · /);
+  // The library's tab still opens the library.
+  await page.locator('.wtab', { hasText: 'Dashboards' }).first().locator('.wtab-main').click();
+  await expect(page.getByRole('heading', { name: 'Dashboards', level: 1 })).toBeVisible();
+  // A mistyped address says so.
+  await page.goto('/nope/whatever');
+  await expect(page.getByRole('heading', { name: 'This page does not exist', level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle(/^This page does not exist · /);
+  await page.getByRole('link', { name: 'Go to the dashboards' }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboards', level: 1 })).toBeVisible();
+});
+
+test('no page makes the whole document scroll under the frame (text hidden for screen readers stays inside the page)', async () => {
+  const team = ((await (await page.request.get('/api/me')).json()) as { active_team: string }).active_team;
+  const org = team.split('/')[0]!;
+  for (const path of [`/admin/o/${org}`, `/admin/t/${team}`, '/']) {
+    await page.goto(path);
+    await expect(page.locator('#main h1').first()).toBeVisible();
+    const sizes = (await page.evaluate('[document.scrollingElement.scrollHeight, window.innerHeight]')) as [number, number];
+    expect(sizes[0], path).toBeLessThanOrEqual(sizes[1]);
+  }
+});
+
+test('on a tablet, a menu opened from the top bar opens above the panel that covers the page', async () => {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 820, height: 1000 });
+  try {
+    await page.goto(`/d/${DASHBOARD}`);
+    await expectSampleDrawn(page);
+    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    await expect(page.locator('.inspector-scrim')).toBeVisible();
+    await page.locator('.tab-switch').click();
+    const panel = page.locator('.pop-panel').first();
+    await expect(panel).toBeVisible();
+    const box = (await panel.boundingBox())!;
+    const hit = (await page.evaluate(`document.elementFromPoint(${box.x + box.width / 2}, ${box.y + box.height / 2})?.closest('.pop-panel') !== null`)) as boolean;
+    expect(hit).toBe(true);
+    await page.keyboard.press('Escape');
+  } finally {
+    await page.setViewportSize(size);
+  }
+});
+
+test('the ask bar tucks into a corner button while the dashboard scrolls down, and comes back on the way up', async () => {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1280, height: 600 });
+  try {
+    await page.goto(`/d/${DASHBOARD}`);
+    await expectSampleDrawn(page);
+    const dock = page.locator('.ask-dock');
+    await expect(dock).not.toHaveClass(/is-tucked/);
+    await page.locator('.content').evaluate((el) => el.scrollBy(0, 300));
+    await expect(dock).toHaveClass(/is-tucked/);
+    // Still the same button, with the same name.
+    await expect(page.getByRole('button', { name: /Ask about this dashboard/ })).toBeVisible();
+    await page.locator('.content').evaluate((el) => el.scrollBy(0, -200));
+    await expect(dock).not.toHaveClass(/is-tucked/);
+  } finally {
+    await page.setViewportSize(size);
+  }
+});
+
 test('two-step sign-in is turned on in Security, and the next sign-in asks for a code from the app', async () => {
   await page.goto('/security');
   await page.getByRole('button', { name: 'Turn on' }).click();

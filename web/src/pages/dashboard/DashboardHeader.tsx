@@ -116,7 +116,8 @@ export function DashboardTitle({ dash, copied, onRead }: { dash: Dashboard; copi
   ) : dash.version.kind === 'history' ? (
     <span className="tag">{t('hist.version', { n: dash.version.number })}</span>
   ) : dash.version.kind === 'draft' ? (
-    <span className="tag dot">{dash.published ? t('dash.unpublished') : t('dash.version.draft')}</span>
+    // A draft that is published as it is says so, rather than "Unpublished changes" it does not have.
+    <span className="tag dot">{dash.published ? t(dash.unpublished_changes ? 'dash.unpublished' : 'dash.samePublished') : t('dash.version.draft')}</span>
   ) : (
     <span className="tag good dot">{t('dash.version.published')}</span>
   );

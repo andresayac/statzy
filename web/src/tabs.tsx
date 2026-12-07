@@ -103,8 +103,10 @@ export function tabKey(url: string): string {
   if (path.startsWith('/d/')) return `d:${safeDecode(path.slice(3))}`;
   if (path.startsWith('/from/')) return `from:${safeDecode(path.slice(6))}`;
   if (path.startsWith('/admin')) return 'admin';
-  if (path === '/new' || path === '/assistant' || path === '/analysis' || path === '/files' || path === '/connect') return path.slice(1);
-  return 'home';
+  if (path === '/new' || path === '/assistant' || path === '/analysis' || path === '/files' || path === '/connect' || path === '/security') return path.slice(1);
+  if (path === '/') return 'home';
+  // Any other address has a tab of its own: a broken link never takes over the library's tab.
+  return `page:${path}`;
 }
 
 /** What a tab shows: the conversation for the assistant's pages, the page otherwise. */
@@ -127,8 +129,10 @@ function defaultTitle(url: string, team: string): string {
   if (path === '/analysis') return t('ana.title');
   if (path === '/files') return t('nav.files');
   if (path === '/connect') return t('nav.connect');
+  if (path === '/security') return t('tf.page.title');
   if (path.startsWith('/admin')) return t('nav.settings');
-  return t('home.title');
+  if (path === '/') return t('home.title');
+  return t('notFound.title');
 }
 
 /** Pinned tabs first, each group in its order. */

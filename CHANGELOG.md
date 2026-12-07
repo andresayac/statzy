@@ -19,6 +19,14 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Sorting a table puts empty cells last in both directions, instead of ranking them as zeros.
 - Key figures fit their card: a long amount gets smaller (down to 22 px), then is written short ($12.3M, keeping its currency), never on two lines nor over the next card; a row of figures shares one size; the exact value stays in the title and is what screen readers hear. A figure with no rows says so under its dash. Plugins get the short form as `ctx.compact`.
 
+### Navigation and pages
+- Security opens in a tab of its own, instead of taking over the Dashboards tab. An address that is no page shows "This page does not exist" in its own tab, and a dashboard that is gone names its tab so.
+- The organization's settings page no longer scrolls the whole window under the frame (text hidden for screen readers was placed outside the page).
+- Menus opened from the top bar open above a panel that covers the page (tablets); layers follow one scale.
+- The "Ask about this dashboard" bar tucks into a corner button while the dashboard scrolls down, so it covers no chart, and comes back on the way up and at the end of the page. Keyboard hints are not shown on touch screens.
+- A draft identical to the published version is tagged "Same as published", not "Unpublished changes".
+- The Areas tab no longer says areas cannot limit data: it points to Access by area on each connection.
+
 ### Editing
 - The studio works in windows from 1024 to 1100 px wide (an iPad held sideways), where the picked block's properties used to appear below the whole dashboard. Up to 1100 px the outline folds under the header ("Outline · 5 blocks") and the properties float over the right of the canvas when a block is picked, without dimming it; Done and Publish stay in reach.
 - On phones the properties are a sheet over the lower half of the screen, closed with an X, and a block picked on the canvas is brought above it.

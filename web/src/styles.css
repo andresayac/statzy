@@ -75,6 +75,19 @@
 
   --sidebar-width: 256px;
   --inspector-width: 400px;
+  /* Layers, lowest first. Popovers open above overlays and drawers (a menu opened from the top bar while a
+     panel covers the page), and dialogs above everything. Use these, never a number. */
+  --z-sticky: 20;
+  --z-dock: 25;
+  --z-overlay-scrim: 44;
+  --z-overlay: 45;
+  --z-drawer-scrim: 55;
+  --z-drawer: 60;
+  --z-popover: 70;
+  --z-palette: 80;
+  --z-context: 90;
+  --z-toast: 95;
+  --z-modal: 100;
   /* Bars inside a page (a dashboard's, a side panel's head). */
   --topbar-height: 52px;
   /* The app's top bar, with the tabs; the sheet below it is the page, and what scrolls. */
@@ -147,7 +160,7 @@ h1 { font-family: var(--font); font-size: 28px; line-height: 34px; font-weight: 
 h2 { font-size: 15px; line-height: 20px; font-weight: 600; }
 code, pre, kbd { font-family: var(--mono); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; line-height: 16px; }
 .tnum { font-variant-numeric: tabular-nums; }
@@ -428,13 +441,13 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 }
 
 /* Dashboard tabs and detail lists */
-.modal-backdrop { position: fixed; inset: 0; z-index: 50; background: var(--scrim); display: grid; place-items: center; padding: 16px; }
+.modal-backdrop { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--scrim); display: grid; place-items: center; padding: 16px; }
 .modal { width: min(1100px, 100%); max-height: min(86vh, 900px); display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); }
 .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .modal-head h2 { font-size: 17px; }
 .modal-body { overflow: auto; min-height: 0; border-top: 1px solid var(--line); }
 /* Asking before something that cannot be undone (ConfirmHost in ui.tsx): over everything, menus too. */
-.confirm-backdrop { z-index: 100; }
+.confirm-backdrop { z-index: var(--z-modal); }
 .confirm-dialog { width: min(440px, 100%); gap: var(--space-4); padding: var(--space-5); }
 .confirm-text { font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .drill-table { font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -570,7 +583,7 @@ svg.lucide.chat-mark { width: 14px; height: 14px; }
 .comment-box { display: flex; flex-direction: column; gap: 6px; }
 .comment-input { position: relative; }
 .comment-input textarea { width: 100%; resize: vertical; min-height: 64px; font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); }
-.mention-menu { position: absolute; left: 0; top: 100%; z-index: 20; min-width: 200px; margin-top: 2px; padding: 4px; list-style: none; }
+.mention-menu { position: absolute; left: 0; top: 100%; z-index: var(--z-popover); min-width: 200px; margin-top: 2px; padding: 4px; list-style: none; }
 .mention-menu li { padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font-size: 13px; }
 .mention-menu li.active { background: var(--sunken); color: var(--ink); }
 .comment-new { display: flex; flex-direction: column; gap: 8px; }
@@ -968,8 +981,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 @media (max-width: 899px) {
   .guide-layout { grid-template-columns: minmax(0, 1fr); padding-top: 0; border-top: 0; }
   .guide-side { display: none; }
-  .guide-reader[data-files='open'] .guide-side { display: flex; position: fixed; z-index: 46; top: calc(var(--shell-top) + 8px); left: 12px; right: 12px; bottom: 12px; max-height: none; max-width: 420px; padding: var(--space-3); background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
-  .guide-scrim { position: fixed; inset: 0; z-index: 45; background: var(--scrim); }
+  .guide-reader[data-files='open'] .guide-side { display: flex; position: fixed; z-index: calc(var(--z-overlay) + 1); top: calc(var(--shell-top) + 8px); left: 12px; right: 12px; bottom: 12px; max-height: none; max-width: 420px; padding: var(--space-3); background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
+  .guide-scrim { position: fixed; inset: 0; z-index: var(--z-overlay); background: var(--scrim); }
   .guide-files-button { display: inline-flex; }
   /* The buttons on one line, the file's path under them. */
   .guide-doc-bar { flex-wrap: wrap; row-gap: 2px; }
@@ -1273,12 +1286,13 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .topbar .person { flex: none; padding: 2px; border-radius: 50%; }
 .topbar .person .avatar.small { width: 32px; height: 32px; font-size: 12px; }
 .person-card { display: flex; flex-direction: column; min-width: 0; max-width: 260px; padding: 6px 10px 2px; line-height: 18px; }
-/* The page, and the only thing that scrolls. */
-.content { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); }
+/* The page, and the only thing that scrolls. Positioned, so text hidden for screen readers (.sr-only, absolute) far
+   down a page is placed inside it, and never makes the whole document scroll under the frame. */
+.content { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); }
 .content:focus { outline: none; }
 /* The thumb stops short of the card's rounded corner. */
 .content::-webkit-scrollbar-track { margin: 2px 0 8px; }
-.skip-link { position: absolute; left: 8px; top: -60px; z-index: 100; padding: 8px 12px; background: var(--surface-raised); border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
+.skip-link { position: absolute; left: 8px; top: -60px; z-index: var(--z-modal); padding: 8px 12px; background: var(--surface-raised); border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
 .skip-link:focus { top: 8px; }
 
 /* The menu: in its own column beside the page. Hidden, the column closes and the menu slides out with it
@@ -1291,7 +1305,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   background: var(--frame);
 }
 .sidebar > * { flex-shrink: 0; }
-.drawer-scrim { position: fixed; inset: 0; z-index: 55; background: var(--scrim); }
+.drawer-scrim { position: fixed; inset: 0; z-index: var(--z-drawer-scrim); background: var(--scrim); }
 .sidebar-top { display: flex; align-items: center; gap: 2px; height: 48px; margin-bottom: 8px; }
 .sidebar-top .pop { flex: 1; min-width: 0; }
 .sidebar-close { display: none; }
@@ -1299,7 +1313,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   /* A phone: the page takes the whole screen, and the menu opens over it. */
   .shell, .shell[data-menu='shown'] { grid-template-columns: minmax(0, 1fr); background: var(--bg); }
   .shell-body, .shell[data-menu='hidden'] .shell-body { margin: 0; border-radius: 0; box-shadow: none; }
-  .sidebar-slot { position: fixed; left: 0; top: 0; bottom: 0; z-index: 60; width: min(var(--sidebar-width), calc(100vw - 48px)); transform: translateX(-102%); visibility: hidden; transition: transform 0.2s ease, visibility 0.2s; }
+  .sidebar-slot { position: fixed; left: 0; top: 0; bottom: 0; z-index: var(--z-drawer); width: min(var(--sidebar-width), calc(100vw - 48px)); transform: translateX(-102%); visibility: hidden; transition: transform 0.2s ease, visibility 0.2s; }
   .sidebar { width: 100%; }
   .shell[data-menu='shown'] .sidebar-slot { transform: none; visibility: visible; box-shadow: var(--shadow-lg); }
   .sidebar-close { display: inline-flex; }
@@ -1336,7 +1350,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 
 /* Floating panels opened from a button */
 .pop { position: relative; display: inline-flex; min-width: 0; }
-.pop-panel { position: absolute; z-index: 40; }
+.pop-panel { position: absolute; z-index: var(--z-popover); }
 .pop-panel.side-below { top: calc(100% + 6px); }
 .pop-panel.side-below.align-end { right: 0; }
 .pop-panel.side-below.align-start { left: 0; }
@@ -1344,7 +1358,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .sidebar .pop-panel { min-width: 232px; }
 
 /* Ctrl+K */
-.palette-scrim { position: fixed; inset: 0; z-index: 80; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; }
+.palette-scrim { position: fixed; inset: 0; z-index: var(--z-palette); background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; }
 .palette { width: min(640px, 100%); max-height: min(70vh, 560px); display: flex; flex-direction: column; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); overflow: hidden; }
 .palette-input { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .palette-input input { flex: 1; border: 0; background: transparent; min-height: 52px; font-size: 15px; padding: 0; outline: none; }
@@ -1379,7 +1393,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .dash.is-reading .inspector { order: -1; border-left: 0; border-right: 1px solid var(--line); }
 .inspector-scrim { display: none; }
 .dash-main { min-width: 0; display: flex; flex-direction: column; }
-.dash-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-3); height: var(--topbar-height); padding: 0 var(--space-4) 0 var(--space-6); background: color-mix(in srgb, var(--canvas) 92%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
+.dash-top { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-3); height: var(--topbar-height); padding: 0 var(--space-4) 0 var(--space-6); background: color-mix(in srgb, var(--canvas) 92%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
 .dash-top .crumbs { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
 .dash-top .crumbs a, .dash-top .crumbs svg.lucide { flex: none; }
 .dash-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; }
@@ -1434,18 +1448,26 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* The ask bar: while the assistant is closed, it floats at the foot of the report. */
-.ask-dock { position: sticky; bottom: 16px; z-index: 25; display: flex; justify-content: center; margin-top: calc(-1 * var(--space-8)); padding: 0 var(--space-4) env(safe-area-inset-bottom); pointer-events: none; }
+.ask-dock { position: sticky; bottom: 16px; z-index: var(--z-dock); display: flex; justify-content: center; margin-top: calc(-1 * var(--space-8)); padding: 0 var(--space-4) env(safe-area-inset-bottom); pointer-events: none; }
 .ask-bar { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 40px; padding: 0 8px 0 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; box-shadow: var(--shadow-md); cursor: pointer; transition: border-color 0.12s ease; }
 .ask-bar:hover { border-color: var(--accent); }
 .ask-bar svg.lucide { flex: none; color: var(--accent); }
 .ask-bar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-bar .kbd { background: var(--sunken); }
+/* Tucked while the page scrolls down: a square button with the same corners, at the right, out of the charts' way. */
+.ask-dock.is-tucked { justify-content: flex-end; }
+.ask-dock.is-tucked .ask-bar { width: 40px; padding: 0; justify-content: center; }
+.ask-dock.is-tucked .ask-bar-text, .ask-dock.is-tucked .ask-bar-kbd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Shortcut hints mean nothing without a keyboard. */
+@media (hover: none) {
+  .kbd { display: none; }
+}
 /* Tablets: the side panel slides over the report, with a scrim. */
 @media (max-width: 1023px) {
   .dash.has-inspector, .dash.is-reading.has-inspector { grid-template-columns: minmax(0, 1fr); }
-  .inspector, .dash.is-reading .inspector { position: fixed; top: calc(var(--shell-top) + var(--inset)); bottom: 0; left: 0; z-index: 45; width: min(var(--inspector-width), calc(100vw - 48px)); height: auto; border-left: 0; border-right: 1px solid var(--line); box-shadow: var(--shadow-lg); }
+  .inspector, .dash.is-reading .inspector { position: fixed; top: calc(var(--shell-top) + var(--inset)); bottom: 0; left: 0; z-index: var(--z-overlay); width: min(var(--inspector-width), calc(100vw - 48px)); height: auto; border-left: 0; border-right: 1px solid var(--line); box-shadow: var(--shadow-lg); }
   .dash.is-editing .inspector { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--line); }
-  .inspector-scrim { display: block; position: fixed; inset: calc(var(--shell-top) + var(--inset)) 0 0 0; z-index: 44; background: var(--scrim); }
+  .inspector-scrim { display: block; position: fixed; inset: calc(var(--shell-top) + var(--inset)) 0 0 0; z-index: var(--z-overlay-scrim); background: var(--scrim); }
 }
 @media (max-width: 900px) {
   .dash-top { padding: 0 var(--space-3); }
@@ -1456,6 +1478,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .inspector, .dash.is-reading .inspector, .dash.is-editing .inspector { top: auto; left: 0; right: 0; width: auto; height: min(85vh, 680px); border: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
   .inspector-scrim { inset: 0; }
   .ask-bar { height: 44px; }
+  .ask-dock.is-tucked .ask-bar { width: 44px; }
   .ask-bar-kbd { display: none; }
 }
 
@@ -1637,7 +1660,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .studio-outline { position: static; height: auto; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-right: 0; border-bottom: 1px solid var(--line); }
   .studio-outline-body { display: flex; flex-direction: column; gap: var(--space-5); padding-bottom: var(--space-2); }
   .studio-outline-body[hidden] { display: none; }
-  .dash.is-editing .inspector { position: fixed; top: calc(var(--shell-top) + var(--inset) + var(--topbar-height)); bottom: var(--inset); right: var(--inset); left: auto; z-index: 45; width: min(var(--inspector-width), calc(100vw - 48px)); height: auto; border: 1px solid var(--line); border-right: 0; border-radius: var(--radius-lg) 0 var(--radius-xl) var(--radius-lg); box-shadow: var(--shadow-lg); }
+  .dash.is-editing .inspector { position: fixed; top: calc(var(--shell-top) + var(--inset) + var(--topbar-height)); bottom: var(--inset); right: var(--inset); left: auto; z-index: var(--z-overlay); width: min(var(--inspector-width), calc(100vw - 48px)); height: auto; border: 1px solid var(--line); border-right: 0; border-radius: var(--radius-lg) 0 var(--radius-xl) var(--radius-lg); box-shadow: var(--shadow-lg); }
   .dash.is-editing .inspector-scrim { display: none; }
 }
 /* Phones: the properties are a sheet from the bottom, half the screen high, so the block stays in view above it. */
@@ -1728,7 +1751,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .schedule-form .hint { margin-top: -4px; }
 
 /* A short note over the whole app, at the foot of the window: the team changed in another window, a tab could not open. */
-.app-toast { position: fixed; left: 50%; bottom: 24px; z-index: 95; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); font-size: 13px; box-shadow: var(--shadow-lg); }
+.app-toast { position: fixed; left: 50%; bottom: 24px; z-index: var(--z-toast); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); font-size: 13px; box-shadow: var(--shadow-lg); }
 .app-toast > svg.lucide { color: var(--accent); }
 .app-toast.warn > svg.lucide { color: var(--bad); }
 .app-toast-text { flex: 1; min-width: 0; }
@@ -1753,6 +1776,10 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .frame-wrap, .dash-frame { opacity: 1 !important; filter: none !important; }
   .dash-frame { break-inside: auto; }
 }
+
+/* An address that is no page of the app */
+.not-found { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding-top: var(--space-12); }
+.not-found-icon { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: var(--radius-lg); background: var(--sunken); color: var(--muted); }
 
 /* First run, and the steps to a first dashboard */
 .setup { max-width: 560px; }
@@ -1812,7 +1839,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .tabs-menu-row .wtab-ico, .tabs-menu-row .menu-item .wtab-ico svg.lucide, .tab-switch .wtab-ico svg.lucide { color: var(--hue); }
 .tabs-menu-row .menu-item svg.lucide.tabs-menu-pin { color: var(--muted); width: 13px; height: 13px; }
 .tabs-menu .wtab-dot { margin-left: auto; }
-.tab-menu { position: fixed; z-index: 90; min-width: 230px; }
+.tab-menu { position: fixed; z-index: var(--z-context); min-width: 230px; }
 @media (hover: none) { .wtab-close { opacity: 1; } }
 /* Tablets and phones: one button with the tab in front and how many there are; the list opens from it. */
 @media (max-width: 1023px) {

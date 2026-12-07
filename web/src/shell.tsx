@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
   ChevronsUpDown,
+  CircleHelp,
   Clock,
   Database,
   FileSpreadsheet,
@@ -62,7 +63,9 @@ export function moduleOf(path: string): ModuleLook {
   if (path === '/files') return { icon: FileSpreadsheet, hue: 'var(--hue-files)' };
   if (path === '/connect') return { icon: Plug, hue: 'var(--hue-connect)' };
   if (path === '/data') return { icon: Database, hue: 'var(--hue-data)' };
+  if (path === '/security') return { icon: ShieldCheck, hue: 'var(--hue-settings)' };
   if (path.startsWith('/admin')) return { icon: Settings, hue: 'var(--hue-settings)' };
+  if (path !== '/') return { icon: CircleHelp, hue: 'var(--hue-settings)' };
   return { icon: House, hue: 'var(--hue-home)' };
 }
 

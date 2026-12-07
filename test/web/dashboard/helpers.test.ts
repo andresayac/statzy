@@ -147,19 +147,24 @@ describe('the shell', () => {
   });
 
   it('gives each part of the app its tab and its look', () => {
-    expect(['/d/sales%20board', '/d/100%', '/admin/team', '/new', '/analysis', '/files', '/', '/nope'].map(tabKey)).toEqual([
+    expect(['/d/sales%20board', '/d/100%', '/admin/team', '/new', '/analysis', '/files', '/security', '/', '/?area=ops', '/nope'].map(tabKey)).toEqual([
       'd:sales board',
       'd:100%',
       'admin',
       'new',
       'analysis',
       'files',
+      'security',
       'home',
       'home',
+      // An address that is no page has a tab of its own: it never takes over the library's.
+      'page:/nope',
     ]);
     expect(moduleOf('/d/x').hue).toBe('var(--hue-dashboard)');
     expect(moduleOf('/admin/x').hue).toBe('var(--hue-settings)');
-    expect(moduleOf('/whatever').hue).toBe('var(--hue-home)');
+    expect(moduleOf('/').hue).toBe('var(--hue-home)');
+    expect(moduleOf('/security').icon).not.toBe(moduleOf('/').icon);
+    expect(moduleOf('/whatever').icon).not.toBe(moduleOf('/').icon);
   });
 
   it('leaves shortcuts alone while someone types', () => {

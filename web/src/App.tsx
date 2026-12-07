@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Info, RefreshCw, TriangleAlert, X } from 'lucide-react';
+import { CircleHelp, Info, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { api, errorText, isApiError, onSessionEnded, onTeamChanged, setActiveTeam, setInstallationExtras, type Me } from './api';
 import { currentLanguage, onLanguageChange, t } from './i18n';
 import { BootLoading } from './brand';
@@ -76,6 +76,22 @@ export function preloadPage(path: string) {
 
 /** A page that may still be loading its file. */
 const loaded = (page: ReactNode) => <Suspense fallback={<PageLoading />}>{page}</Suspense>;
+
+/** An address that is no page of the app: a mistyped or stale link. */
+function NotFound() {
+  return (
+    <section className="page narrow not-found">
+      <span className="not-found-icon" aria-hidden="true">
+        <Icon icon={CircleHelp} />
+      </span>
+      <h1>{t('notFound.title')}</h1>
+      <p className="muted">{t('notFound.text')}</p>
+      <Link href="/" className="btn btn-primary">
+        {t('notFound.home')}
+      </Link>
+    </section>
+  );
+}
 
 /** Who is signed in, as main.tsx asked before the first paint. */
 export type FirstMe = { me: Me } | { error: unknown };
@@ -252,7 +268,9 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
       if (path === '/analysis') {
         return <AnalysisPage key={`${team.id}:${query.get('chat') ?? ''}:${query.get('q') ?? ''}`} conversation={query.get('chat')} initial={query.get('q')} locale={me.locale} me={me.user.email} />;
       }
-      return <Home key={team.id} team={team} />;
+      if (path === '/') return <Home key={team.id} team={team} />;
+      // A mistyped or stale link says so, instead of looking like it worked.
+      return <NotFound />;
     },
     // The language is not read here, but a new one must draw every page again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
