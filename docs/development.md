@@ -1,0 +1,92 @@
+# Develop Statzy
+
+Running the platform from its source code, its tests, and where things are. How to contribute: [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Run it from the source code
+
+Node 22 or later and pnpm 12 (`npm install -g pnpm@12.9.1`, the version the Dockerfile and CI use).
+
+```bash
+pnpm install
+npm run build:web
+npm run cli -- org create --name "My company" --id acme
+npm run cli -- team create --org acme --name "Sales"
+npm run cli -- user create --email you@example.com --name "Your name"
+npm run cli -- user password --email you@example.com
+npm run cli -- member set --team acme/sales --email you@example.com --role lead
+npm run cli -- admin grant --email you@example.com
+npm run dev
+```
+
+Open http://127.0.0.1:4000 and sign in. In **Admin** you create teams, invite people, register the ClickHouse connection and choose its databases. Everything also works from the command line (below).
+
+Use **Connect Claude** to create a token and get the command for Claude Code:
+
+```bash
+claude mcp add --transport http statzy http://127.0.0.1:4000/mcp --header "Authorization: Bearer pt_..."
+```
+
+Then ask Claude for a dashboard. It explores the data, saves datasets and a draft; you review the draft in the web app and publish it.
+
+To call the MCP tools without Claude: `PLATFORM_TOKEN=pt_... npm run mcp:try -- --list`.
+
+Without `DATABASE_URL` an embedded PostgreSQL keeps its files in `./data`. Only one process can open it: stop the server before using `npm run cli`.
+
+## Tests
+
+`npm test` runs the suite without external services: SQL checks, template language, dashboard validation, the web API with sessions and permissions, administration, invitations and password recovery, and the MCP server end to end with two teams.
+
+Against a test ClickHouse (never production: it creates and drops `pt_*` objects):
+
+```bash
+docker run -d --name ch-test -p 127.0.0.1:18123:8123 -e CLICKHOUSE_USER=admin -e CLICKHOUSE_PASSWORD=admin -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 clickhouse/clickhouse-server:25.8
+CLICKHOUSE_TEST_URL=http://127.0.0.1:18123 CLICKHOUSE_TEST_USER=admin CLICKHOUSE_TEST_PASSWORD=admin npm test
+```
+
+The ClickHouse tests also run queries as dashboards write them, and ways out of a team's databases, through the real connector; they pass on ClickHouse 23.8, 24.8, 25.3, 25.8 and 26.11.
+
+Against the BigQuery emulator, with the data in `test/fixtures` (see [docs/bigquery.md](bigquery.md)): `TEST_BIGQUERY=http://127.0.0.1:9050 npm test`.
+
+Against a test SQL Server (it creates and drops the database `pt_shop` and the login `pt_reader`):
+
+```bash
+docker run -d --name mssql-test -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Test_pass_2026!' -p 127.0.0.1:14330:1433 mcr.microsoft.com/mssql/server:2022-latest
+TEST_SQLSERVER='sqlserver://sa:Test_pass_2026!@127.0.0.1:14330/?trustServerCertificate=true' npm test
+```
+
+`pnpm run test:e2e` builds the web app and runs the end-to-end suite in Chromium (Playwright): it starts the platform on a temporary data folder and a free port, with a scripted assistant (no key, no cost), and goes from the admin's one-time link through setup, sample data, filters, publishing, a password share link, a link embedded in a page of another site, a scheduled question with its alert by email, single sign-on with SAML at a test provider, two-step sign-in with a code from an app, selection, touch edits with undo, an assistant turn and the language switch to signing out. Install the browser first with `npx playwright install chromium` (`--with-deps` on Linux); traces of failures go to `dist/e2e-results`.
+
+`pnpm test` also runs the unit tests of the web app, the frame and the plugins (`test/web/`), in a browser-like document (jsdom) with the API answered by the test: no browser and no server, a few seconds.
+
+`pnpm run test:coverage` runs the tests with coverage of `src/`, `web/` and `plugins/` (report in `coverage/`). `pnpm lint` runs ESLint. `npm run typecheck` checks the server, the web app and the end-to-end suite. `.github/workflows/ci.yml` runs all of it on every push: types, lint, tests, the ClickHouse tests on each of those versions, the end-to-end suite and a Docker build.
+
+Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run test:e2e` for web changes.
+
+## Where things are
+
+| Path | Contents |
+|---|---|
+| `src/mcp.ts` | MCP tools |
+| `src/workspace.ts` | What a person can do with data in their team |
+| `src/apps/` | The team's other applications over MCP: their servers, the leads' decisions about each tool, and the tools as the assistant sees them (limits, log, data marks) |
+| `src/dashboards/` | Dashboard format, validation, drafts, publishing and data |
+| `src/ai/` | The assistant: settings and spending, conversations, the agent loop and its instructions, the creation wizard's plan (`create.ts`) |
+| `src/files.ts` | Files attached for the assistant: images and PDFs as they are, Excel and CSV as text |
+| `src/imports.ts`, `src/sample.ts` | Files imported as tables: reading CSV, Excel and JSON, column types, the sample data and its dashboard |
+| `src/guides.ts`, `src/guide-text.ts`, `src/shared/skill.ts` | Team guides for the assistant, their files, reading them a section at a time, and the `SKILL.md` format |
+| `src/audit.ts` | The audit log |
+| `src/catalog.ts` | The team's datasets as leads review them: where each is used, certification |
+| `src/shared/template.ts` | Template language shared by the server and the frame |
+| `src/http/` | Web API (including the assistant's streamed chat), static files and the sandboxed frame |
+| `src/connectors/` | Data connectors: ClickHouse, and the file store of imported files (DuckDB) |
+| `src/admin.ts`, `src/access.ts`, `src/cli.ts` | Administration: who manages what, invitations, password recovery, command line |
+| `src/mail.ts` | Outgoing mail |
+| `src/schedules/`, `src/pdf.ts` | Scheduled deliveries by email, and dashboards printed as PDF for them (a headless Chromium on the frame) |
+| `web/src/` | Web app (React) |
+| `web/src/pages/dashboard/` | The dashboard page's hooks and components |
+| `web/frame/` | Script that draws dashboards inside the frame |
+| `test/`, `test/web/` | Tests of the server; unit tests of the web app, the frame and the plugins |
+| `e2e/` | End-to-end suite (Playwright) and its server with a scripted assistant |
+| `plugins/` | Installed plugins |
+| `docs/` | Requirements |
+| `Dockerfile`, `deploy/` | Image and Docker Compose installation |

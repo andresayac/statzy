@@ -12,7 +12,7 @@ pnpm dev        # the server, with an embedded database in ./data
 pnpm dev:web    # the web app with hot reload, in a second terminal
 ```
 
-The README explains the first sign-in, the command line and the configuration.
+[docs/development.md](docs/development.md) explains running it from the source code and its tests; [docs/install.md](docs/install.md), the command line and the configuration.
 
 ## Before you open a pull request
 

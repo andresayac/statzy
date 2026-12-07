@@ -9,13 +9,13 @@ type Client = 'code' | 'desktop';
 
 /** What to add to each client, with the token (or a placeholder for it until there is one). */
 function setupFor(client: Client, url: string, token: string): string {
-  if (client === 'code') return `claude mcp add --transport http dashboards ${url} --header "Authorization: Bearer ${token}"`;
+  if (client === 'code') return `claude mcp add --transport http statzy ${url} --header "Authorization: Bearer ${token}"`;
   // Claude Desktop reaches a server over HTTP through mcp-remote (Node.js). The header goes in an
   // environment variable, without a space after the colon, so no system splits it in two.
   return JSON.stringify(
     {
       mcpServers: {
-        dashboards: {
+        statzy: {
           command: 'npx',
           args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${AUTH_HEADER}'],
           env: { AUTH_HEADER: `Bearer ${token}` },

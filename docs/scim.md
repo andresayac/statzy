@@ -6,7 +6,7 @@ here up to date. It adds them, keeps their names and emails, and says which of
 its groups they are in. When it deactivates someone, their access here ends at
 once.
 
-It builds on the organization's [single sign-on](../README.md): the directory
+It builds on the organization's [single sign-on](features.md): the directory
 works only within its email domains, and its groups give teams with the same
 group rules. Set up single sign-on first. The directory can be turned on before
 anyone signs in with it, so people find their teams ready at their first

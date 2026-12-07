@@ -259,6 +259,7 @@
     span.setAttribute('role', 'img');
     span.setAttribute('aria-label', said);
     span.title = against + ': ' + prevText;
+    span.dataset.was = prevText;
     return span;
   }
 
@@ -266,11 +267,12 @@
    * Under a figure's change, what it is compared with, for touch screens (a mouse reads it in the change's
    * title; screen readers in its label, so this line is not read twice).
    */
-  function comparedWith(change) {
+  function comparedWith(ctx, change) {
     var was = document.createElement('span');
     was.className = 'pt-delta-was';
     was.setAttribute('aria-hidden', 'true');
-    was.textContent = change.title;
+    // The line above already says what it is compared with: this one gives the value.
+    was.textContent = ctx.t('delta.was', { value: change.dataset.was });
     return was;
   }
 
@@ -644,7 +646,7 @@
           vs.setAttribute('aria-hidden', 'true');
           line.appendChild(vs);
           card.appendChild(line);
-          card.appendChild(comparedWith(d));
+          card.appendChild(comparedWith(ctx, d));
         }
       }
       var noteText = ctx.attr('note');

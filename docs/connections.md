@@ -1,0 +1,57 @@
+# The connection credential is the boundary
+
+What a connection's credential cannot reach does not exist for that team or its AI. Create one database user per team, read-only and limited to its databases:
+
+```sql
+CREATE USER reader_sales IDENTIFIED WITH sha256_password BY '...' SETTINGS readonly = 2;
+GRANT SELECT ON sales_db.* TO reader_sales;
+```
+
+With `readonly = 2` the platform also applies its time and result limits on the server (it finds out once per connection whether the credential accepts them). The server sees the platform as the client `statzy`. With `readonly = 1` it still works, but only the platform enforces the limit.
+
+The platform also:
+
+- accepts only read queries, one at a time, reading the SQL with ClickHouse's own rules for comments, strings and quoted names (`#` and `//` comments, nested `/* */`, `$…$` strings);
+- checks every table a query names, in FROM, JOIN, comma lists, sub-queries and `IN db.table`, against the team's chosen databases, and `dictGet`/`joinGet` against them too;
+- allows only these table functions: `numbers`, `zeros`, `generateSeries`, `values` and `view`; everything that reads outside the connection (`url`, `remote`, `s3`, `merge`…), internal `system` tables and the `SETTINGS` clause are refused;
+- lets parameters carry values only (`{from:Date}`), never a table or database name (`Identifier`);
+- allows `SHOW TABLES`, `SHOW COLUMNS`, `SHOW CREATE`, `DESCRIBE` and `EXISTS` only on the team's databases, and refuses `SHOW DATABASES`;
+- also checks each query as ClickHouse parsed it (`EXPLAIN AST`, one short extra round trip), with its parameters filled in; table names that contain a dot cannot be checked that way and are refused;
+- limits rows, result size (20 MB for a dashboard source, 2 MB for the assistant's tools), time, concurrent queries and the queue of waiting ones per connection (on PostgreSQL the limit of concurrent queries counts every server process together: a query waits for a free slot for as long as it may run, then the connection answers that it is busy; the slot of a server that stopped frees itself once the query's time and a margin have passed);
+- encrypts each connection password (AES-256-GCM) and never shows it to the AI;
+- warns when a credential reaches more databases than the ones chosen.
+
+### PostgreSQL and MySQL
+
+A connection's address says which kind of database it reaches: `http(s)://` is ClickHouse, `postgres://host:5432/database` is PostgreSQL (one database; the team chooses among its schemas) and `mysql://host:3306` is MySQL or MariaDB. Add `?sslmode=require` (PostgreSQL) or `?ssl=true` (MySQL) to encrypt the connection; MySQL 8 users with `caching_sha2_password` need it. A read-only user per team:
+
+```sql
+-- PostgreSQL
+CREATE ROLE reader_sales LOGIN PASSWORD '...';
+GRANT USAGE ON SCHEMA sales TO reader_sales;
+GRANT SELECT ON ALL TABLES IN SCHEMA sales TO reader_sales;
+-- MySQL / MariaDB
+CREATE USER 'reader_sales'@'%' IDENTIFIED BY '...';
+GRANT SELECT ON sales.* TO 'reader_sales'@'%';
+```
+
+On these connections the platform also:
+
+- reads the SQL with each database's rules (PostgreSQL's `E'…'` and `$$…$$` strings and nested comments; MySQL's `"…"` strings, `#` comments and comments that do not nest), and refuses MySQL's `/*! … */` comments, which MySQL runs as code;
+- accepts one `SELECT`, `WITH` (or, in PostgreSQL, `VALUES`), refuses `SELECT … INTO`, changes inside a query and reads that lock rows, and checks every table against the team's schemas or databases, never the catalogs (`pg_catalog`, `information_schema`, `mysql`, `performance_schema`, `sys`, PostgreSQL's `pg_` views);
+- refuses functions that read files or other servers, change settings or run SQL written in a string (`pg_read_file`, `dblink`, `set_config`, `query_to_xml`, `LOAD_FILE`…) and functions of other schemas;
+- in PostgreSQL, checks the plan the server made for the query (`EXPLAIN (VERBOSE, FORMAT JSON)`), so a view of the team's schema that reads another schema is refused too;
+- runs every query in a read-only transaction with the connection's time limit (`statement_timeout`; `max_execution_time` in MySQL, `max_statement_time` in MariaDB), in a session whose SQL mode reads quotes and backslashes as the checks do, and reads rows through a cursor (PostgreSQL) or a stream (MySQL) that stops at the row limit, keeping the query's own order;
+- binds parameters the database's way: `{from:Date}` becomes `$1::date` in PostgreSQL; in MySQL a list goes where it is written, as in `IN ({channels:Array(String)})`, and an empty one is `NULL`.
+
+### SQL Server
+
+`sqlserver://host:1433/database` reaches Microsoft SQL Server 2016 or later, or Azure SQL Database, through the `sqlserver` plugin that ships with the platform (add `?trustServerCertificate=true` for a server whose certificate is its own). As with PostgreSQL, a connection reads one database and the team chooses among its schemas; the login is a SQL Server login with `GRANT SELECT ON SCHEMA::sales`. Queries are T-SQL, checked with SQL Server's rules: one `SELECT` or `WITH` (no other statement, even without a `;`), tables written with their schema, no other databases, linked servers, catalog views, `OPENROWSET`, variables or locking hints; each runs in a transaction that is rolled back, stops at the row limit on the server and is cancelled at its time limit. A SQL Server in another network is reached through a database agent. See [docs/sqlserver.md](sqlserver.md).
+
+### BigQuery
+
+`bigquery://my-project` reads the datasets of one Google Cloud project through the `bigquery` plugin that ships with the platform, with a service account (its email as the user, its JSON key as the password, for a read-only token); the team chooses among the datasets. Queries are GoogleSQL, checked with BigQuery's rules: one `SELECT` or `WITH`, tables written `dataset.table` in the connection's project, no other projects, `INFORMATION_SCHEMA` or `EXTERNAL_QUERY`. Each query carries the most it may bill (10 GB unless `?maxBytesBilled=` says otherwise), so BigQuery refuses one that would read more before it runs; the first rows of a table are read without a query, which bills nothing. See [docs/bigquery.md](bigquery.md).
+
+### Snowflake
+
+`snowflake://myorg-myaccount/ANALYTICS?warehouse=REPORTING` reads one database of a Snowflake account through the `snowflake` plugin that ships with the platform, over Snowflake's SQL API, as a user with a programmatic access token or a key pair (its private key as the password); the team chooses among the database's schemas. Queries are Snowflake SQL, checked with its rules (unquoted names read in capitals, `$$…$$` strings, `//` comments): one `SELECT` or `WITH`, tables written `schema.table`, no other databases, stages, `RESULT_SCAN`, account history or `SYSTEM$` functions; each runs on the connection's warehouse with its time limit, and is cancelled when the platform gives up. See [docs/snowflake.md](snowflake.md).

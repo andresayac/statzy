@@ -65,13 +65,16 @@ describe('pt-kpi', () => {
         totals: source({ sales: 'Int32', sales_prev: 'Int32', cpl: 'Float64', cpl_prev: 'Float64', currency: 'String' }, [row]),
       });
       const d = el.querySelector<HTMLElement>('.pt-delta');
-      return d && { tone: d.className.replace('pt-delta ', ''), shown: d.textContent, said: d.getAttribute('aria-label'), title: d.title };
+      const was = el.querySelector('.pt-delta-was');
+      return d && { tone: d.className.replace('pt-delta ', ''), shown: d.textContent, said: d.getAttribute('aria-label'), title: d.title, was: was?.textContent };
     };
     expect(change('compare="sales_prev" better="up"')).toEqual({
       tone: 'good',
       shown: '▲ 12.0% ✓',
       said: 'Up 12.0% vs previous period (1,000), better',
       title: 'vs previous period: 1,000',
+      // For touch screens, under the change: the value, without saying again what it is compared with.
+      was: 'Before: 1,000',
     });
     expect(change('compare="sales_prev" better="down"')).toMatchObject({ tone: 'bad', said: 'Up 12.0% vs previous period (1,000), worse' });
     expect(change('compare="sales_prev" better="down"')!.shown).toMatch(/^▲ 12\.0% ⚠/);
@@ -87,6 +90,7 @@ describe('pt-kpi', () => {
       tone: 'good',
       said: 'Down 5.0% vs previous period (€10.00), better',
       title: 'vs previous period: €10.00',
+      was: 'Before: €10.00',
     });
   });
 

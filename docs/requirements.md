@@ -330,7 +330,7 @@ In this order. Each item closes a gap in the core.
 
 After the core, in the order they are most likely to matter: plugins for connectors, themes and formats (CMP-9, done), and application connectors over MCP (MCP-2 to MCP-10, done).
 
-What has been delivered so far is described in the README: the MCP server and the data layer, the page format with its components and plugins, administration, the Docker installation, the assistant next to the dashboard, the creation wizard, editing by selecting and touching, version history, the analysis assistant, guides, certified datasets, the audit log, the regional and currency settings, the controls to edit a component by hand, the design systems, the assistant looking at the dashboard, single sign-on, the team's own components, the plugin kit, alerts with reconciliation checks, embedding in other sites, scheduled investigations, two-step sign-in, investigations shared with the team, and single sign-on with SAML.
+What has been delivered so far is described in [features.md](features.md): the MCP server and the data layer, the page format with its components and plugins, administration, the Docker installation, the assistant next to the dashboard, the creation wizard, editing by selecting and touching, version history, the analysis assistant, guides, certified datasets, the audit log, the regional and currency settings, the controls to edit a component by hand, the design systems, the assistant looking at the dashboard, single sign-on, the team's own components, the plugin kit, alerts with reconciliation checks, embedding in other sites, scheduled investigations, two-step sign-in, investigations shared with the team, and single sign-on with SAML.
 
 ## 8. The model
 

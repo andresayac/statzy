@@ -1,6 +1,15 @@
 # Changelog
 
-Statzy's versions, newest first. The [README](README.md) describes what each part does; [docs/requirements.md](docs/requirements.md) lists every requirement and its status.
+Statzy's versions, newest first. [docs/features.md](docs/features.md) describes what each part does; [docs/requirements.md](docs/requirements.md) lists every requirement and its status.
+
+## Unreleased
+
+### For people new to Statzy
+- The README says what Statzy is, shows it (screenshots in light and dark), and gets it running in a few minutes with Docker and the sample data. What it said before moved to [docs/features.md](docs/features.md), [docs/install.md](docs/install.md), [docs/connections.md](docs/connections.md) and [docs/development.md](docs/development.md), unchanged.
+- **Connect Claude** names the platform `statzy` in Claude Code and Claude Desktop, instead of `dashboards`. A connection added with the old name keeps working.
+
+### Components
+- On touch screens, a key figure's change says the earlier value once ("Before: $75,154") instead of repeating "vs previous period".
 
 ## 0.2.1 — 2026-12-07
 

@@ -295,7 +295,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       console.log('Token created. Copy it now: it is not shown again.\n');
       console.log(`  ${t.token}\n`);
       console.log('To connect Claude Code:');
-      console.log(`  claude mcp add --transport http dashboards ${rt.config.publicUrl}/mcp --header "Authorization: Bearer ${t.token}"`);
+      console.log(`  claude mcp add --transport http statzy ${rt.config.publicUrl}/mcp --header "Authorization: Bearer ${t.token}"`);
       return;
     }
     case 'token revoke': {
