@@ -7,11 +7,11 @@
 
 # Statzy
 
-Statzy is an open source platform to create reports and dashboards from your own data by asking an AI assistant. You adjust them by talking or by touching, see where every number comes from, and publish them for your team. What it is for, what is built and what comes next: [docs/requirements.md](docs/requirements.md).
+Statzy is an open source platform to create reports and dashboards from your own data by asking an AI assistant. You adjust them by talking or by touching, see where every number comes from, and publish them for your team. What it is for, what is built and what comes next: [docs/requirements.md](docs/requirements.md). What each version brings: [CHANGELOG.md](CHANGELOG.md).
 
 ## What it does today
 
-Creating a report with the assistant, adjusting it, trusting its numbers and getting it to people (by link, PDF, image or CSV) is built and works, on a ClickHouse database or on files the team imports (CSV, Excel, JSON); sample data gives a working dashboard without either. What is left in the core is the product's name. The requirements list every item with its status (section 5), where the project stands (section 6) and what to build next (section 7).
+Creating a report with the assistant, adjusting it, trusting its numbers and getting it to people (by link, PDF, image or CSV) is built and works, on a ClickHouse database or on files the team imports (CSV, Excel, JSON); sample data gives a working dashboard without either. Every core requirement is done. The requirements list every item with its status (section 5), where the project stands (section 6) and what to build next (section 7).
 
 **Create a report with the assistant**
 

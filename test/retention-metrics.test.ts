@@ -9,6 +9,7 @@ import { sweep } from '../src/housekeeping.js';
 import { countedMailer } from '../src/mail.js';
 import { Counter, Histogram, metrics, renderMetrics } from '../src/metrics.js';
 import { retentionOf, setRetention } from '../src/retention.js';
+import { SERVER_INFO } from '../src/server-info.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, type World } from './helpers.js';
 
@@ -151,7 +152,7 @@ describe('/metrics', () => {
     expect(res.headers.get('content-type')).toContain('text/plain');
     const text = await res.text();
     for (const line of [
-      'platform_info{version="0.2.0"} 1',
+      `platform_info{version="${SERVER_INFO.version}"} 1`,
       'platform_database_up 1',
       'platform_http_requests_total{part="api",status="2xx"}',
       'platform_queries_total{outcome="ok",source="dashboard"} 1',

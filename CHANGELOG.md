@@ -1,0 +1,88 @@
+# Changelog
+
+Statzy's versions, newest first. The [README](README.md) describes what each part does; [docs/requirements.md](docs/requirements.md) lists every requirement and its status.
+
+## 0.1.0 — 2026-12-06
+
+The first version. Statzy is a self-hosted, open source platform where people create reports and dashboards from their own data by asking an AI assistant. They adjust them by talking or by touching, see where every number comes from, and get them to the people who need them.
+
+### Start
+- Install with Docker Compose, with PostgreSQL. Or run it with the embedded database, with nothing else to install.
+- On the first sign-in, a welcome page sets up the organization and its first team.
+- **Getting started** connects the data, adds the assistant's key and opens the creation wizard.
+- Sample data gives a working dashboard without a database of your own.
+
+### Create and adjust
+- **Creation wizard.** Start by describing the report, attaching one you already receive (Excel, CSV, PDF or image), from a template, or by exploring the data.
+  - The assistant answers with a plan in plain words before it builds anything.
+  - You choose the format: panel, visual analysis, scrolling story or animated summary.
+- **An assistant next to every dashboard.** It changes the page by talking. Every change is a draft that can be undone, and only a person publishes.
+  - It can look at the dashboard as people see it, and fix what it finds.
+- **Select and ask.** Click a figure, a cell or a bar to see where it comes from, and ask about it or change just that piece.
+- **Edit by touching**, without AI: type over texts, move and resize blocks, and change each component's settings.
+  - Undo and redo, with a full version history.
+  - Several editors on the same draft, each seeing the others.
+- **Components.**
+  - Key figures, trends, progress, bar, line and combined charts, tables, pivot tables, trees.
+  - Treemaps, flows, scatter charts, histograms, heat maps, calendars, timelines and maps.
+  - The assistant can write a team's own component, which a team lead reviews.
+- **Pages made elsewhere.** A report someone already has as a web page can be published as a dashboard, sandboxed, reading the team's data.
+- **Look.**
+  - Accent colors and density per dashboard.
+  - Organization design systems, which can also be copied from a picture of an existing report.
+
+### Trust the numbers
+- Every figure says which row, dataset and query it comes from, and how fresh it is.
+- **How to read it** describes each block and its rules in words.
+- The assistant's assumptions stay in view until someone checks them.
+- **Certified datasets**, dataset versions pinned on publishing, and a cache whose time is set per dataset.
+- **Comments on blocks**, with mentions, replies and resolved threads.
+- **Analysis assistant.** It answers questions about the data with evidence, findings and what it ruled out.
+  - Its answers can be shared, compared with other investigations, or scheduled with an alert.
+
+### Connect data
+- **Built in:**
+  - ClickHouse, PostgreSQL, MySQL and MariaDB;
+  - imported files: CSV, Excel and JSON, read with DuckDB.
+- **Plugins that ship with it:**
+  - connectors for SQL Server, BigQuery, Snowflake and SQLite files on the server;
+  - downloads as Excel workbooks.
+- **Security of every connection:**
+  - read-only;
+  - SQL checked per dialect;
+  - time and row limits;
+  - queries at once per connection.
+- **Data from other places:**
+  - datasets built on other datasets;
+  - datasets combined across connections;
+  - scheduled extracts.
+- **Business applications over MCP**, with each tool classified by a team lead. Actions run only when a person confirms them.
+- **Database agents** reach databases in another network, calling out over HTTPS.
+
+### Share and deliver
+- **Links:** share links with a password and an expiry, and links other sites can show (embeds), signed if wanted.
+- **Files:** PDF, image and CSV exports.
+- **Email:** deliveries on a schedule, with the dashboard as PDF, and alerts on a threshold or when two figures should match. They can go to approved outside domains, with one-click unsubscribe.
+- **Inside the organization:** dashboards shared with another team, with their data or as a template, and a gallery of the team's templates.
+
+### Teams, access and sign-in
+- Organizations, teams and areas.
+- Roles per team, and access per person or per area.
+- Row access by the database's own rules, with a database user per area.
+- Single sign-on with OpenID Connect or SAML 2.0.
+- Directory sync with SCIM.
+- Two-step sign-in, which an organization can require.
+- Personal tokens for MCP clients, and Statzy's own MCP server.
+- An activity log, retention settings, Prometheus metrics and a health check.
+
+### Extend
+- Plugins add components, themes, connectors and export formats. The interface shows their texts in its language.
+- A plugin kit in the command line: `plugin new`, `check`, `preview` and `guide`.
+- A plugin gallery an installation admin installs from.
+
+### Languages
+- English and Spanish, for the interface, the emails and the dashboards' components.
+
+### Known limits
+- **BigQuery** is tested with its emulator and **Snowflake** with a server that follows its documented API. Neither has been tested against a real account yet.
+- **Single sign-on** is tested with Keycloak and with test providers, not yet with Microsoft Entra ID or Okta.
