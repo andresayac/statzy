@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  UserPlus,
   WandSparkles,
   X,
   type LucideIcon,
@@ -28,7 +29,7 @@ import { StatzyIcon } from './brand';
 import { currentLanguage, LANGUAGES, pickLanguage, t, type Language, type MessageKey } from './i18n';
 import { Link, navigate } from './router';
 import type { ThemeChoice } from './theme';
-import { Icon, initials, Popover, useDialogFocus } from './ui';
+import { Icon, initials, Popover, shortcutLabel, useDialogFocus } from './ui';
 
 /** What pages may ask of the frame around them. */
 interface ShellApi {
@@ -328,6 +329,27 @@ export function Shell(props: {
   useDialogFocus(menuRef, over);
 
   const shellApi = useMemo<ShellApi>(() => ({ setCompact, refreshLibrary: () => setLibraryKey((n) => n + 1) }), []);
+
+  // After going to another page from the menu or the search, screen readers hear its name and the focus is on its
+  // heading, not left on the link (or the menu button) far from the content. A click on a tab keeps its focus.
+  const [arrived, setArrived] = useState('');
+  const firstPath = useRef(true);
+  useEffect(() => {
+    if (firstPath.current) {
+      firstPath.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      setArrived(document.title.replace(/ · [^·]*$/, ''));
+      const from = document.activeElement;
+      if (from && from !== document.body && !from.closest('.sidebar, .palette, .topbar-menu')) return;
+      const heading = document.querySelector<HTMLElement>('.tab-page:not([hidden]) h1');
+      if (!heading) return;
+      if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [path]);
   const topBar = useMemo<TopBar>(() => ({ slot, search: (newTab) => setPalette(newTab ? 'tab' : 'go') }), [slot]);
 
   const areas = areasOf(library);
@@ -337,7 +359,7 @@ export function Shell(props: {
   const section = path.startsWith('/admin') ? 'admin' : path.startsWith('/analysis') ? 'analysis' : path === '/new' || path === '/assistant' ? 'new' : path === '/connect' ? 'connect' : path === '/files' ? 'files' : 'home';
 
   const nav = (
-    <nav className="sidebar" id="app-menu" aria-label={t('nav.main')} ref={menuRef} inert={!shown}>
+    <nav className="sidebar" id="app-menu" aria-label={t('nav.main')} ref={menuRef} inert={!shown} {...(over ? { role: 'dialog', 'aria-modal': true } : {})}>
       <div className="sidebar-top">
         {team ? (
           <Popover
@@ -352,7 +374,7 @@ export function Shell(props: {
                   <span className="team-name ellipsis">{team.name}</span>
                   <span className="team-org ellipsis">{team.organization}</span>
                 </span>
-                {me.teams.length > 1 && <Icon icon={ChevronsUpDown} className="team-chevron" />}
+                {(me.teams.length > 1 || team.role === 'lead') && <Icon icon={ChevronsUpDown} className="team-chevron" />}
               </>
             }
           >
@@ -382,6 +404,20 @@ export function Shell(props: {
                     </span>
                   </button>
                 ))}
+                {/* The current team's own settings, one click from its name, for its leads. */}
+                {team.role === 'lead' && (
+                  <>
+                    <hr className="menu-sep" />
+                    <Link href={`/admin/t/${team.id}`} role="menuitem" className="menu-item" onClick={() => close()}>
+                      <Icon icon={Settings} />
+                      {t('nav.teamSettings')}
+                    </Link>
+                    <Link href={`/admin/t/${team.id}?tab=members`} role="menuitem" className="menu-item" onClick={() => close()}>
+                      <Icon icon={UserPlus} />
+                      {t('nav.invite')}
+                    </Link>
+                  </>
+                )}
               </>
             )}
           </Popover>
@@ -403,6 +439,35 @@ export function Shell(props: {
           <Icon icon={Plus} />
           {t('nav.new')}
         </Link>
+      )}
+      {/* Without the assistant a dashboard still starts from a template, and an admin can turn the assistant on. */}
+      {team && !assistant && team.role !== 'viewer' && (
+        <Popover
+          className="btn btn-primary sidebar-new"
+          align="start"
+          label={
+            <>
+              <Icon icon={Plus} />
+              {t('nav.new')}
+            </>
+          }
+        >
+          {(close) => (
+            <>
+              <Link href="/?scope=templates" role="menuitem" className="menu-item" onClick={() => close()}>
+                <Icon icon={LayoutDashboard} />
+                {t('nav.newFromTemplate')}
+              </Link>
+              {me.admin.organizations.some((o) => team.id.startsWith(`${o.id}/`)) && (
+                <Link href={`/admin/o/${team.id.split('/')[0]}`} role="menuitem" className="menu-item" onClick={() => close()}>
+                  <Icon icon={Sparkles} />
+                  {t('nav.newTurnOnAssistant')}
+                </Link>
+              )}
+              <p className="menu-note">{t('nav.newNoAssistant')}</p>
+            </>
+          )}
+        </Popover>
       )}
 
       {team && (
@@ -446,7 +511,8 @@ export function Shell(props: {
 
       {canAdmin && (
         <div className="sidebar-foot">
-          <NavLink href="/admin" look={moduleOf('/admin')} label={t('nav.settings')} current={section === 'admin'} />
+          {/* Settings open on the current team for its leads, the part they change most; the scope row there leads up. */}
+          <NavLink href={team && team.role === 'lead' ? `/admin/t/${team.id}` : '/admin'} look={moduleOf('/admin')} label={t('nav.settings')} current={section === 'admin'} />
         </div>
       )}
     </nav>
@@ -552,8 +618,8 @@ export function Shell(props: {
                 aria-expanded={shown}
                 aria-controls="app-menu"
                 aria-label={t('nav.menu')}
-                title={`${shown ? t('nav.hide') : t('nav.show')} (Ctrl B)`}
-                aria-keyshortcuts="Control+B"
+                title={`${shown ? t('nav.hide') : t('nav.show')} (${shortcutLabel('b')})`}
+                aria-keyshortcuts="Control+B Meta+B"
               >
                 <Icon icon={PanelLeft} />
               </button>
@@ -562,11 +628,11 @@ export function Shell(props: {
                 {!team && <span className="topbar-title ellipsis">{t('app.name')}</span>}
               </div>
               {team && (
-                <button type="button" className="topbar-search" onClick={() => setPalette('go')} title={`${t('nav.search')} (Ctrl K)`} aria-keyshortcuts="Control+K">
+                <button type="button" className="topbar-search" onClick={() => setPalette('go')} title={`${t('nav.search')} (${shortcutLabel('k')})`} aria-keyshortcuts="Control+K Meta+K">
                   <Icon icon={Search} />
                   <span className="topbar-search-text">{t('nav.search')}</span>
                   <span className="kbd topbar-search-text" aria-hidden="true">
-                    Ctrl K
+                    {shortcutLabel('k')}
                   </span>
                 </button>
               )}
@@ -575,6 +641,9 @@ export function Shell(props: {
             <main className="content" id="main" tabIndex={-1}>
               {props.children}
             </main>
+            <div className="sr-only" aria-live="polite">
+              {arrived}
+            </div>
           </div>
           {palette && team && (
             <CommandPalette library={library} assistant={assistant} canAdmin={canAdmin} team={team} newTab={palette === 'tab'} onClose={() => setPalette(false)} />
@@ -603,6 +672,8 @@ interface PaletteItem {
   icon: LucideIcon;
   hue: string;
   href: string;
+  /** Other words it is found by. */
+  keywords?: string;
 }
 
 /** Ctrl+K: jump to a dashboard or a page by typing part of its name. */
@@ -623,9 +694,12 @@ function CommandPalette(props: { library: DashboardSummary[]; assistant: boolean
     page('home', t('nav.home'), '/'),
     ...(props.assistant ? [page('new', t('nav.new'), '/new')] : []),
     page('analysis', t('nav.analysis'), '/analysis'),
-    ...(props.assistant ? [page('ask', t('palette.ask'), '/analysis', { icon: Sparkles, hue: 'var(--hue-create)' })] : []),
+    // What is typed is the question, asked in Analysis.
+    ...(props.assistant && q.trim() ? [page('ask', t('palette.ask'), `/analysis?q=${encodeURIComponent(q.trim())}`, { icon: Sparkles, hue: 'var(--hue-create)' })] : []),
     ...(props.canAdmin ? [page('settings', t('nav.settings'), '/admin')] : []),
+    ...(props.team.role === 'lead' ? [{ ...page('team-settings', t('nav.teamSettings'), `/admin/t/${props.team.id}`, moduleOf('/admin')), keywords: t('palette.teamKeywords') }] : []),
     page('files', t('nav.files'), '/files'),
+    page('security', t('nav.security'), '/security'),
     page('connect', t('nav.connect'), '/connect'),
   ];
   const recent = recentDashboards(props.team.id);
@@ -646,7 +720,7 @@ function CommandPalette(props: { library: DashboardSummary[]; assistant: boolean
       hue: 'var(--hue-dashboard)',
       href: `/d/${encodeURIComponent(d.name)}${d.published ? '' : '?version=draft'}`,
     }));
-  const shownPages = pages.filter((p) => !needle || norm(p.label).includes(needle));
+  const shownPages = pages.filter((p) => p.key === 'ask' || !needle || norm(`${p.label} ${p.keywords ?? ''}`).includes(needle));
   const items = [...dashboards, ...shownPages];
   const current = Math.min(at, Math.max(items.length - 1, 0));
 

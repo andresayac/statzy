@@ -1201,6 +1201,32 @@ test('a phone on its side gets the phone layout: the menu opens over the page, a
   }
 });
 
+test('shortcuts work with the focus inside the dashboard, the phone menu takes the focus, and the team switcher leads to the team’s settings', async () => {
+  await page.goto(`/d/${DASHBOARD}`);
+  await expectSampleDrawn(page);
+  // A click inside the frame moves the focus there; Ctrl+K still opens the search.
+  await frameOf(page).locator('.pt-table th button').first().click();
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('.palette')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.palette')).toBeHidden();
+
+  const size = page.viewportSize()!;
+  try {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await expect.poll(() => page.evaluate("document.activeElement?.closest('#app-menu') !== null")).toBe(true);
+    await page.keyboard.press('Escape');
+  } finally {
+    await page.setViewportSize(size);
+  }
+
+  await page.locator('.team-switch').click();
+  await page.getByRole('menuitem', { name: 'Team settings' }).click();
+  await expect(page).toHaveURL(/\/admin\/t\//);
+  await expect(page).toHaveTitle(/^Sales · Members · /);
+});
+
 test('the ask bar tucks into a corner button while the dashboard scrolls down, and comes back on the way up', async () => {
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1280, height: 600 });

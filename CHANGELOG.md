@@ -25,6 +25,13 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Key figures fit their card: a long amount gets smaller (down to 22 px), then is written short ($12.3M, keeping its currency), never on two lines nor over the next card; a row of figures shares one size; the exact value stays in the title and is what screen readers hear. A figure with no rows says so under its dash. Plugins get the short form as `ctx.compact`.
 
 ### Navigation and pages
+- One name per place: the library is "Dashboards" in the menu as in its tab and heading, settings are "Settings" everywhere, and "Connect Claude" is now "Claude desktop and Claude Code", apart from data connections.
+- Settings opens on the current team for its leads, and the team switcher offers "Team settings" and "Invite people". Settings tabs and windows are named after the team and the section ("Sales · Members"), or the organization.
+- Shortcuts show ⌘ on a Mac, and Ctrl+K, Ctrl+B and Ctrl+J work with the focus inside a dashboard too.
+- After going to a page from the menu or the search, its name is announced to screen readers and the focus is on its heading. On a phone the open menu takes the focus.
+- The search finds Security and, for leads, the team's settings by any of their sections' names; "Ask the data a question" asks what was typed.
+- Without the assistant, "New dashboard" still offers starting from a template, and organization admins can turn the assistant on from it.
+- The top bar's search shrinks with the bar, leaving room for tabs on laptops.
 - Security opens in a tab of its own, instead of taking over the Dashboards tab. An address that is no page shows "This page does not exist" in its own tab, and a dashboard that is gone names its tab so.
 - The organization's settings page no longer scrolls the whole window under the frame (text hidden for screen readers was placed outside the page).
 - Menus opened from the top bar open above a panel that covers the page (tablets); layers follow one scale.

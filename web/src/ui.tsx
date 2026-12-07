@@ -565,3 +565,15 @@ export function Popover(props: {
 export function OnTop({ children }: { children: ReactNode }) {
   return createPortal(children, document.body);
 }
+
+/** Whether this is an Apple computer, whose shortcuts use ⌘ rather than Ctrl. */
+export function isApple(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? navigator.platform ?? '';
+  return /mac|iphone|ipad|ipod/i.test(platform);
+}
+
+/** A shortcut as this computer writes it: "⌘K" on a Mac, "Ctrl K" elsewhere. */
+export function shortcutLabel(key: string): string {
+  return isApple() ? `⌘${key.toUpperCase()}` : `Ctrl ${key.toUpperCase()}`;
+}

@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent } from 'react';
 import { admin, RETENTION_CHOICES, type Delivery, type Retention } from '../api';
 import { plural, t, type MessageKey } from '../i18n';
 import { Link } from '../router';
+import { useTabTitle } from '../tabs';
 import { DeliveryNote, ErrorText, useAction, useLoad, confirmAction, PageLoading } from '../ui';
 import { PendingInvitations } from './AdminTeam';
 import { AssistantSettings } from './AdminAssistant';
@@ -167,6 +168,7 @@ export function DeliveryDomainsSetting({ org, domains, outside, reload }: { org:
 /** An organization: its admins and its teams. */
 export function AdminOrganization({ org, onChanged }: { org: string; onChanged: () => Promise<void> }) {
   const { data, error, reload } = useLoad(() => admin.organization(org), [org]);
+  useTabTitle(data ? data.name : null);
   const orgAudit = useCallback((before?: number) => admin.organizationAudit(org, before), [org]);
   const [email, setEmail] = useState('');
   const [delivery, setDelivery] = useState<Delivery | null>(null);

@@ -1287,6 +1287,16 @@ document.addEventListener('keydown', (e) => {
     setSelecting(false);
     toParent({ type: 'select-mode', on: false });
   }
+  // The app's shortcuts (search, the menu, the assistant) work with the focus inside the dashboard too: the frame
+  // passes them on, as the app has no keys of its own here. Ctrl+B and Ctrl+J are left to a field being typed in.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+    const key = e.key.toLowerCase();
+    const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || Boolean(e.target.closest('input, textarea, select')));
+    if (key === 'k' || ((key === 'b' || key === 'j') && !typing)) {
+      e.preventDefault();
+      toParent({ type: 'shortcut', key });
+    }
+  }
 });
 
 // ---- edit mode: typing over texts and arranging blocks -----------------------

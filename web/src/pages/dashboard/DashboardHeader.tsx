@@ -3,7 +3,7 @@ import { Check, ChevronRight, MessageSquare, Pencil, Redo2, Share2, Sparkles, Un
 import { audienceLabel, type Dashboard } from '../../api';
 import { plural, relativeTime, t } from '../../i18n';
 import { Link } from '../../router';
-import { Icon } from '../../ui';
+import { Icon, shortcutLabel } from '../../ui';
 import type { Panel } from './Inspector';
 
 /**
@@ -76,7 +76,7 @@ export function DashboardHeader(props: {
           </button>
         )}
         {props.aiEnabled && !archived && (
-          <button type="button" className="btn btn-ai" aria-pressed={props.shown === 'assistant'} title={`${t('chat.open')} (Ctrl J)`} onClick={() => props.onToggle('assistant')}>
+          <button type="button" className="btn btn-ai" aria-pressed={props.shown === 'assistant'} title={`${t('chat.open')} (${shortcutLabel('j')})`} onClick={() => props.onToggle('assistant')}>
             <Icon icon={Sparkles} />
             <span className="btn-label">{t('chat.open')}</span>
           </button>

@@ -15,7 +15,7 @@ import { t } from '../i18n';
 import { Link, useLocation, useNavigate } from '../router';
 import { useTab, useTabActive, useTabTitle } from '../tabs';
 import { STUDIO_NARROW, useMedia, useShell } from '../shell';
-import { chooseDataFormat, confirmAction, copyText, ErrorText, Icon, scrollToPoint } from '../ui';
+import { chooseDataFormat, confirmAction, copyText, ErrorText, Icon, scrollToPoint, shortcutLabel } from '../ui';
 import { DashboardHeader, DashboardTitle } from './dashboard/DashboardHeader';
 import { DrillPanel } from './dashboard/DrillPanel';
 import { FilterBar, updatedText } from './dashboard/filters';
@@ -772,11 +772,11 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
         </div>
         {canAsk && !studio && !shown && !editing && !selecting && (
           <div ref={askDock} className={`ask-dock${askTucked ? ' is-tucked' : ''}`}>
-            <button type="button" className="ask-bar" onClick={() => setPanel('assistant')} title={`${t('dash.ask')} (Ctrl J)`} aria-keyshortcuts="Control+J Meta+J">
+            <button type="button" className="ask-bar" onClick={() => setPanel('assistant')} title={`${t('dash.ask')} (${shortcutLabel('j')})`} aria-keyshortcuts="Control+J Meta+J">
               <Icon icon={Sparkles} />
               <span className="ask-bar-text">{t('dash.ask')}</span>
               <span className="kbd ask-bar-kbd" aria-hidden="true">
-                Ctrl J
+                {shortcutLabel('j')}
               </span>
             </button>
           </div>

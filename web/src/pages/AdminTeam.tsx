@@ -3,6 +3,7 @@ import { AppWindow, Blocks, BookOpen, Database, FileCode2, History, Plug, Puzzle
 import { admin, installationExtras, type DatabaseAgent, type Delivery, type Invitation, type Me, type Role, type TeamAdmin } from '../api';
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
+import { useTabTitle } from '../tabs';
 import { confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, useAction, useLoad, WarnTag, PageLoading } from '../ui';
 import { AssistantUsage } from './AdminAssistant';
 import { Guides } from './AdminGuides';
@@ -182,6 +183,8 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
   const { query } = useLocation();
   const tab: Tab = (TABS as readonly string[]).includes(query.get('tab') ?? '') ? (query.get('tab') as Tab) : 'members';
   const { data, error, reload } = useLoad(() => admin.team(team), [team]);
+  // The tab and the window say which team and which part of its settings, not just "Settings".
+  useTabTitle(data ? `${data.name} · ${t(`team.tab.${tab}` as MessageKey)}` : null);
   const teamAudit = useCallback((before?: number) => admin.teamAudit(team, before), [team]);
 
   if (error) return <div className="empty">{error}</div>;

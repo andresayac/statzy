@@ -208,7 +208,10 @@ export function DashboardFrame({
       const mode = modes.current;
       if (type === 'ready') setReady(true);
       else if (type === 'height' && typeof msg['height'] === 'number') setHeight(Math.min(Math.max(msg['height'], 120), 30_000));
-      else if (type === 'focus' && typeof msg['top'] === 'number' && Number.isFinite(msg['top'])) {
+      else if (type === 'shortcut' && (msg['key'] === 'k' || msg['key'] === 'b' || msg['key'] === 'j')) {
+        // A shortcut pressed with the focus in the frame: played here, where the app listens for it.
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: msg['key'], ctrlKey: true, bubbles: true }));
+      } else if (type === 'focus' && typeof msg['top'] === 'number' && Number.isFinite(msg['top'])) {
         focus.current?.(ref.current.getBoundingClientRect().top + msg['top'], ref.current);
       } else if (type === 'select') {
         if (!mode.selecting && !mode.selected) return;
