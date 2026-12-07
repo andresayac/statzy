@@ -2,7 +2,9 @@
 
 Statzy's versions, newest first. The [README](README.md) describes what each part does; [docs/requirements.md](docs/requirements.md) lists every requirement and its status.
 
-## Unreleased
+## 0.2.1 — 2026-12-07
+
+A security fix: update if team leads or organization admins you do not fully trust can set addresses, above all on a server in a cloud.
 
 ### Security
 - Addresses that team leads and organization admins set (databases, applications, identity providers, a model's API) can no longer reach the machine's own metadata service, which hands out a cloud server's credentials. Applications were not checked at all, and the other checks missed the address written as IPv6 (`[::ffff:169.254.169.254]`), as a number for database addresses (`postgres://2852039166`), or behind a name. Now each address is refused in all of its forms and by what its name resolves to, and requests over HTTP (to applications and their sign-in, identity providers and model APIs) are checked again at every redirect: an application could otherwise name such an address as its sign-in server.

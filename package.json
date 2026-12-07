@@ -1,6 +1,6 @@
 {
   "name": "statzy",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "description": "Statzy: an open source platform to build dashboards and analyze data with AI",
