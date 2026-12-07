@@ -999,6 +999,8 @@ export interface TeamAdmin {
     databases: string[];
     timeout_s: number;
     max_rows: number;
+    /** How many of its queries run at the same time. */
+    max_concurrent: number;
     datasets: number;
     health: ConnectionHealth;
     /** Areas that query it otherwise than with the team's database user. */
@@ -1671,6 +1673,7 @@ export interface ConnectionInput {
   databases?: string[];
   timeout_s?: number;
   max_rows?: number;
+  max_concurrent?: number;
 }
 
 const enc = encodeURIComponent;

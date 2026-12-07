@@ -874,7 +874,7 @@ function Health({ health: h }: { health: TeamAdmin['connections'][number]['healt
   );
 }
 
-function ConnectionCard({
+export function ConnectionCard({
   team,
   conn,
   areas,
@@ -889,10 +889,11 @@ function ConnectionCard({
   reload: () => Promise<void>;
   setNotice: (notice: { text: string; warn: boolean }) => void;
 }) {
-  const [mode, setMode] = useState<'view' | 'databases' | 'credential'>('view');
+  const [mode, setMode] = useState<'view' | 'databases' | 'credential' | 'limits'>('view');
   const [found, setFound] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string[]>(conn.databases);
   const [cred, setCred] = useState({ url: conn.url, username: conn.username, password: '', agent: conn.agent ?? '' });
+  const [limits, setLimits] = useState({ timeout_s: String(conn.timeout_s), max_rows: String(conn.max_rows), max_concurrent: String(conn.max_concurrent) });
   const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
   const action = useAction();
   // A plugin's kind may have no user or password (a file): only its address changes.
@@ -951,6 +952,16 @@ function ConnectionCard({
           <button type="button" className="btn btn-small" onClick={() => setMode('credential')}>
             {t(credentials ? 'team.conn.editCredential' : 'team.conn.editAddress')}
           </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => {
+              setLimits({ timeout_s: String(conn.timeout_s), max_rows: String(conn.max_rows), max_concurrent: String(conn.max_concurrent) });
+              setMode('limits');
+            }}
+          >
+            {t('team.conn.editLimits')}
+          </button>
           {/* In use, it cannot go: the reason in words, instead of a button that cannot be reached. */}
           {conn.datasets > 0 ? (
             <span className="muted small">{t('team.conn.inUse', { n: conn.datasets })}</span>
@@ -981,7 +992,7 @@ function ConnectionCard({
         ))}
       </div>
       <p className="muted small">
-        {t('team.conn.limits', { timeout: conn.timeout_s, rows: conn.max_rows.toLocaleString(currentLanguage()) })} ·{' '}
+        {t('team.conn.limits', { timeout: conn.timeout_s, rows: conn.max_rows.toLocaleString(currentLanguage()), atOnce: conn.max_concurrent })} ·{' '}
         {t('team.conn.datasets', { n: conn.datasets })}
       </p>
       {test && (
@@ -1055,7 +1066,69 @@ function ConnectionCard({
           </div>
         </form>
       )}
+
+      {mode === 'limits' && (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void action.run(async () =>
+              done(
+                (
+                  await admin.updateConnection(team, conn.name, {
+                    timeout_s: Number(limits.timeout_s),
+                    max_rows: Number(limits.max_rows),
+                    max_concurrent: Number(limits.max_concurrent),
+                  })
+                ).extra,
+              ),
+            );
+          }}
+        >
+          <LimitFields
+            values={limits}
+            onChange={(key, value) => setLimits({ ...limits, [key]: value })}
+            idPrefix={`conn-${conn.name}`}
+          />
+          <div className="row">
+            <button type="submit" className="btn btn-primary" disabled={action.busy}>
+              {action.busy ? t('team.conn.checking') : t('common.save')}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setMode('view')}>
+              {t('common.cancel')}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
+  );
+}
+
+type Limits = { timeout_s: string; max_rows: string; max_concurrent: string };
+
+/** A connection's limits: time and rows per query, and how many of its queries run at the same time. */
+function LimitFields({ values, onChange, idPrefix }: { values: Limits; onChange: (key: keyof Limits, value: string) => void; idPrefix: string }) {
+  const hint = `${idPrefix}-at-once-hint`;
+  return (
+    <>
+      <div className="row">
+        <label className="field">
+          <span>{t('team.conn.timeout')}</span>
+          <input type="number" min={1} max={600} required value={values.timeout_s} onChange={(e) => onChange('timeout_s', e.target.value)} />
+        </label>
+        <label className="field">
+          <span>{t('team.conn.rows')}</span>
+          <input type="number" min={1} max={1000000} required value={values.max_rows} onChange={(e) => onChange('max_rows', e.target.value)} />
+        </label>
+        <label className="field">
+          <span>{t('team.conn.atOnce')}</span>
+          <input type="number" min={1} max={32} required value={values.max_concurrent} onChange={(e) => onChange('max_concurrent', e.target.value)} aria-describedby={hint} />
+        </label>
+      </div>
+      <p id={hint} className="muted small">
+        {t('team.conn.atOnceHint')}
+      </p>
+    </>
   );
 }
 
@@ -1071,7 +1144,7 @@ export function NewConnection({
   onDone: (extra: string[]) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [form, setForm] = useState({ name: '', url: '', username: '', password: '', agent: '', timeout_s: '60', max_rows: '10000' });
+  const [form, setForm] = useState({ name: '', url: '', username: '', password: '', agent: '', timeout_s: '60', max_rows: '10000', max_concurrent: '4' });
   // Kinds of database plugins add: told by the address's scheme, some without user or password (a file).
   const { kinds } = installationExtras();
   const kind = connectionKind(form.url, kinds);
@@ -1105,6 +1178,7 @@ export function NewConnection({
         databases: chosen,
         timeout_s: Number(form.timeout_s),
         max_rows: Number(form.max_rows),
+        max_concurrent: Number(form.max_concurrent),
       });
       await onDone(r.extra);
     });
@@ -1174,16 +1248,7 @@ export function NewConnection({
               <p>{t('team.conn.extraWarn', { dbs: found.filter((d) => !chosen.includes(d)).join(', ') })}</p>
             </Notice>
           )}
-          <div className="row">
-            <label className="field">
-              <span>{t('team.conn.timeout')}</span>
-              <input type="number" min={1} max={600} required value={form.timeout_s} onChange={set('timeout_s')} />
-            </label>
-            <label className="field">
-              <span>{t('team.conn.rows')}</span>
-              <input type="number" min={1} max={1000000} required value={form.max_rows} onChange={set('max_rows')} />
-            </label>
-          </div>
+          <LimitFields values={form} onChange={(key, value) => set(key)({ target: { value } })} idPrefix="new-conn" />
         </>
       )}
       <ErrorText>{action.error}</ErrorText>

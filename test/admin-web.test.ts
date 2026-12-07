@@ -241,6 +241,7 @@ describe('connections and plugins', () => {
       password: 'secret-spain',
       databases: ['hr'],
       timeout_s: 30,
+      max_concurrent: 6,
     });
     expect(saved.json).toEqual({ ok: true, extra: ['sales_es'] });
     const view = await ana.req('GET', '/api/admin/teams/demo/spain');
@@ -249,8 +250,24 @@ describe('connections and plugins', () => {
       databases: ['hr'],
       timeout_s: 30,
       max_rows: 10000,
+      max_concurrent: 6,
       datasets: 0,
     });
+  });
+
+  it('changes a connection’s limits, how many queries at once included, within their range', async () => {
+    const ana = await signedIn('ana@demo.com');
+    const base = '/api/admin/teams/demo/spain/connections';
+    const limits = async () => (await ana.req('GET', '/api/admin/teams/demo/spain')).json.connections.find((c: { name: string }) => c.name === 'replica');
+    expect(await limits()).toMatchObject({ max_concurrent: 4 });
+    expect((await ana.req('PATCH', `${base}/replica`, { max_concurrent: 8, timeout_s: 90 })).json).toMatchObject({ ok: true });
+    expect(await limits()).toMatchObject({ max_concurrent: 8, timeout_s: 90, max_rows: 10000 });
+    for (const wrong of [0, 33, 2.5, 'many']) {
+      const r = await ana.req('PATCH', `${base}/replica`, { max_concurrent: wrong });
+      expect(r.status, String(wrong)).toBe(400);
+      expect(r.json.error).toMatch(/queries at once must be a whole number from 1 to 32/);
+    }
+    expect(await limits()).toMatchObject({ max_concurrent: 8 });
   });
 
   it('edits databases with the stored credential, tests and deletes', async () => {

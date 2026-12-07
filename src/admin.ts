@@ -34,6 +34,8 @@ export function isEmail(email: string): boolean {
 }
 
 export const CONNECTION_DEFAULTS = { timeoutMs: 60_000, maxRows: 10_000, maxConcurrent: 4 };
+/** The most queries of one connection that may run at the same time. */
+export const MAX_QUERIES_AT_ONCE = 32;
 
 /**
  * An id from a name: lower-case Latin letters, digits and hyphens. A name with
@@ -498,6 +500,8 @@ export async function updateConnection(
     databases?: string[];
     timeoutMs?: number;
     maxRows?: number;
+    /** How many of its queries may run at the same time. */
+    maxConcurrent?: number;
     /** The agent that reaches it now; null: the platform reaches it itself. */
     agentId?: string | null;
   },
@@ -518,6 +522,7 @@ export async function updateConnection(
   }
   if (input.timeoutMs !== undefined) settings.timeoutMs = input.timeoutMs;
   if (input.maxRows !== undefined) settings.maxRows = input.maxRows;
+  if (input.maxConcurrent !== undefined) settings.maxConcurrent = input.maxConcurrent;
   await db.query('UPDATE connections SET settings = $2, secret = $3, databases = $4, agent_id = $5, updated_at = now() WHERE id = $1', [
     conn.id,
     JSON.stringify(settings),
@@ -707,6 +712,7 @@ export async function teamAdminView(db: Db, plugins: PluginRegistry, teamId: str
         databases: c.databases,
         timeout_s: Math.round(c.settings.timeoutMs / 1000),
         max_rows: c.settings.maxRows,
+        max_concurrent: c.settings.maxConcurrent,
         datasets: c.datasets,
         // The database agent that reaches it, by name; null: the platform reaches it itself.
         agent: c.agent_id ? (agentNames.get(c.agent_id) ?? null) : null,

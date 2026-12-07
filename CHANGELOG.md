@@ -27,6 +27,7 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 ### Speed
 - A ClickHouse far from the platform (behind a VPN, in another region) answers sooner. Its answers travel compressed when the connection's credential accepts the setting (any profile but `readonly = 1`): a long result, or the check of a long query, took most of its time on the way.
 - The check of each query as ClickHouse parsed it is asked once per query instead of on every run. Another period, another number or another choice in a list filter reuses the answer for a day, because ClickHouse wraps those values in a conversion that is never read as a name; a text parameter can name a database, so each of its values is still checked, and a refused query is checked every time. Opening a dashboard again, or moving its dates, saves one round trip per source.
+- A connection's limits can be changed after it is added (**Change limits** in **Administration › Team › Connections**, or `connection limits` on the command line), and one more is there: how many of its queries run at once (4 unless set, up to 32). A page with many sources on a distant database loads sooner with more: a report of 11 sources waited in turns of 4.
 
 ## 0.2.1 — 2026-12-07
 

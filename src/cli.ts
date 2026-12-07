@@ -18,6 +18,7 @@ import {
   createToken,
   createUser,
   getConnection,
+  MAX_QUERIES_AT_ONCE,
   overview,
   removeMember,
   revokeToken,
@@ -26,6 +27,7 @@ import {
   setMember,
   setPassword,
   setPluginEnabled,
+  updateConnection,
   type Role,
 } from './admin.js';
 import { componentGuide } from './plugin-contract.js';
@@ -63,9 +65,11 @@ Usage: npm run cli -- <command> [options]
   token create --team <org/team> --email <email> [--name <text>]
   token revoke --prefix <pt_...>
   connection create --team <org/team> --name <id> --url <http://host:8123 | postgres://host:5432/db | mysql://host:3306 | a plugin's> --user <user>
-                    [--databases <db1,db2>] [--timeout <seconds>] [--rows <n>]
+                    [--databases <db1,db2>] [--timeout <seconds>] [--rows <n>] [--at-once <n>]
                     Asks for the password (or reads CONNECTION_PASSWORD). A plugin's kind without credentials (sqlite:sales.db) takes neither.
   connection databases --team <org/team> --name <id> --databases <db1,db2>
+  connection limits --team <org/team> --name <id> [--timeout <seconds>] [--rows <n>] [--at-once <n>]
+                    --at-once: how many of its queries run at the same time (1 to 32, 4 unless set).
   connection test --team <org/team> --name <id>
   plugin list
   plugin enable --team <org/team> --plugin <name>
@@ -113,6 +117,12 @@ function positiveInt(value: string | undefined, name: string): number | undefine
   if (value === undefined) return undefined;
   const n = Number(value);
   if (!Number.isInteger(n) || n <= 0) throw new UserError(`--${name} must be a positive whole number.`);
+  return n;
+}
+
+function queriesAtOnce(value: string | undefined): number | undefined {
+  const n = positiveInt(value, 'at-once');
+  if (n !== undefined && n > MAX_QUERIES_AT_ONCE) throw new UserError(`--at-once must be a whole number from 1 to ${MAX_QUERIES_AT_ONCE}.`);
   return n;
 }
 
@@ -315,6 +325,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       const databases = list(flags.databases);
       const timeoutS = positiveInt(flags.timeout, 'timeout');
       const maxRows = positiveInt(flags.rows, 'rows');
+      const atOnce = queriesAtOnce(flags['at-once']);
       const password = withCredentials ? (process.env['CONNECTION_PASSWORD'] ?? (await askHidden(`Password for ${username}: `))) : '';
       const probe = rt.pool.probe(kind, { url, username, timeoutMs: 30_000, maxRows: CONNECTION_DEFAULTS.maxRows, maxConcurrent: 1 }, password);
       let reachable: string[];
@@ -336,6 +347,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
         databases,
         ...(timeoutS ? { timeoutMs: timeoutS * 1000 } : {}),
         ...(maxRows ? { maxRows } : {}),
+        ...(atOnce ? { maxConcurrent: atOnce } : {}),
       });
       console.log(`Connection "${name}" saved in ${team}. The password is stored encrypted.`);
       if (!databases.length) {
@@ -351,6 +363,24 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       reportDatabases(await rt.pool.get(conn).listDatabases(), databases);
       await setConnectionDatabases(rt.db, { team, name, databases });
       console.log(`Team ${team} will use: ${databases.join(', ')}.`);
+      return;
+    }
+    case 'connection limits': {
+      const team = need(flags, 'team');
+      const name = need(flags, 'name');
+      const timeoutS = positiveInt(flags.timeout, 'timeout');
+      const maxRows = positiveInt(flags.rows, 'rows');
+      const atOnce = queriesAtOnce(flags['at-once']);
+      if (!timeoutS && !maxRows && !atOnce) throw new UserError('Give at least one of --timeout, --rows and --at-once.');
+      await updateConnection(rt.db, rt.box, {
+        team,
+        name,
+        ...(timeoutS ? { timeoutMs: timeoutS * 1000 } : {}),
+        ...(maxRows ? { maxRows } : {}),
+        ...(atOnce ? { maxConcurrent: atOnce } : {}),
+      });
+      const { settings } = await getConnection(rt.db, team, name);
+      console.log(`Connection "${name}": ${settings.timeoutMs / 1000} s and ${settings.maxRows} rows per query, ${settings.maxConcurrent} at once.`);
       return;
     }
     case 'connection test': {
@@ -493,7 +523,7 @@ async function main() {
     strict: true,
     options: Object.fromEntries(
       [
-        ...['name', 'id', 'org', 'email', 'team', 'role', 'prefix', 'url', 'user', 'databases', 'timeout', 'rows', 'area', 'plugin', 'dir', 'pictures', 'port', 'browser', 'gallery', 'out', 'index', 'token', 'allow'].map((k) => [
+        ...['name', 'id', 'org', 'email', 'team', 'role', 'prefix', 'url', 'user', 'databases', 'timeout', 'rows', 'at-once', 'area', 'plugin', 'dir', 'pictures', 'port', 'browser', 'gallery', 'out', 'index', 'token', 'allow'].map((k) => [
           k,
           { type: 'string' as const },
         ]),

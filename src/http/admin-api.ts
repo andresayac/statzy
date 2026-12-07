@@ -13,6 +13,7 @@ import {
   findTeam,
   getConnection,
   listPeople,
+  MAX_QUERIES_AT_ONCE,
   organizationAdminView,
   removeAreaMember,
   removeMember,
@@ -1365,6 +1366,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const extra = checkChosen(await reachable({ url, username }, password, agentId), databases);
       const timeout = int(b['timeout_s'], 'The time limit', 1, 600);
       const maxRows = int(b['max_rows'], 'The row limit', 1, 1_000_000);
+      const atOnce = int(b['max_concurrent'], 'The limit of queries at once', 1, MAX_QUERIES_AT_ONCE);
       await createConnection(db, pool.box, {
         team: teamRef(team),
         name: str(b, 'name') ?? '',
@@ -1376,6 +1378,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
         agentId,
         ...(timeout ? { timeoutMs: timeout * 1000 } : {}),
         ...(maxRows ? { maxRows } : {}),
+        ...(atOnce ? { maxConcurrent: atOnce } : {}),
       });
       return c.json({ ok: true, extra });
     }),
@@ -1395,6 +1398,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const extra = checkChosen(await reachable(cred, cred.password, cred.agentId), databases ?? conn.databases);
       const timeout = int(b['timeout_s'], 'The time limit', 1, 600);
       const maxRows = int(b['max_rows'], 'The row limit', 1, 1_000_000);
+      const atOnce = int(b['max_concurrent'], 'The limit of queries at once', 1, MAX_QUERIES_AT_ONCE);
       await updateConnection(db, pool.box, {
         team: teamRef(team),
         name,
@@ -1405,6 +1409,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
         ...('agent' in b ? { agentId: cred.agentId } : {}),
         ...(timeout ? { timeoutMs: timeout * 1000 } : {}),
         ...(maxRows ? { maxRows } : {}),
+        ...(atOnce ? { maxConcurrent: atOnce } : {}),
       });
       return c.json({ ok: true, extra });
     }),
