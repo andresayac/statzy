@@ -188,8 +188,12 @@ export function areasOf(list: DashboardSummary[]): { id: string; name: string; c
 
 /** Kept in this browser: 'closed' when the person hid the menu; shown otherwise. */
 const NAV_KEY = 'nav';
-/** From this width the menu sits beside the page; below it (phones) there is no room, and it opens over the page. */
-const BESIDE_QUERY = '(min-width: 768px)';
+/**
+ * From this size the menu sits beside the page; below it (phones, upright or on
+ * their side) there is no room, and it opens over the page. The same as the
+ * phone rule in styles.css.
+ */
+const BESIDE_QUERY = '(min-width: 768px) and (min-height: 560px)';
 /**
  * Up to this width the studio has no room for its three columns: the outline folds
  * above the canvas and the picked block's properties float over it, on the right

@@ -32,6 +32,15 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Dialogs (rows behind a figure, evidence, an enlarged chart) are drawn above everything, outside the page that opens them.
 - The Areas tab no longer says areas cannot limit data: it points to Access by area on each connection.
 
+### Phones, tablets and short screens
+- On touch screens fields are 16 px (iOS no longer zooms in on focus) and buttons, chips, menu items and tabs are at least 40 px tall; frame controls grow too. Keyboard hints are hidden.
+- A phone held sideways gets the phone layout (the menu opens over the page), and on very short screens (a phone on its side, 200 % zoom) the dashboard's header no longer sticks, its description takes one line and the ask bar is a corner button.
+- On a laptop's short screen (1280×720, 1366×768) the dashboard's heading is more compact.
+- Nothing is cut off at 320 px (400 % zoom): the Home composer's switch wraps, settings labels go above their fields, and a select never grows past its box. Hidden screen-reader text inside a scrolling table no longer widens the page.
+- Strips that scroll sideways (tabs, the settings menu on phones, the wizard's steps) fade at the edge that has more and keep the selected item in view.
+- Safe areas: the phone sheet and the top bar keep clear of the home indicator and the notch; the sheet uses the visible screen height.
+- Long descriptions keep to about 65 characters per line.
+
 ### Editing
 - The studio works in windows from 1024 to 1100 px wide (an iPad held sideways), where the picked block's properties used to appear below the whole dashboard. Up to 1100 px the outline folds under the header ("Outline · 5 blocks") and the properties float over the right of the canvas when a block is picked, without dimming it; Done and Publish stay in reach.
 - On phones the properties are a sheet over the lower half of the screen, closed with an X, and a block picked on the canvas is brought above it.

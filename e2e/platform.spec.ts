@@ -1181,6 +1181,26 @@ test('the dashboard header follows the room it has: the menu folds beside a dock
   }
 });
 
+test('a phone on its side gets the phone layout: the menu opens over the page, and nothing is cut at 320 px', async () => {
+  const size = page.viewportSize()!;
+  try {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.goto(`/d/${DASHBOARD}`);
+    await expectSampleDrawn(page);
+    await expect(page.locator('#app-menu')).toBeHidden();
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const path of ['/', `/d/${DASHBOARD}`, '/analysis']) {
+      await page.goto(path);
+      await expect(page.locator('#main h1, #main .dash-top').first()).toBeAttached();
+      await page.waitForTimeout(300);
+      const sizes = (await page.evaluate("[document.querySelector('#main').scrollWidth, document.querySelector('#main').clientWidth]")) as [number, number];
+      expect(sizes[0], path).toBeLessThanOrEqual(sizes[1]);
+    }
+  } finally {
+    await page.setViewportSize(size);
+  }
+});
+
 test('the ask bar tucks into a corner button while the dashboard scrolls down, and comes back on the way up', async () => {
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1280, height: 600 });

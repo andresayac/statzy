@@ -522,6 +522,14 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 :root[data-tables='stripes'] :is(.table, .pt-table table) tbody tr:nth-child(even) > td { background: var(--sunken); }
 :root[data-tables='stripes'] :is(.table, .pt-table table) tbody td { border-bottom-color: transparent; }
 
+/* Touch screens: fields at 16 px (iOS zooms into smaller ones on focus) and larger targets. */
+@media (pointer: coarse) {
+  .pt-table input[type='search'], select, input { font-size: 16px; }
+  .pt-switch button { min-height: 36px; }
+  .pt-table th button { min-height: 32px; }
+  .pt-edit-bar button, .pt-edit-bar select { min-width: 36px; min-height: 36px; }
+}
+
 /* Printed (or saved as PDF): the page on white paper, in the light theme's colors even
    when it is shown dark. The frame also draws its charts again in light colors to print. */
 @media print {

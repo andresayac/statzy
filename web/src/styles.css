@@ -231,7 +231,7 @@ input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']):focu
 @supports (appearance: base-select) {
   select, ::picker(select) { appearance: base-select; }
   /* It is as wide as the chosen option; selectWidth.ts makes it as wide as the longest, like the browser's own. */
-  select { display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; line-height: 1.3; cursor: pointer; }
+  select { display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; line-height: 1.3; cursor: pointer; min-width: min(var(--select-natural, 0px), 100%); }
   /* Lucide's chevron-down, in the muted color, instead of the browser's triangle. */
   select::picker-icon {
     content: ''; flex: none; width: 16px; height: 16px; margin-left: auto; background-color: var(--muted); transition: rotate 0.15s ease;
@@ -276,6 +276,10 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 
 /* Tabs: sections of a page or of a dashboard, underlined */
 .tabs { display: flex; gap: var(--space-5); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+/* A strip with more past an edge fades out there (stripFades.ts says which edge). */
+:is(.tabs, .settings-nav, .wizard-steps)[data-more='right'] { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+:is(.tabs, .settings-nav, .wizard-steps)[data-more='left'] { mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
+:is(.tabs, .settings-nav, .wizard-steps)[data-more='both'] { mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 /* The list scrolls sideways, so it clips what is drawn outside it: the focus ring goes inside. */
 .tabs button:focus-visible, .tabs a:focus-visible { outline-offset: -2px; }
 .tabs button, .tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 10px 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; text-decoration: none; cursor: pointer; white-space: nowrap; }
@@ -402,7 +406,8 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .link-list > li > a { font-weight: 600; text-decoration: none; }
 .link-list > li > a:hover { color: var(--accent); }
 .link-list > li > :last-child:not(:first-child) { margin-left: auto; }
-.table-wrap { overflow-x: auto; margin: 0 -4px; }
+/* Positioned, so screen-reader text in a header (absolute) stays inside the scroll box instead of widening the page. */
+.table-wrap { position: relative; overflow-x: auto; margin: 0 -4px; }
 .admin-table { width: 100%; border-collapse: collapse; }
 .admin-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .admin-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -424,7 +429,7 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .area-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .area-list > li { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); }
 .person-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 500; }
-.person-chip button { border: 0; background: transparent; color: inherit; font: inherit; font-size: 15px; line-height: 1; width: 22px; height: 22px; border-radius: var(--radius-sm); cursor: pointer; }
+.person-chip button { border: 0; background: transparent; color: inherit; font: inherit; font-size: 15px; line-height: 1; width: 24px; height: 24px; border-radius: var(--radius-sm); cursor: pointer; }
 .person-chip button:hover { background: color-mix(in srgb, var(--accent) 15%, transparent); }
 .area-list select { min-height: 30px; font-size: 13px; }
 .check-grid { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 6px 14px; }
@@ -1086,6 +1091,11 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .wf-text i + i { width: 55%; }
 .tpl-choice { gap: 6px; }
 .keep-fields .field.inline > span { min-width: 220px; }
+@media (max-width: 639px) {
+  /* No room for a label column: each label goes above its field. */
+  .keep-fields .field.inline { flex-wrap: wrap; }
+  .keep-fields .field.inline > span { min-width: 0; flex-basis: 100%; }
+}
 .cross-menu { width: min(380px, 90vw); padding: var(--space-3); }
 .cross-list { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .cross-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; font-size: 13px; }
@@ -1309,8 +1319,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .sidebar-top { display: flex; align-items: center; gap: 2px; height: 48px; margin-bottom: 8px; }
 .sidebar-top .pop { flex: 1; min-width: 0; }
 .sidebar-close { display: none; }
-@media (max-width: 767px) {
-  /* A phone: the page takes the whole screen, and the menu opens over it. */
+@media (max-width: 767px), (max-height: 559px) {
+  /* A phone, upright or on its side: the page takes the whole screen, and the menu opens over it. */
   .shell, .shell[data-menu='shown'] { grid-template-columns: minmax(0, 1fr); background: var(--bg); }
   .shell-body, .shell[data-menu='hidden'] .shell-body { margin: 0; border-radius: 0; box-shadow: none; }
   .sidebar-slot { position: fixed; left: 0; top: 0; bottom: 0; z-index: var(--z-drawer); width: min(var(--sidebar-width), calc(100vw - 48px)); transform: translateX(-102%); visibility: hidden; transition: transform 0.2s ease, visibility 0.2s; }
@@ -1411,7 +1421,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .dash-titles { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dash-titles h1 { margin: 0; }
 .dash-meta { margin: 0; font-size: 13px; color: var(--muted); }
-.dash-desc { margin: 0; max-width: 80ch; color: var(--muted); }
+.dash-desc { margin: 0; max-width: 65ch; color: var(--muted); }
 .dash-read { border: 0; background: transparent; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
 .dash-read:hover { text-decoration: underline; }
 .dash-read:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
@@ -1454,6 +1464,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 @container dash (max-width: 560px) {
   .dash-top .crumbs { display: none; }
   .dash-top .act-folds { display: none; }
+  /* A tag in the header ("Only reads data") is said again under the composer. */
+  .dash-top .dash-actions > .tag { display: none; }
   .dash-top .menu-item.more-narrow { display: flex; }
 }
 .menu-item.more-narrow { display: none; }
@@ -1489,7 +1501,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 }
 /* Phones: the side panel is a sheet from the bottom; the ask bar is a touch target. */
 @media (max-width: 639px) {
-  .inspector, .dash.is-reading .inspector, .dash.is-editing .inspector { top: auto; left: 0; right: 0; width: auto; height: min(85vh, 680px); border: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+  .inspector, .dash.is-reading .inspector, .dash.is-editing .inspector { top: auto; left: 0; right: 0; width: auto; height: min(85vh, 680px); height: min(85dvh, 680px); padding-bottom: env(safe-area-inset-bottom); border: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
   .inspector-scrim { inset: 0; }
   .ask-bar { height: 44px; }
   .ask-dock.is-tucked .ask-bar { width: 44px; }
@@ -1504,6 +1516,10 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .ask-box textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 200px; padding: 0; border: 0; outline: none; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: 15px; line-height: 24px; }
 .ask-box textarea::placeholder { color: var(--muted); }
 .ask-foot { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding-left: 32px; }
+@media (max-width: 479px) {
+  .ask-foot { padding-left: 0; }
+  .ask-foot .seg { flex-wrap: wrap; max-width: 100%; }
+}
 .ask-hint { flex: 1; min-width: 200px; }
 
 /* Library: recent dashboards, then all of them by area */
@@ -1778,6 +1794,53 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .shared-unlock { margin: 64px auto; }
 .shared-foot { margin-top: 8px; }
 
+/* Touch screens. Fields at 16 px: iOS zooms into smaller ones on focus. Targets of at least 40 px; corners unchanged. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea,
+  .field input,
+  .field select,
+  .field.inline input,
+  .field.inline select,
+  .dash-filters .field.inline input,
+  .dash-filters .field.inline select,
+  .chat-head select,
+  .chat-compose textarea,
+  .ask-box textarea,
+  .ctrl .field input,
+  .ctrl .field select { font-size: 16px; }
+  .btn, .chip-btn, .menu-item, .nav-item, input:not([type='checkbox']):not([type='radio']), select { min-height: 40px; }
+  .btn-icon, .btn-small.btn-icon { width: 40px; }
+  .seg button { min-height: 36px; }
+  .dash-actions .seg button { min-width: 40px; }
+  input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; }
+  .lib-open-tab { min-width: 40px; min-height: 40px; }
+}
+.lib-open-tab { min-width: 24px; min-height: 24px; }
+
+/* A phone on its side, or a laptop at 200 % zoom: little height. The frame's inset and the sticky header go, so the
+   dashboard has the screen. */
+@media (max-height: 500px) {
+  .dash-top { position: static; }
+  .shell-body { margin: 0; border-radius: 0; }
+  .inspector, .dash.is-reading .inspector { top: 0; }
+  .dash-body { padding-top: var(--space-3); gap: var(--space-2); }
+  .dash-desc { display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .ask-dock { justify-content: flex-end; }
+  .ask-dock .ask-bar { width: 44px; padding: 0; justify-content: center; }
+  .ask-dock .ask-bar-text, .ask-dock .ask-bar-kbd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* A laptop's short screen (1280×720, 1366×768): the dashboard's heading takes less of it. */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .dash-body { padding-top: var(--space-4); gap: var(--space-3); }
+  .dash-desc { display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+}
+
+/* Notched phones on their side: the bar and the menu keep clear of the notch. */
+.topbar { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+
 /* Printing a dashboard (Save as PDF): the page and its filters, without the controls. */
 @media print {
   @page { margin: 12mm; }
@@ -1835,7 +1898,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 /* A tab whose work ended, or that moved, while it was behind. */
 .wtab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ai); box-shadow: 0 0 0 2px var(--ai-soft); }
 .wtab[data-pinned] .wtab-dot { position: absolute; top: 5px; right: 5px; }
-.wtab-close { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--muted); cursor: pointer; opacity: 0.5; transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease; }
+.wtab-close { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 6px; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--muted); cursor: pointer; opacity: 0.5; transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease; }
 .wtab:hover .wtab-close, .wtab[data-on] .wtab-close, .wtab-close:focus-visible { opacity: 1; }
 .wtab-close:hover { background: var(--bad-soft); color: var(--bad); }
 .wtab-close svg.lucide { width: 14px; height: 14px; }

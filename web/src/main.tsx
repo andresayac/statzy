@@ -9,6 +9,7 @@ import { App, preloadPage, type FirstMe } from './App';
 import { account, api } from './api';
 import { chooseLanguage, loadLanguage, setLanguage, toLanguage } from './i18n';
 import { sizeSelects } from './selectWidth';
+import { watchStrips } from './stripFades';
 import { forgetStoredWork } from './shell';
 import { applyStoredTheme } from './theme';
 import { ConfirmHost, PageErrorBoundary } from './ui';
@@ -18,6 +19,7 @@ applyStoredTheme();
 forgetStoredWork(false);
 // Selects keep the width of their longest option, as the browser's own do.
 sizeSelects();
+watchStrips();
 
 const root = createRoot(document.getElementById('root')!);
 
