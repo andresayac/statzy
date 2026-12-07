@@ -327,6 +327,37 @@
     }
   }
 
+  /** Makes an element set the page's filters (and open a tab) on click or with the keyboard. */
+  function linkable(ctx, el, open) {
+    el.classList.add('pt-filter-link');
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+    el.title = ctx.t('link.hint');
+    el.addEventListener('click', function (e) {
+      e.stopPropagation();
+      open();
+    });
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    });
+  }
+
+  /** click-filters (filter:column pairs) and click-tab: what a click on a row sets, or null when nothing. */
+  function clickOf(ctx, known) {
+    var set = pairs(ctx.list('click-filters'));
+    var tab = ctx.attr('click-tab') || undefined;
+    if ((!set.length && !tab) || !ctx.setFilters) return null;
+    set.forEach(function (p) { checkColumn(ctx, known, 'click-filters', p[1]); });
+    return function (r) {
+      var values = {};
+      set.forEach(function (p) { values[p[0]] = r[p[1]]; });
+      ctx.setFilters(values, tab);
+    };
+  }
+
   function drillable(ctx, el, open) {
     el.classList.add('pt-drill');
     el.tabIndex = 0;
@@ -937,6 +968,12 @@
         chart.setOption(horizontal ? { yAxis: axis, xAxis: { splitNumber: now < 360 ? 3 : undefined } } : { xAxis: axis, yAxis: { splitNumber: now < 360 ? 3 : undefined }, grid: grid });
       });
       describe(ctx, chart, 'chart.bar', categories, ys.map(function (col, i) { return { name: labels[i] || col, data: series[i].data }; }), percent ? 'ratio' : format);
+      var clickBar = clickOf(ctx, columnSet(table));
+      if (clickBar) {
+        chart.on('click', function (p) {
+          if (p && rows[p.dataIndex]) clickBar(rows[p.dataIndex]);
+        });
+      }
       pointsOnHover(ctx, chart, horizontal ? 'y' : 'x', function (i) {
         return rows[i] ? { label: categories[i], column: ys.join(','), row: rows[i] } : null;
       });
@@ -1284,6 +1321,10 @@
       var editDef = editName && ctx.editable ? ctx.editable(editName) : undefined;
       var editCols = Object.create(null);
       if (editDef) editDef.columns.forEach(function (c) { if (known.has(c)) editCols[c] = true; });
+      // click-filters / click-tab: the cells of click-column (the first shown by default) set the page's filters.
+      var clickRow = clickOf(ctx, known);
+      var clickCol = clickRow ? ctx.attr('click-column') || columns[0] : null;
+      if (clickCol) checkColumn(ctx, known, 'click-column', clickCol);
       function keyOf(r) {
         var key = {};
         editDef.key.forEach(function (k) { key[k] = r[k]; });
@@ -1529,6 +1570,11 @@
               chip.className = 'chip';
               chip.textContent = text;
               td.appendChild(chip);
+            } else if (clickCol === col && !computed && !editCols[col] && r[col] !== null && r[col] !== undefined && r[col] !== '') {
+              var go = document.createElement('span');
+              go.textContent = text;
+              linkable(ctx, go, function () { clickRow(r); });
+              td.appendChild(go);
             } else if (drill && !computed && col in drillCells && !editCols[col] && ctx.toNumber(r[col])) {
               var link = document.createElement('span');
               link.textContent = text;

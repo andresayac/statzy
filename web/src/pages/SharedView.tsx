@@ -7,7 +7,7 @@ import { chooseDataFormat, ErrorText, Icon, LanguageSelect } from '../ui';
 import { useLocation } from '../router';
 import { useTabTitle } from '../tabs';
 import { DrillPanel } from './dashboard/DrillPanel';
-import { FilterBar, filterValuesFrom, toParams, updatedText } from './dashboard/filters';
+import { clickedFilters, FilterBar, filterValuesFrom, toParams, updatedText } from './dashboard/filters';
 import { DashboardFrame, type FrameCommand, type FrameRequest } from './dashboard/frame';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { frameWrapClass, own, useFramePayload, type PageData } from './dashboard/payload';
@@ -221,6 +221,19 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
     }
   };
 
+  /** What the page asks for: a download, a detail list, or (a click) filters and a tab. */
+  const onRequest = (r: FrameRequest) => {
+    if (!dash || typeof dash !== 'object' || !('doc' in dash)) return;
+    if (r.type === 'download') downloadCsv(r.source);
+    else if (r.type === 'drill') {
+      if (own(dash.doc.drill, r.name)) setDrill(r);
+    } else {
+      const updates = clickedFilters(dash.doc.filters, r.values);
+      if (Object.keys(updates).length) setValues((now) => ({ ...now, ...updates }));
+      if (r.tab && tabs.some((x) => x.id === r.tab)) setTab(r.tab);
+    }
+  };
+
   // With a password, the key goes in a header and the file is saved from memory: never in an address.
   const downloadCsv = (source: string) => {
     if (!page || !own(page.doc.data, source)) return;
@@ -390,10 +403,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
               <PageFrame
                 page={dash.page}
                 state={pageState}
-                onRequest={(r) => {
-                  if (r.type === 'download') downloadCsv(r.source);
-                  else if (own(dash.doc.drill, r.name)) setDrill(r);
-                }}
+                onRequest={onRequest}
               />
             ) : (
               <DashboardFrame
@@ -403,10 +413,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
               components={dash.frame_components}
               embed={embed ? token.slice(0, 11) : undefined}
               payload={payload}
-              onRequest={(r) => {
-                if (r.type === 'download') downloadCsv(r.source);
-                else if (own(dash.doc.drill, r.name)) setDrill(r);
-              }}
+              onRequest={onRequest}
               selecting={false}
               editing={false}
               command={command}

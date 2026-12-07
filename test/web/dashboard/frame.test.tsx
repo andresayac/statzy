@@ -281,6 +281,20 @@ describe('DashboardFrame', () => {
     expect(onDataEdit).toHaveBeenCalledTimes(2);
   });
 
+  it('passes on filters and a tab right after a click in the page, checked', () => {
+    const f = setup();
+    f.fromFrame({ type: 'filter', values: { person: '1001', day: '2026-12-01', bad: 7, 'Not-A-Name': 'x', long: 'q'.repeat(600) }, tab: 'person' });
+    f.fromFrame({ type: 'filter', values: {}, tab: 'person' });
+    f.fromFrame({ type: 'filter', values: { person: '1002' }, tab: '../admin' });
+    f.fromFrame({ type: 'filter', values: {} });
+    f.fromFrame({ type: 'filter', values: 'person=1001' });
+    expect(f.onRequest.mock.calls).toEqual([
+      [{ type: 'filter', values: { person: '1001', day: '2026-12-01', long: 'q'.repeat(500) }, tab: 'person' }],
+      [{ type: 'filter', values: {}, tab: 'person' }],
+      [{ type: 'filter', values: { person: '1002' } }],
+    ]);
+  });
+
   it('answers the frame asking for its scripts, and passes that on to nobody', async () => {
     const fetchMock = vi.fn(async () => new Response('code'));
     vi.stubGlobal('fetch', fetchMock);

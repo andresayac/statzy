@@ -895,7 +895,7 @@ export type TouchEdit =
 
 /** An attribute of a component, as its plugin's manifest describes it. */
 export interface ComponentAttribute {
-  type: 'string' | 'number' | 'boolean' | 'enum' | 'data' | 'column' | 'columns' | 'format' | 'condition' | 'drill';
+  type: 'string' | 'number' | 'boolean' | 'enum' | 'data' | 'column' | 'columns' | 'format' | 'condition' | 'drill' | 'edit' | 'filters' | 'tab';
   description: string;
   required?: boolean;
   values?: string[];

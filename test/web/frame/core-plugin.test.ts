@@ -139,6 +139,16 @@ describe('pt-bar-chart', () => {
     ['__proto__', 5, 1],
   ]);
 
+  it('sets the filters of the page from the row of the bar clicked', () => {
+    show('<pt-bar-chart data="by" x="campaign" y="sales" sort="desc" click-filters="person:campaign" click-tab="person"></pt-bar-chart>', { by: byCampaign });
+    lastChart().fire('click', { dataIndex: 0 });
+    expect(sent('filter')).toEqual([{ type: 'filter', values: { person: 'B' }, tab: 'person' }]);
+    // Without click attributes a click does nothing.
+    show('<pt-bar-chart data="by" x="campaign" y="sales"></pt-bar-chart>', { by: byCampaign });
+    lastChart().fire('click', { dataIndex: 0 });
+    expect(sent('filter')).toHaveLength(1);
+  });
+
   it('draws one bar per row, sorted, described in words for screen readers', () => {
     const el = show('<pt-bar-chart data="by" x="campaign" y="sales" title="Sales" sort="desc" format="num"></pt-bar-chart>', { by: byCampaign });
     const { option, dom } = lastChart();
@@ -440,6 +450,21 @@ describe('pt-table', () => {
     // Someone who may not change data gets no edits from the page: a plain table.
     const plain = show('<pt-table data="people" edit="schedules"></pt-table>', { people });
     expect(plain.querySelector('.pt-editable')).toBeNull();
+  });
+
+  it('makes the cells of one column links that set the filters of the page from their row', () => {
+    const el = show('<pt-table data="camp" columns="campaign, source, leads" click-filters="person:campaign_id, channel:source" click-tab="person"></pt-table>', { camp });
+    const links = Array.from(el.querySelectorAll<HTMLElement>('tbody .pt-filter-link'));
+    // The first column shown, on every row with a value there.
+    expect(links.map(text)).toEqual(['Alpha', 'Beta', 'Total']);
+    expect(links[0]!.closest('td')).toBe(el.querySelector('tbody tr')!.children[0]);
+    click(links[1]);
+    expect(sent('filter')).toEqual([{ type: 'filter', values: { person: 'c-2', channel: 'Meta' }, tab: 'person' }]);
+    // Another column, without a tab.
+    const other = show('<pt-table data="camp" columns="campaign, source" click-filters="channel:source" click-column="source"></pt-table>', { camp });
+    expect(Array.from(other.querySelectorAll('tbody .pt-filter-link')).map(text)).toEqual(['Google', 'Meta']);
+    // A column the data does not have says so.
+    expect(failure(show('<pt-table data="camp" click-filters="person:nowhere"></pt-table>', { camp }))).toMatch(/nowhere/);
   });
 
   it('shows every column by default, numbers aligned right, under its title', () => {

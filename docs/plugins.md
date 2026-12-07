@@ -198,10 +198,11 @@ A component is a manifest (what it is, its attributes, an example) and code that
 
 - tag: pt-… in lowercase letters, digits and hyphens. A team's own component starts with pt-x- (pt-x-cohort-grid); plugins never use pt-x-.
 - title, description: what it shows and when to use it, for whoever writes pages (the assistant reads them to choose).
-- attributes: by name (lowercase, hyphens), each { type, description, required?, values?, of?, min?, max?, default? }. Types: string, number, boolean, enum, data, column, columns, format, condition, drill, edit.
+- attributes: by name (lowercase, hyphens), each { type, description, required?, values?, of?, min?, max?, default? }. Types: string, number, boolean, enum, data, column, columns, format, condition, drill, edit, filters, tab.
   - data: the name of one of the page's data sources. Most components have a required "data".
   - column / columns / condition: a column (columns: a comma-separated list; condition: like "leads == 0") of the data source that the attribute named in "of" holds.
   - enum: one of "values". format: a number format (num, int, pct, money, money:EUR…). drill: a detail list of the page. edit: a table of the page's "edits", whose cells people may change.
+  - filters: filter:column pairs, comma separated (person:ext): a click sets each filter to that column's value in the row clicked. tab: one of the page's tabs.
   - class, style and data-if are every component's: do not declare them.
 - example: one element using the component, as a page would write it: <pt-x-cohort-grid data="cohorts" row="month" value="retention"></pt-x-cohort-grid>.
 
@@ -234,6 +235,7 @@ What render(ctx) gets:
 - ctx.t(key, vars, fallback): text in the viewer's language ('data.empty' is "No data for this selection."), which may differ from ctx.locale, the region numbers and dates are written in. In a fallback or a platform message, {name|one|other} picks the word that agrees with the number in vars.name ("{n} {n|row|rows}").
 - ctx.mark(element, { label, column, row }): makes a part selectable (a cell, a bar); ctx.hover(point) does it for charts without an element per point.
 - ctx.drill(name, inputs, title): opens a detail list the page declared. ctx.download(source): downloads a data source as CSV.
+- ctx.setFilters(values, tab): sets the page's filters, by name, to these values (a list gets that one choice, a search that text, a date range that day, YYYY-MM-DD) and, with tab, opens that tab: for a view of one person, client or day. Only right after the person clicked or typed.
 - ctx.editable(name): what the page lets people change in the editable table it declared ({ key, columns }), or null when this person may not change it (a viewer, a share link). ctx.saveEdit(name, key, values): saves a change the person just typed (key: the row's key columns; values: some of the columns); it settles when saved and the page's data is read again, and fails with the reason, to show by the cell. Only right after the person typed or clicked.
 
 Good components:

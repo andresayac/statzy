@@ -7,7 +7,9 @@ import type { FramePayload } from './payload';
 /** What the page inside the frame may ask for. Everything else it sends is ignored. */
 export type FrameRequest =
   | { type: 'drill'; name: string; inputs: Record<string, string>; title?: string }
-  | { type: 'download'; source: string };
+  | { type: 'download'; source: string }
+  /** Set the page's filters to these values (by filter name) and, with a tab, open it. */
+  | { type: 'filter'; values: Record<string, string>; tab?: string };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
@@ -96,7 +98,7 @@ function frameEdit(value: unknown): TouchEdit | null {
   }
 }
 
-/** A detail list or a download a frame asked for, checked: what it sends is never taken as is. */
+/** A detail list, a download or filters a frame asked for, checked: what it sends is never taken as is. */
 export function frameRequest(msg: unknown): FrameRequest | null {
   if (!msg || typeof msg !== 'object') return null;
   const m = msg as Record<string, unknown>;
@@ -107,6 +109,16 @@ export function frameRequest(msg: unknown): FrameRequest | null {
       for (const [k, v] of Object.entries(m['inputs'] as Record<string, unknown>)) if (typeof v === 'string') inputs[k] = v.slice(0, 500);
     }
     return { type: 'drill', name: m['name'], inputs, ...(typeof m['title'] === 'string' ? { title: m['title'].slice(0, 200) } : {}) };
+  }
+  if (m['type'] === 'filter') {
+    // Names as filters are named; which of them the page has is for whoever takes the request to check.
+    const values: Record<string, string> = {};
+    if (isRecord(m['values'])) {
+      for (const [k, v] of Object.entries(m['values']).slice(0, 20)) if (/^[a-z][a-z0-9_]{0,62}$/.test(k) && typeof v === 'string') values[k] = v.slice(0, 500);
+    }
+    const tab = typeof m['tab'] === 'string' && /^[a-z0-9_-]{1,64}$/i.test(m['tab']) ? m['tab'] : undefined;
+    if (!Object.keys(values).length && !tab) return null;
+    return { type: 'filter', values, ...(tab ? { tab } : {}) };
   }
   return null;
 }

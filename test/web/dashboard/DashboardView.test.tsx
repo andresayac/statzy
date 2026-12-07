@@ -128,6 +128,50 @@ describe('DashboardView', () => {
     expect(server.to('POST /api/dashboards/sales/edits/schedules')).toHaveLength(1);
   });
 
+  it('sets the filters and opens the tab a click in the page asks for, only those the page has', async () => {
+    history.replaceState(null, '', '/d/sales');
+    fakeServer({
+      'GET /api/ai/status': () => ({ enabled: false, used_usd: 0, limit_usd: 10, default_limit: true }),
+      'GET /api/dashboards/sales': () =>
+        dashboard({
+          published: true,
+          published_version: 2,
+          unpublished_changes: false,
+          version: { kind: 'published', number: 2 },
+          doc: {
+            tabs: [
+              { id: 'all', label: 'All' },
+              { id: 'person', label: 'Person' },
+            ],
+            filters: [
+              { name: 'period', type: 'date_range', default: 'last_7_days' },
+              { name: 'person', type: 'list', options: { data: 'totals', column: 'sales' } },
+              { name: 'q', type: 'search' },
+            ],
+            html: '<section data-block="totals" data-tab="all"><h2>Totals</h2></section>',
+          },
+        }),
+      'GET /api/dashboards/sales/data': () => pageData(),
+    });
+    const view = render(<DashboardView name="sales" me={me} team={team} theme="light" />);
+    await screen.findByRole('heading', { name: 'Sales', level: 1 });
+    const frame = view.container.querySelector('iframe')!.contentWindow!;
+    window.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'filter', values: { person: '1001', q: 'Ana', period: '2026-12-01', other: 'x' }, tab: 'person' }, source: frame }),
+    );
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Person' }).getAttribute('aria-selected')).toBe('true'));
+    await waitFor(() => expect(new URLSearchParams(location.search).get('tab')).toBe('person'));
+    const query = new URLSearchParams(location.search);
+    expect(query.getAll('person')).toEqual(['1001']);
+    expect(query.get('q')).toBe('Ana');
+    expect([query.get('period'), query.get('period.from'), query.get('period.to')]).toEqual(['custom', '2026-12-01', '2026-12-01']);
+    expect(query.has('other')).toBe(false);
+    expect(screen.getByRole('tab', { name: 'Person' }).getAttribute('aria-selected')).toBe('true');
+    // A tab the page does not have opens nothing.
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'filter', values: {}, tab: 'nowhere' }, source: frame }));
+    expect(new URLSearchParams(location.search).get('tab')).toBe('person');
+  });
+
   it('says when there is no such dashboard', async () => {
     history.replaceState(null, '', '/d/nope');
     fakeServer({

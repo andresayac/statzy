@@ -56,6 +56,26 @@ export function toParams(values: FilterValues): URLSearchParams {
   return params;
 }
 
+/**
+ * The filter values a click in the page asks for, in each filter's own form: a list gets that one choice, a search
+ * that text, a date range that day. Filters the page does not have, and a date range given something else, are left out.
+ */
+export function clickedFilters(filters: readonly DashboardFilter[] | undefined, asked: Record<string, string>): FilterValues {
+  const out: FilterValues = {};
+  for (const [name, value] of Object.entries(asked)) {
+    const f = (filters ?? []).find((x) => x.name === name);
+    if (!f) continue;
+    if (f.type === 'list') out[name] = [value];
+    else if (f.type === 'search') out[name] = value;
+    else if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      out[name] = 'custom';
+      out[`${name}.from`] = value;
+      out[`${name}.to`] = value;
+    }
+  }
+  return out;
+}
+
 /** When the data on screen was read, as the bar above the page says it. */
 export function updatedText(data: DashboardData, locale: string): string {
   const time = new Date(data.loaded_at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', ...(data.refresh_seconds ? { second: '2-digit' } : {}) });

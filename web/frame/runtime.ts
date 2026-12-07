@@ -167,6 +167,12 @@ export interface ComponentContext {
   /** Opens a detail list declared in the page's "drill", with values for its inputs. */
   drill(name: string, inputs?: Record<string, unknown>, title?: string): void;
   /**
+   * Sets the page's filters, by name, to these values and, with a tab, opens it: the page is drawn again with them.
+   * A list filter gets that one choice, a search filter that text, a date range that day (YYYY-MM-DD). For a view of
+   * one person, client or day. Only right after the person clicked or typed.
+   */
+  setFilters(values: Record<string, unknown>, tab?: string): void;
+  /**
    * A table the page lets people change (its "edits"), when the person looking may change it: the columns that
    * name a row and those that change. Undefined otherwise: a viewer, a shared link, paper.
    */
@@ -300,6 +306,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'pivot.columnsLimited': 'Showing {n} of {total} columns; the totals count them all.',
     'pivot.rowsLimited': 'Showing {n} of {total} rows.',
     'drill.hint': 'Show the rows behind this figure',
+    'link.hint': 'Filter the page by this',
     'edit.cell': 'Change {column}: {value}',
     'edit.saving': 'Saving…',
     'edit.failed': 'It could not be saved. Try again.',
@@ -436,6 +443,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'pivot.columnsLimited': 'Se muestran {n} de {total} columnas; los totales las cuentan todas.',
     'pivot.rowsLimited': 'Se muestran {n} de {total} filas.',
     'drill.hint': 'Ver las filas que hay detrás de esta cifra',
+    'link.hint': 'Filtrar el tablero por esto',
     'edit.cell': 'Cambiar {column}: {value}',
     'edit.saving': 'Guardando…',
     'edit.failed': 'No se pudo guardar. Inténtalo de nuevo.',
@@ -535,6 +543,29 @@ function makeDrillable(el: HTMLElement, open: () => void) {
   el.tabIndex = 0;
   el.setAttribute('role', 'button');
   if (!el.title) el.title = translate('drill.hint');
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    open();
+  });
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      open();
+    }
+  });
+}
+
+/** Asks the page to set its filters to these values and, with a tab, to open it. */
+function openFiltered(values: Record<string, unknown> = {}, tab?: string) {
+  toParent({ type: 'filter', values: drillInputs(values), ...(tab ? { tab } : {}) });
+}
+
+/** Makes an element set the page's filters (and open a tab) on click or with the keyboard. */
+function makeLink(el: HTMLElement, open: () => void) {
+  el.classList.add('pt-filter-link');
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  if (!el.title) el.title = translate('link.hint');
   el.addEventListener('click', (e) => {
     e.stopPropagation();
     open();
@@ -888,6 +919,8 @@ function renderElement(src: Element, scope: Scope): Node[] {
   if (scope.size) drawnRows.set(el, [...scope.values()]);
   let style = '';
   const drill: { name?: string; title?: string; inputs: Record<string, string> } = { inputs: {} };
+  // data-filter-NAME="{{r.column}}" and data-open-tab="TAB": a click sets the page's filters and opens a tab.
+  const link: { tab?: string; filters: Record<string, string>; any: boolean } = { filters: {}, any: false };
   for (const attr of Array.from(src.attributes)) {
     const name = attr.name.toLowerCase();
     if (TEMPLATE_ATTRS.has(name) || name.startsWith('on')) continue;
@@ -897,12 +930,21 @@ function renderElement(src: Element, scope: Scope): Node[] {
       else drill.inputs[name.slice('data-drill-'.length)] = fill(attr.value, scope, 'value');
       continue;
     }
+    if (!isComponent && (name === 'data-open-tab' || name.startsWith('data-filter-'))) {
+      if (name === 'data-open-tab') link.tab = attr.value;
+      else link.filters[name.slice('data-filter-'.length)] = fill(attr.value, scope, 'value');
+      link.any = true;
+      continue;
+    }
     if (name === 'style') style = fill(attr.value, scope, 'style');
     else el.setAttribute(name, fill(attr.value, scope));
   }
   if (drill.name) {
     const { name: drillName, title, inputs } = drill;
     makeDrillable(el, () => openDrill(drillName, inputs, title));
+  } else if (link.any) {
+    const { filters, tab } = link;
+    makeLink(el, () => openFiltered(filters, tab));
   }
   const when = src.getAttribute('data-when');
   if (when !== null && test(when, scope)) {
@@ -1099,6 +1141,7 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     },
     showError: (message) => errorBox(el, message),
     drill: (name, inputs, title) => openDrill(name, inputs, title),
+    setFilters: (values, tab) => openFiltered(values, tab),
     editable: (name) => (Object.hasOwn(edits, name) ? { key: [...edits[name]!.key], columns: [...edits[name]!.columns] } : undefined),
     saveEdit: (name, key, values) => askEdit(name, key, values),
     download: (source) => toParent({ type: 'download', source }),

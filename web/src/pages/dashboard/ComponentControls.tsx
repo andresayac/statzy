@@ -70,13 +70,19 @@ export function useComponentSpecs(active: boolean): { specs: ComponentSpec[] | n
 export interface ControlContext {
   sources: string[];
   drills: string[];
+  /** The page's tabs, for an attribute that opens one. */
+  tabs?: { id: string; label: string }[];
   columnsOf: (source: string) => string[] | null;
 }
 
-export function contextOf(doc: { data?: Record<string, unknown>; drill?: Record<string, unknown> }, data: DashboardData | null): ControlContext {
+export function contextOf(
+  doc: { data?: Record<string, unknown>; drill?: Record<string, unknown>; tabs?: { id: string; label: string }[] },
+  data: DashboardData | null,
+): ControlContext {
   return {
     sources: Object.keys(doc.data ?? {}),
     drills: Object.keys(doc.drill ?? {}),
+    tabs: doc.tabs ?? [],
     columnsOf: (source) => {
       const got = data && Object.hasOwn(data.data, source) ? data.data[source] : undefined;
       return got && 'columns' in got ? got.columns.map((c) => c.name) : null;
@@ -242,6 +248,11 @@ function Field(props: {
     case 'drill':
       return select(
         context.drills.map((s) => ({ value: s, label: s })),
+        t('ctrl.none'),
+      );
+    case 'tab':
+      return select(
+        (context.tabs ?? []).map((x) => ({ value: x.id, label: x.label })),
         t('ctrl.none'),
       );
     case 'enum':

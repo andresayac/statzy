@@ -18,7 +18,7 @@ import { STUDIO_NARROW, useMedia, useShell } from '../shell';
 import { chooseDataFormat, confirmAction, copyText, ErrorText, Icon, scrollToPoint, shortcutLabel } from '../ui';
 import { DashboardHeader, DashboardTitle } from './dashboard/DashboardHeader';
 import { DrillPanel } from './dashboard/DrillPanel';
-import { FilterBar, updatedText } from './dashboard/filters';
+import { clickedFilters, FilterBar, updatedText } from './dashboard/filters';
 import { DashboardFrame, type FrameDataEdit, type FrameRequest } from './dashboard/frame';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { PagePanel } from './dashboard/PagePanel';
@@ -412,7 +412,17 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
 
   const onFrameRequest = (r: FrameRequest) => {
     if (r.type === 'download') download(r.source);
-    else if (own(dash.doc.drill, r.name)) setDrill(r);
+    else if (r.type === 'drill') {
+      if (own(dash.doc.drill, r.name)) setDrill(r);
+    } else {
+      // A click in the page: the filters it names that the page has, and the tab, if it is one.
+      const updates = clickedFilters(dash.doc.filters, r.values);
+      if (Object.keys(updates).length) address.setValues({ ...values, ...updates });
+      if (r.tab && tabs.some((x) => x.id === r.tab) && r.tab !== activeTab) {
+        address.setTab(r.tab);
+        document.querySelector('.dash-tabs')?.scrollIntoView({ block: 'nearest' });
+      }
+    }
   };
 
   const copyLink = () => {

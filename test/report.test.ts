@@ -138,6 +138,30 @@ describe('validation of tabs, detail lists and comparisons', () => {
     expect(errorsOf(component).join('\n')).toMatch(/"orders" is not a declared detail list/);
   });
 
+  it('checks clicks that set filters and open a tab', () => {
+    const ok = good();
+    ok.html = ok.html
+      .replace('<p>Before', '<p data-filter-brand="{{filters.period.from}}" data-open-tab="google">Open</p><p>Before')
+      .replace('<pt-table data="campaigns" drill="leads"', '<pt-table data="campaigns" click-filters="brand:campaign" click-tab="google" drill="leads"');
+    expect(errorsOf(ok)).toEqual([]);
+    const bad = (html: string) => {
+      const d = good();
+      d.html = d.html.replace('<p>Before', `${html}<p>Before`);
+      return errorsOf(d).join('\n');
+    };
+    expect(bad('<p data-filter-colour="x">x</p>')).toMatch(/data-filter-colour: "colour" is not a declared filter/);
+    expect(bad('<p data-open-tab="people">x</p>')).toMatch(/data-open-tab="people" is not a declared tab/);
+    const component = (attrs: string) => {
+      const d = good();
+      d.html = d.html.replace('<pt-table data="campaigns" drill="leads"', `<pt-table data="campaigns" ${attrs} drill="leads"`);
+      return errorsOf(d).join('\n');
+    };
+    expect(component('click-filters="colour:campaign"')).toMatch(/"colour" is not a declared filter/);
+    expect(component('click-filters="brand:nowhere"')).toMatch(/column "nowhere" is not in data source "campaigns"/);
+    expect(component('click-filters="brand"')).toMatch(/write filter:column pairs/);
+    expect(component('click-tab="people"')).toMatch(/"people" is not a declared tab/);
+  });
+
   it('knows which data each tab needs', () => {
     const doc = validateDashboard(good(), ctx).doc!;
     expect([...sourcesForTab(doc, 'funnel', ctx.components)!].sort()).toEqual(['campaigns']);

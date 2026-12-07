@@ -169,6 +169,14 @@
           "max": 800,
           "default": 280,
           "description": "Height in pixels."
+        },
+        "click-filters": {
+          "type": "filters",
+          "description": "Filters a click on a bar sets, from its row: filter:column pairs, e.g. \"person:ext\". With click-tab, a view of the category clicked."
+        },
+        "click-tab": {
+          "type": "tab",
+          "description": "Tab a click on a bar opens, with click-filters set."
         }
       },
       "example": "<pt-bar-chart data=\"by_campaign\" x=\"campaign\" y=\"sales\" orientation=\"horizontal\" sort=\"desc\" format=\"num\" title=\"Sales by campaign\"></pt-bar-chart>"
@@ -324,6 +332,19 @@
         "drill-param": {
           "type": "string",
           "description": "Input of the detail list that receives the value from drill-cells. Default: figure."
+        },
+        "click-filters": {
+          "type": "filters",
+          "description": "Filters a click on a row sets, from its columns: filter:column pairs, e.g. \"person:ext, day:day\". The cells of click-column become links. With click-tab, a view of one person, client or day."
+        },
+        "click-tab": {
+          "type": "tab",
+          "description": "Tab a click on a row opens, with click-filters set."
+        },
+        "click-column": {
+          "type": "column",
+          "of": "data",
+          "description": "Column whose cells are the links. Default: the first one shown."
         },
         "edit": {
           "type": "edit",

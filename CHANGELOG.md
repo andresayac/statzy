@@ -12,6 +12,9 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - A list filter with more than eight choices is a button that says what is chosen ("All", the one choice, "3 chosen") and opens a panel to find and check them: a real report's 19 queues took five rows of chips.
 - A list filter can open with some choices picked (`default`), as a report that is almost always read for one instance or one role. **All** is still one click away and stays in the address; deliveries, PDFs and share links without a choice use the default.
 
+### Click to filter
+- A click on a name, a row or a bar can set the page's filters and open a tab, for a view of one person, client or day next to the overview, as a report rebuilt from another tool did with a person's file and their day. In HTML, `data-filter-NAME="{{r.column}}"` and `data-open-tab="TAB"`; in `pt-table` and `pt-bar-chart`, `click-filters="person:ext"` and `click-tab`. A list filter gets that one choice, a search that text, a date range that day. The page asks only right after the person clicked, and only for filters and tabs it has.
+
 ### Changing data
 - A dashboard can let people change a table of the team's imported files from the page, such as each person's schedule, which a real report kept in a separate spreadsheet. The page declares it in `edits` (the table, the columns that name a row, the columns that change) and a `pt-table` with `edit="…"` turns those cells into fields: Enter saves, Escape leaves it as it was. A row that does not exist yet is added. Each value is checked against its column's type ("eight" is not a number of hours, 8.5 is not a whole number) before anything is written; viewers and share links cannot change data; the page's data is read again at once; and every change is in the activity log, with what changed.
 - A file with only its column names imports as an empty table (every column text), to fill in from a page.

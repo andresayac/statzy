@@ -307,6 +307,32 @@ describe('templates', () => {
   });
 });
 
+describe('clicks that set filters', () => {
+  it('makes elements with data-filter or data-open-tab ask the page for them, with plain values', () => {
+    const sales = source({ campaign: 'String', day: 'Date' }, [
+      ['Alpha', '2026-11-05'],
+      ['Beta', '2026-11-06'],
+    ]);
+    draw(
+      `<section data-block="a">
+        <span data-each="r in sales" data-filter-campaign="{{r.campaign}}" data-filter-day="{{r.day}}" data-open-tab="detail">{{r.campaign}}</span>
+        <p data-open-tab="detail">All</p>
+      </section>`,
+      { data: { sales } },
+    );
+    const [first] = Array.from(page()!.querySelectorAll<HTMLElement>('span.pt-filter-link'));
+    expect(first!.getAttribute('role')).toBe('button');
+    expect(first!.tabIndex).toBe(0);
+    expect(first!.title).toBe('Filter the page by this');
+    expect(first!.hasAttribute('data-filter-campaign')).toBe(false);
+    click(first);
+    expect(sent('filter')).toEqual([{ type: 'filter', values: { campaign: 'Alpha', day: '2026-11-05' }, tab: 'detail' }]);
+    // A tab alone, and with the keyboard.
+    key(page()!.querySelector('p.pt-filter-link')!, { key: 'Enter' });
+    expect(sent('filter')[1]).toEqual({ type: 'filter', values: {}, tab: 'detail' });
+  });
+});
+
 describe('components', () => {
   const totals = source(
     {

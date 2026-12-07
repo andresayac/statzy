@@ -348,6 +348,10 @@ class Checker {
       this.checkDrillAttribute(name, value, el, scope, where);
       return scope;
     }
+    if ((name === 'data-open-tab' || name.startsWith('data-filter-')) && !isComponent) {
+      this.checkLinkAttribute(name, value, scope, where);
+      return scope;
+    }
     switch (name) {
       case 'class':
         if (!CLASS_VALUE.test(value)) this.error(where, 'Class names may only use letters, digits, hyphens and underscores.');
@@ -425,11 +429,30 @@ class Checker {
           'data-drill',
           'data-drill-title',
           'data-drill-<input>',
+          'data-filter-<filter>',
+          'data-open-tab',
           ...(el.name === 'td' || el.name === 'th' ? ['colspan', 'rowspan'] : []),
           ...(el.name === 'details' ? ['open'] : []),
         ];
     this.error(where, `The attribute "${q(name)}" is not allowed on <${q(el.name)}>. Allowed: ${allowed.join(', ')}.`);
     return scope;
+  }
+
+  /** data-filter-NAME="{{r.column}}" and data-open-tab="TAB": a click sets the page's filters and opens a tab. */
+  checkLinkAttribute(name: string, value: string, scope: Scope, where: string) {
+    if (name === 'data-open-tab') {
+      if (!this.tabs.has(value)) {
+        this.error(where, this.tabs.size ? `data-open-tab="${q(value)}" is not a declared tab. Tabs: ${[...this.tabs].join(', ')}.` : 'data-open-tab needs tabs declared in "tabs".');
+      }
+      return;
+    }
+    const filter = name.slice('data-filter-'.length);
+    if (!this.filters.has(filter)) {
+      this.error(where, `${q(name)}: "${q(filter)}" is not a declared filter. Declared: ${[...this.filters.keys()].join(', ') || 'none'}.`);
+      return;
+    }
+    if (value.length > 300) this.error(where, `${q(name)} is too long.`);
+    this.checkText(value, scope, where);
   }
 
   /** data-drill="NAME" makes an element open a detail list; data-drill-INPUT="{{r.column}}" fills its inputs. */
@@ -579,6 +602,26 @@ class Checker {
         case 'drill':
           if (!this.drills.has(value)) {
             this.error(where, `${label}: "${q(value)}" is not a declared detail list. Declared in "drill": ${[...this.drills.keys()].join(', ') || 'none'}.`);
+          }
+          break;
+        case 'filters': {
+          // filter:column pairs: a click sets each filter to that column's value in the row clicked.
+          const columns = this.sources.get(attrs['data'] ?? '');
+          for (const pair of value.split(',').map((p) => p.trim()).filter(Boolean)) {
+            const [filter, column, ...rest] = pair.split(':').map((p) => p.trim());
+            if (!filter || !column || rest.length) {
+              this.error(where, `${label}: write filter:column pairs, comma separated, like person:ext. "${q(pair)}" is not one.`);
+            } else if (!this.filters.has(filter)) {
+              this.error(where, `${label}: "${q(filter)}" is not a declared filter. Declared: ${[...this.filters.keys()].join(', ') || 'none'}.`);
+            } else if (columns && !columns.includes(column)) {
+              this.error(where, `${label}: column "${q(column)}" is not in data source "${q(attrs['data'] ?? '')}". Columns: ${columns.join(', ')}.`);
+            }
+          }
+          break;
+        }
+        case 'tab':
+          if (!this.tabs.has(value)) {
+            this.error(where, this.tabs.size ? `${label}: "${q(value)}" is not a declared tab. Tabs: ${[...this.tabs].join(', ')}.` : `${label} needs tabs declared in "tabs".`);
           }
           break;
         case 'edit': {
