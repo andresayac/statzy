@@ -1,20 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { StatzyMark } from '../brand';
 import { t } from '../i18n';
 import { mountLoginScene } from '../loginScene';
 import { SOURCE_URL } from '../project';
 import { LanguageSelect } from '../ui';
-
-/** The platform's mark: three rising bars on the accent. */
-export function BrandMark({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-      <rect className="brand-mark-bg" width="48" height="48" rx="11" />
-      <rect className="brand-mark-bar" x="12" y="25" width="6" height="11" rx="1.5" />
-      <rect className="brand-mark-bar" x="21" y="18" width="6" height="18" rx="1.5" />
-      <rect className="brand-mark-bar" x="30" y="12" width="6" height="24" rx="1.5" />
-    </svg>
-  );
-}
 
 /** GitHub's mark (Octicons, MIT), in the text's color. */
 function GitHubMark() {
@@ -70,7 +59,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
       <header className="auth-brand">
         <canvas ref={scene} className="auth-scene" aria-hidden="true" />
         <div className="auth-hero">
-          <BrandMark className="auth-mark" />
+          <StatzyMark className="auth-mark" />
           <p className="auth-name">{t('app.name')}</p>
           <p className="auth-tagline">{t('login.tagline')}</p>
         </div>

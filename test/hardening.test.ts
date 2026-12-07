@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
+import { WEB_DIR } from '../src/http/static.js';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { createToken, createUser, isEmail, removeMember, setMember, setPassword, slugify } from '../src/admin.js';
@@ -327,7 +330,26 @@ describe('downloads and files', () => {
   it('serves only script, style, data, font and image files from plugins, and no page for missing files', async () => {
     expect((await req('GET', '/plugins/core/plugin.json')).status).toBe(200);
     expect((await req('GET', '/plugins/core/README.md')).status).toBe(404);
-    expect((await req('GET', '/favicon.ico')).status).toBe(404);
+    expect((await req('GET', '/robots.txt')).status).toBe(404);
+    expect((await req('GET', '/icon-1024.png')).status).toBe(404);
+  });
+
+  // The icons are in the built web app (pnpm build:web copies web/public).
+  it.runIf(existsSync(join(WEB_DIR, 'favicon.ico')))('serves the icons and the manifest at the root, cached for a day', async () => {
+    for (const [path, type] of [
+      ['/favicon.ico', 'image/x-icon'],
+      ['/favicon.svg', 'image/svg+xml'],
+      ['/apple-touch-icon.png', 'image/png'],
+      ['/manifest.webmanifest', 'application/manifest+json'],
+    ] as const) {
+      const res = await app.request(`${ORIGIN}${path}`, { headers: { host: 'localhost' } });
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get('content-type'), path).toContain(type);
+      expect(res.headers.get('cache-control'), path).toBe('public, max-age=86400');
+    }
+    const manifest = (await (await app.request(`${ORIGIN}/manifest.webmanifest`, { headers: { host: 'localhost' } })).json()) as { name: string; icons: { src: string }[] };
+    expect(manifest.name).toBe('Statzy');
+    for (const icon of manifest.icons) expect((await app.request(`${ORIGIN}${icon.src}`, { headers: { host: 'localhost' } })).status, icon.src).toBe(200);
   });
 
   it('reports the database in the health check', async () => {

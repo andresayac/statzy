@@ -15,6 +15,7 @@
     "build": "npm run build:server && npm run build:web",
     "build:server": "tsc -p tsconfig.build.json",
     "build:web": "node -e \"require('fs').rmSync('dist/web',{recursive:true,force:true})\" && vite build && vite build -c vite.frame.config.ts",
+    "brand:icons": "node brand/icons.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json",
     "test": "vitest run",
     "cli": "tsx src/cli.ts",

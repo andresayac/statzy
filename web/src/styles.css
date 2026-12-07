@@ -387,9 +387,16 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .auth-hero { position: relative; display: flex; flex-direction: column; align-items: center; max-width: 400px; text-align: center; }
 /* A soft clearing in the page's color behind the words, so the squares never cross them. */
 .auth-hero::before { content: ''; position: absolute; inset: -64px -88px; z-index: -1; background: radial-gradient(closest-side, var(--surface) 64%, color-mix(in srgb, var(--surface) 80%, transparent) 82%, transparent); pointer-events: none; }
-.auth-mark { width: 72px; height: 72px; flex: none; filter: drop-shadow(0 10px 28px color-mix(in srgb, var(--accent) 26%, transparent)); }
-.brand-mark-bg { fill: var(--accent); }
-.brand-mark-bar { fill: var(--on-accent); }
+.auth-mark { width: 116px; height: 72px; flex: none; filter: drop-shadow(0 10px 28px color-mix(in srgb, var(--accent) 22%, transparent)); }
+/* Statzy's mark (brand.tsx) keeps the brand's colors in both themes; on dark, its top bar is light. */
+.statzy-mark .statzy-top { fill: #12535c; }
+.statzy-mark .statzy-spark { fill: #06ad7d; }
+.statzy-mark .statzy-bottom { fill: #59cfa9; }
+:root[data-theme='dark'] .statzy-mark .statzy-top { fill: #bdf2e0; }
+.statzy-icon .statzy-tile { fill: #12535c; }
+.statzy-icon .statzy-top { fill: #e3fbf2; }
+.statzy-icon .statzy-spark { fill: #2bd39d; }
+.statzy-icon .statzy-bottom { fill: #7fe0bf; }
 .auth-name { margin: 22px 0 0; font-family: var(--display); font-size: 44px; font-weight: 600; line-height: 1.05; letter-spacing: -0.03em; }
 .auth-tagline { max-width: 360px; margin: 14px 0 0; color: var(--muted); font-size: 17px; line-height: 1.5; text-wrap: balance; }
 .auth-badge { position: absolute; bottom: 24px; left: 24px; display: inline-flex; align-items: center; gap: 8px; height: 30px; margin: 0; padding: 0 12px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
@@ -422,7 +429,7 @@ input.tf-code { font-family: var(--mono); letter-spacing: 0.12em; }
 a.auth-fine { color: var(--accent); }
 /* A short window: a smaller brand. */
 @media (min-width: 880px) and (max-height: 700px) {
-  .auth-mark { width: 60px; height: 60px; }
+  .auth-mark { width: 97px; height: 60px; }
   .auth-name { margin-top: 18px; font-size: 38px; }
   .auth-tagline { font-size: 16px; }
 }
@@ -433,7 +440,7 @@ a.auth-fine { color: var(--accent); }
   .auth-scene { -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent); mask-image: linear-gradient(to bottom, #000 62%, transparent); }
   .auth-hero::before { inset: -28px -40px -12px; }
   .auth-tagline, .auth-badge { display: none; }
-  .auth-mark { width: 56px; height: 56px; filter: none; }
+  .auth-mark { width: 84px; height: 52px; filter: none; }
   .auth-name { margin-top: 14px; font-size: 28px; }
   .auth-tools { top: 14px; right: 16px; }
   .auth-main { flex: 1 0 auto; padding: 16px 24px 40px; }
@@ -1232,6 +1239,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .team-switch.static:hover { background: transparent; }
 .team-mark { width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--ink); color: var(--surface); display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
 .team-mark.small { width: 24px; height: 24px; font-size: 12px; border-radius: var(--radius-md); }
+.app-icon { width: 28px; height: 28px; flex: none; }
 .team-names { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .team-name { font-size: 14px; font-weight: 600; line-height: 18px; letter-spacing: -0.01em; }
 .team-org { font-size: 12px; line-height: 16px; color: var(--muted); }
@@ -1644,7 +1652,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .shared-page { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
 .shared-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--topbar-height); padding: 0 var(--space-6); border-bottom: 1px solid var(--line); background: var(--surface); }
 .shared-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
-.shared-brand-mark { width: 20px; height: 20px; border-radius: var(--radius-md); background: var(--accent); }
+.shared-brand-mark { width: 32px; height: 20px; flex: none; }
 .shared-unlock { margin: 64px auto; }
 .shared-foot { margin-top: 8px; }
 

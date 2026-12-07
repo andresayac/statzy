@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { ApiError, downloadFile, errorText, getJson, isApiError, sharing, teamSharing, type DashboardData, type FilterValues, type SharedDashboard } from '../api';
+import { StatzyMark } from '../brand';
 import { relativeTime, t } from '../i18n';
 import { chooseDataFormat, ErrorText, Icon, LanguageSelect } from '../ui';
 import { useLocation } from '../router';
@@ -243,7 +244,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
   const header = fromTeam || embed ? null : (
     <header className="shared-top">
       <span className="shared-brand">
-        <span className="shared-brand-mark" aria-hidden="true" />
+        <StatzyMark className="shared-brand-mark" />
         <span>{t('app.name')}</span>
       </span>
       <LanguageSelect className="shared-lang" />

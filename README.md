@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/statzy-logo-dark.svg">
+    <img src="brand/statzy-logo.svg" alt="" width="180">
+  </picture>
+</p>
+
 # Statzy
 
 Statzy is an open source platform to create reports and dashboards from your own data by asking an AI assistant. You adjust them by talking or by touching, see where every number comes from, and publish them for your team. What it is for, what is built and what comes next: [docs/requirements.md](docs/requirements.md).

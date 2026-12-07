@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { api, chat, type DashboardSummary, type Me } from './api';
+import { StatzyIcon } from './brand';
 import { currentLanguage, LANGUAGES, pickLanguage, t, type Language, type MessageKey } from './i18n';
 import { Link, navigate } from './router';
 import type { ThemeChoice } from './theme';
@@ -363,9 +364,7 @@ export function Shell(props: {
           </Popover>
         ) : (
           <span className="team-switch static">
-            <span className="team-mark" aria-hidden="true">
-              {t('app.name').slice(0, 1)}
-            </span>
+            <StatzyIcon className="app-icon" />
             <span className="team-names">
               <span className="team-name">{t('app.name')}</span>
             </span>

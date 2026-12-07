@@ -21,6 +21,7 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.txt': 'text/plain; charset=utf-8',
@@ -170,6 +171,9 @@ async function sendFramePage(c: Context, html: string, headers: Record<string, s
 // Files the dashboard frame loads. The frame runs in an opaque origin, so
 // fonts need CORS; none of these files carries anything private.
 const PUBLIC_ASSET = { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin', 'content-security-policy': FILE_CSP };
+
+/** The files at the root of the web app that are sent as they are; any other address with a file name is a 404. */
+const ROOT_FILES = ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'manifest.webmanifest'];
 
 /** Cache rule for a file whose address names its version (?v=…): it never changes, so it is kept for good. */
 const versioned = (c: Context, otherwise: string) => (c.req.query('v') ? 'public, max-age=31536000, immutable' : otherwise);
@@ -336,6 +340,11 @@ export interface EmbedSites {
 export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSites) {
   const echarts = echartsFile();
 
+  /** Statzy's icons and the app's manifest, at the root where browsers and phones look for them (web/public, made by brand/icons.mjs). */
+  for (const file of ROOT_FILES) {
+    app.get(`/${file}`, async (c) => (await sendFile(c, WEB_DIR, file, { ...PUBLIC_ASSET, 'cache-control': 'public, max-age=86400' })) ?? c.notFound());
+  }
+
   app.get('/assets/*', async (c) => {
     const res = await sendFile(c, join(WEB_DIR, 'assets'), c.req.path.slice('/assets/'.length), {
       ...PUBLIC_ASSET,
@@ -475,7 +484,7 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
   app.get('*', async (c, next) => {
     const path = c.req.path;
     if (path.startsWith('/api/') || path === '/mcp' || path === '/health' || path === '/scim' || path.startsWith('/scim/') || path.startsWith('/agent/')) return next();
-    // A file the app does not have (favicon.ico, robots.txt) is a 404, not the app's page.
+    // A file the app does not have (robots.txt) is a 404, not the app's page.
     if (/\.[a-z0-9]{1,12}$/i.test(path.split('/').pop() ?? '')) return c.notFound();
     const res = await sendFile(c, WEB_DIR, 'index.html', {
       'content-security-policy': APP_CSP,
