@@ -46,7 +46,7 @@ What render(ctx) gets:
 - ctx.theme: { mode, color: { ink, muted, line, surface, sunken, accent, accentSoft, good, bad, warn, bg }, series: [colors in order], single, font }. Draw in these colors, never fixed ones: the page may be dark, or in another design system.
 - ctx.libs.echarts: the chart library (ECharts 6), for charts. Use renderer 'svg', ctx.theme's colors, and dispose it in the cleanup. ctx.onResize(callback) redraws when the frame's width changes.
 - ctx.showError(message): replaces the drawing with an error box. Throwing does the same.
-- ctx.t(key, vars, fallback): text in the page's language ('data.empty' is "No data for this selection.").
+- ctx.t(key, vars, fallback): text in the viewer's language ('data.empty' is "No data for this selection."), which may differ from ctx.locale, the region numbers and dates are written in. In a fallback or a platform message, {name|one|other} picks the word that agrees with the number in vars.name ("{n} {n|row|rows}").
 - ctx.mark(element, { label, column, row }): makes a part selectable (a cell, a bar); ctx.hover(point) does it for charts without an element per point.
 - ctx.drill(name, inputs, title): opens a detail list the page declared. ctx.download(source): downloads a data source as CSV.
 

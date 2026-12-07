@@ -1284,9 +1284,14 @@ test('the ask bar tucks into a corner button while the dashboard scrolls down, a
     await page.locator('.content').evaluate((el) => el.scrollBy(0, 300));
     await expect(dock).toHaveClass(/is-tucked/);
     // Still the same button, with the same name.
-    await expect(page.getByRole('button', { name: /Ask about this dashboard/ })).toBeVisible();
+    const ask = page.getByRole('button', { name: 'Ask about this dashboard', exact: true });
+    await expect(ask).toBeVisible();
     await page.locator('.content').evaluate((el) => el.scrollBy(0, -200));
     await expect(dock).not.toHaveClass(/is-tucked/);
+    // From the keyboard, a link before the dashboard gets past it to the ask bar.
+    await page.getByRole('button', { name: 'Skip to “Ask about this dashboard”' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(ask).toBeFocused();
   } finally {
     await page.setViewportSize(size);
   }

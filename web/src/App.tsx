@@ -197,11 +197,13 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [follow]);
 
+  // An info toast goes by itself after a while, but not while the pointer or the focus is on it.
+  const [toastHeld, setToastHeld] = useState(false);
   useEffect(() => {
-    if (toast?.tone !== 'info') return;
+    if (toast?.tone !== 'info' || toastHeld) return;
     const timer = setTimeout(() => setToast(null), 8000);
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [toast, toastHeld]);
 
   // A new language draws everything again, the pages in the tabs too.
   const [language, setLanguage] = useState(currentLanguage);
@@ -281,8 +283,26 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
     [me, theme.resolved, load, language],
   );
 
+  // Screen readers hear a toast through live regions that are always in the page (one inserted with its
+  // text already inside is often not read); the toast itself is what shows.
+  const toastLive = (
+    <>
+      <div className="sr-only" role="status" aria-live="polite">
+        {toast && toast.tone !== 'warn' ? toast.text : ''}
+      </div>
+      <div className="sr-only" role="alert">
+        {toast?.tone === 'warn' ? toast.text : ''}
+      </div>
+    </>
+  );
   const toastView = toast && (
-    <div className={`app-toast ${toast.tone}`} role={toast.tone === 'warn' ? 'alert' : 'status'}>
+    <div
+      className={`app-toast ${toast.tone}`}
+      onPointerEnter={() => setToastHeld(true)}
+      onPointerLeave={() => setToastHeld(false)}
+      onFocus={() => setToastHeld(true)}
+      onBlur={() => setToastHeld(false)}
+    >
       <Icon icon={toast.tone === 'warn' ? TriangleAlert : Info} />
       <span className="app-toast-text">{toast.text}</span>
       <button type="button" className="btn btn-icon btn-ghost btn-small" onClick={() => setToast(null)} aria-label={t('common.dismiss')}>
@@ -384,6 +404,7 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
           <PageErrorBoundary resetKey={path}>{loaded(renderPage({ path, query }))}</PageErrorBoundary>
         )}
       </Shell>
+      {toastLive}
       {toastView}
     </>
   );

@@ -1904,6 +1904,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .app-toast > svg.lucide { color: var(--accent); }
 .app-toast.warn > svg.lucide { color: var(--bad); }
 .app-toast-text { flex: 1; min-width: 0; }
+/* On a dashboard the ask bar holds the bottom: the toast sits above it. */
+body:has(.ask-dock) .app-toast { bottom: 88px; }
 
 /* A dashboard opened with a share link: no sidebar, a slim bar with the product's name */
 /* The shared page on the dashboard's own ground, as in the app, so the dashboard is not a grey slab on white. */
@@ -2045,6 +2047,11 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .tab-switch .wtab-ico { color: var(--hue); }
   .tab-switch-count { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--sunken); color: var(--muted); font-size: 11px; }
   .tab-switch-panel { width: min(340px, calc(100vw - 24px)); }
+}
+/* The narrowest phones: the tab's title gets the room of its icon (the list still shows the icons). */
+@container topbar (max-width: 360px) {
+  .tab-switch { gap: 6px; padding: 0 6px; }
+  .tab-switch .wtab-ico { display: none; }
 }
 
 /* Headings inside panels use the display face at the weight it is loaded in (600), never a synthesized bold. */

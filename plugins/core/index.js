@@ -252,12 +252,26 @@
     span.className = 'pt-delta ' + tone;
     span.textContent = (change > 0 ? '▲ ' : change < 0 ? '▼ ' : '') + pct + (tone === 'good' ? ' ✓' : tone === 'bad' ? ' ⚠︎' : '');
     var said = change > 0 ? ctx.t('delta.up', { value: pct }) : change < 0 ? ctx.t('delta.down', { value: pct }) : ctx.t('delta.same');
-    said += ' ' + against;
+    var prevText = ctx.format(prev, format, rows);
+    // The value it is compared with is read out too, as a mouse reads it in the title.
+    said += ' ' + against + ' (' + prevText + ')';
     if (tone !== 'flat') said += ', ' + ctx.t(tone === 'good' ? 'delta.better' : 'delta.worse');
     span.setAttribute('role', 'img');
     span.setAttribute('aria-label', said);
-    span.title = against + ': ' + ctx.format(prev, format, rows);
+    span.title = against + ': ' + prevText;
     return span;
+  }
+
+  /**
+   * Under a figure's change, what it is compared with, for touch screens (a mouse reads it in the change's
+   * title; screen readers in its label, so this line is not read twice).
+   */
+  function comparedWith(change) {
+    var was = document.createElement('span');
+    was.className = 'pt-delta-was';
+    was.setAttribute('aria-hidden', 'true');
+    was.textContent = change.title;
+    return was;
   }
 
   /** A date or date-time as written (2026-11-05, 2026-11-05 14:30:00), read as UTC so it is shown as written. */
@@ -630,6 +644,7 @@
           vs.setAttribute('aria-hidden', 'true');
           line.appendChild(vs);
           card.appendChild(line);
+          card.appendChild(comparedWith(d));
         }
       }
       var noteText = ctx.attr('note');
@@ -1423,6 +1438,8 @@
               light.setAttribute('role', 'img');
               light.setAttribute('aria-label', ctx.t('light.' + status));
               light.title = ctx.t('light.' + status);
+              // On a touch screen (no hover title), the word beside the sign.
+              light.setAttribute('data-word', ctx.t('light.' + status));
               light.textContent = status === 'good' ? '●' : status === 'warn' ? '▲' : '■';
               td.insertBefore(light, td.firstChild);
             }

@@ -708,6 +708,12 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
 
           <ErrorText>{error}</ErrorText>
           {frameError && <ErrorText>{t('dash.frameError', { message: frameError })}</ErrorText>}
+          {/* The ask bar floats over the dashboard but comes after all of it for the keys: a way past it, shown on focus. */}
+          {canAsk && !studio && !shown && !editing && !selecting && (
+            <button type="button" className="skip-link" onClick={() => askDock.current?.querySelector<HTMLButtonElement>('.ask-bar')?.focus()}>
+              {t('dash.skipToAsk')}
+            </button>
+          )}
           <div className={frameWrapClass(loading || docLoading, Boolean(data))} aria-busy={loading || docLoading}>
             {/* New data over the old: a line moves along the top (the bar above says it in words). */}
             {(loading || docLoading) && data && (

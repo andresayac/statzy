@@ -353,6 +353,21 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-light.good { color: var(--good); }
 .pt-light.warn { color: var(--warn); }
 .pt-light.bad { color: var(--bad); }
+/* What a mouse reads in a hover title, a touch screen shows: the compared value under a change, the word of a
+   light, and (on a tap) why a total is marked partial. */
+.pt-delta-was { display: none; }
+.pt-partial { position: relative; }
+.pt-partial.pt-open::before {
+  content: attr(data-why); position: absolute; left: 0; top: calc(100% + 4px); z-index: 5; width: max-content; max-width: 240px;
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink);
+  font-size: 12px; font-weight: 400; line-height: 1.4; white-space: normal; text-decoration: none; box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+}
+@media (hover: none) {
+  .pt-delta-was { display: block; margin-top: 2px; color: var(--muted); font-weight: 400; white-space: normal; }
+  .pt-light[data-word] { width: auto; }
+  .pt-light[data-word]::after { content: ' ' attr(data-word); font-size: 11px; }
+  .pt-partial { cursor: pointer; }
+}
 /* Subtotals of a pivot table: their own weight, a light ground. */
 .pt-pivot tr.pt-pivot-subtotal th, .pt-pivot tr.pt-pivot-subtotal td { font-weight: 600; background: var(--sunken); }
 

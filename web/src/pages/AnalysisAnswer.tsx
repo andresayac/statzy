@@ -125,6 +125,7 @@ function VisualFrame({
         filters: {},
         theme: document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light',
         locale: frameLocale(locale),
+        language: currentLanguage(),
       },
       '*',
     );

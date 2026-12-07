@@ -444,6 +444,8 @@ describe('useFramePayload', () => {
       filters: {},
       theme: 'light',
       locale: 'en-US',
+      // The viewer's language, for the components' words.
+      language: 'en',
       tab: 't2',
       highlight: ['a'],
       look: { accent: 'teal' },

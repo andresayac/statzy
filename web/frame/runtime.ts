@@ -56,7 +56,10 @@ interface RenderMessage {
   data: Record<string, SourcePayload>;
   filters: Record<string, DateRange>;
   theme: 'light' | 'dark';
+  /** How numbers and dates are written (Intl). */
   locale: string;
+  /** The viewer's language, for the components' own words; without it, the locale's. */
+  language?: string;
   /** Active tab, when the page has tabs: only its blocks are drawn. */
   tab?: string;
   /** Blocks the assistant just changed: they are marked so people see what moved. */
@@ -453,9 +456,8 @@ function countOf(value: string | number | undefined): number | null {
  * word that agrees with the number in that value ("1 value", "3 values"), by the language's rules.
  */
 function translate(key: string, vars: Record<string, string | number> = {}, fallback?: string): string {
-  const lang = locale.split('-')[0] ?? 'en';
-  const text = MESSAGES[lang]?.[key] ?? MESSAGES['en']![key] ?? fallback ?? key;
-  const rules = new Intl.PluralRules(locale);
+  const text = MESSAGES[language]?.[key] ?? MESSAGES['en']![key] ?? fallback ?? key;
+  const rules = new Intl.PluralRules(language);
   return text
     .replace(/\{(\w+)\|([^|}]*)\|([^}]*)\}/g, (_m, name: string, one: string, other: string) => {
       const n = countOf(vars[name]);
@@ -518,6 +520,8 @@ window.platform = {
 let tables = new Map<string, Table>();
 let filters: Record<string, DateRange> = {};
 let locale = 'en-US';
+/** The language of the components' words (en, es): the viewer's, which may differ from how numbers are written. */
+let language = 'en';
 let currency = DEFAULT_CURRENCY;
 /** What each drawn component asked to be undone before it is drawn again (its chart, its observers). */
 let cleanups = new Map<HTMLElement, (() => void)[]>();
@@ -671,6 +675,9 @@ function fillNodes(text: string, scope: Scope): Node[] {
     const mark = document.createElement('span');
     mark.className = 'pt-partial';
     mark.title = translate('data.truncatedTotal', { n: formatValue(cut.rows.length, 'int', locale) });
+    // Without a pointer to hover, a tap shows why the figure is marked.
+    mark.dataset['why'] = mark.title;
+    mark.addEventListener('click', () => mark.classList.toggle('pt-open'));
     mark.textContent = value;
     out.push(mark);
   }
@@ -1832,8 +1839,9 @@ function render(msg: RenderMessage) {
   drawn = [];
   printing = false;
   locale = msg.locale || 'en-US';
-  // Screen readers read the page in its language.
-  document.documentElement.lang = locale;
+  language = (msg.language || locale).split('-')[0]!.toLowerCase() || 'en';
+  // Screen readers read the page in the language of its words.
+  document.documentElement.lang = language;
   currency = isCurrency(msg.currency) ? msg.currency : DEFAULT_CURRENCY;
   filters = msg.filters ?? {};
   tables = new Map(Object.entries(msg.data ?? {}).map(([k, v]) => [k, toTable(v)]));

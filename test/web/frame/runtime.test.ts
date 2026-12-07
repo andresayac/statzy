@@ -77,7 +77,8 @@ describe('messages from the parent', () => {
   it('sets the language, the theme and the look of the page', () => {
     draw('<section data-block="a"></section>', { locale: 'es-CO', theme: 'dark', look: { format: 'report', density: 'compact', accent: 'violet' } });
     const root = document.documentElement;
-    expect(root.lang).toBe('es-CO');
+    // The page's words are in the viewer's language (here, the locale's when none is given); numbers follow the locale.
+    expect(root.lang).toBe('es');
     expect(root.dataset['theme']).toBe('dark');
     expect(root.dataset['format']).toBe('report');
     expect(root.dataset['density']).toBe('compact');
@@ -85,7 +86,7 @@ describe('messages from the parent', () => {
 
     // Unknown values fall back to the defaults, and the default accent is the style sheet's own.
     draw('<section data-block="a"></section>', { locale: '', theme: 'neon', look: { format: 'poster', accent: 'gold' } });
-    expect(root.lang).toBe('en-US');
+    expect(root.lang).toBe('en');
     expect(root.dataset['theme']).toBe('light');
     expect(root.dataset['format']).toBe('panel');
     expect(root.dataset['density']).toBe('comfortable');
@@ -929,5 +930,12 @@ describe('selection boxes', () => {
     numbered!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
     send({ type: 'select-mode', on: false });
     expect(hover.hidden).toBe(true);
+  });
+});
+
+describe('the language of the page', () => {
+  it('follows the viewer for words and the region for numbers', () => {
+    draw('<section data-block="a"><pt-kpi label="Sales" value="v"></pt-kpi></section>', { locale: 'en-US', language: 'es' });
+    expect(document.documentElement.lang).toBe('es');
   });
 });

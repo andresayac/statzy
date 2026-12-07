@@ -92,7 +92,7 @@ describe('pt-sparkline', () => {
     expect(text(el.querySelector('.kpi-value'))).toBe('12');
     const change = el.querySelector('.pt-delta')!;
     expect(change.className).toBe('pt-delta good');
-    expect(change.getAttribute('aria-label')).toMatch(/^Up 20\.0% since Nov 1, better$/);
+    expect(change.getAttribute('aria-label')).toMatch(/^Up 20\.0% since Nov 1 \(.+\), better$/);
     const svg = el.querySelector('svg.pt-spark-line')!;
     expect(svg.getAttribute('aria-label')).toBe('Orders: 3 points, from 10 to 12');
     const path = svg.querySelector('path')!.getAttribute('d')!;

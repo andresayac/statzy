@@ -112,42 +112,92 @@ ORDER BY sessions DESC`,
 const period = { from: '{{filters.period.from}}', to: '{{filters.period.to}}' };
 const filtered = { ...period, channels: '{{filters.channel}}' };
 
-const DASHBOARD = {
-  title: 'Sample shop sales',
-  description: 'Made-up data of a small shop with three stores and a website, to try the platform. Change it, or ask the assistant about it.',
-  filters: [
-    { name: 'period', type: 'date_range', label: 'Period', default: 'last_30_days' },
-    { name: 'channel', type: 'list', label: 'Channel', options: { data: 'channels', column: 'channel', count: 'orders' } },
-  ],
-  data: {
-    totals: { dataset: 'sample_sales_totals', params: { ...filtered, previous_from: '{{filters.period.previous_from}}', previous_to: '{{filters.period.previous_to}}' } },
-    daily: { dataset: 'sample_sales_by_day', params: filtered },
-    categories: { dataset: 'sample_sales_by_category', params: filtered },
-    stores: { dataset: 'sample_sales_by_store', label: 'Sales by store', params: filtered },
-    channels: { dataset: 'sample_channels', params: {} },
-    traffic: { dataset: 'sample_traffic_by_channel', label: 'Web traffic', params: period },
+/** The sample dashboard's own words, in the language of the person who loads it. The data stays as it is. */
+const SAMPLE_TEXTS = {
+  en: {
+    title: 'Sample shop sales',
+    description: 'Made-up data of a small shop with three stores and a website, to try the platform. Change it, or ask the assistant about it.',
+    period: 'Period',
+    channel: 'Channel',
+    salesByStore: 'Sales by store',
+    webTraffic: 'Web traffic',
+    revenue: 'Revenue',
+    orders: 'Orders',
+    averageOrder: 'Average order',
+    returns: 'Returns',
+    revenueByDay: 'Revenue by day',
+    byCategory: 'Revenue by category',
+    storesAndChannels: 'Stores and channels',
+    store: 'Store',
+    trafficByChannel: 'Web traffic by channel',
+    sessions: 'Sessions',
+    visitors: 'Visitors',
+    conversion: 'Conversion',
   },
-  html: `<section data-block="Summary" data-width="full">
+  es: {
+    title: 'Ventas de la tienda de ejemplo',
+    description: 'Datos inventados de una tienda pequeña con tres locales y una web, para probar la plataforma. Cámbialo o pregúntale al asistente.',
+    period: 'Periodo',
+    channel: 'Canal',
+    salesByStore: 'Ventas por tienda',
+    webTraffic: 'Tráfico web',
+    revenue: 'Ingresos',
+    orders: 'Pedidos',
+    averageOrder: 'Pedido medio',
+    returns: 'Devoluciones',
+    revenueByDay: 'Ingresos por día',
+    byCategory: 'Ingresos por categoría',
+    storesAndChannels: 'Tiendas y canales',
+    store: 'Tienda',
+    trafficByChannel: 'Tráfico web por canal',
+    sessions: 'Sesiones',
+    visitors: 'Visitantes',
+    conversion: 'Conversión',
+  },
+} as const;
+
+export type SampleLanguage = keyof typeof SAMPLE_TEXTS;
+
+/** The sample dashboard in a language (its blocks keep their names, which are ids, in English). */
+export function sampleDashboard(language: SampleLanguage = 'en') {
+  const w = SAMPLE_TEXTS[language];
+  return {
+    title: w.title,
+    description: w.description,
+    filters: [
+      { name: 'period', type: 'date_range', label: w.period, default: 'last_30_days' },
+      { name: 'channel', type: 'list', label: w.channel, options: { data: 'channels', column: 'channel', count: 'orders' } },
+    ],
+    data: {
+      totals: { dataset: 'sample_sales_totals', params: { ...filtered, previous_from: '{{filters.period.previous_from}}', previous_to: '{{filters.period.previous_to}}' } },
+      daily: { dataset: 'sample_sales_by_day', params: filtered },
+      categories: { dataset: 'sample_sales_by_category', params: filtered },
+      stores: { dataset: 'sample_sales_by_store', label: w.salesByStore, params: filtered },
+      channels: { dataset: 'sample_channels', params: {} },
+      traffic: { dataset: 'sample_traffic_by_channel', label: w.webTraffic, params: period },
+    },
+    html: `<section data-block="Summary" data-width="full">
   <div class="kpis">
-    <pt-kpi label="Revenue" data="totals" value="revenue" format="money0" compare="revenue_prev" better="up"></pt-kpi>
-    <pt-kpi label="Orders" data="totals" value="orders" format="int" compare="orders_prev" better="up"></pt-kpi>
-    <pt-kpi label="Average order" data="totals" value="avg_order" format="money" compare="avg_order_prev" better="up"></pt-kpi>
-    <pt-kpi label="Returns" data="totals" value="return_rate" format="pct" compare="return_rate_prev" better="down"></pt-kpi>
+    <pt-kpi label="${w.revenue}" data="totals" value="revenue" format="money0" compare="revenue_prev" better="up"></pt-kpi>
+    <pt-kpi label="${w.orders}" data="totals" value="orders" format="int" compare="orders_prev" better="up"></pt-kpi>
+    <pt-kpi label="${w.averageOrder}" data="totals" value="avg_order" format="money" compare="avg_order_prev" better="up"></pt-kpi>
+    <pt-kpi label="${w.returns}" data="totals" value="return_rate" format="pct" compare="return_rate_prev" better="down"></pt-kpi>
   </div>
 </section>
 <section data-block="Revenue by day" data-width="two-thirds">
-  <pt-line-chart data="daily" x="day" y="revenue" choices="revenue:Revenue:money0, orders:Orders:int" area="true" title="Revenue by day"></pt-line-chart>
+  <pt-line-chart data="daily" x="day" y="revenue" choices="revenue:${w.revenue}:money0, orders:${w.orders}:int" area="true" title="${w.revenueByDay}"></pt-line-chart>
 </section>
 <section data-block="By category" data-width="third">
-  <pt-bar-chart data="categories" x="category" y="revenue" orientation="horizontal" sort="desc" format="money0" title="Revenue by category"></pt-bar-chart>
+  <pt-bar-chart data="categories" x="category" y="revenue" orientation="horizontal" sort="desc" format="money0" title="${w.byCategory}"></pt-bar-chart>
 </section>
 <section data-block="Stores" data-width="full">
-  <pt-table data="stores" title="Stores and channels" columns="store,channel,orders,revenue,avg_order,returns" headers="Store,Channel,Orders,Revenue,Average order,Returns" formats="orders:int,revenue:money0,avg_order:money,returns:int" totals="orders,revenue,returns" ratios="avg_order=revenue/orders" download="true"></pt-table>
+  <pt-table data="stores" title="${w.storesAndChannels}" columns="store,channel,orders,revenue,avg_order,returns" headers="${w.store},${w.channel},${w.orders},${w.revenue},${w.averageOrder},${w.returns}" formats="orders:int,revenue:money0,avg_order:money,returns:int" totals="orders,revenue,returns" ratios="avg_order=revenue/orders" download="true"></pt-table>
 </section>
 <section data-block="Web traffic" data-width="full">
-  <pt-table data="traffic" title="Web traffic by channel" columns="channel,sessions,visitors,orders,conversion" headers="Channel,Sessions,Visitors,Orders,Conversion" formats="sessions:int,visitors:int,orders:int,conversion:pct" totals="sessions,visitors,orders" ratios="conversion=orders/sessions*100"></pt-table>
+  <pt-table data="traffic" title="${w.trafficByChannel}" columns="channel,sessions,visitors,orders,conversion" headers="${w.channel},${w.sessions},${w.visitors},${w.orders},${w.conversion}" formats="sessions:int,visitors:int,orders:int,conversion:pct" totals="sessions,visitors,orders" ratios="conversion=orders/sessions*100"></pt-table>
 </section>`,
-};
+  };
+}
 
 /**
  * Loads the sample into the team: imports its tables (replacing earlier
@@ -155,7 +205,7 @@ const DASHBOARD = {
  * perhaps changed, stays as it is) and, unless the team already has it, its
  * dashboard as a draft of the person who loaded it.
  */
-export async function loadSample(services: PlatformServices, who: Principal, today = new Date()) {
+export async function loadSample(services: PlatformServices, who: Principal, today = new Date(), language: SampleLanguage = 'en') {
   if (!services.files) throw new UserError('Imported files are not available on this installation.', 'invalid', 'import.unavailable');
   if (who.role === 'viewer') throw new UserError('Viewers cannot load sample data. Ask an editor or a team lead.', 'forbidden', 'import.viewer');
   let connection = '';
@@ -182,6 +232,6 @@ export async function loadSample(services: PlatformServices, who: Principal, tod
   for (const d of datasets) if (!have.has(d.name)) await ws.saveDataset({ ...d, connection });
   // A team that already has the sample dashboard (perhaps changed, or archived) keeps it.
   const existing = await services.db.query('SELECT 1 FROM dashboards WHERE team_id = $1 AND slug = $2', [who.teamId, SAMPLE_DASHBOARD]);
-  if (!existing.length) await new Dashboards(services, who).save({ name: SAMPLE_DASHBOARD, doc: DASHBOARD, source: 'web' });
+  if (!existing.length) await new Dashboards(services, who).save({ name: SAMPLE_DASHBOARD, doc: sampleDashboard(language), source: 'web' });
   return { connection, tables, datasets: datasets.map((d) => d.name), dashboard: SAMPLE_DASHBOARD, created: !existing.length };
 }

@@ -63,6 +63,7 @@ describe('what the frame is given', () => {
       filters: {},
       theme: 'dark',
       locale: 'en-US',
+      language: 'en',
       tab: 't2',
       look: { accent: 'blue' },
       currency: 'USD',

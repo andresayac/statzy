@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Blocks, Check, Trash2, X } from 'lucide-react';
 import { admin, type OwnComponentVersion, type TeamAdmin } from '../api';
 import { answerScriptRequest } from '../frameScripts';
-import { relativeTime, t, type MessageKey } from '../i18n';
+import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
 import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, SectionIntro, EmptyState } from '../ui';
 import { frameAddress } from './dashboard/frame';
 import { useLocation, useNavigate } from '../router';
@@ -201,6 +201,7 @@ function Preview({ version, locale }: { version: OwnComponentVersion; locale: st
         filters: {},
         theme: document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light',
         locale,
+        language: currentLanguage(),
       },
       '*',
     );

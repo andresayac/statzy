@@ -2079,6 +2079,7 @@ export const en = {
   'nav.show': 'Show the menu',
   'nav.hide': 'Hide the menu',
   'dash.ask': 'Ask about this dashboard',
+  'dash.skipToAsk': 'Skip to “Ask about this dashboard”',
   'nav.skip': 'Skip to content',
   'nav.theme': 'Theme',
   'palette.title': 'Search',

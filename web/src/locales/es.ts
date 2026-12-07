@@ -2081,6 +2081,7 @@ export const es: Record<MessageKey, string> = {
   'nav.show': 'Mostrar el menú',
   'nav.hide': 'Ocultar el menú',
   'dash.ask': 'Pregunta sobre este tablero',
+  'dash.skipToAsk': 'Saltar a «Pregunta sobre este tablero»',
   'nav.skip': 'Saltar al contenido',
   'nav.theme': 'Tema',
   'palette.title': 'Buscar',

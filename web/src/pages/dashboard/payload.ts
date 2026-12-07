@@ -1,12 +1,16 @@
 import { useMemo, useRef } from 'react';
 import type { DashboardData, DesignSystemInfo, DesignTokens, Look } from '../../api';
+import { currentLanguage } from '../../i18n';
 
 export interface FramePayload {
   html: string;
   data: DashboardData['data'];
   filters: DashboardData['filters'];
   theme: 'light' | 'dark';
+  /** How numbers and dates are written: the team's (or the dashboard's) region. */
   locale: string;
+  /** The words of the components' own controls and descriptions: the viewer's language. */
+  language?: string;
   tab?: string;
   /** Blocks to mark as just changed by the assistant. */
   highlight?: string[];
@@ -43,6 +47,7 @@ export function skeletonPayload(dash: FramePage, theme: 'light' | 'dark', tab?: 
     filters: {},
     theme,
     locale: dash.locale,
+    language: currentLanguage(),
     ...(tab ? { tab } : {}),
     ...(dash.doc.look ? { look: dash.doc.look } : {}),
     ...(dash.design ? { design: dash.design.tokens } : {}),
@@ -74,6 +79,7 @@ export function useFramePayload(
   const current = data && (o.version === undefined || data.version === o.version) ? data : null;
   const highlightKey = (o.highlight ?? []).join('\n');
   const { theme, tab, rev } = o;
+  const language = currentLanguage();
   const drawn = useMemo<FramePayload | null>(() => {
     if (!hasPage || !current) return null;
     const look = lookKey ? (JSON.parse(lookKey) as Look) : undefined;
@@ -84,6 +90,7 @@ export function useFramePayload(
       filters: current.filters,
       theme,
       locale,
+      language,
       ...(current.tab ? { tab: current.tab } : {}),
       ...(highlight.length ? { highlight } : {}),
       ...(look ? { look } : {}),
@@ -91,13 +98,14 @@ export function useFramePayload(
       currency,
       ...(rev !== undefined ? { rev } : {}),
     };
-  }, [hasPage, html, locale, currency, lookKey, designKey, current, theme, highlightKey, rev]);
+  }, [hasPage, html, locale, language, currency, lookKey, designKey, current, theme, highlightKey, rev]);
   const waiting = !data && o.loading;
   const skeleton = useMemo<FramePayload | null>(() => {
     if (!hasPage || !waiting) return null;
     const look = lookKey ? (JSON.parse(lookKey) as Look) : undefined;
     const design = designKey ? { id: '', name: '', tokens: JSON.parse(designKey) as DesignTokens } : null;
     return skeletonPayload({ frame_html: html, locale, currency, doc: look ? { look } : {}, design }, theme, tab);
+    // A new language draws the pages again, so the placeholders' words follow without it here.
   }, [hasPage, html, locale, currency, lookKey, designKey, theme, tab, waiting]);
   const last = useRef<FramePayload | null>(null);
   if (drawn) last.current = drawn;

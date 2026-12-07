@@ -70,22 +70,22 @@ describe('pt-kpi', () => {
     expect(change('compare="sales_prev" better="up"')).toEqual({
       tone: 'good',
       shown: '▲ 12.0% ✓',
-      said: 'Up 12.0% vs previous period, better',
+      said: 'Up 12.0% vs previous period (1,000), better',
       title: 'vs previous period: 1,000',
     });
-    expect(change('compare="sales_prev" better="down"')).toMatchObject({ tone: 'bad', said: 'Up 12.0% vs previous period, worse' });
+    expect(change('compare="sales_prev" better="down"')).toMatchObject({ tone: 'bad', said: 'Up 12.0% vs previous period (1,000), worse' });
     expect(change('compare="sales_prev" better="down"')!.shown).toMatch(/^▲ 12\.0% ⚠/);
     // A change under 5 %, or one that is neither good nor bad, stays grey and says nothing more.
-    expect(change('compare="sales_prev" better="up"', [1030, 1000, 0, 0, 'EUR'])).toMatchObject({ tone: 'flat', shown: '▲ 3.0%', said: 'Up 3.0% vs previous period' });
-    expect(change('compare="sales_prev"', [800, 1000, 0, 0, 'EUR'])).toMatchObject({ tone: 'flat', shown: '▼ 20.0%', said: 'Down 20.0% vs previous period' });
-    expect(change('compare="sales_prev" better="up"', [1000, 1000, 0, 0, 'EUR'])).toMatchObject({ tone: 'flat', shown: '0.0%', said: 'No change vs previous period' });
+    expect(change('compare="sales_prev" better="up"', [1030, 1000, 0, 0, 'EUR'])).toMatchObject({ tone: 'flat', shown: '▲ 3.0%', said: 'Up 3.0% vs previous period (1,000)' });
+    expect(change('compare="sales_prev"', [800, 1000, 0, 0, 'EUR'])).toMatchObject({ tone: 'flat', shown: '▼ 20.0%', said: 'Down 20.0% vs previous period (1,000)' });
+    expect(change('compare="sales_prev" better="up"', [1000, 1000, 0, 0, 'EUR'])).toMatchObject({ tone: 'flat', shown: '0.0%', said: 'No change vs previous period (1,000)' });
     // Nothing to compare with: no change shown.
     expect(change('compare="sales_prev"', [1000, 0, 0, 0, 'EUR'])).toBeNull();
     expect(change('compare="nope"')).toBeNull();
     // The change of another measure than the one shown, in its own format.
     expect(change('compare="cpl_prev" compare-value="cpl" compare-format="money:EUR" better="down"')).toMatchObject({
       tone: 'good',
-      said: 'Down 5.0% vs previous period, better',
+      said: 'Down 5.0% vs previous period (€10.00), better',
       title: 'vs previous period: €10.00',
     });
   });
@@ -178,7 +178,8 @@ describe('pt-bar-chart', () => {
     show('<pt-bar-chart data="by" x="campaign" y="sales" orientation="horizontal" format="int"></pt-bar-chart>', { by: byCampaign });
     expect(lastChart().option.series[0].label.show).toBe(true);
     expect(lastChart().option.series[0].label.formatter({ value: 1234.4 })).toBe('1,234');
-    expect(lastChart().option.grid.right).toBe(56);
+    // Room for the longest amount at the bars' ends.
+    expect(lastChart().option.grid.right).toBeGreaterThanOrEqual(40);
   });
 
   it('draws at most 50 categories unless the page sets a limit, and says so', () => {

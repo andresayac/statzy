@@ -97,6 +97,14 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Long explanations at the top of a section keep their first sentence in view; the rest folds under "How it works".
 - Empty sections (areas, connections, applications, extracts, components, pages waiting for review) explain themselves with a sign and a title instead of one muted line.
 - A component under review is in the address, so Back, a reload or a link opens it again.
+
+### Language and accessibility
+- Components inside a dashboard speak the viewer's language (their buttons, notes and descriptions), while numbers and dates keep the team's region; the frame's page language follows. Plugins' ctx.t does the same.
+- The sample dashboard's words (title, filters, figures, chart titles and headers) come in the language of the person who loads it.
+- What only a mouse could read in a hover title, a touch screen now shows: the value a figure's change is compared with (also read out to screen readers), the word beside a table's status light, and, on a tap, why a total is marked partial.
+- The app's notices are announced reliably (live regions always in the page), sit above the dashboard's ask bar, and do not go while the pointer or the focus is on them.
+- A "Skip to Ask about this dashboard" link, shown on focus, gets past the dashboard to the ask bar.
+- On the narrowest phones the tab switcher gives its icon's room to the title.
 ### Phones, tablets and short screens
 - On touch screens fields are 16 px (iOS no longer zooms in on focus) and buttons, chips, menu items and tabs are at least 40 px tall; frame controls grow too. Keyboard hints are hidden.
 - A phone held sideways gets the phone layout (the menu opens over the page), and on very short screens (a phone on its side, 200 % zoom) the dashboard's header no longer sticks, its description takes one line and the ask bar is a corner button.

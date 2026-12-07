@@ -1,4 +1,4 @@
-import { t, translateError, type PluginTexts } from './i18n';
+import { currentLanguage, t, translateError, type PluginTexts } from './i18n';
 import type { Look } from '../../src/shared/template';
 import type { DesignTokens } from '../../src/shared/design';
 import type { GuideFileProblem, GuideReadMode } from '../../src/shared/skill';
@@ -397,7 +397,8 @@ export const files = {
   },
   remove: (table: string) => request<{ ok: true }>('DELETE', `/api/files/${enc(table)}`),
   /** Sample tables, their datasets and a dashboard on them. */
-  sample: () => request<{ connection: string; tables: string[]; datasets: string[]; dashboard: string; created: boolean }>('POST', '/api/files/sample', {}),
+  /** Loads the sample data; its dashboard comes in the person's language. */
+  sample: () => request<{ connection: string; tables: string[]; datasets: string[]; dashboard: string; created: boolean }>('POST', '/api/files/sample', { language: currentLanguage() }),
 };
 
 export const sharing = {

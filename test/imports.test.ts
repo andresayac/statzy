@@ -8,7 +8,7 @@ import { FileStore, fileConnector, translatePlaceholders } from '../src/connecto
 import { isUserError } from '../src/errors.js';
 import { columnKind, deleteImport, importTable, listImports, parseCsv, readTable } from '../src/imports.js';
 import { PluginRegistry } from '../src/plugins.js';
-import { loadSample } from '../src/sample.js';
+import { loadSample, sampleDashboard } from '../src/sample.js';
 import { Workspace } from '../src/workspace.js';
 import { excelDate, plainNumber, readFirstSheet } from '../src/xlsx.js';
 import { buildWorld, type World, zip } from './helpers.js';
@@ -250,6 +250,16 @@ describe('the team file store', () => {
     await loadSample(world.services, eva, new Date('2027-03-11T12:00:00Z'));
     const channels = await ws.datasetDetail('sample_channels');
     expect(channels.description).toBe('Our own channels.');
+  });
+
+  it("writes the sample dashboard's words in the language of whoever loads it", () => {
+    const es = sampleDashboard('es');
+    expect(es.title).toBe('Ventas de la tienda de ejemplo');
+    expect(es.filters.map((f) => f.label)).toEqual(['Periodo', 'Canal']);
+    expect(es.html).toContain('label="Ingresos"');
+    expect(es.html).toContain('headers="Tienda,Canal,Pedidos,Ingresos,Pedido medio,Devoluciones"');
+    // The blocks keep their names, the same in every language.
+    expect(es.html.match(/data-block="[^"]+"/g)).toEqual(sampleDashboard('en').html.match(/data-block="[^"]+"/g));
   });
 });
 
