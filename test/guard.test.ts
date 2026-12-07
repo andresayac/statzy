@@ -1,7 +1,9 @@
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { createClickHouseConnector } from '../src/connectors/clickhouse.js';
+import { nameParameters, plainValue } from '../src/connectors/clickhouse-params.js';
 import { Gate, Silence } from '../src/connectors/pool.js';
 import { checkParsedQuery, checkReadOnlySql, findPlaceholders, isValueType, namesOfPattern } from '../src/sql-guard.js';
 import { checkParamDefs, resolveParams } from '../src/params.js';
@@ -475,6 +477,44 @@ const SELECT_ONE_AST = ['SelectWithUnionQuery (children 1)', ' ExpressionList (c
 const astOf = (tree: string[]) => lines([['explain'], ['String'], ...tree.map((l) => [l])]);
 const base = { username: 'reader', timeoutMs: 5_000, maxRows: 1000, maxConcurrent: 2 };
 
+describe('parameters that could name something', () => {
+  const all = ['from', 'to', 'list', 'n', 's', 't'];
+  it.each<[string, string[], string[]]>([
+    // Only data: nothing to ask about again.
+    ["SELECT {from:Date}, {to:DateTime('Europe/Madrid')}, {list:Array(String)}, {n:Decimal(10, 2)}", ['from', 'to', 'list', 'n'], []],
+    ['SELECT {from:date}, {to:TIMESTAMP}, {n:BIGINT}, {list:Array(Nullable(Int64))}', ['from', 'to', 'n', 'list'], []],
+    ["SELECT 1 WHERE match(x, '^[0-9]{3}$') AND d >= {from:Date}", ['from'], []],
+    // A text or a name can name something.
+    ['SELECT {s:String} FROM {t:Identifier} WHERE d >= {from:Date}', ['s', 't', 'from'], ['s', 't']],
+    // Every other spelling of String, and types not known here.
+    ['SELECT {s:VARCHAR}', ['s'], ['s']],
+    ['SELECT {s:TEXT}', ['s'], ['s']],
+    ['SELECT {s:LowCardinality(String)}', ['s'], ['s']],
+    ['SELECT {s:Nullable(String)}', ['s'], ['s']],
+    ['SELECT {s:FixedString(8)}', ['s'], ['s']],
+    ["SELECT {s:Enum8('a' = 1)}", ['s'], ['s']],
+    // The same parameter twice, once as text.
+    ['SELECT {s:Date}, {s:String}', ['s'], ['s']],
+    // Something between the braces that is not a clean placeholder.
+    ['SELECT {s /* a comment */ :Date}', ['s'], ['s']],
+    ["SELECT '{from}', {from:Date}", ['from'], ['from']],
+    // A parameter the text does not show as a placeholder at all.
+    ['SELECT 1', ['from'], ['from']],
+    // Braces that do not pair up the simple way: nothing is told apart.
+    ['SELECT {from:Date} /* } */, {s : Identifier}', all, all],
+    ['SELECT {/* } */ s : Identifier}, {from:Date}', all, all],
+    ["SELECT {'a': {'b': 1}}, {from:Date}", all, all],
+    ['SELECT {from:Date', all, all],
+  ])('%s', (sql, names, expected) => {
+    expect(nameParameters(sql, names).sort()).toEqual([...expected].sort());
+  });
+
+  it('keeps an answer only for values written one way', () => {
+    for (const value of ['', 'a', 0, -1.5, true, [], ['a', 'b'], [1, [2]]]) expect(plainValue(value), JSON.stringify(value)).toBe(true);
+    for (const value of [null, undefined, NaN, Infinity, 1n, {}, new Date(0), ['a', null]]) expect(plainValue(value), String(value)).toBe(false);
+  });
+});
+
 describe('ClickHouse connector', () => {
   it('decides once whether the profile takes settings, and a later error 164 is an ordinary error', async () => {
     const server = await standIn((q, res) => {
@@ -489,10 +529,89 @@ describe('ClickHouse connector', () => {
       expect((await ch.query('SELECT 1 AS x', { maxRows: 10, timeoutMs: 5_000 })).rows).toEqual([[1]]);
       await expect(ch.query('SELECT tries_readonly', { maxRows: 10, timeoutMs: 5_000 })).rejects.toThrow(/ClickHouse error 164/);
       expect((await ch.query('SELECT 1 AS x', { maxRows: 10, timeoutMs: 5_000 })).rows).toEqual([[1]]);
-      // Two probes (all settings, then the basic ones), never again; no query after them carries settings.
-      expect(server.seen.filter((q) => q.sql === 'SELECT 1')).toHaveLength(2);
-      expect(server.seen.filter((q) => q.sql !== 'SELECT 1').every((q) => !q.settings.has('readonly'))).toBe(true);
+      // Three probes (all settings with compressed answers, all settings, then the basic ones), never again;
+      // no query after them carries settings, nor asks for compression (which is one).
+      expect(server.seen.filter((q) => q.sql === 'SELECT 1')).toHaveLength(3);
+      expect(server.seen.filter((q) => q.sql !== 'SELECT 1').every((q) => !q.settings.has('readonly') && !q.settings.has('enable_http_compression'))).toBe(true);
       expect(server.seen[0]!.agent).toMatch(/^statzy/);
+    } finally {
+      await ch.close();
+      await server.close();
+    }
+  });
+
+  it('takes compressed answers when the profile accepts the setting', async () => {
+    const server = await standIn((q, res) => {
+      if (q.sql === 'SELECT 1') return res.end(lines([[1]]));
+      if (q.sql.startsWith('EXPLAIN AST')) return res.end(astOf(SELECT_ONE_AST));
+      // As the server does when asked: the body compressed, and said so.
+      res.writeHead(200, { 'Content-Encoding': 'gzip' });
+      res.end(gzipSync(lines([['x'], ['String'], ['compressed']])));
+    });
+    const ch = createClickHouseConnector({ ...base, url: server.url, databases: ['sales_db'] }, 'secret');
+    try {
+      expect((await ch.query('SELECT x FROM t', { maxRows: 10, timeoutMs: 5_000 })).rows).toEqual([['compressed']]);
+      // One probe, with the setting; every statement after it asks for compression too.
+      expect(server.seen.filter((q) => q.sql === 'SELECT 1')).toHaveLength(1);
+      expect(server.seen.every((q) => q.settings.get('enable_http_compression') === '1')).toBe(true);
+    } finally {
+      await ch.close();
+      await server.close();
+    }
+  });
+
+  it('asks about a query once while only its data changes, and again when a value could name something', async () => {
+    const server = await standIn((q, res) => {
+      if (q.sql === 'SELECT 1') return res.end(lines([[1]]));
+      if (q.sql.startsWith('EXPLAIN AST') && q.sql.includes('other')) {
+        return res.end(
+          astOf([
+            'SelectWithUnionQuery (children 1)',
+            ' ExpressionList (children 1)',
+            '  SelectQuery (children 2)',
+            '   ExpressionList (children 1)',
+            '    Asterisk',
+            '   TablesInSelectQuery (children 1)',
+            '    TablesInSelectQueryElement (children 1)',
+            '     TableExpression (children 1)',
+            '      TableIdentifier other_db.t',
+          ]),
+        );
+      }
+      if (q.sql.startsWith('EXPLAIN AST')) return res.end(astOf(SELECT_ONE_AST));
+      res.end(lines([['x'], ['UInt8'], [1]]));
+    });
+    const ch = createClickHouseConnector({ ...base, url: server.url, databases: ['sales_db'] }, 'secret');
+    const asked = (text: string) => server.seen.filter((q) => q.sql.startsWith('EXPLAIN AST') && q.sql.includes(text)).length;
+    const run = (sql: string, params: Record<string, unknown>) => ch.query(sql, { maxRows: 10, timeoutMs: 5_000, params });
+    try {
+      // Dates, numbers and lists are only data: another period or another choice is the same query.
+      const byDay = 'SELECT count() FROM t WHERE day >= {from:Date} AND campaign IN {campaigns:Array(String)} AND sales > {least:Int64}';
+      await run(byDay, { from: '2026-11-01', campaigns: ['a'], least: 1 });
+      await run(byDay, { from: '2026-12-01', campaigns: ['b', 'c'], least: 5 });
+      expect(asked('day >=')).toBe(1);
+      // A text can end up naming a database: each value is asked about, once.
+      const byName = "SELECT count() FROM merge({db:String}, '^t$') WHERE day >= {from:Date}";
+      await run(byName, { db: 'sales_db', from: '2026-11-01' });
+      await run(byName, { db: 'sales_db', from: '2026-12-01' });
+      expect(asked('merge(')).toBe(1);
+      await run(byName, { db: 'another', from: '2026-12-01' });
+      expect(asked('merge(')).toBe(2);
+      // So can a name.
+      const byTable = 'SELECT count() FROM {table:Identifier}';
+      await run(byTable, { table: 't' });
+      await run(byTable, { table: 't' });
+      await run(byTable, { table: 'u' });
+      expect(asked('{table:Identifier}')).toBe(2);
+      // A value that is not written one way only is asked about every time.
+      await run(byName, { db: null, from: '2026-12-01' });
+      await run(byName, { db: null, from: '2026-12-01' });
+      expect(asked('merge(')).toBe(4);
+      // And a query the check refuses.
+      await expect(run('SELECT * FROM other', {})).rejects.toThrow(/"other_db" is not one of them/);
+      await expect(run('SELECT * FROM other', {})).rejects.toThrow(/"other_db" is not one of them/);
+      expect(asked('other')).toBe(2);
+      expect(server.seen.some((q) => q.sql === 'SELECT * FROM other')).toBe(false);
     } finally {
       await ch.close();
       await server.close();

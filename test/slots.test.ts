@@ -196,9 +196,12 @@ describe('a ClickHouse connection on several processes', () => {
       expect(results.map((r) => r.rows)).toEqual(Array.from({ length: 6 }, () => [[1]]));
       // Each process alone would allow two, four in all.
       expect(most).toBe(2);
-      // A checked query sends two statements (EXPLAIN AST, then the query): its lease covers both.
-      expect(leases.length).toBeGreaterThan(0);
-      expect(new Set(leases)).toEqual(new Set([2 * (5_000 + 2_000) + LEASE_MARGIN_MS]));
+      // A query not checked yet sends two statements (EXPLAIN AST, then the query) and its lease covers both;
+      // the same query again, already let through, sends one.
+      const two = 2 * (5_000 + 2_000) + LEASE_MARGIN_MS;
+      const one = 5_000 + 2_000 + LEASE_MARGIN_MS;
+      expect(leases).toContain(two);
+      expect([...new Set(leases)].filter((ms) => ms !== two && ms !== one)).toEqual([]);
       expect(await slotsOf()).toEqual([]);
     } finally {
       await Promise.all(processes.map((ch) => ch.close()));

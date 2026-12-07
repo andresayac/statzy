@@ -24,6 +24,10 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - A component's text attributes take up to 4,000 characters (500 before), so the headers and formats of a wide table fit: a real report's table of 24 columns did not.
 - On touch screens, a key figure's change says the earlier value once ("Before: $75,154") instead of repeating "vs previous period".
 
+### Speed
+- A ClickHouse far from the platform (behind a VPN, in another region) answers sooner. Its answers travel compressed when the connection's credential accepts the setting (any profile but `readonly = 1`): a long result, or the check of a long query, took most of its time on the way.
+- The check of each query as ClickHouse parsed it is asked once per query instead of on every run. Another period, another number or another choice in a list filter reuses the answer for a day, because ClickHouse wraps those values in a conversion that is never read as a name; a text parameter can name a database, so each of its values is still checked, and a refused query is checked every time. Opening a dashboard again, or moving its dates, saves one round trip per source.
+
 ## 0.2.1 — 2026-12-07
 
 A security fix: update if team leads or organization admins you do not fully trust can set addresses, above all on a server in a cloud.

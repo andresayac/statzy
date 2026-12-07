@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { ClickHouseError, ClickHouseLogLevel, createClient, type ClickHouseSettings, type ResultSet, type Row } from '@clickhouse/client';
 import { UserError } from '../errors.js';
 import { checkParsedQuery } from '../sql-guard.js';
+import { nameParameters, plainValue } from './clickhouse-params.js';
 import { Gate, notAnswering, Silence } from './pool.js';
 import {
   RESULT_BYTES,
@@ -33,6 +35,9 @@ const HINTS: Record<string, string> = {
 const MAX_AST_LINES = 20_000;
 /** A statement still running this long after its time limit is stopped from here. */
 const STOP_AFTER_MS = 2_000;
+/** How long a query the parsed check let through is not asked about again, and how many of them are kept. */
+const PASSED_FOR_MS = 24 * 60 * 60 * 1000;
+const PASSED_KEPT = 2_000;
 
 function cleanServerText(text: string): string {
   return (text.split('\n')[0] ?? '')
@@ -97,7 +102,7 @@ function converter(type: string): Convert | undefined {
 type SettingsMode = 'all' | 'base' | 'none';
 
 export function createClickHouseConnector(settings: ConnectionSettings, password: string, context: ConnectorContext = {}): Connector {
-  const client = createClient({
+  const clientOptions = {
     url: settings.url,
     username: settings.username,
     password,
@@ -108,7 +113,14 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
     // Errors are translated and stored in query_log; the client's own log
     // would print every failed query, with its settings, to the console.
     log: { level: ClickHouseLogLevel.OFF },
-  });
+  };
+  const client = createClient(clientOptions);
+  // The same, asking the server to compress what it answers: a long result, or the parsed tree of a long
+  // query, crosses a slow link in a fraction of the time. The server takes that as one more setting, so
+  // this one is used only once the probe below has seen the credential's profile accept it.
+  const packed = createClient({ ...clientOptions, compression: { response: true, request: false } });
+  /** The client queries go through: the compressed one when the profile takes it. */
+  let reader = client;
   const gate = new Gate(settings.maxConcurrent);
   // Taken as not answering for about one time limit (5 to 15 s): no sooner could a query tell otherwise.
   const silence = new Silence(2, Math.min(15_000, Math.max(5_000, settings.timeoutMs)));
@@ -138,14 +150,21 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
   const settingsMode = (): Promise<SettingsMode> => {
     if (!mode) {
       const decided = (async (): Promise<SettingsMode> => {
-        for (const candidate of ['all', 'base'] as const) {
+        // With compressed answers first: the usual credential takes everything at the first try.
+        const candidates = [
+          ['all', packed],
+          ['all', client],
+          ['base', client],
+        ] as const;
+        for (const [candidate, through] of candidates) {
           try {
-            const rs = await client.query({
+            const rs = await through.query({
               query: 'SELECT 1',
               format: 'JSONCompactEachRow',
               clickhouse_settings: settingsFor(candidate, settings.timeoutMs, 1, RESULT_BYTES.tool)!,
             });
             await rs.json();
+            reader = through;
             return candidate;
           } catch (err) {
             // 164: settings cannot change in readonly mode; 452: a constraint of the profile.
@@ -153,6 +172,7 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
             throw err;
           }
         }
+        reader = client;
         return 'none';
       })();
       // A server that cannot be reached decides nothing: the next query asks again.
@@ -186,7 +206,7 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
     const started = performance.now();
     try {
       const clickhouseSettings = settingsFor(settingsMode, timeoutMs, maxRows, maxBytes);
-      const rs = await client.query({
+      const rs = await reader.query({
         query: sql,
         format: 'JSONCompactEachRowWithNamesAndTypes',
         abort_signal: ctrl.signal,
@@ -306,9 +326,36 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
       );
     });
 
+  // A query the parsed check let through is not asked about again for a day: its text, the databases it may
+  // read and the values of the parameters that could name something (nameParameters) are all the check reads.
+  // A query it refused is checked every time.
+  const passed = new Map<string, number>();
+  const passKey = (sql: string, databases: readonly string[], params: Record<string, unknown> | undefined): string | undefined => {
+    const naming = nameParameters(sql, Object.keys(params ?? {})).sort();
+    // A value that could be written to the server in more than one way is asked about every time.
+    if (!naming.every((name) => plainValue(params![name]))) return undefined;
+    return createHash('sha256')
+      .update(JSON.stringify([sql, databases, naming.map((name) => [name, params![name]])]))
+      .digest('base64');
+  };
+  const hasPassed = (key: string | undefined): boolean => {
+    const until = key === undefined ? undefined : passed.get(key);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    passed.delete(key!);
+    return false;
+  };
+  const remember = (key: string | undefined) => {
+    if (key === undefined) return;
+    passed.delete(key);
+    passed.set(key, Date.now() + PASSED_FOR_MS);
+    if (passed.size > PASSED_KEPT) passed.delete(passed.keys().next().value!);
+  };
+
   /** Runs a query the platform wrote, or one a person wrote (checked against how the server parsed it). */
   async function run(sql: string, options: QueryOptions, checked: boolean): Promise<QueryResult> {
     const databases = checked ? settings.databases : undefined;
+    const key = databases ? passKey(sql, databases, options.params) : undefined;
     // While the database is not answering, said at once: no turn taken, no time waited.
     silence.check();
     return gate.run(async () => {
@@ -316,14 +363,16 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
         // Others in the queue may have learned meanwhile that it is not answering.
         silence.check();
         const current = await probed(options);
-        return await slotted(databases ? 2 : 1, options, async () => {
-          if (databases) {
+        const unchecked = databases && !hasPassed(key) ? databases : undefined;
+        return await slotted(unchecked ? 2 : 1, options, async () => {
+          if (unchecked) {
             const tree = await runOnce(`EXPLAIN AST ${sql}`, { ...options, maxRows: MAX_AST_LINES, maxBytes: 4 * 1024 * 1024 }, current);
             if (tree.truncated) throw new UserError('The query is too long to check. Split it into smaller queries.');
             checkParsedQuery(
               tree.rows.map((r) => String(r[0])),
-              databases,
+              unchecked,
             );
+            remember(key);
           }
           const result = await runOnce(sql, options, current);
           silence.answered();
@@ -400,7 +449,7 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
     query: (sql, options) => run(sql, options, true),
 
     async close() {
-      await client.close();
+      await Promise.all([client.close(), packed.close()]);
     },
   };
 }
