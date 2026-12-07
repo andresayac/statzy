@@ -3342,10 +3342,16 @@
         groups.get(k).push(it);
       });
       var names = Array.from(groups.keys()).sort(function (a, b) { return groups.get(b).length - groups.get(a).length; });
-      var kept = names.length > MAX_LINES ? names.slice(0, MAX_LINES - 1) : names;
+      // statuses: the colours go by its order, so a status has the same colour whatever else the data has
+      // (one person's day and another's); the ones it leaves out go together.
+      var fixed = statusCol ? ctx.list('statuses') : [];
+      var kept = fixed.length
+        ? fixed.filter(function (k) { return groups.has(k); })
+        : names.length > MAX_LINES ? names.slice(0, MAX_LINES - 1) : names;
       var series = kept.map(function (k) { return { name: k, items: groups.get(k) }; });
-      if (names.length > kept.length) {
-        series.push({ name: ctx.t('chart.other'), items: names.slice(kept.length).reduce(function (acc, k) { return acc.concat(groups.get(k)); }, []) });
+      var others = names.filter(function (k) { return kept.indexOf(k) < 0; });
+      if (others.length) {
+        series.push({ name: ctx.t('chart.other'), items: others.reduce(function (acc, k) { return acc.concat(groups.get(k)); }, []) });
       }
       var withTime = ctx.kind(startCol) === 'datetime' && items.some(function (it) { return it.start % DAY_MS !== 0 || it.end % DAY_MS !== 0; });
       var when = new Intl.DateTimeFormat(ctx.locale, withTime ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' } : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -3361,6 +3367,13 @@
       }
       var c = ctx.theme.color;
       var colors = seriesColors(ctx, series.length, series.length === 1);
+      if (fixed.length) {
+        var palette = seriesColors(ctx, fixed.length, false);
+        colors = series.map(function (s) {
+          var at = fixed.indexOf(s.name);
+          return at >= 0 ? palette[at] : c.muted;
+        });
+      }
       var option = baseOption(ctx);
       option.xAxis = {
         type: 'time',

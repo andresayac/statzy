@@ -20,6 +20,7 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - A file with only its column names imports as an empty table (every column text), to fill in from a page.
 
 ### Components
+- `pt-timeline` takes `statuses`, the statuses in the order of their colours: each keeps its colour whatever else the data has, so one person's day and another's read alike (In a call always the same green). Statuses left out go together.
 - A component's text attributes take up to 4,000 characters (500 before), so the headers and formats of a wide table fit: a real report's table of 24 columns did not.
 - On touch screens, a key figure's change says the earlier value once ("Before: $75,154") instead of repeating "vs previous period".
 

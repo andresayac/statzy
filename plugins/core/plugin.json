@@ -1122,6 +1122,10 @@
           "of": "data",
           "description": "Column whose values colour the bars, with a legend (eight at most)."
         },
+        "statuses": {
+          "type": "string",
+          "description": "The statuses in the order of their colours, comma separated, e.g. \"In a call, Waiting, Break\": each keeps its colour whatever else the data has (one day and another), and the legend goes in that order. Statuses left out go together."
+        },
         "max-people": {
           "type": "number",
           "default": 40,

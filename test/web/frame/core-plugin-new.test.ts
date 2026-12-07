@@ -321,6 +321,23 @@ describe('pt-timeline', () => {
     expect(o.tooltip.formatter({ data: first })).toMatch(/^<strong>Ana · Acme<\/strong><br>Dec 1, 09:00 AM – Dec 1, 11:00 AM<br>Done$/);
     expect(lastChart().getDom().style.height).toBe('160px');
   });
+
+  it('keeps each status in its colour, in the order given, whatever else the data has', () => {
+    const order = 'status="status" statuses="Planned, Done, Cancelled"';
+    show(`<pt-timeline data="visits" person="who" start="from" end="to" ${order}></pt-timeline>`, { visits });
+    const both = lastChart().option;
+    expect(both.series.map((s: { name: string }) => s.name)).toEqual(['Planned', 'Done']);
+    // Another day, with only the visits done: Done keeps the colour it had.
+    const done = source({ who: 'String', from: 'DateTime', to: 'DateTime', status: 'String' }, [
+      ['Ana', '2026-12-02 09:00:00', '2026-12-02 10:00:00', 'Done'],
+      ['Ana', '2026-12-02 11:00:00', '2026-12-02 12:00:00', 'Lost'],
+    ]);
+    show(`<pt-timeline data="visits" person="who" start="from" end="to" ${order}></pt-timeline>`, { visits: done });
+    const one = lastChart().option;
+    expect(one.series.map((s: { name: string }) => s.name)).toEqual(['Done', 'Other']);
+    expect(one.series[0].itemStyle.color).toBe(both.series[1].itemStyle.color);
+    expect(one.series[0].itemStyle.color).not.toBe(both.series[0].itemStyle.color);
+  });
 });
 
 describe('pt-profile', () => {
