@@ -277,7 +277,7 @@ function connect(settings, password) {
           encrypt: address.encrypt,
           trustServerCertificate: address.trustServerCertificate,
           readOnlyIntent: address.readOnlyIntent,
-          appName: 'dashboard-platform',
+          appName: 'statzy',
           connectTimeout: Math.min(15_000, Math.max(5_000, settings.timeoutMs)),
           // The time limit is this connector's own, from the first row to the last.
           requestTimeout: 0,

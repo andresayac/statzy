@@ -35,16 +35,16 @@ reach imported files or SQLite files: they live on the platform's server.
 
 ### With Docker
 
-Build the platform's image (`docker build -t dashboard-platform .`, with
+Build the platform's image (`docker build -t statzy .`, with
 `--build-arg PDF=false` to leave out the browser the agent does not need), then
 run it as the agent:
 
 ```sh
-docker run -d --restart unless-stopped --name dashboard-agent --no-healthcheck \
+docker run -d --restart unless-stopped --name statzy-agent --no-healthcheck \
   -e AGENT_URL=https://dashboards.example.com \
   -e AGENT_TOKEN=agt_… \
   -e AGENT_ALLOW=10.0.0.5:8123,10.0.0.6:5432 \
-  dashboard-platform node dist/cli.js agent
+  statzy node dist/cli.js agent
 ```
 
 ### With Node.js

@@ -492,7 +492,7 @@ describe('ClickHouse connector', () => {
       // Two probes (all settings, then the basic ones), never again; no query after them carries settings.
       expect(server.seen.filter((q) => q.sql === 'SELECT 1')).toHaveLength(2);
       expect(server.seen.filter((q) => q.sql !== 'SELECT 1').every((q) => !q.settings.has('readonly'))).toBe(true);
-      expect(server.seen[0]!.agent).toMatch(/^dashboard-platform/);
+      expect(server.seen[0]!.agent).toMatch(/^statzy/);
     } finally {
       await ch.close();
       await server.close();

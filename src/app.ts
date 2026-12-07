@@ -164,7 +164,7 @@ export function createApp(input: McpServices, options: AppOptions) {
       return c.json(
         { error: 'invalid_token', error_description: 'Missing, revoked or unknown personal token.' },
         401,
-        { 'WWW-Authenticate': 'Bearer realm="dashboard-platform"' },
+        { 'WWW-Authenticate': 'Bearer realm="statzy"' },
       );
     }
     const authInfo: AuthInfo = { token, clientId: principal.userId, scopes: [principal.role], extra: { principal } };

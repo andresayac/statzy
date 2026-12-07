@@ -232,7 +232,7 @@ function connect(settings, secret) {
     try {
       res = await fetch(url, {
         method,
-        headers: { ...(await authorization()), accept: 'application/json', 'user-agent': 'dashboard-platform', ...(body ? { 'content-type': 'application/json' } : {}) },
+        headers: { ...(await authorization()), accept: 'application/json', 'user-agent': 'statzy', ...(body ? { 'content-type': 'application/json' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
         ...(signal ? { signal } : {}),
       });
@@ -267,7 +267,7 @@ function connect(settings, secret) {
         ...(where.warehouse ? { warehouse: where.warehouse } : {}),
         ...(where.role ? { role: where.role } : {}),
         ...(Object.keys(bindings).length ? { bindings } : {}),
-        parameters: { QUERY_TAG: 'dashboard-platform', MULTI_STATEMENT_COUNT: '1' },
+        parameters: { QUERY_TAG: 'statzy', MULTI_STATEMENT_COUNT: '1' },
       },
       signal,
     });

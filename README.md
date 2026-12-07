@@ -1,6 +1,6 @@
-# Dashboard platform (provisional name)
+# Statzy
 
-An open source platform to create reports and dashboards from your own data by asking an AI assistant. You adjust them by talking or by touching, see where every number comes from, and publish them for your team. What it is for, what is built and what comes next: [docs/requirements.md](docs/requirements.md).
+Statzy is an open source platform to create reports and dashboards from your own data by asking an AI assistant. You adjust them by talking or by touching, see where every number comes from, and publish them for your team. What it is for, what is built and what comes next: [docs/requirements.md](docs/requirements.md).
 
 ## What it does today
 
@@ -210,7 +210,7 @@ CREATE USER reader_sales IDENTIFIED WITH sha256_password BY '...' SETTINGS reado
 GRANT SELECT ON sales_db.* TO reader_sales;
 ```
 
-With `readonly = 2` the platform also applies its time and result limits on the server (it finds out once per connection whether the credential accepts them). The server sees the platform as the client `dashboard-platform`. With `readonly = 1` it still works, but only the platform enforces the limit.
+With `readonly = 2` the platform also applies its time and result limits on the server (it finds out once per connection whether the credential accepts them). The server sees the platform as the client `statzy`. With `readonly = 1` it still works, but only the platform enforces the limit.
 
 The platform also:
 

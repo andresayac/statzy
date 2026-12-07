@@ -1,6 +1,6 @@
 /** English: the reference catalog. Every other language has exactly these keys. */
 export const en = {
-  'app.name': 'Dashboards',
+  'app.name': 'Statzy',
   'app.loading': 'Loading…',
   'app.error': 'Something went wrong. Try again.',
 

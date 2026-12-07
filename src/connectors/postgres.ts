@@ -110,7 +110,7 @@ export function createPostgresConnector(settings: ConnectionSettings, password: 
     max: Math.max(1, settings.maxConcurrent),
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 30_000,
-    application_name: 'dashboard-platform',
+    application_name: 'statzy',
     types,
   };
   const pool = new pg.Pool(config);

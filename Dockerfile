@@ -1,4 +1,4 @@
-# Dashboard platform image: builds the server and the web app, then runs
+# Statzy image: builds the server and the web app, then runs
 # them on a small image with production dependencies only.
 
 FROM node:24-slim AS build

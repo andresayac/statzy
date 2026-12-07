@@ -53,7 +53,7 @@ const { app, close } = createApp(
 );
 
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
-  console.log(`Dashboard platform on http://${config.host}:${info.port}  (MCP: /mcp)`);
+  console.log(`Statzy on http://${config.host}:${info.port}  (MCP: /mcp)`);
   if (config.publicUrl !== `http://${config.host}:${info.port}`) console.log(`Public address: ${config.publicUrl}`);
   if (config.allowedHosts) console.log(`Answers to host names: ${config.allowedHosts.join(', ')}`);
   console.log(

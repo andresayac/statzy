@@ -164,7 +164,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         'Invalid configuration: SMTP_URL must be smtp:// or smtps:// with characters such as # @ / in the password percent-encoded, e.g. smtps://user:password@smtp.example.com:465',
       );
     }
-    if (!e.MAIL_FROM) throw new Error('Invalid configuration: MAIL_FROM is required with SMTP_URL, e.g. Dashboards <dashboards@example.com>');
+    if (!e.MAIL_FROM) throw new Error('Invalid configuration: MAIL_FROM is required with SMTP_URL, e.g. Statzy <statzy@example.com>');
     config.mail = { smtpUrl: e.SMTP_URL, from: e.MAIL_FROM };
   }
   return config;

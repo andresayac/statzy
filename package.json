@@ -1,9 +1,9 @@
 {
-  "name": "dashboard-platform",
+  "name": "statzy",
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
-  "description": "Open source platform to build dashboards and analyze data with AI (provisional name)",
+  "description": "Statzy: an open source platform to build dashboards and analyze data with AI",
   "type": "module",
   "engines": {
     "node": ">=22"

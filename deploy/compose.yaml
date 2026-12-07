@@ -1,4 +1,4 @@
-# Dashboard platform with its PostgreSQL. From this folder:
+# Statzy with its PostgreSQL. From this folder:
 #   cp .env.example .env   (then fill it in)
 #   docker compose up -d
 #   docker compose logs app   (shows the link to set the admin password)
@@ -23,7 +23,7 @@ services:
 
   app:
     build: ..
-    image: dashboard-platform:local
+    image: statzy:local
     restart: unless-stopped
     depends_on:
       db:

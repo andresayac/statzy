@@ -1,6 +1,6 @@
-# Requirements: an open source platform to create reports with an AI assistant (draft 6)
+# Requirements: Statzy, an open source platform to create reports with an AI assistant (draft 6)
 
-Date: 2026-12-06. Project name: to be decided.
+Date: 2026-12-06. Project name: Statzy.
 
 ## 1. The idea
 
@@ -24,7 +24,7 @@ The idea has not changed. What drifted is what the requirements put first.
 2. **Getting a report to people came last.** Sharing outside the team, exporting and sending on a schedule were one line under "Complementary", with no identifiers. Meanwhile the audit log, certified datasets and connection health were "Initial" and were built. Today only a signed-in member of the owning team can open a report, and a dashboard cannot be deleted, duplicated or archived.
 3. **The first report is far from the installation.** Someone trying the project must create an organization, a team and a person, give roles, register a ClickHouse connection and add an AI key before asking for anything. There is no demo data, one kind of database and no file import.
 4. **Some requirements came from the shape of one company.** Connecting each team's business applications over MCP, with tool classification, took seven "Initial" requirements. The model itself (teams separated by their database credential) is general and stays, but a person installing alone should not have to think about it.
-5. **Being open source was left open.** Name, license, contribution guide and public repository were due "from day one". The license (AGPL-3.0-or-later), the contribution guide and the public repository are now in place; the name is still provisional.
+5. **Being open source was left open.** Name, license, contribution guide and public repository were due "from day one". The license (AGPL-3.0-or-later), the contribution guide and the public repository are now in place, and the project is named Statzy.
 
 What did not drift: the loop of creating and adjusting a report with the assistant is built and works, and nothing in the code belongs to one company. Two rules that came from the first real case (the currency, and how a period compares with an earlier one) are now settings.
 
@@ -82,7 +82,7 @@ Identifiers are the ones of earlier drafts. Their prefixes come from the first d
 | INS-1 | Installation with Docker Compose. On first start the installation admin is created. | Core | Done |
 | INS-3 (new) | A first report in minutes. After the first sign-in, one guided setup creates the organization and a first team with that person as its lead, asks for the data and for the AI key, and opens the creation wizard. | Core | Done. A welcome page names the organization and the first team; Getting started on the home page connects the data, adds the key and opens the wizard |
 | INS-4 (new) | Demo data and a sample report, to try the platform without a database of one's own. | Core | Done. **Load sample data** (Getting started, or Files) imports a made-up shop's orders and web traffic, ending today, with their datasets and a dashboard |
-| OSS-1 (new, was NF-12) | A name, an open source license, a contribution guide and a public repository. | Core | Partial. License AGPL-3.0-or-later (LICENSE), contribution guide (CONTRIBUTING.md) and public repository done; the name is provisional |
+| OSS-1 (new, was NF-12) | A name, an open source license, a contribution guide and a public repository. | Core | Done. Named Statzy; license AGPL-3.0-or-later (LICENSE), contribution guide (CONTRIBUTING.md) and public repository |
 | INS-2 | Only the installation admin creates organizations and appoints their admin. No open sign-up. | Support | Done |
 
 ### 5.2 Connect your data
@@ -293,7 +293,7 @@ Core requirements, by step of the loop:
 
 | Step | Done | Partial | Not started |
 |---|---|---|---|
-| Start | 3 | 1 | 0 |
+| Start | 4 | 0 | 0 |
 | Connect | 10 | 0 | 0 |
 | Create | 13 | 0 | 0 |
 | Adjust | 6 | 0 | 0 |
@@ -301,15 +301,15 @@ Core requirements, by step of the loop:
 | Trust | 6 | 0 | 0 |
 | Share | 6 | 0 | 0 |
 | Sign-in and tokens | 2 | 0 | 0 |
-| **Core, total (61)** | **60** | **1** | **0** |
+| **Core, total (61)** | **61** | **0** | **0** |
 
 Around the core: the 33 support requirements are done. All 38 later requirements are done (ANA-12, ANA-13, AUT-3, AUT-4, CMP-7, CMP-8, CMP-9, CMP-10, CON-3, CON-4, CON-6, CRE-12, CRE-14, CRE-15, EQU-7, FUE-9, FUE-11, FUE-12, FUE-13, IA-9, IA-10, MCP-2 to MCP-10, SHR-3, SHR-4, SHR-5, TAB-8, TAB-14, TAB-15, TAB-16, TAB-18): none is partly covered or left unstarted.
 
-So the loop from creating a report to delivering it is built, and a first report no longer needs a database: a file or the sample data is enough. What is left in the core is the product's name (OSS-1).
+So the loop from creating a report to delivering it is built, and a first report no longer needs a database: a file or the sample data is enough. Every core requirement is done.
 
 The gaps in the core, by step:
 
-- **Start**: the open source basics (OSS-1).
+- **Start**: complete.
 - **Connect**: complete.
 - **Create**: complete.
 - **Adjust**: complete.
@@ -325,7 +325,7 @@ In this order. Each item closes a gap in the core.
 2. **Share and deliver** (SHR-1, SHR-2): done.
 3. **A first report in minutes** (INS-3): done.
 4. **Data that anyone has** (FUE-8, FUE-14, INS-4): done.
-5. **Open source basics** (OSS-1): license, contribution guide and public repository are done; the name is still the owner's decision.
+5. **Open source basics** (OSS-1): done. The project is named Statzy.
 6. **Components from real reports** (CMP-6): done, with dependent and search filters (TAB-13).
 
 After the core, in the order they are most likely to matter: plugins for connectors, themes and formats (CMP-9, done), and application connectors over MCP (MCP-2 to MCP-10, done).
@@ -481,9 +481,9 @@ Assumptions kept from earlier drafts:
 
 Open decisions:
 
-9. Project name.
+9. Project name: decided, Statzy.
 10. License: decided, AGPL-3.0-or-later. Fully open source; whoever offers a changed version as a network service must share its source. The owner may add commercial terms or a hosted service later.
-11. Who else will contribute. The repository is public on GitHub; the name is provisional.
+11. Who else will contribute. The repository is public on GitHub.
 12. The word for the thing people make. The interface says "dashboard"; people who receive them say "report". Either keep "dashboard" for all of them, or call the visual analysis format a "report".
 
 ## 14. Risks

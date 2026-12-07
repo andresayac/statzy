@@ -102,7 +102,7 @@ platform.defineComponent('${tag}', {
   };
   const readme = `# ${o.name}
 
-A plugin of components for the dashboard platform: \`plugin.json\` says what each component is (the server reads it, and the assistant chooses from it); \`${manifest.entry}\` draws them inside the dashboard's isolated frame; \`${SAMPLE_FILE}\` is data to try them with.
+A plugin of components for Statzy: \`plugin.json\` says what each component is (the server reads it, and the assistant chooses from it); \`${manifest.entry}\` draws them inside the dashboard's isolated frame; \`${SAMPLE_FILE}\` is data to try them with.
 
 From the platform's folder (built: \`pnpm build\`):
 

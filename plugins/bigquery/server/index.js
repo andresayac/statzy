@@ -344,7 +344,7 @@ function connect(settings, password) {
         useQueryCache: true,
         requestId: randomUUID(),
         formatOptions: { useInt64Timestamp: true },
-        labels: { source: 'dashboard-platform' },
+        labels: { source: 'statzy' },
         ...(where.location ? { location: where.location } : {}),
       },
       signal,

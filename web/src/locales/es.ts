@@ -2,7 +2,7 @@ import type { MessageKey } from './en';
 
 /** Spanish. It has exactly the keys of the English catalog: a missing key does not compile. */
 export const es: Record<MessageKey, string> = {
-  'app.name': 'Tableros',
+  'app.name': 'Statzy',
   'app.loading': 'Cargando…',
   'app.error': 'Algo ha fallado. Vuelve a intentarlo.',
 

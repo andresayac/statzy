@@ -102,7 +102,7 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
     username: settings.username,
     password,
     ...(settings.defaultDatabase ? { database: settings.defaultDatabase } : {}),
-    application: 'dashboard-platform',
+    application: 'statzy',
     request_timeout: settings.timeoutMs + 15_000,
     max_open_connections: Math.max(1, settings.maxConcurrent),
     // Errors are translated and stored in query_log; the client's own log

@@ -40,7 +40,7 @@ import { ServerPlugins } from './server-plugins.js';
 /** A throwaway connector per kind of database, to check a credential before saving it. */
 import { addOrganizationAdmin, createPasswordReset, listPeopleAdmins, removeOrganizationAdmin, setInstallationAdmin } from './access.js';
 
-const HELP = `Dashboard platform administration
+const HELP = `Statzy administration
 
 Usage: npm run cli -- <command> [options]
 
