@@ -11,7 +11,8 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleCheck, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Link } from './router';
+import { ChevronRight, CircleCheck, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { errorText, type DataFormat, type Delivery } from './api';
 import { currentLanguage, LANGUAGES, localized, pickLanguage, t, type Language } from './i18n';
 
@@ -576,4 +577,32 @@ export function isApple(): boolean {
 /** A shortcut as this computer writes it: "⌘K" on a Mac, "Ctrl K" elsewhere. */
 export function shortcutLabel(key: string): string {
   return isApple() ? `⌘${key.toUpperCase()}` : `Ctrl ${key.toUpperCase()}`;
+}
+
+/**
+ * Where a page sits: its parents as links and the page itself last, the same
+ * on every page (a list in a named navigation, chevrons between).
+ */
+export function Breadcrumbs({ items }: { items: { label: string; href?: string | undefined }[] }) {
+  return (
+    <nav className="crumbs" aria-label={t('dash.crumbs')}>
+      <ol>
+        {items.map((item, i) => {
+          const last = i === items.length - 1;
+          return (
+            <li key={`${i}-${item.label}`}>
+              {i > 0 && <ChevronRight className="lucide" aria-hidden="true" />}
+              {item.href && !last ? (
+                <Link href={item.href}>{item.label}</Link>
+              ) : (
+                <span aria-current={last ? 'page' : undefined} className="ellipsis">
+                  {item.label}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
 }

@@ -459,7 +459,7 @@ export function Shell(props: {
                 {t('nav.newFromTemplate')}
               </Link>
               {me.admin.organizations.some((o) => team.id.startsWith(`${o.id}/`)) && (
-                <Link href={`/admin/o/${team.id.split('/')[0]}`} role="menuitem" className="menu-item" onClick={() => close()}>
+                <Link href={`/admin/o/${team.id.split('/')[0]}?tab=assistant`} role="menuitem" className="menu-item" onClick={() => close()}>
                   <Icon icon={Sparkles} />
                   {t('nav.newTurnOnAssistant')}
                 </Link>

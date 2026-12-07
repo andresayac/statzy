@@ -1,10 +1,10 @@
 import { useCallback, useState, type FormEvent } from 'react';
-import { AppWindow, Blocks, BookOpen, Database, FileCode2, History, Plug, Puzzle, Shapes, Users, type LucideIcon } from 'lucide-react';
+import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, History, Network, Plug, Puzzle, Settings2, Shapes, Users, type LucideIcon } from 'lucide-react';
 import { admin, installationExtras, type DatabaseAgent, type Delivery, type Invitation, type Me, type Role, type TeamAdmin } from '../api';
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, useAction, useLoad, WarnTag, PageLoading } from '../ui';
+import { Breadcrumbs, confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, useAction, useLoad, WarnTag, PageLoading } from '../ui';
 import { AssistantUsage } from './AdminAssistant';
 import { Guides } from './AdminGuides';
 import { GuideReader } from './GuideReader';
@@ -167,14 +167,19 @@ export function TeamDesignForm({ team, data, reload }: { team: string; data: Tea
   );
 }
 
-const TABS = ['members', 'areas', 'connections', 'datasets', 'apps', 'plugins', 'components', 'pages', 'guides', 'activity'] as const;
+const TABS = ['general', 'members', 'areas', 'connections', 'agents', 'datasets', 'extracts', 'plugins', 'components', 'pages', 'guides', 'apps', 'activity'] as const;
 type Tab = (typeof TABS)[number];
+
+/** Sections whose count is what waits for a lead's review, not a total. */
+const WAITING = new Set<Tab>(['components', 'apps', 'pages']);
 
 /** The sections, grouped the way people look for them, each with its icon. */
 const GROUPS: { key: string; tabs: { tab: Tab; icon: LucideIcon }[] }[] = [
+  { key: 'team', tabs: [{ tab: 'general', icon: Settings2 }] },
   { key: 'people', tabs: [{ tab: 'members', icon: Users }, { tab: 'areas', icon: Shapes }] },
-  { key: 'data', tabs: [{ tab: 'connections', icon: Plug }, { tab: 'datasets', icon: Database }, { tab: 'apps', icon: AppWindow }] },
-  { key: 'assistant', tabs: [{ tab: 'plugins', icon: Puzzle }, { tab: 'components', icon: Blocks }, { tab: 'pages', icon: FileCode2 }, { tab: 'guides', icon: BookOpen }] },
+  { key: 'data', tabs: [{ tab: 'connections', icon: Plug }, { tab: 'agents', icon: Network }, { tab: 'datasets', icon: Database }, { tab: 'extracts', icon: CalendarClock }] },
+  { key: 'dashboards', tabs: [{ tab: 'plugins', icon: Puzzle }, { tab: 'components', icon: Blocks }, { tab: 'pages', icon: FileCode2 }] },
+  { key: 'assistant', tabs: [{ tab: 'guides', icon: BookOpen }, { tab: 'apps', icon: AppWindow }] },
   { key: 'record', tabs: [{ tab: 'activity', icon: History }] },
 ];
 
@@ -199,19 +204,15 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
   if (reading) {
     return (
       <section className="page wide guide-page">
-        <div className="crumbs">
-          <Link href="/admin">{t('admin.title')}</Link>
-          {data.can_manage_organization && (
-            <>
-              {' / '}
-              <Link href={`/admin/o/${data.organization.id}`}>{data.organization.name}</Link>
-            </>
-          )}
-          {' / '}
-          <Link href={`/admin/t/${team}`}>{data.name}</Link>
-          {' / '}
-          <Link href={`/admin/t/${team}?tab=guides`}>{t('team.tab.guides')}</Link>
-        </div>
+        <Breadcrumbs
+          items={[
+            { label: t('admin.title'), href: '/admin' },
+            ...(data.can_manage_organization ? [{ label: data.organization.name, href: `/admin/o/${data.organization.id}` }] : []),
+            { label: data.name, href: `/admin/t/${team}` },
+            { label: t('team.tab.guides'), href: `/admin/t/${team}?tab=guides` },
+            { label: reading },
+          ]}
+        />
         <GuideReader
           team={team}
           name={reading}
@@ -228,6 +229,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
     members: data.members.length,
     areas: data.areas.length,
     connections: data.connections.length,
+    ...(data.agents?.length ? { agents: data.agents.length } : {}),
     datasets: data.datasets.length,
     plugins: data.plugins.filter((p) => p.enabled).length,
     // Components waiting for a lead's review.
@@ -241,24 +243,21 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
 
   return (
     <section className="page">
-      <div className="crumbs">
-        <Link href="/admin">{t('admin.title')}</Link>
-        {data.can_manage_organization && (
-          <>
-            {' / '}
-            <Link href={`/admin/o/${data.organization.id}`}>{data.organization.name}</Link>
-          </>
-        )}
-      </div>
+      <Breadcrumbs
+        items={[
+          { label: t('admin.title'), href: '/admin' },
+          ...(data.can_manage_organization ? [{ label: data.organization.name, href: `/admin/o/${data.organization.id}` }] : []),
+          { label: data.name },
+        ]}
+      />
       <div className="page-head">
         <div>
           <h1>{data.name}</h1>
           <p className="muted">{t('team.subtitle', { organization: data.organization.name })}</p>
           <AssistantUsage usage={data.ai} />
-          <TeamRegionForm team={team} data={data} reload={reload} />
-          <TeamDesignForm team={team} data={data} reload={reload} />
         </div>
       </div>
+      <div className="settings-frame">
       <div className="settings-layout">
         <nav className="settings-nav" aria-label={t('team.sections')}>
           {GROUPS.map((g) => (
@@ -275,7 +274,13 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
                   >
                     <Icon icon={icon} />
                     <span className="nav-text">{t(`team.tab.${key}` as MessageKey)}</span>
-                    {n !== undefined && <span className="count">{n}</span>}
+                    {/* Items waiting for a lead stand out from totals, and both are read as words, not glued to the name. */}
+                    {n !== undefined && (
+                      <span className={`count${WAITING.has(key) ? ' attention' : ''}`}>
+                        <span className="sr-only">{WAITING.has(key) ? `, ${t('team.waitingCount')} ` : ', '}</span>
+                        {n}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -283,15 +288,19 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
           ))}
         </nav>
         <div className="settings-body">
+          {tab === 'general' && (
+            <div className="panel stack">
+              <h2>{t('team.general.title')}</h2>
+              <TeamRegionForm team={team} data={data} reload={reload} />
+              <TeamDesignForm team={team} data={data} reload={reload} />
+            </div>
+          )}
           {tab === 'members' && <Members team={team} data={data} me={me} reload={refresh} />}
           {tab === 'areas' && <Areas team={team} data={data} reload={reload} />}
           {tab === 'connections' && <Connections team={team} data={data} reload={reload} active={me.active_team === team} />}
-          {tab === 'datasets' && (
-            <>
-              <Datasets team={team} data={data} reload={reload} />
-              <Extracts team={team} datasets={data.datasets.map((d) => d.name)} />
-            </>
-          )}
+          {tab === 'agents' && <AgentsPanel team={team} agents={data.agents ?? []} reload={reload} />}
+          {tab === 'datasets' && <Datasets team={team} data={data} reload={reload} />}
+          {tab === 'extracts' && <Extracts team={team} datasets={data.datasets.map((d) => d.name)} />}
           {tab === 'apps' && <Apps team={team} reload={reload} />}
           {tab === 'plugins' && <Plugins team={team} data={data} reload={reload} />}
           {tab === 'components' && <OwnComponents team={team} data={data} reload={reload} />}
@@ -299,6 +308,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
           {tab === 'guides' && <Guides team={team} data={data} reload={reload} />}
           {tab === 'activity' && <AuditLog load={teamAudit} showTeam={false} title={t('team.tab.activity')} />}
         </div>
+      </div>
       </div>
     </section>
   );
@@ -743,7 +753,6 @@ function Connections({ team, data, reload, active }: { team: string; data: TeamA
           </button>
         </div>
       )}
-      <AgentsPanel team={team} agents={data.agents ?? []} reload={reload} />
     </>
   );
 }

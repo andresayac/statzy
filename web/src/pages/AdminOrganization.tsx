@@ -1,9 +1,10 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { admin, RETENTION_CHOICES, type Delivery, type Retention } from '../api';
 import { plural, t, type MessageKey } from '../i18n';
-import { Link } from '../router';
+import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { DeliveryNote, ErrorText, useAction, useLoad, confirmAction, PageLoading } from '../ui';
+import { Breadcrumbs, DeliveryNote, ErrorText, Icon, useAction, useLoad, confirmAction, PageLoading } from '../ui';
+import { Archive, History, Palette, ShieldCheck, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { PendingInvitations } from './AdminTeam';
 import { AssistantSettings } from './AdminAssistant';
 import { AuditLog } from './AdminAudit';
@@ -166,9 +167,23 @@ export function DeliveryDomainsSetting({ org, domains, outside, reload }: { org:
 }
 
 /** An organization: its admins and its teams. */
+/** The organization's settings by subject, as the team's are. */
+const ORG_TABS: { tab: OrgTab; icon: LucideIcon }[] = [
+  { tab: 'general', icon: Users },
+  { tab: 'assistant', icon: Sparkles },
+  { tab: 'security', icon: ShieldCheck },
+  { tab: 'privacy', icon: Archive },
+  { tab: 'appearance', icon: Palette },
+  { tab: 'activity', icon: History },
+];
+type OrgTab = 'general' | 'assistant' | 'security' | 'privacy' | 'appearance' | 'activity';
+
 export function AdminOrganization({ org, onChanged }: { org: string; onChanged: () => Promise<void> }) {
+  const { query } = useLocation();
+  const asked = query.get('tab');
+  const tab: OrgTab = ORG_TABS.some((x) => x.tab === asked) ? (asked as OrgTab) : 'general';
   const { data, error, reload } = useLoad(() => admin.organization(org), [org]);
-  useTabTitle(data ? data.name : null);
+  useTabTitle(data ? `${data.name} · ${t(`org.tab.${tab}` as MessageKey)}` : null);
   const orgAudit = useCallback((before?: number) => admin.organizationAudit(org, before), [org]);
   const [email, setEmail] = useState('');
   const [delivery, setDelivery] = useState<Delivery | null>(null);
@@ -211,9 +226,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
 
   return (
     <section className="page">
-      <div className="crumbs">
-        <Link href="/admin">{t('admin.title')}</Link>
-      </div>
+      <Breadcrumbs items={[{ label: t('admin.title'), href: '/admin' }, { label: data.name }]} />
       <div className="page-head">
         <div>
           <h1>{data.name}</h1>
@@ -222,6 +235,21 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
       </div>
       <ErrorText>{action.error}</ErrorText>
 
+      <div className="settings-frame">
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label={t('org.sections')}>
+          <div className="nav-group">
+            {ORG_TABS.map(({ tab: key, icon }) => (
+              <Link key={key} href={`/admin/o/${org}${key === 'general' ? '' : `?tab=${key}`}`} className="nav-item" aria-current={tab === key ? 'page' : undefined}>
+                <Icon icon={icon} />
+                <span className="nav-text">{t(`org.tab.${key}` as MessageKey)}</span>
+              </Link>
+            ))}
+          </div>
+        </nav>
+        <div className="settings-body">
+      {tab === 'general' && (
+      <>
       <div className="panel">
         <h2>{t('org.teams')}</h2>
         {data.teams.length === 0 ? (
@@ -334,15 +362,28 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
         />
       </div>
 
-      <AssistantSettings org={org} />
-      <ShareLinksSetting org={org} enabled={data.share_links} active={data.active_share_links} reload={reload} />
-      <TwoFactorSetting org={org} required={data.require_two_factor ?? false} reload={reload} />
-      {data.retention && <RetentionSetting org={org} retention={data.retention} reload={reload} />}
-      <DeliveryDomainsSetting org={org} domains={data.delivery_domains} outside={data.outside_recipients} reload={reload} />
-      <SsoSetting org={org} sso={data.sso} redirectUri={data.sso_redirect_uri} serviceProvider={data.sso_service_provider} teams={data.teams.map((x) => ({ id: x.id, name: x.name }))} reload={reload} />
-      {data.scim && <ScimSetting org={org} scim={data.scim} reload={reload} />}
-      <DesignSystemsSetting org={org} systems={data.design_systems} themes={data.plugin_themes ?? []} reload={reload} />
-      <AuditLog load={orgAudit} showTeam title={t('audit.title')} />
+      </>
+      )}
+      {tab === 'assistant' && <AssistantSettings org={org} />}
+      {tab === 'security' && (
+        <>
+          <TwoFactorSetting org={org} required={data.require_two_factor ?? false} reload={reload} />
+          <SsoSetting org={org} sso={data.sso} redirectUri={data.sso_redirect_uri} serviceProvider={data.sso_service_provider} teams={data.teams.map((x) => ({ id: x.id, name: x.name }))} reload={reload} />
+          {data.scim && <ScimSetting org={org} scim={data.scim} reload={reload} />}
+          <ShareLinksSetting org={org} enabled={data.share_links} active={data.active_share_links} reload={reload} />
+        </>
+      )}
+      {tab === 'privacy' && (
+        <>
+          {data.retention && <RetentionSetting org={org} retention={data.retention} reload={reload} />}
+          <DeliveryDomainsSetting org={org} domains={data.delivery_domains} outside={data.outside_recipients} reload={reload} />
+        </>
+      )}
+      {tab === 'appearance' && <DesignSystemsSetting org={org} systems={data.design_systems} themes={data.plugin_themes ?? []} reload={reload} />}
+      {tab === 'activity' && <AuditLog load={orgAudit} showTeam title={t('audit.title')} />}
+        </div>
+      </div>
+      </div>
     </section>
   );
 }

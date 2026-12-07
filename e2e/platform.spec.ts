@@ -858,7 +858,7 @@ test('an organization admin connects its directory: SCIM adds a person whose gro
   await new Promise<void>((resolve) => idp.listen(0, '127.0.0.1', resolve));
   issuer = `http://127.0.0.1:${(idp.address() as AddressInfo).port}`;
   try {
-    await page.goto(`/admin/o/${org}`);
+    await page.goto(`/admin/o/${org}?tab=security`);
     const directory = page.locator('.panel').filter({ has: page.getByRole('heading', { name: 'Directory sync (SCIM)' }) });
     await expect(directory.getByText(/Set up single sign-on first/)).toBeVisible();
     await expect(directory.getByRole('button', { name: 'Create token' })).toBeDisabled();
@@ -911,7 +911,10 @@ test('an organization admin connects its directory: SCIM adds a person whose gro
     expect(await nora()).toEqual([]);
     await page.reload();
     await expect(directory).toContainText('0 active people · 1 deactivated · 1 group');
+    // The organization's activity is a section of its own.
+    await page.goto(`/admin/o/${org}?tab=activity`);
     await expect(page.getByText('Person deactivated by the directory')).toBeVisible();
+    await page.goto(`/admin/o/${org}?tab=security`);
     const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(result.violations.map((v) => `${v.id} at ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
   } finally {
@@ -962,7 +965,7 @@ test('an organization admin sets up SAML with the provider’s metadata, and a p
   const signedOut = await newContext(browser);
   const another = await newContext(browser);
   try {
-    await page.goto(`/admin/o/${org}`);
+    await page.goto(`/admin/o/${org}?tab=security`);
     await page.getByRole('button', { name: 'Set up single sign-on' }).click();
     await page.getByRole('radio', { name: /SAML 2\.0/ }).check();
     await page.getByRole('radio', { name: 'Paste its metadata' }).check();
@@ -1039,7 +1042,8 @@ test('a team lead adds a database agent, starts it in the database’s network, 
   const stop = new AbortController();
   let running: Promise<void> | undefined;
   try {
-    await page.goto(`/admin/t/${team}?tab=connections`);
+    // Database agents are a section of their own in the team's settings.
+    await page.goto(`/admin/t/${team}?tab=agents`);
     const agents = page.getByRole('region', { name: 'Database agents' });
     await agents.getByRole('button', { name: 'Add an agent' }).click();
     await agents.getByLabel('Name of the agent').fill('office');
@@ -1057,6 +1061,7 @@ test('a team lead adds a database agent, starts it in the database’s network, 
     }).toPass({ timeout: 15_000 });
     await expect(agents).toContainText(`Allows: 127.0.0.1:${port}`);
 
+    await page.goto(`/admin/t/${team}?tab=connections`);
     await page.getByRole('button', { name: 'New connection' }).click();
     const form = page.locator('form.panel');
     await form.getByLabel('Name').fill('remote');
@@ -1071,6 +1076,7 @@ test('a team lead adds a database agent, starts it in the database’s network, 
     await expect(card).toContainText('through the agent office');
     await card.getByRole('button', { name: 'Test' }).click();
     await expect(card.getByText('It works and reaches every chosen database.')).toBeVisible();
+    await page.goto(`/admin/t/${team}?tab=agents`);
     await expect(agents).toContainText('Used by: remote');
   } finally {
     stop.abort();
@@ -1126,7 +1132,7 @@ test('Security and a broken link open tabs of their own; the library’s tab sta
 test('no page makes the whole document scroll under the frame (text hidden for screen readers stays inside the page)', async () => {
   const team = ((await (await page.request.get('/api/me')).json()) as { active_team: string }).active_team;
   const org = team.split('/')[0]!;
-  for (const path of [`/admin/o/${org}`, `/admin/t/${team}`, '/']) {
+  for (const path of [`/admin/o/${org}`, `/admin/o/${org}?tab=assistant`, `/admin/o/${org}?tab=privacy`, `/admin/t/${team}`, `/admin/t/${team}?tab=general`, '/']) {
     await page.goto(path);
     await expect(page.locator('#main h1').first()).toBeVisible();
     const sizes = (await page.evaluate('[document.scrollingElement.scrollHeight, window.innerHeight]')) as [number, number];
@@ -1224,7 +1230,8 @@ test('shortcuts work with the focus inside the dashboard, the phone menu takes t
   await page.locator('.team-switch').click();
   await page.getByRole('menuitem', { name: 'Team settings' }).click();
   await expect(page).toHaveURL(/\/admin\/t\//);
-  await expect(page).toHaveTitle(/^Sales · Members · /);
+  // Named after the team and the section on screen (the settings tab keeps the section it was left on).
+  await expect(page).toHaveTitle(/^Sales · \w+ · /);
 });
 
 test('Data shows where the team’s numbers come from: datasets, connections and files, in one place', async () => {
