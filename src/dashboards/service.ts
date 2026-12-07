@@ -1369,7 +1369,8 @@ export class Dashboards {
 
   /**
    * Resolves the filters from query values. Date range: <filter>=<preset>, or
-   * custom with <filter>.from / <filter>.to. List: <filter>=<value>, repeated.
+   * custom with <filter>.from / <filter>.to. List: <filter>=<value>, repeated;
+   * left out, the list's default (none: all); given empty (<filter>=), all.
    */
   async resolveFilters(doc: DashboardDoc, values: FilterValues): Promise<Record<string, FilterState>> {
     // "Today" where the team works.
@@ -1384,7 +1385,9 @@ export class Dashboards {
     for (const f of doc.filters ?? []) {
       if (f.type === 'list') {
         const v = own(f.name);
-        out[f.name] = (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).filter((x) => typeof x === 'string' && x !== '').slice(0, 200);
+        // Not in the address: the page's default choices. In it but empty: all, chosen on purpose.
+        const given = v === undefined ? (f.default ?? []) : Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : [];
+        out[f.name] = given.filter((x) => typeof x === 'string' && x !== '').slice(0, 200);
         continue;
       }
       if (f.type === 'search') {

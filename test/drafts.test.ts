@@ -304,6 +304,14 @@ describe('reading a page with names from the request', () => {
     const filters = await boards().resolveFilters(list, {});
     expect(filters['constructor']).toEqual([]);
   });
+
+  it('opens a list on its default choices; given empty in the address, on all; given, on what was given', async () => {
+    const doc = { ...sampleDashboard(), filters: [{ name: 'brand', type: 'list', options: { data: 'sales', column: 'campaign' }, default: ['Acme', 'Beta'] }] } as unknown as DashboardDoc;
+    expect((await boards().resolveFilters(doc, {}))['brand']).toEqual(['Acme', 'Beta']);
+    expect((await boards().resolveFilters(doc, { brand: '' }))['brand']).toEqual([]);
+    expect((await boards().resolveFilters(doc, { brand: 'Gamma' }))['brand']).toEqual(['Gamma']);
+    expect((await boards().resolveFilters(doc, { brand: ['Acme', ''] }))['brand']).toEqual(['Acme']);
+  });
 });
 
 describe('numbering the page for the frame', () => {

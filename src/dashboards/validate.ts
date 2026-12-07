@@ -58,6 +58,11 @@ export const DashboardDocSchema = z.object({
             column: z.string().max(200).describe('Column with the value of each choice.'),
             count: z.string().max(200).optional().describe('Column with a number shown next to each choice.'),
           }),
+          default: z
+            .array(z.string().min(1).max(200))
+            .max(50)
+            .optional()
+            .describe('Choices picked when the page opens, such as ["Masorange"]. Without it the page opens on all; with it, all is still one click away.'),
         }),
         z.object({
           name: NAME,

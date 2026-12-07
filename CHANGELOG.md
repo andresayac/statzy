@@ -8,6 +8,9 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - The README says what Statzy is, shows it (screenshots in light and dark), and gets it running in a few minutes with Docker and the sample data. What it said before moved to [docs/features.md](docs/features.md), [docs/install.md](docs/install.md), [docs/connections.md](docs/connections.md) and [docs/development.md](docs/development.md), unchanged.
 - **Connect Claude** names the platform `statzy` in Claude Code and Claude Desktop, instead of `dashboards`. A connection added with the old name keeps working.
 
+### Filters
+- A list filter can open with some choices picked (`default`), as a report that is almost always read for one instance or one role. **All** is still one click away and stays in the address; deliveries, PDFs and share links without a choice use the default.
+
 ### Components
 - A component's text attributes take up to 4,000 characters (500 before), so the headers and formats of a wide table fit: a real report's table of 24 columns did not.
 - On touch screens, a key figure's change says the earlier value once ("Before: $75,154") instead of repeating "vs previous period".

@@ -51,7 +51,8 @@ export function filterValuesFrom(query: URLSearchParams): FilterValues {
 
 export function toParams(values: FilterValues): URLSearchParams {
   const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(values)) for (const item of many(v)) params.append(k, item);
+  // An empty value stays in the address: a list with a default reads it as "all", picked on purpose.
+  for (const [k, v] of Object.entries(values)) for (const item of v === '' ? [''] : many(v)) params.append(k, item);
   return params;
 }
 
@@ -72,7 +73,18 @@ export function ListFilter(props: {
   follows?: boolean | undefined;
 }) {
   const { filter, values, data, locale, onChange } = props;
-  const selected = many(values[filter.name]);
+  const given = Object.hasOwn(values, filter.name) ? values[filter.name] : undefined;
+  // Not chosen yet: the page's default choices (none: all). Chosen empty: all, on purpose.
+  const selected = given === undefined ? (filter.default ?? []) : many(given);
+  const hasDefault = Boolean(filter.default?.length);
+  const choose = (next: string[]) => {
+    const out = { ...values };
+    if (next.length) out[filter.name] = next;
+    // With a default, all is written down: left out, the page would go back to the default.
+    else if (hasDefault) out[filter.name] = '';
+    else delete out[filter.name];
+    onChange(out);
+  };
   /** Its choices follow other filters: a choice made earlier may no longer be one. */
   const follows = props.follows ?? false;
   // Choices seen while nothing was selected, so they stay visible after choosing one
@@ -105,13 +117,7 @@ export function ListFilter(props: {
   const fmt = new Intl.NumberFormat(locale);
   // Unique in the document: dashboards kept open in other tabs have filters of the same name.
   const labelId = useId();
-  const toggle = (value: string) => {
-    const next = selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value];
-    const out = { ...values };
-    if (next.length) out[filter.name] = next;
-    else delete out[filter.name];
-    onChange(out);
-  };
+  const toggle = (value: string) => choose(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
   return (
     <div className="filter list-filter">
       <span className="filter-label" id={labelId}>
@@ -123,11 +129,7 @@ export function ListFilter(props: {
           type="button"
           className={`chip-btn${selected.length === 0 ? ' on' : ''}`}
           aria-pressed={selected.length === 0}
-          onClick={() => {
-            const out = { ...values };
-            delete out[filter.name];
-            onChange(out);
-          }}
+          onClick={() => choose([])}
         >
           {t('filter.all')}
         </button>
@@ -290,7 +292,9 @@ export function FilterBar(props: {
   const { data, values, locale, deps } = props;
   // A filter that changes clears the choices that follow it, and those that follow them.
   const onChange = (next: FilterValues) => {
-    const changed = Object.keys({ ...values, ...next }).filter((k) => JSON.stringify(many(values[k])) !== JSON.stringify(many(next[k])));
+    // Going from a list's default (left out) to all ('') or back is a change too, though neither lists a choice.
+    const norm = (v: string | string[] | undefined) => (v === undefined ? null : v === '' ? '' : many(v));
+    const changed = Object.keys({ ...values, ...next }).filter((k) => JSON.stringify(norm(values[k])) !== JSON.stringify(norm(next[k])));
     const out = { ...next };
     for (const name of followers(changed, deps)) if (!changed.includes(name)) delete out[name];
     props.onChange(out);

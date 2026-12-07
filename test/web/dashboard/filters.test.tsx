@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../../web/src/api';
 import { t } from '../../../web/src/i18n';
-import { DateRangeFilter, FilterBar, followers, ListFilter, SearchFilter } from '../../../web/src/pages/dashboard/filters';
+import { DateRangeFilter, FilterBar, filterValuesFrom, followers, ListFilter, SearchFilter, toParams } from '../../../web/src/pages/dashboard/filters';
 import { pageData } from './fixtures';
 
 /** The filters above a dashboard: chips from a data source, and date ranges. */
@@ -51,6 +51,35 @@ describe('ListFilter', () => {
     expect(onChange).toHaveBeenLastCalledWith({ period: 'this_month' });
     fireEvent.click(screen.getByRole('button', { name: t('filter.all') }));
     expect(onChange).toHaveBeenLastCalledWith({ period: 'this_month' });
+  });
+
+  it('opens on its default choices; All is then written down, so the page does not go back to the default', () => {
+    const withDefault: ListDef = { ...brand, default: ['Acme'] };
+    const { onChange, chips, rerender } = list({ period: 'this_month' }, brands([['Acme', 1], ['Beta', 2]]), withDefault);
+    expect(chips()).toEqual([
+      [t('filter.all'), 'false'],
+      ['Acme', 'true'],
+      ['Beta', 'false'],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: t('filter.all') }));
+    expect(onChange).toHaveBeenLastCalledWith({ period: 'this_month', brand: '' });
+    // All, picked on purpose: nothing pressed but All.
+    rerender({ period: 'this_month', brand: '' }, brands([['Acme', 1], ['Beta', 2]]));
+    expect(chips()).toEqual([
+      [t('filter.all'), 'true'],
+      ['Acme1', 'false'],
+      ['Beta2', 'false'],
+    ]);
+    // Dropping the last choice is All too, not the default again.
+    rerender({ brand: ['Beta'] }, brands([['Acme', 1], ['Beta', 2]]));
+    fireEvent.click(screen.getByRole('button', { name: 'Beta' }));
+    expect(onChange).toHaveBeenLastCalledWith({ brand: '' });
+  });
+
+  it('keeps "all, on purpose" in the address, and reads it back', () => {
+    const params = toParams({ brand: '', region: ['North', 'South'], period: 'this_month' });
+    expect(params.toString()).toBe('brand=&region=North&region=South&period=this_month');
+    expect(filterValuesFrom(params)).toEqual({ brand: '', region: ['North', 'South'], period: 'this_month' });
   });
 
   it('keeps offering every value after one is picked, though the source then shows only that one', () => {
