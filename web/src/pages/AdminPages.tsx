@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ExternalLink, ShieldCheck } from 'lucide-react';
+import { CircleCheck, ExternalLink, ShieldCheck } from 'lucide-react';
 import { admin, type PendingPage } from '../api';
 import { relativeTime, t } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, useLoad } from '../ui';
+import { confirmAction, ErrorText, Icon, useAction, useLoad, EmptyState } from '../ui';
 
 const kb = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
@@ -36,7 +36,8 @@ export function AdminPages({ team, reload }: { team: string; reload: () => Promi
       <p className="muted">{t('team.pages.lead')}</p>
       <ErrorText>{action.error}</ErrorText>
       {data.pages.length === 0 ? (
-        <p className="empty small">{t('team.pages.none')}</p>
+        // A review queue with nothing in it: all caught up.
+        <EmptyState compact icon={CircleCheck} title={t('team.pages.none')} />
       ) : (
         <ul className="pending-pages">
           {data.pages.map((p) => (

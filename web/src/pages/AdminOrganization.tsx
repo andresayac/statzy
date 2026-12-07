@@ -3,7 +3,7 @@ import { admin, RETENTION_CHOICES, type Delivery, type Retention } from '../api'
 import { plural, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { Breadcrumbs, DeliveryNote, ErrorText, Icon, useAction, useLoad, confirmAction, PageLoading } from '../ui';
+import { Breadcrumbs, DeliveryNote, ErrorText, Icon, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SectionIntro } from '../ui';
 import { Archive, History, Palette, ShieldCheck, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { PendingInvitations } from './AdminTeam';
 import { AssistantSettings } from './AdminAssistant';
@@ -70,6 +70,7 @@ function TwoFactorSetting({ org, required, reload }: { org: string; required: bo
  */
 export function RetentionSetting({ org, retention, reload }: { org: string; retention: Retention; reload: () => Promise<void> | void }) {
   const action = useAction();
+  const saved = useSavedMark();
   const kinds = Object.keys(RETENTION_CHOICES) as (keyof Retention)[];
   const choose = async (kind: keyof Retention, value: number | null) => {
     // Shorter than now deletes what is older at the next sweep, for good: said before.
@@ -80,6 +81,7 @@ export function RetentionSetting({ org, retention, reload }: { org: string; rete
     void action.run(async () => {
       await admin.setRetention(org, { [kind]: value });
       await reload();
+      saved.mark(kind);
     });
   };
   return (
@@ -101,6 +103,7 @@ export function RetentionSetting({ org, retention, reload }: { org: string; rete
                 </option>
               ))}
             </select>
+            <SavedMark show={saved.saved === kind} />
           </label>
         ))}
       </div>
@@ -138,7 +141,7 @@ export function DeliveryDomainsSetting({ org, domains, outside, reload }: { org:
   return (
     <div className="panel">
       <h2>{t('org.outside.title')}</h2>
-      <p className="muted">{t('org.outside.intro')}</p>
+      <SectionIntro text={t('org.outside.intro')} />
       <form className="stack" onSubmit={save}>
         <label className="field">
           <span>{t('org.outside.domains')}</span>
@@ -321,8 +324,9 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
               </span>
               <button
                 type="button"
-                className="btn btn-small btn-ghost"
+                className="btn btn-small btn-ghost btn-danger-quiet"
                 disabled={action.busy}
+                aria-label={`${t('common.remove')} ${a.name}`}
                 onClick={async () => {
                   if (!(await confirmAction(t('org.confirmRemoveAdmin', { name: a.name, organization: data.name }), { danger: true, confirm: t('common.remove') }))) return;
                   void action.run(async () => {

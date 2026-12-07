@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from './router';
-import { ChevronRight, CircleCheck, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Check, ChevronRight, CircleCheck, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { errorText, type DataFormat, type Delivery } from './api';
 import { currentLanguage, LANGUAGES, localized, pickLanguage, t, type Language } from './i18n';
 
@@ -177,6 +177,39 @@ export function useAction() {
   return { busy, error, setError, run };
 }
 
+/**
+ * A setting that saves as soon as it changes (a select, a switch): which one just saved, for a short
+ * "Saved" mark beside it. `mark(key)` after the save; `saved === key` while the mark shows.
+ */
+export function useSavedMark(ms = 2400) {
+  const [saved, setSaved] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const mark = useCallback(
+    (key: string) => {
+      clearTimeout(timer.current);
+      setSaved(key);
+      timer.current = setTimeout(() => setSaved(null), ms);
+    },
+    [ms],
+  );
+  return { saved, mark };
+}
+
+/** The short "Saved" beside a setting that saved itself; read out once by screen readers. */
+export function SavedMark({ show, label }: { show: boolean; /** What saving did, when "Saved" alone says too little. */ label?: string }) {
+  return (
+    <span className="saved-mark" role="status">
+      {show && (
+        <>
+          <Icon icon={Check} />
+          {label ?? t('common.savedShort')}
+        </>
+      )}
+    </span>
+  );
+}
+
 /** An error, in the signal colour and always with its icon: colour alone does not say it. */
 export function ErrorText({ children, small, action, id }: { children: ReactNode; small?: boolean; action?: ReactNode; /** For the fields it is about to point at (aria-describedby). */ id?: string }) {
   if (!children) return null;
@@ -308,6 +341,43 @@ export function WarnTag({ children }: { children: ReactNode }) {
  * A short note in a page. info is neutral (something to know); good says a thing
  * worked; warn is the signal colour, and always comes with its icon.
  */
+/** A text's opening: its first sentence, or two when the first is short; null when the text is short already. */
+export function introSplit(text: string): [string, string] | null {
+  if (text.split(/\s+/).length <= 30) return null;
+  // A sentence ends at . ! ? or … followed by a space and a capital (so "2.0" or "e.g. a" do not end one).
+  const sentences: string[] = [];
+  let start = 0;
+  for (const m of text.matchAll(/[.!?…]\s+(?=[\p{Lu}¿¡(“"«])/gu)) {
+    const end = m.index + m[0].length;
+    sentences.push(text.slice(start, end));
+    start = end;
+  }
+  sentences.push(text.slice(start));
+  let n = 1;
+  let head = sentences[0]!;
+  if (head.split(/\s+/).filter(Boolean).length < 10 && sentences.length > 2) head += sentences[n++]!;
+  const rest = sentences.slice(n).join('').trim();
+  return rest ? [head.trim(), rest] : null;
+}
+
+/**
+ * A settings section's explanation: the opening in view, the rest under "How it works", read once and
+ * then out of the way of the controls. A short text shows whole.
+ */
+export function SectionIntro({ text }: { text: string }) {
+  const parts = introSplit(text);
+  if (!parts) return <p className="muted">{text}</p>;
+  return (
+    <div className="section-intro">
+      <p className="muted">{parts[0]}</p>
+      <details className="intro-more">
+        <summary>{t('common.howItWorks')}</summary>
+        <p className="muted">{parts[1]}</p>
+      </details>
+    </div>
+  );
+}
+
 /**
  * Choosing a file, in the app's words and language: the browser's own control says "Choose File" in the
  * browser's language whatever the app's. The real input stays in the page, out of sight but focusable,
@@ -349,12 +419,35 @@ export function FilePicker({
  * A page or panel with nothing to show yet: what is missing, why, and the one thing to do about it.
  * The same look everywhere, so an empty place reads as a next step and not as something broken.
  */
-export function EmptyState({ title, children, actions, className }: { title?: ReactNode; children?: ReactNode; actions?: ReactNode; className?: string }) {
+export function EmptyState({
+  title,
+  children,
+  actions,
+  className,
+  icon,
+  compact,
+}: {
+  title?: ReactNode;
+  children?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+  icon?: LucideIcon;
+  /** Inside a panel or section: no page margins, a smaller title (h3). */
+  compact?: boolean;
+}) {
+  const Heading = compact ? 'h3' : 'h2';
   return (
-    <div className={`empty${className ? ` ${className}` : ''}`}>
-      {title && <h2>{title}</h2>}
-      {children && <div className="muted empty-body">{children}</div>}
-      {actions && <div className="row empty-actions">{actions}</div>}
+    <div className={`empty${compact ? ' empty-compact' : ''}${className ? ` ${className}` : ''}`}>
+      {icon && (
+        <span className="empty-icon" aria-hidden="true">
+          <Icon icon={icon} />
+        </span>
+      )}
+      <div className="empty-text">
+        {title && <Heading className="empty-title">{title}</Heading>}
+        {children && <div className="muted empty-body">{children}</div>}
+        {actions && <div className="row empty-actions">{actions}</div>}
+      </div>
     </div>
   );
 }

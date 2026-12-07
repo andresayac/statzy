@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { AppWindow, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, api, type AppCall, type AppInput, type AppSignIn, type AppTool, type AppToolChanges, type AppToolClass, type TeamApp } from '../api';
 import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, Notice, useAction, useLoad, WarnTag, PageLoading } from '../ui';
+import { confirmAction, ErrorText, Icon, Notice, useAction, useLoad, WarnTag, PageLoading, SectionIntro, EmptyState } from '../ui';
 
 /**
  * The team's other applications (a CRM, a ticketing tool), through their MCP
@@ -25,13 +25,17 @@ export function Apps({ team, reload }: { team: string; reload: () => Promise<voi
   };
   return (
     <>
-      <p className="muted">{t('apps.intro')}</p>
+      <SectionIntro text={t('apps.intro')} />
       {notice && (
         <Notice tone={notice.warn ? 'warn' : 'good'} onClose={() => setNotice(null)}>
           <p>{notice.text}</p>
         </Notice>
       )}
-      {data.apps.length === 0 && !adding && <p className="muted">{t('apps.empty')}</p>}
+      {data.apps.length === 0 && !adding && (
+        <EmptyState compact icon={AppWindow} title={t('apps.emptyTitle')}>
+          <p>{t('apps.empty')}</p>
+        </EmptyState>
+      )}
       {data.apps.map((a) => (
         <AppCard key={a.name} team={team} app={a} reload={refresh} setNotice={setNotice} />
       ))}
@@ -146,8 +150,9 @@ function AppCard({ team, app, reload, setNotice }: { team: string; app: TeamApp;
           </button>
           <button
             type="button"
-            className="btn btn-small btn-ghost"
+            className="btn btn-small btn-ghost btn-danger-quiet"
             disabled={action.busy}
+            aria-label={`${t('common.delete')} ${app.name}`}
             onClick={async () => {
               if (!(await confirmAction(t('apps.confirmDelete', { name: app.name }), { danger: true, confirm: t('common.delete') }))) return;
               void action.run(async () => {
@@ -156,6 +161,7 @@ function AppCard({ team, app, reload, setNotice }: { team: string; app: TeamApp;
               });
             }}
           >
+            <Icon icon={Trash2} />
             {t('common.delete')}
           </button>
         </div>

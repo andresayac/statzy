@@ -210,6 +210,10 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 .btn-ai:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ai) 45%, var(--line-button)); }
 .btn-danger { color: var(--bad); }
 .btn-danger:hover:not(:disabled) { border-color: var(--bad); }
+/* The one look for taking something away in a row (delete, remove, revoke): quiet, in the signal colour,
+   always with its icon. */
+.btn-danger-quiet { color: var(--bad); }
+.btn-danger-quiet:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); }
 .btn-small { min-height: 28px; padding: 0 11px; font-size: 12px; }
 .btn-icon { width: 32px; padding: 0; }
 .btn-small.btn-icon { width: 28px; }
@@ -341,7 +345,14 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-4); flex-wrap: wrap; }
 .page-head > div:first-child { display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
 .empty { max-width: 560px; margin: 48px auto; padding: 0 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.empty-text { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .empty-body { display: flex; flex-direction: column; gap: 6px; }
+/* Inside a panel: a dashed box with its sign, the title and what to do, instead of one muted line. */
+.empty.empty-compact { max-width: none; margin: 0; padding: var(--space-4); flex-direction: row; gap: var(--space-3); border: 1px dashed var(--line-strong); border-radius: var(--radius-md); }
+.empty-compact .empty-text { gap: 4px; }
+.empty-compact .empty-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.empty-icon { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-md); background: var(--sunken); color: var(--muted); }
+.empty-icon svg.lucide { width: 18px; height: 18px; }
 .empty-body > p { margin: 0; }
 .empty-actions { flex-wrap: wrap; }
 .home-empty-quiet { margin: var(--space-4) 0; }
@@ -432,7 +443,22 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .admin-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .admin-table tr:last-child td { border-bottom: 0; }
 .admin-table td.actions { text-align: right; white-space: nowrap; }
+.admin-table td.actions .last-lead { display: inline-block; min-width: 14ch; max-width: 18ch; white-space: normal; text-align: right; line-height: 1.35; }
+/* On phones a wide table scrolls sideways under its row actions, which stay in view at the right edge. */
+@media (max-width: 600px) {
+  .admin-table td.actions { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
+}
 .admin-table select { min-height: 32px; }
+/* "Saved" beside a setting that saved itself: the accent, with its check, for a moment. */
+.saved-mark { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--accent); font-size: 12px; font-weight: 500; }
+.saved-mark svg.lucide { width: 14px; height: 14px; }
+.setting-line { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* A section's explanation: the opening in view, the rest folded under "How it works". */
+.section-intro { display: flex; flex-direction: column; gap: 4px; }
+.section-intro > p { margin: 0; }
+.intro-more > summary { cursor: pointer; width: fit-content; color: var(--muted); font-size: 13px; }
+.intro-more > summary:hover { color: var(--ink); }
+.intro-more > p { margin: 6px 0 0; }
 .app-tools td { vertical-align: top; }
 .app-tools td.app-tool { min-width: 200px; max-width: 360px; overflow-wrap: anywhere; }
 .app-tools select { max-width: 160px; }

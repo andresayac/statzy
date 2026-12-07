@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { KeyRound, Network, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, type DatabaseAgent } from '../api';
 import { relativeTime, t } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, Icon, useAction, WarnTag } from '../ui';
+import { confirmAction, CopyButton, ErrorText, Icon, useAction, WarnTag, SectionIntro } from '../ui';
 
 /**
  * How to start the agent with a token: by its environment, which no process
@@ -37,7 +37,7 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
     });
   };
   const rotate = async (a: DatabaseAgent) => {
-    if (!(await confirmAction(t('agents.confirmRotate', { name: a.name }), { confirm: t('agents.rotate') }))) return;
+    if (!(await confirmAction(t('agents.confirmRotate', { name: a.name }), { danger: true, confirm: t('agents.rotate') }))) return;
     void action.run(async () => {
       const r = await admin.rotateAgentToken(team, a.name);
       setShown({ name: r.name, token: r.token, allow: a.allow });
@@ -59,7 +59,7 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
         <Icon icon={Network} />
         {t('agents.title')}
       </h2>
-      <p className="muted">{t('agents.intro')}</p>
+      <SectionIntro text={t('agents.intro')} />
       {agents.length > 0 && (
         <ul className="link-list">
           {agents.map((a) => (
@@ -81,16 +81,14 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
                 <Icon icon={RefreshCw} />
                 {t('agents.rotate')}
               </button>
-              <button
-                type="button"
-                className="btn btn-small btn-ghost"
-                disabled={action.busy || a.connections.length > 0}
-                title={a.connections.length ? t('agents.inUse') : undefined}
-                aria-label={t('agents.deleteNamed', { name: a.name })}
-                onClick={() => void remove(a)}
-              >
-                <Icon icon={Trash2} />
-              </button>
+              {/* In use, it cannot go: the reason in words, instead of a button that cannot be reached. */}
+              {a.connections.length > 0 ? (
+                <span className="muted small">{t('agents.inUse')}</span>
+              ) : (
+                <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} aria-label={t('agents.deleteNamed', { name: a.name })} onClick={() => void remove(a)}>
+                  <Icon icon={Trash2} />
+                </button>
+              )}
             </li>
           ))}
         </ul>

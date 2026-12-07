@@ -35,7 +35,9 @@ describe('the team’s database agents', () => {
     expect(screen.getByText(t('agents.used', { list: 'replica' }))).toBeTruthy();
     expect(screen.getByText(t('agents.neverSeen'))).toBeTruthy();
     // One in use cannot be deleted.
-    expect((screen.getByRole('button', { name: t('agents.deleteNamed', { name: 'office' }) }) as HTMLButtonElement).disabled).toBe(true);
+    // In use, it cannot be deleted: the reason shows instead of the button.
+    expect(screen.queryByRole('button', { name: t('agents.deleteNamed', { name: 'office' }) })).toBeNull();
+    expect(screen.getByText(t('agents.inUse'))).toBeTruthy();
     expect((screen.getByRole('button', { name: t('agents.deleteNamed', { name: 'lab' }) }) as HTMLButtonElement).disabled).toBe(false);
   });
 

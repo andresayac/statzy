@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { TriangleAlert } from 'lucide-react';
+import { Trash2, TriangleAlert } from 'lucide-react';
 import { api, type Me } from '../api';
 import { relativeTime, t } from '../i18n';
 import { confirmAction, CopyButton, ErrorText, Icon, useAction, useLoad } from '../ui';
@@ -158,7 +158,8 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
                   <strong>{tk.name}</strong> <span className="muted small">{tk.prefix}…</span>
                 </span>
                 <span className="muted small">{tk.last_used_at ? t('connect.lastUsed', { when: relativeTime(tk.last_used_at) }) : t('connect.neverUsed')}</span>
-                <button type="button" className="btn btn-small" onClick={() => void revoke(tk.prefix)} disabled={revoking.busy}>
+                <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" onClick={() => void revoke(tk.prefix)} disabled={revoking.busy} aria-label={`${t('connect.revoke')} ${tk.name}`}>
+                  <Icon icon={Trash2} />
                   {t('connect.revoke')}
                 </button>
               </li>

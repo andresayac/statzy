@@ -44,10 +44,10 @@ describe('the team’s datasets', () => {
     render(<Datasets team="demo/spain" data={data} reload={async () => undefined} />);
     const [base, built] = screen.getAllByRole('listitem');
     expect(within(base!).getByText(t('team.datasets.baseOf', { names: 'orders_by_campaign' }))).toBeTruthy();
-    expect(within(base!).queryByRole('button', { name: t('team.datasets.delete') })).toBeNull();
+    expect(within(base!).queryByRole('button', { name: `${t('team.datasets.delete')} valid_orders` })).toBeNull();
     expect(within(base!).queryByRole('button', { name: t('team.datasets.rename') })).toBeNull();
     expect(within(built!).getByText(t('team.datasets.basedOn', { names: 'valid_orders' }))).toBeTruthy();
-    expect(within(built!).getByRole('button', { name: t('team.datasets.delete') })).toBeTruthy();
+    expect(within(built!).getByRole('button', { name: `${t('team.datasets.delete')} orders_by_campaign` })).toBeTruthy();
   });
 });
 

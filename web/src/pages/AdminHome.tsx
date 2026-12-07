@@ -28,6 +28,20 @@ export function AdminHome({ me }: { me: Me }) {
           <p className="muted">{t('admin.subtitle')}</p>
         </div>
       </div>
+      {/* The teams first: where most visits go. The installation's organizations, people and plugins after. */}
+      {scope.teams.length > 0 && (
+        <div className="panel">
+          <h2>{t('admin.teams')}</h2>
+          <ul className="link-list">
+            {scope.teams.map((team) => (
+              <li key={team.id}>
+                <Link href={`/admin/t/${team.id}`}>{team.name}</Link>
+                <span className="muted small">{team.organization}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {scope.installation && <Installation />}
       {scope.installation && <PluginsSetting />}
       {!scope.installation && scope.organizations.length > 0 && (
@@ -42,19 +56,6 @@ export function AdminHome({ me }: { me: Me }) {
           </ul>
         </div>
       )}
-      {scope.teams.length > 0 && (
-        <div className="panel">
-          <h2>{t('admin.teams')}</h2>
-          <ul className="link-list">
-            {scope.teams.map((team) => (
-              <li key={team.id}>
-                <Link href={`/admin/t/${team.id}`}>{team.name}</Link>
-                <span className="muted small">{team.organization}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </section>
   );
 }
@@ -64,6 +65,8 @@ function Installation() {
   const { data, error, reload } = useLoad(() => admin.installation(), []);
   const [name, setName] = useState('');
   const [id, setId] = useState('');
+  // Creating an organization is rare: its form opens from a button.
+  const [creating, setCreating] = useState(false);
   const create = useAction();
   const reset = useAction();
   const [link, setLink] = useState<{ email: string; url: string; expires_at: string } | null>(null);
@@ -90,7 +93,14 @@ function Installation() {
         </Notice>
       )}
       <div className="panel">
-        <h2>{t('admin.organizations')}</h2>
+        <div className="section-head">
+          <h2>{t('admin.organizations')}</h2>
+          {!creating && (
+            <button type="button" className="btn btn-small" onClick={() => setCreating(true)}>
+              {t('admin.newOrg')}
+            </button>
+          )}
+        </div>
         <ul className="link-list">
           {data.organizations.map((o) => (
             <li key={o.id}>
@@ -101,19 +111,25 @@ function Installation() {
             </li>
           ))}
         </ul>
-        <form className="row" onSubmit={add}>
-          <label className="field grow">
-            <span>{t('admin.newOrg')}</span>
-            <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>{t('admin.optionalId')}</span>
-            <input maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={id} onChange={(e) => setId(e.target.value)} />
-          </label>
-          <button type="submit" className="btn btn-primary field-button" disabled={create.busy}>
-            {create.busy ? t('common.creating') : t('common.create')}
-          </button>
-        </form>
+        {creating && (
+          <form className="row" onSubmit={add}>
+            <label className="field grow">
+              <span>{t('admin.newOrg')}</span>
+              {/* Opened by the person's own click: the name is where they type. */}
+              <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+            </label>
+            <label className="field">
+              <span>{t('admin.optionalId')}</span>
+              <input maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={id} onChange={(e) => setId(e.target.value)} />
+            </label>
+            <button type="submit" className="btn btn-primary field-button" disabled={create.busy}>
+              {create.busy ? t('common.creating') : t('common.create')}
+            </button>
+            <button type="button" className="btn btn-ghost field-button" onClick={() => setCreating(false)} disabled={create.busy}>
+              {t('common.cancel')}
+            </button>
+          </form>
+        )}
         <ErrorText>{create.error}</ErrorText>
       </div>
 

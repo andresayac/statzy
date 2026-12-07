@@ -77,6 +77,15 @@ Improvements from the interface review in `docs/ui-review.md`.
 - The assistant's page fills the window down to a small margin; on the analysis page, the suggestions sit just above the box to type in on tall screens.
 - On phones, the library's search has a row of its own. Home names its tab after the area shown.
 - Texts that sent people to "Administration" now say "Settings", as the menu does.
+
+### Settings
+- The Settings home starts with the teams you manage; the installation's organizations, people and plugins follow, and a new organization's form opens from a button.
+- Settings that save as soon as they change (a member's role, a plugin's switch, how long data is kept, how long a dataset's results are kept, the design system) say "Saved" beside them for a moment. The team's region saves only when something changed and the values make sense, and only saving is announced, not every key.
+- One look for taking something away in a row (delete, remove, revoke): quiet, in the signal colour, always with its icon, and named after what it removes for screen readers. A connection or agent still in use shows why it cannot be deleted instead of a greyed button; the team's only lead cannot be removed or demoted, and says so. Making a new token for an agent or the directory asks as a dangerous step, since the running one stops.
+- On phones, the row actions of wide tables stay in view at the right edge.
+- Long explanations at the top of a section keep their first sentence in view; the rest folds under "How it works".
+- Empty sections (areas, connections, applications, extracts, components, pages waiting for review) explain themselves with a sign and a title instead of one muted line.
+- A component under review is in the address, so Back, a reload or a link opens it again.
 ### Phones, tablets and short screens
 - On touch screens fields are 16 px (iOS no longer zooms in on focus) and buttons, chips, menu items and tabs are at least 40 px tall; frame controls grow too. Keyboard hints are hidden.
 - A phone held sideways gets the phone layout (the menu opens over the page), and on very short screens (a phone on its side, 200 % zoom) the dashboard's header no longer sticks, its description takes one line and the ask bar is a corner button.

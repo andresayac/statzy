@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { t } from '../../web/src/i18n';
 import { Link, navigate, safeDecode, ScopeContext, useAddress, type Navigate } from '../../web/src/router';
 import { applyStoredTheme, useTheme } from '../../web/src/theme';
-import { ConfirmHost, confirmAction, copyText, initials, Popover, useLoad } from '../../web/src/ui';
+import { ConfirmHost, confirmAction, copyText, initials, introSplit, Popover, useLoad } from '../../web/src/ui';
 
 /** Small pieces every page uses: loading, confirming, copying, menus, links and the theme. */
 
@@ -274,5 +274,28 @@ describe('theme', () => {
 describe('initials', () => {
   it('takes the first letters of the first two words', () => {
     expect([initials('ana maría lópez'), initials('  Eva '), initials('')]).toEqual(['AM', 'E', '?']);
+  });
+});
+
+describe('introSplit', () => {
+  it('leaves a short text whole', () => {
+    expect(introSplit('Plugins add components to the dashboards.')).toBeNull();
+  });
+
+  it('keeps the first sentence in view and folds the rest, without breaking "2.0" or an ellipsis', () => {
+    const text =
+      'Your directory (Microsoft Entra ID, Okta… any SCIM 2.0 directory) adds the organization’s people here and keeps their names. Its groups give teams and roles with the same rules. When it deactivates someone, they leave their teams at once.';
+    expect(introSplit(text)).toEqual([
+      'Your directory (Microsoft Entra ID, Okta… any SCIM 2.0 directory) adds the organization’s people here and keeps their names.',
+      'Its groups give teams and roles with the same rules. When it deactivates someone, they leave their teams at once.',
+    ]);
+  });
+
+  it('keeps two sentences when the first is very short', () => {
+    const text =
+      'The team’s saved queries. Review a dataset’s query and certify it when its rules are right, so the assistant prefers it. Changing the query of a certified dataset removes the certification until a lead checks it again.';
+    const parts = introSplit(text)!;
+    expect(parts[0]).toBe('The team’s saved queries. Review a dataset’s query and certify it when its rules are right, so the assistant prefers it.');
+    expect(parts[1]).toMatch(/^Changing the query/);
   });
 });

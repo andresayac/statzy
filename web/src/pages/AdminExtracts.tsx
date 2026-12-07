@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Pause, Play, RefreshCw } from 'lucide-react';
+import { CalendarClock, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, EXTRACT_EVERY, EXTRACT_KEEP, type DatasetExtract, type ExtractMode } from '../api';
 import { currentLanguage, plural, relativeTime, t } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag } from '../ui';
+import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, SectionIntro, EmptyState } from '../ui';
 
 /**
  * Scheduled extracts (FUE-13): a team lead has a dataset saved on a schedule
@@ -33,9 +33,13 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
   return (
     <div className="panel">
       <h2>{t('ext.title')}</h2>
-      <p className="muted">{t('ext.intro')}</p>
+      <SectionIntro text={t('ext.intro')} />
       <ErrorText>{action.error}</ErrorText>
-      {data.extracts.length === 0 && !adding && <p className="muted small">{t('ext.none')}</p>}
+      {data.extracts.length === 0 && !adding && (
+        <EmptyState compact icon={CalendarClock} title={t('ext.none')}>
+          <p>{t('ext.noneBody')}</p>
+        </EmptyState>
+      )}
       {data.extracts.length > 0 && (
         <div className="table-wrap">
           <table className="admin-table">
@@ -103,13 +107,14 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
                     </button>
                     <button
                       type="button"
-                      className="btn btn-small btn-ghost"
+                      className="btn btn-small btn-ghost btn-danger-quiet"
                       disabled={action.busy}
                       onClick={async () => {
                         if (!(await confirmAction(t('ext.confirmDelete', { table: e.table }), { danger: true, confirm: t('common.delete') }))) return;
                         act(() => admin.deleteExtract(team, e.id));
                       }}
                     >
+                      <Icon icon={Trash2} />
                       {t('common.delete')}
                       <span className="sr-only"> {e.table}</span>
                     </button>

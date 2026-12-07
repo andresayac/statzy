@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, type ScimStatus } from '../api';
 import { plural, t } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, formatDate, Icon, Notice, useAction } from '../ui';
+import { confirmAction, CopyButton, ErrorText, formatDate, Icon, Notice, useAction, SectionIntro } from '../ui';
 
 /** How many people and groups the directory keeps here: "12 active people · 2 deactivated · 3 groups". */
 export function keptText(scim: Pick<ScimStatus, 'people' | 'groups'>): string {
@@ -25,7 +25,7 @@ export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () =
   const [created, setCreated] = useState<string | null>(null);
 
   const create = async () => {
-    if (scim.token && !(await confirmAction(t('scim.confirmRotate'), { confirm: t('scim.rotate') }))) return;
+    if (scim.token && !(await confirmAction(t('scim.confirmRotate'), { danger: true, confirm: t('scim.rotate') }))) return;
     void action.run(async () => {
       const { token } = await admin.createScimToken(props.org);
       setCreated(token);
@@ -44,7 +44,7 @@ export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () =
   return (
     <div className="panel stack">
       <h2>{t('scim.title')}</h2>
-      <p className="muted">{t('scim.intro')}</p>
+      <SectionIntro text={t('scim.intro')} />
       {!scim.ready && (
         <Notice tone="warn" live={false}>
           <p>{t('scim.needsSso')}</p>
@@ -92,7 +92,7 @@ export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () =
           {scim.token ? t('scim.rotate') : t('scim.create')}
         </button>
         {scim.token && (
-          <button type="button" className="btn btn-small btn-ghost" disabled={action.busy} onClick={() => void remove()}>
+          <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove()}>
             <Icon icon={Trash2} />
             {t('scim.remove')}
           </button>

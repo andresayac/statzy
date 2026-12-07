@@ -89,7 +89,7 @@ export function DesignSystemsSetting({
                   <Icon icon={Pencil} />
                   {t('ds.edit')}
                 </button>
-                <button type="button" className="btn btn-small btn-ghost" disabled={action.busy || editing !== null} aria-label={t('ds.deleteNamed', { name: s.name })} onClick={() => void remove(s)}>
+                <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy || editing !== null} aria-label={t('ds.deleteNamed', { name: s.name })} onClick={() => void remove(s)}>
                   <Icon icon={Trash2} />
                 </button>
               </div>

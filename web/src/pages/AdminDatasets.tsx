@@ -2,8 +2,8 @@ import { useRef, useState, type FormEvent } from 'react';
 import { admin, CACHE_CHOICES, type DatasetRuns, type TeamAdmin, type TeamDatasetDetail } from '../api';
 import { currentLanguage, keptFor, plural, relativeTime, t } from '../i18n';
 import { Link } from '../router';
-import { TriangleAlert } from 'lucide-react';
-import { confirmAction, ErrorText, Icon, useAction } from '../ui';
+import { Trash2, TriangleAlert } from 'lucide-react';
+import { confirmAction, ErrorText, Icon, SavedMark, useAction, useSavedMark, SectionIntro } from '../ui';
 
 /** The platform's own time: offered once, as the default, unless a lead chose it outright. */
 const DEFAULT_SECONDS = 300;
@@ -131,10 +131,12 @@ export function Datasets({ team, data, reload }: { team: string; data: TeamAdmin
     });
   };
 
+  const saved = useSavedMark();
   const keep = (name: string, seconds: number | null) =>
     void action.run(async () => {
       await admin.setDatasetCache(team, name, seconds);
       await reload();
+      saved.mark(name);
     });
 
   const rename = (e: FormEvent) => {
@@ -167,7 +169,7 @@ export function Datasets({ team, data, reload }: { team: string; data: TeamAdmin
   return (
     <div className="panel">
       <h2>{t('team.tab.datasets')}</h2>
-      <p className="muted">{t('team.datasets.intro')}</p>
+      <SectionIntro text={t('team.datasets.intro')} />
       {data.datasets.length > 0 && (
         <p className="small">
           {t('team.datasets.count', {
@@ -235,6 +237,7 @@ export function Datasets({ team, data, reload }: { team: string; data: TeamAdmin
                     </option>
                   ))}
                 </select>
+                <SavedMark show={saved.saved === d.name} />
               </label>
             </div>
             <span className="row">
@@ -249,7 +252,8 @@ export function Datasets({ team, data, reload }: { team: string; data: TeamAdmin
                   <button type="button" className="btn btn-small btn-ghost" disabled={action.busy} onClick={() => setRenaming({ name: d.name, next: d.name })}>
                     {t('team.datasets.rename')}
                   </button>
-                  <button type="button" className="btn btn-small btn-danger" disabled={action.busy} onClick={() => void remove(d.name)}>
+                  <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove(d.name)} aria-label={`${t('team.datasets.delete')} ${d.name}`}>
+                    <Icon icon={Trash2} />
                     {t('team.datasets.delete')}
                   </button>
                 </>

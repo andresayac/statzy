@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Blocks, Check, Trash2, X } from 'lucide-react';
 import { admin, type OwnComponentVersion, type TeamAdmin } from '../api';
 import { answerScriptRequest } from '../frameScripts';
 import { relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading } from '../ui';
+import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, SectionIntro, EmptyState } from '../ui';
 import { frameAddress } from './dashboard/frame';
+import { useLocation, useNavigate } from '../router';
 
 /**
  * The team's own components: the assistant writes one when no plugin's fits,
@@ -14,15 +15,21 @@ import { frameAddress } from './dashboard/frame';
  * plugin's: it gets its attributes and data and reaches nothing else.
  */
 export function OwnComponents({ team, data, reload }: { team: string; data: TeamAdmin; reload: () => Promise<void> | void }) {
-  const [open, setOpen] = useState<string | null>(null);
+  // The component under review is in the address (?component=), so Back, a reload or a link opens it again.
+  const { query } = useLocation();
+  const go = useNavigate();
+  const open = query.get('component');
+  const setOpen = (tag: string | null) => go(`/admin/t/${team}?tab=components${tag ? `&component=${encodeURIComponent(tag)}` : ''}`);
   const locale = data.region.locale ?? data.region_defaults.locale;
   if (open) return <OwnComponentReview team={team} tag={open} locale={locale} onBack={() => setOpen(null)} reload={reload} />;
   return (
     <div className="panel">
       <h2>{t('own.title')}</h2>
-      <p className="muted">{t('own.intro')}</p>
+      <SectionIntro text={t('own.intro')} />
       {data.own_components.length === 0 ? (
-        <p className="muted small">{t('own.none')}</p>
+        <EmptyState compact icon={Blocks} title={t('own.noneTitle')}>
+          <p>{t('own.none')}</p>
+        </EmptyState>
       ) : (
         <ul className="own-list">
           {data.own_components.map((c) => (
@@ -157,7 +164,7 @@ function OwnComponentReview(props: { team: string; tag: string; locale: string; 
       )}
       <ErrorText>{action.error}</ErrorText>
       <div className="row own-delete">
-        <button type="button" className="btn btn-small btn-ghost" disabled={action.busy} onClick={() => void remove()}>
+        <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove()}>
           <Icon icon={Trash2} />
           {t('own.delete')}
         </button>

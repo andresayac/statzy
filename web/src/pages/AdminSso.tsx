@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Pencil, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import { admin, type Role, type ServiceProvider, type SsoInput, type SsoProtocol, type SsoRule, type SsoSettings } from '../api';
 import { t, type MessageKey } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, formatDay, Icon, useAction } from '../ui';
+import { confirmAction, CopyButton, ErrorText, formatDay, Icon, useAction, SectionIntro } from '../ui';
 
 const ROLES: Role[] = ['lead', 'editor', 'viewer'];
 /** A certificate this close to its end is said to be ending, so the provider's new one is added in time. */
@@ -38,7 +38,7 @@ export function SsoSetting(props: {
   return (
     <div className="panel">
       <h2>{t('sso.title')}</h2>
-      <p className="muted">{t('sso.intro')}</p>
+      <SectionIntro text={t('sso.intro')} />
       {sso && !editing && (
         <div className="sso-summary">
           <div className="row">
@@ -94,7 +94,7 @@ export function SsoSetting(props: {
               <Icon icon={Pencil} />
               {t('sso.edit')}
             </button>
-            <button type="button" className="btn btn-small btn-ghost" disabled={action.busy} onClick={() => void remove()}>
+            <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove()}>
               <Icon icon={Trash2} />
               {t('sso.remove')}
             </button>

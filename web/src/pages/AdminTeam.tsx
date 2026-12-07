@@ -1,10 +1,10 @@
 import { useCallback, useState, type FormEvent } from 'react';
-import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, History, Network, Plug, Puzzle, Settings2, Shapes, Users, type LucideIcon } from 'lucide-react';
+import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, History, Network, Plug, Puzzle, Settings2, Shapes, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { admin, installationExtras, type DatabaseAgent, type Delivery, type Invitation, type Me, type Role, type TeamAdmin } from '../api';
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { Breadcrumbs, confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, useAction, useLoad, WarnTag, PageLoading } from '../ui';
+import { Breadcrumbs, confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, SavedMark, useAction, useLoad, useSavedMark, WarnTag, PageLoading, SectionIntro, EmptyState } from '../ui';
 import { AssistantUsage } from './AdminAssistant';
 import { Guides } from './AdminGuides';
 import { GuideReader } from './GuideReader';
@@ -97,7 +97,8 @@ function TeamRegionForm({ team, data, reload }: { team: string; data: TeamAdmin;
           <span>{t('team.region.locale')}</span>
           <input value={locale} onChange={edit(setLocale)} list="team-locales" placeholder={d.locale} />
         </label>
-        <button type="submit" className="btn btn-small" disabled={busy || !changed}>
+        {/* Saved only when something changed and the values make sense together. */}
+        <button type="submit" className="btn btn-small" disabled={busy || !changed || !example}>
           {t('team.currency.save')}
         </button>
       </div>
@@ -118,8 +119,10 @@ function TeamRegionForm({ team, data, reload }: { team: string; data: TeamAdmin;
           </option>
         ))}
       </datalist>
-      <p className="small" role="status">
-        {saved ? t('team.region.saved') : example ? example : t('team.region.invalid')}
+      {/* How a figure would read: redrawn as one types, so it is not announced; only saving is. */}
+      {example ? <p className="small">{example}</p> : <ErrorText small>{t('team.region.invalid')}</ErrorText>}
+      <p className="small saved-line" role="status">
+        {saved ? t('team.region.saved') : ''}
       </p>
       <p className="muted small">{t('team.region.hint')}</p>
       <ErrorText>{error}</ErrorText>
@@ -130,7 +133,7 @@ function TeamRegionForm({ team, data, reload }: { team: string; data: TeamAdmin;
 /** The design system the team's dashboards are drawn with, one of its organization's; saved as soon as it is picked. */
 export function TeamDesignForm({ team, data, reload }: { team: string; data: TeamAdmin; reload: () => Promise<void> | void }) {
   const action = useAction();
-  const [saved, setSaved] = useState(false);
+  const saved = useSavedMark();
   const { systems } = data.design;
   return (
     <div className="team-region" role="group" aria-label={t('team.design.title')}>
@@ -142,11 +145,10 @@ export function TeamDesignForm({ team, data, reload }: { team: string; data: Tea
             disabled={action.busy}
             onChange={(e) => {
               const design = e.target.value || null;
-              setSaved(false);
               void action.run(async () => {
                 await admin.setTeamDesignSystem(team, design);
                 await reload();
-                setSaved(true);
+                saved.mark('design');
               });
             }}
           >
@@ -157,11 +159,10 @@ export function TeamDesignForm({ team, data, reload }: { team: string; data: Tea
               </option>
             ))}
           </select>
+          <SavedMark show={saved.saved === 'design'} label={t('team.design.saved')} />
         </label>
       ) : null}
-      <p className="muted small" role="status">
-        {saved ? t('team.design.saved') : systems.length ? t('team.design.intro') : t('team.design.none')}
-      </p>
+      <p className="muted small">{systems.length ? t('team.design.intro') : t('team.design.none')}</p>
       <ErrorText>{action.error}</ErrorText>
     </div>
   );
@@ -359,7 +360,11 @@ function Members({ team, data, me, reload }: { team: string; data: TeamAdmin; me
   const [role, setRole] = useState<Role>('viewer');
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const action = useAction();
+  const saved = useSavedMark();
   const areaName = (id: string) => data.areas.find((a) => a.id === id)?.name ?? id;
+  const leads = data.members.filter((m) => m.role === 'lead').length;
+  /** The team's only lead: neither removed nor made something else, or the team would have nobody to run it. */
+  const lastLead = (m: TeamAdmin['members'][number]) => m.role === 'lead' && leads === 1;
 
   const invite = (e: FormEvent) => {
     e.preventDefault();
@@ -424,7 +429,7 @@ function Members({ team, data, me, reload }: { team: string; data: TeamAdmin; me
               </tr>
             </thead>
             <tbody>
-              {data.members.map((m) => (
+              {data.members.map((m, i) => (
                 <tr key={m.email}>
                   <td>
                     <div className="stack-tight">
@@ -466,10 +471,12 @@ function Members({ team, data, me, reload }: { team: string; data: TeamAdmin; me
                     </div>
                   </td>
                   <td>
+                    <span className="setting-line">
                     <select
                       aria-label={t('team.roleOf', { name: m.name })}
                       value={m.role}
-                      disabled={action.busy}
+                      disabled={action.busy || lastLead(m)}
+                      aria-describedby={lastLead(m) ? `last-lead-${i}` : undefined}
                       onChange={async (e) => {
                         const next = e.target.value as Role;
                         const roleName = t(`role.${next}` as MessageKey).toLowerCase();
@@ -486,6 +493,7 @@ function Members({ team, data, me, reload }: { team: string; data: TeamAdmin; me
                         void action.run(async () => {
                           await admin.setRole(team, m.email, next);
                           await reload();
+                          saved.mark(m.email);
                         });
                       }}
                     >
@@ -495,23 +503,33 @@ function Members({ team, data, me, reload }: { team: string; data: TeamAdmin; me
                         </option>
                       ))}
                     </select>
+                    <SavedMark show={saved.saved === m.email} />
+                    </span>
                   </td>
                   <td className="muted small">{m.areas.map(areaName).join(', ') || '—'}</td>
                   <td className="actions">
-                    <button
-                      type="button"
-                      className="btn btn-small btn-ghost"
-                      disabled={action.busy}
-                      onClick={async () => {
-                        if (!(await confirmAction(t('team.confirmRemove', { name: m.name, team: data.name }), { danger: true, confirm: t('common.remove') }))) return;
-                        void action.run(async () => {
-                          await admin.removeMember(team, m.email);
-                          await reload();
-                        });
-                      }}
-                    >
-                      {t('common.remove')}
-                    </button>
+                    {/* The team keeps one lead: instead of a button that would fail, the reason. */}
+                    {lastLead(m) ? (
+                      <span className="muted small last-lead" id={`last-lead-${i}`}>
+                        {t('team.lastLead')}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-small btn-ghost btn-danger-quiet"
+                        disabled={action.busy}
+                        aria-label={`${t('common.remove')} ${m.name}`}
+                        onClick={async () => {
+                          if (!(await confirmAction(t('team.confirmRemove', { name: m.name, team: data.name }), { danger: true, confirm: t('common.remove') }))) return;
+                          void action.run(async () => {
+                            await admin.removeMember(team, m.email);
+                            await reload();
+                          });
+                        }}
+                      >
+                        {t('common.remove')}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -546,7 +564,11 @@ function Areas({ team, data, reload }: { team: string; data: TeamAdmin; reload: 
       <h2>{t('team.tab.areas')}</h2>
       <p className="muted">{t('team.areas.intro')}</p>
       <ErrorText>{action.error}</ErrorText>
-      {data.areas.length === 0 && <p className="muted">{t('team.areas.empty')}</p>}
+      {data.areas.length === 0 && (
+        <EmptyState compact icon={Shapes} title={t('team.areas.empty')}>
+          <p>{t('team.areas.emptyBody')}</p>
+        </EmptyState>
+      )}
       <ul className="area-list">
         {data.areas.map((area) => {
           const candidates = data.members.filter((m) => !area.members.includes(m.email));
@@ -590,8 +612,9 @@ function Areas({ team, data, reload }: { team: string; data: TeamAdmin; reload: 
                     </button>
                     <button
                       type="button"
-                      className="btn btn-small btn-ghost"
+                      className="btn btn-small btn-ghost btn-danger-quiet"
                       disabled={action.busy}
+                      aria-label={`${t('common.delete')} ${area.name}`}
                       onClick={async () => {
                         if (!(await confirmAction(t('team.areas.confirmDelete', { name: area.name }), { danger: true, confirm: t('common.delete') }))) return;
                         void action.run(async () => {
@@ -600,6 +623,7 @@ function Areas({ team, data, reload }: { team: string; data: TeamAdmin; reload: 
                         });
                       }}
                     >
+                      <Icon icon={Trash2} />
                       {t('common.delete')}
                     </button>
                   </span>
@@ -721,13 +745,17 @@ function Connections({ team, data, reload, active }: { team: string; data: TeamA
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
   return (
     <>
-      <p className="muted">{t('team.conn.intro')}</p>
+      <SectionIntro text={t('team.conn.intro')} />
       {notice && (
         <Notice tone={notice.warn ? 'warn' : 'good'} onClose={() => setNotice(null)}>
           <p>{notice.text}</p>
         </Notice>
       )}
-      {data.connections.length === 0 && !adding && <p className="muted">{t('team.conn.empty')}</p>}
+      {data.connections.length === 0 && !adding && (
+        <EmptyState compact icon={Plug} title={t('team.conn.emptyTitle')}>
+          <p>{t('team.conn.empty')}</p>
+        </EmptyState>
+      )}
       {data.connections.map((c) =>
         c.kind === 'files' ? (
           <FilesConnectionCard key={c.name} team={team} conn={c} areas={data.areas} reload={reload} active={active} />
@@ -923,21 +951,26 @@ function ConnectionCard({
           <button type="button" className="btn btn-small" onClick={() => setMode('credential')}>
             {t(credentials ? 'team.conn.editCredential' : 'team.conn.editAddress')}
           </button>
-          <button
-            type="button"
-            className="btn btn-small btn-ghost"
-            disabled={action.busy || conn.datasets > 0}
-            title={conn.datasets > 0 ? t('team.conn.inUse', { n: conn.datasets }) : undefined}
-            onClick={async () => {
-              if (!(await confirmAction(t('team.conn.confirmDelete', { name: conn.name }), { danger: true, confirm: t('common.delete') }))) return;
-              void action.run(async () => {
-                await admin.deleteConnection(team, conn.name);
-                await reload();
-              });
-            }}
-          >
-            {t('common.delete')}
-          </button>
+          {/* In use, it cannot go: the reason in words, instead of a button that cannot be reached. */}
+          {conn.datasets > 0 ? (
+            <span className="muted small">{t('team.conn.inUse', { n: conn.datasets })}</span>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-small btn-ghost btn-danger-quiet"
+              disabled={action.busy}
+              onClick={async () => {
+                if (!(await confirmAction(t('team.conn.confirmDelete', { name: conn.name }), { danger: true, confirm: t('common.delete') }))) return;
+                void action.run(async () => {
+                  await admin.deleteConnection(team, conn.name);
+                  await reload();
+                });
+              }}
+            >
+              <Icon icon={Trash2} />
+              {t('common.delete')}
+            </button>
+          )}
         </div>
       </div>
       <div className="chips">
@@ -1176,6 +1209,7 @@ export function NewConnection({
 
 function Plugins({ team, data, reload }: { team: string; data: TeamAdmin; reload: () => Promise<void> }) {
   const action = useAction();
+  const saved = useSavedMark();
   return (
     <div className="panel">
       <h2>{t('team.tab.plugins')}</h2>
@@ -1216,10 +1250,12 @@ function Plugins({ team, data, reload }: { team: string; data: TeamAdmin; reload
                     void action.run(async () => {
                       await admin.setPlugin(team, p.name, on);
                       await reload();
+                      saved.mark(p.name);
                     });
                   }}
                 />
                 <span>{p.enabled ? t('team.plugins.on') : t('team.plugins.off')}</span>
+                <SavedMark show={saved.saved === p.name} />
               </label>
             )}
           </li>

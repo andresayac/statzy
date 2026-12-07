@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { admin, type AiProvider, type AiUsage } from '../api';
 import { t } from '../i18n';
-import { confirmAction, ErrorText, formatDate, formatUsd, Notice, useAction, useLoad } from '../ui';
+import { confirmAction, ErrorText, formatDate, formatUsd, Notice, useAction, useLoad, SectionIntro } from '../ui';
 
 /** Services that speak the OpenAI API: a click fills in the address; the model is the admin's to name. */
 const PRESETS: { label: string; url: string; model: string }[] = [
@@ -118,7 +118,7 @@ export function AssistantSettings({ org }: { org: string }) {
   return (
     <div className="panel">
       <h2>{t('ai.title')}</h2>
-      <p className="muted">{t('ai.intro')}</p>
+      <SectionIntro text={t('ai.intro')} />
       {data.configured && data.key_hint && !switched && (
         <p>{t('ai.keySaved', { hint: data.key_hint, when: data.updated_at ? formatDate(data.updated_at) : '' })}</p>
       )}

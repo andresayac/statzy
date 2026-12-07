@@ -2,7 +2,8 @@ import { useRef, useState, type FormEvent } from 'react';
 import { files as filesApi, type FilesState, type ImportedTable, type ImportWarning } from '../api';
 import { currentLanguage, plural, t, translateError } from '../i18n';
 import { Link } from '../router';
-import { confirmAction, ErrorText, FilePicker, formatDate, Notice, useAction, useLoad } from '../ui';
+import { Trash2 } from 'lucide-react';
+import { confirmAction, ErrorText, FilePicker, formatDate, Icon, Notice, useAction, useLoad } from '../ui';
 
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.json';
 
@@ -226,7 +227,7 @@ function TableList({ state, reload }: { state: FilesState; reload: () => Promise
                   <td className="actions">
                     <button
                       type="button"
-                      className="btn btn-small btn-ghost"
+                      className="btn btn-small btn-ghost btn-danger-quiet"
                       disabled={action.busy}
                       aria-label={t('files.deleteTable', { name: x.name })}
                       onClick={async () => {
@@ -237,6 +238,7 @@ function TableList({ state, reload }: { state: FilesState; reload: () => Promise
                         });
                       }}
                     >
+                      <Icon icon={Trash2} />
                       {t('common.delete')}
                     </button>
                   </td>

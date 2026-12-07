@@ -88,7 +88,7 @@ export function PluginsSetting() {
             </div>
             <span className="tag">{t(p.source === 'installed' ? 'plugins.fromGallery' : 'plugins.shipped')}</span>
             {p.source === 'installed' && !p.removed && (
-              <button type="button" className="btn btn-small btn-ghost" disabled={action.busy} aria-label={t('plugins.removeNamed', { name: p.title })} onClick={() => void remove(p)}>
+              <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} aria-label={t('plugins.removeNamed', { name: p.title })} onClick={() => void remove(p)}>
                 <Icon icon={Trash2} />
               </button>
             )}
