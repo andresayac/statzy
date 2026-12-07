@@ -24,6 +24,14 @@ Improvements from the interface review in `docs/ui-review.md`.
 - Elsewhere in the app: failed dataset runs and the two-step sign-in warnings carry the warning sign; closing a tab no longer turns orange; areas no longer get the palette's orange or red, and their library icons are legible on their tint.
 - Key figures fit their card: a long amount gets smaller (down to 22 px), then is written short ($12.3M, keeping its currency), never on two lines nor over the next card; a row of figures shares one size; the exact value stays in the title and is what screen readers hear. A figure with no rows says so under its dash. Plugins get the short form as `ctx.compact`.
 
+### Look and feel
+- Dashboards share the app's foundations: field borders that read (3:1), the app's focus colour, corners that follow the design system's radius (controls 2 px inside cards, chips 4 px, data marks 2 px), and shadows in one ink. A chart's switch is selected as the app's segmented controls are (the surface on a sunken track), no longer a black block.
+- Amber in dashboards is a deliberate warning colour (a light that says "watch", a change for the worse), apart from the orange of what is bad; both always come with a sign.
+- In Windows high contrast mode, focused fields and selected items keep a visible outline.
+- No more half-pixel font sizes or synthesized bold.
+- A theme chosen in one tab applies in the others, and a phone's browser bar takes the frame's colour.
+- Dashboards shows one primary "New dashboard" while the menu is in view.
+
 ### Navigation and pages
 - One name per place: the library is "Dashboards" in the menu as in its tab and heading, settings are "Settings" everywhere, and "Connect Claude" is now "Claude desktop and Claude Code", apart from data connections.
 - **Data** in the menu shows everyone in the team where its numbers come from, in one place: the datasets (certified first, with their connection and filters), the connections they may query, and the imported files. Leads manage them from there in the team's settings. It replaces the separate Files item and the leads-only shortcut to the datasets.

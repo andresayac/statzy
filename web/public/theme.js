@@ -15,5 +15,9 @@
     // Storage blocked: the system's theme.
   }
   var dark = stored === 'dark' || (stored !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = asked || (dark ? 'dark' : 'light');
+  var theme = asked || (dark ? 'dark' : 'light');
+  document.documentElement.dataset.theme = theme;
+  // The phone's browser bar takes the frame's colour (--frame).
+  var bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.setAttribute('content', theme === 'dark' ? '#101216' : '#f6f7f9');
 })();

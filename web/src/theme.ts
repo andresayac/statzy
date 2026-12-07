@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 export type ThemeChoice = 'system' | 'light' | 'dark';
 const KEY = 'theme';
 const DARK = '(prefers-color-scheme: dark)';
+/** The frame's colour (--frame in styles.css), for the phone's browser bar. */
+const THEME_COLORS = { light: '#f6f7f9', dark: '#101216' };
 
 function readChoice(): ThemeChoice {
   try {
@@ -39,7 +41,15 @@ export function useTheme() {
     const mq = matchMedia(DARK);
     const update = () => setSystemDark(mq.matches);
     mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
+    // A theme chosen in another tab of this app applies here too.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === KEY || e.key === null) setChoice(readChoice());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      mq.removeEventListener('change', update);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   const [asked] = useState(askedTheme);
@@ -48,6 +58,8 @@ export function useTheme() {
   // Before the browser paints the change.
   useLayoutEffect(() => {
     document.documentElement.dataset['theme'] = resolved;
+    // The phone's browser bar takes the frame's colour.
+    document.querySelector('meta[name="theme-color"]:not([media])')?.setAttribute('content', resolved === 'dark' ? THEME_COLORS.dark : THEME_COLORS.light);
   }, [resolved]);
 
   const set = (next: ThemeChoice) => {

@@ -283,8 +283,9 @@ export function Home({ team }: { team: Me['teams'][number] }) {
           </div>
           {/* A report someone already has as a web page, published as it is. */}
           <PageUploadMenu label={t('page.upload.button')} onUploaded={(saved) => navigate(`/d/${encodeURIComponent(saved.name)}?version=draft`)} />
+          {/* The menu's own New dashboard is the page's primary action while the menu is in view: this one shows when it is not. */}
           {assistant && (
-            <Link href="/new" className="btn btn-primary">
+            <Link href="/new" className="btn btn-primary home-new">
               <Icon icon={Plus} />
               {t('nav.new')}
             </Link>

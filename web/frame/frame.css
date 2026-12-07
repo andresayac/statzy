@@ -14,11 +14,25 @@
   --good-soft: #e6f4ed;
   --bad: #b93d0a;
   --bad-soft: #fdefe7;
+  /* Amber: a warning (a light that says "watch", a change for the worse), apart from the orange of what is
+     bad or failed. Both always come with a sign or a shape, never alone. */
   --warn: #8a5a00;
   --warn-soft: #fbf0d9;
   /* Categorical palette, validated for color vision deficiency; use in order. */
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
   --neutral: #b9b7af;
+  /* Field borders (3:1 against the page) and the focus ring, as in the app. */
+  --line-strong: #80868f;
+  --focus: var(--accent);
+  /* Corners: cards follow the dashboard's design system (--radius), controls sit 2 px inside them,
+     chips are 4 px, and marks of data (bar ends, tracks) are 2 px. */
+  --radius-card: var(--radius, 8px);
+  --radius-control: max(4px, calc(var(--radius-card) - 2px));
+  --radius-chip: 4px;
+  --radius-mark: 2px;
+  /* One ink for shadows. */
+  --shadow-md: 0 4px 14px rgb(21 23 27 / 0.12);
+  --shadow-card: 0 1px 2px rgb(21 23 27 / 0.06), 0 2px 8px rgb(21 23 27 / 0.07);
   --font: 'Geist Variable', Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
   --display: 'Space Grotesk', 'Geist Variable', Geist, system-ui, sans-serif;
   color-scheme: light;
@@ -40,6 +54,9 @@
   --warn-soft: #3a2f16;
   --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
   --neutral: #5f5e57;
+  --line-strong: #6f7681;
+  --shadow-md: 0 4px 14px rgb(0 0 0 / 0.4);
+  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.05), 0 2px 10px rgb(0 0 0 / 0.45);
   color-scheme: dark;
 }
 
@@ -189,16 +206,17 @@ pt-kpi > .kpi { height: 100%; }
 .pt-table-tools { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; }
 /* Download stays at the right, with or without a search box. */
 .pt-table-tools .pt-link { margin-left: auto; }
-.pt-table input[type='search'] { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); min-width: 200px; }
+.pt-table input[type='search'] { font: inherit; padding: 6px 10px; border-radius: var(--radius-control); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); min-width: 200px; }
+.pt-table input[type='search']:focus-visible { outline: 1px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
 .pt-table-paging { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; color: var(--muted); font-size: 13px; }
-.pt-table-more { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.pt-table-more { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: var(--radius-control); border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
 .pt-table-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pt-empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
 /* A component that failed: orange, so a warning sign goes with it. */
-.pt-error { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--bad); background: var(--bad-soft); color: var(--bad); border-radius: 6px; padding: 10px 12px; font-size: 13px; }
+.pt-error { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--bad); background: var(--bad-soft); color: var(--bad); border-radius: var(--radius-control); padding: 10px 12px; font-size: 13px; }
 .pt-error::before { content: '\26A0\FE0E'; content: '\26A0\FE0E' / ''; flex: none; }
 /* Information about the data (several currencies), not a failure: neutral, with an information sign. */
-.pt-notice { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--line); background: var(--sunken); color: var(--ink); border-radius: 6px; padding: 10px 12px; font-size: 13px; }
+.pt-notice { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--line); background: var(--sunken); color: var(--ink); border-radius: var(--radius-control); padding: 10px 12px; font-size: 13px; }
 .pt-notice::before { content: '\24D8'; content: '\24D8' / ''; flex: none; color: var(--muted); }
 /* Data that was cut off. Orange is never alone: a warning sign goes with it. */
 .pt-truncated, .pt-loop-more { color: var(--warn); font-size: 12px; }
@@ -214,12 +232,12 @@ td.pt-loop-more { padding-top: 8px; }
 .pt-partial::after { margin: 0 0 0 3px; color: var(--warn); font-size: 0.75em; vertical-align: super; }
 
 /* Proportional bar made of segments: <div class="split"><span style="width: {{r.share}}%; background: var(--s1)"></span>…</div> */
-.split { display: flex; height: 12px; border-radius: 3px; overflow: hidden; background: var(--sunken); min-width: 80px; }
+.split { display: flex; height: 12px; border-radius: var(--radius-mark); overflow: hidden; background: var(--sunken); min-width: 80px; }
 .split > span { display: block; height: 100%; min-width: 0; }
 .split > span + span { box-shadow: -2px 0 0 var(--surface); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
 .legend > span { display: inline-flex; align-items: center; gap: 6px; }
-.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-mark); }
 details > summary { cursor: pointer; font-weight: 600; }
 details[open] > summary { margin-bottom: 8px; }
 /* Accordion: <div class="accordion"><details><summary>…</summary>…</details>…</div>, panels joined by rules. */
@@ -253,8 +271,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-tree tr.pt-depth-0 td { font-weight: 600; }
 .pt-tree tr.pt-parent td:first-child { font-weight: 600; }
 .pt-tree .pt-tree-bar { width: 32%; min-width: 90px; }
-.pt-tree .pt-tree-track { height: 10px; background: var(--sunken); border-radius: 3px; overflow: hidden; }
-.pt-tree .pt-tree-fill { height: 100%; border-radius: 3px; }
+.pt-tree .pt-tree-track { height: 10px; background: var(--sunken); border-radius: var(--radius-mark); overflow: hidden; }
+.pt-tree .pt-tree-fill { height: 100%; border-radius: var(--radius-mark); }
 .pt-tree-tools { display: flex; gap: 12px; justify-content: flex-end; margin-bottom: 6px; }
 .pt-tree-tools button { all: unset; cursor: pointer; color: var(--accent); font-size: 13px; border-radius: 4px; }
 .pt-tree-tools button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -328,9 +346,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-profile-fields dd.num { font-variant-numeric: tabular-nums; }
 
 /* Switch between measures, and text buttons */
-.pt-switch { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
-.pt-switch button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; padding: 4px 12px; border-radius: 4px; cursor: pointer; }
-.pt-switch button[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
+.pt-switch { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 8px; border: 0; border-radius: var(--radius-control); background: var(--sunken); }
+.pt-switch button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; padding: 4px 12px; border-radius: var(--radius-chip); cursor: pointer; }
+.pt-switch button:hover { color: var(--ink); }
+/* Selected as the app's segmented controls are: the surface, raised a little, on a sunken track. */
+.pt-switch button[aria-pressed='true'] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(21 23 27 / 0.08); }
 .pt-switch button:focus-visible, .pt-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pt-link { border: 0; background: transparent; padding: 0; font: inherit; font-size: 13px; color: var(--accent); cursor: pointer; }
 .pt-link:hover { text-decoration: underline; }
@@ -397,7 +417,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-edit-text[contenteditable='plaintext-only'], .pt-edit-text[contenteditable='true'] { outline: 2px solid var(--accent); outline-offset: 2px; background: var(--surface); }
 .pt-edit-bar {
   position: absolute; z-index: 40; display: flex; align-items: center; gap: 2px; padding: 3px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); box-shadow: var(--shadow-md);
   font: 500 12px/1 var(--font); color: var(--ink);
 }
 .pt-edit-bar button, .pt-edit-bar select {
@@ -526,8 +546,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 :root[data-density='compact'] .table th, :root[data-density='compact'] .table td, :root[data-density='compact'] .pt-table th, :root[data-density='compact'] .pt-table td { padding: 5px 8px; }
 
 /* Design systems: cards with a soft shadow or with nothing around them, and tables with shaded rows. */
-:root[data-cards='shadow'] :is(.card, .kpi, .pt-profile) { border-color: transparent; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 2px 8px rgba(16, 24, 40, 0.07); }
-:root[data-theme='dark'][data-cards='shadow'] :is(.card, .kpi, .pt-profile) { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 2px 10px rgba(0, 0, 0, 0.45); }
+:root[data-cards='shadow'] :is(.card, .kpi, .pt-profile) { border-color: transparent; box-shadow: var(--shadow-card); }
 :root[data-cards='flat'] :is(.card, .kpi, .pt-profile) { border-color: transparent; }
 :root[data-tables='stripes'] :is(.table, .pt-table table) tbody tr:nth-child(even) > td { background: var(--sunken); }
 :root[data-tables='stripes'] :is(.table, .pt-table table) tbody td { border-bottom-color: transparent; }
@@ -550,6 +569,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
     --ink: #15171b;
     --muted: #585e68;
     --line: #e2e5e9;
+    --line-strong: #80868f;
     --accent: #047857;
     --accent-soft: #e6f4ed;
     --good: #047857;
@@ -571,4 +591,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   /* A story's chapters need no screen of their own on paper; a summary's scenes get a sheet each. */
   :root[data-format='story'] .pt-block { min-height: 0; padding: 14px 0; }
   :root[data-format='short'] .pt-block + .pt-block { break-before: page; }
+}
+
+/* Windows high contrast (forced colours): selections and focus are drawn with outlines the system colours. */
+@media (forced-colors: active) {
+  .pt-switch button[aria-pressed='true'], .pt-tree-toggle.open { outline: 2px solid Highlight; outline-offset: -2px; }
+  .pt-table input[type='search']:focus-visible { outline: 2px solid Highlight; }
 }
