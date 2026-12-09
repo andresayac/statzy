@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { CopyButton, ErrorText, formatDate, Icon, Notice } from '../ui';
 import { MyAppsSection } from './MyApps';
 import { PasswordSection } from './PasswordSection';
+import { SessionsSection } from './SessionsSection';
 
 /**
  * Two-step sign-in in the web app: the code after the password, setting it
@@ -344,6 +345,7 @@ export function SecurityPage() {
           </div>
         )}
       </section>
+      <SessionsSection />
       <MyAppsSection />
     </div>
   );

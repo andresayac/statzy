@@ -4,7 +4,7 @@ import { hashToken } from './crypto.js';
 import type { Principal } from './auth.js';
 import type { Role } from './admin.js';
 import { UserError } from './errors.js';
-import { addressKey, clearSubject, Limiter, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from './limiter.js';
+import { addressKey, clearSubject, Limiter, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH, normalizeAddress } from './limiter.js';
 import { issueTicket, secondStep } from './two-factor.js';
 
 /** Web sign-in: password hashes, session cookies and the active team. */
@@ -16,6 +16,13 @@ import { issueTicket, secondStep } from './two-factor.js';
  */
 const SCRYPT = { N: 16_384, r: 8, p: 5, keyLength: 64 };
 export const SESSION_DAYS = 14;
+/** A session nobody used for this long ends, before its fourteen days: a browser left signed in somewhere is not a way in for good. */
+export const SESSION_IDLE_DAYS = 7;
+/** Where a session was opened from: shown to the person among their open sessions. */
+export interface SessionFrom {
+  address?: string | undefined;
+  userAgent?: string | undefined;
+}
 export const SESSION_COOKIE = 'pt_session';
 
 /**
@@ -137,6 +144,8 @@ export async function signIn(
   allowed?: (userId: string, email: string) => Promise<void>,
   /** Told when an account's password was wrong (not when a brake refused the attempt, or the email has no account). */
   failed?: (userId: string) => Promise<void>,
+  /** The browser it comes from, kept with the session it opens. */
+  userAgent?: string,
 ): Promise<{ token: string; expires: Date; userId: string } | { twoFactor: 'code' | 'enroll'; ticket: string } | null> {
   const email = emailInput.trim().toLowerCase();
   if (!email || email.length > MAX_EMAIL_LENGTH || !password || password.length > MAX_PASSWORD_LENGTH) return null;
@@ -168,18 +177,26 @@ export async function signIn(
   // With two-step sign-in on (or required of the person and not set up yet), the password alone opens nothing.
   const step = await secondStep(db, user.id);
   if (step !== 'none') return { twoFactor: step, ticket: await issueTicket(db, user.id, step) };
-  return openSession(db, user.id);
+  return openSession(db, user.id, { address, userAgent });
 }
 
 /** Opens a session for someone already identified, in their last team (or their first one). */
-export async function openSession(db: Db, userId: string): Promise<{ token: string; expires: Date; userId: string }> {
+export async function openSession(db: Db, userId: string, from: SessionFrom = {}): Promise<{ token: string; expires: Date; userId: string }> {
   const last = await db.query<{ last_team_id: string | null }>('SELECT last_team_id FROM users WHERE id = $1', [userId]);
   const teams = await teamsOf(db, userId);
   const token = randomBytes(32).toString('base64url');
   const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
   await db.query(
-    'INSERT INTO sessions (id, user_id, token_hash, active_team_id, expires_at) VALUES ($1, $2, $3, $4, $5)',
-    [randomUUID(), userId, hashToken(token), (teams.find((t) => t.id === last[0]?.last_team_id) ?? teams[0])?.id ?? null, expires],
+    'INSERT INTO sessions (id, user_id, token_hash, active_team_id, expires_at, user_agent, address) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [
+      randomUUID(),
+      userId,
+      hashToken(token),
+      (teams.find((t) => t.id === last[0]?.last_team_id) ?? teams[0])?.id ?? null,
+      expires,
+      (from.userAgent ?? '').slice(0, 300),
+      (from.address && normalizeAddress(from.address)) ?? null,
+    ],
   );
   return { token, expires, userId };
 }
@@ -199,14 +216,16 @@ export interface Session {
 }
 
 export async function readSession(db: Db, token: string): Promise<Session | null> {
-  const rows = await db.query<{ id: string; user_id: string; email: string; name: string; active_team_id: string | null }>(
-    `SELECT s.id, s.user_id, u.email, u.name, s.active_team_id
+  const rows = await db.query<{ id: string; user_id: string; email: string; name: string; active_team_id: string | null; seen_long_ago: boolean }>(
+    `SELECT s.id, s.user_id, u.email, u.name, s.active_team_id, s.last_seen_at < now() - interval '1 minute' AS seen_long_ago
        FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = $1 AND s.expires_at > now()`,
-    [hashToken(token)],
+      WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(days => $2)`,
+    [hashToken(token), SESSION_IDLE_DAYS],
   );
   const s = rows[0];
   if (!s) return null;
+  // When it was last used, to a minute: the person sees it among their open sessions, and an idle one ends.
+  if (s.seen_long_ago) await db.query('UPDATE sessions SET last_seen_at = now() WHERE id = $1', [s.id]);
   const teams = await teamsOf(db, s.user_id);
   // The active team may have been left since; fall back to the first one.
   const active = teams.find((t) => t.id === s.active_team_id) ?? teams[0];
@@ -234,4 +253,73 @@ export async function switchTeam(db: Db, session: Session, ref: string): Promise
   await db.query('UPDATE sessions SET active_team_id = $2 WHERE id = $1', [session.sessionId, team.id]);
   await db.query('UPDATE users SET last_team_id = $2 WHERE id = $1', [session.userId, team.id]);
   return true;
+}
+
+/** A person's open session, as they see it: where and when it was opened, and when it was last used. */
+export interface OpenSession {
+  id: string;
+  current: boolean;
+  device: string;
+  address: string | null;
+  created_at: string;
+  last_seen_at: string;
+}
+
+/** The browser and system a user agent names, in a few words ("Chrome · Windows"); empty when it names neither. */
+export function deviceOf(userAgent: string): string {
+  const ua = userAgent;
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /OPR\/|Opera/.test(ua)
+      ? 'Opera'
+      : /Firefox\//.test(ua)
+        ? 'Firefox'
+        : /Chrome\/|CriOS\//.test(ua)
+          ? 'Chrome'
+          : /Safari\//.test(ua)
+            ? 'Safari'
+            : '';
+  const system = /Windows/.test(ua)
+    ? 'Windows'
+    : /iPhone|iPad|iPod/.test(ua)
+      ? 'iOS'
+      : /Android/.test(ua)
+        ? 'Android'
+        : /Mac OS X|Macintosh/.test(ua)
+          ? 'macOS'
+          : /CrOS/.test(ua)
+            ? 'ChromeOS'
+            : /Linux/.test(ua)
+              ? 'Linux'
+              : '';
+  return [browser, system].filter(Boolean).join(' · ');
+}
+
+/** The person's sessions still open, the one asking marked, the most recently used first. */
+export async function openSessions(db: Db, userId: string, currentId: string): Promise<OpenSession[]> {
+  const rows = await db.query<{ id: string; user_agent: string; address: string | null; created_at: Date | string; last_seen_at: Date | string }>(
+    `SELECT id, user_agent, address, created_at, last_seen_at FROM sessions
+      WHERE user_id = $1 AND expires_at > now() AND last_seen_at > now() - make_interval(days => $2)
+      ORDER BY last_seen_at DESC`,
+    [userId, SESSION_IDLE_DAYS],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    current: r.id === currentId,
+    device: deviceOf(r.user_agent),
+    address: r.address,
+    created_at: new Date(r.created_at).toISOString(),
+    last_seen_at: new Date(r.last_seen_at).toISOString(),
+  }));
+}
+
+/** Ends one of the person's sessions, or all but the one asking ('others'). How many ended. */
+export async function endSessions(db: Db, userId: string, currentId: string, which: string): Promise<number> {
+  const rows =
+    which === 'others'
+      ? await db.query('DELETE FROM sessions WHERE user_id = $1 AND id <> $2 RETURNING id', [userId, currentId])
+      : /^[0-9a-f-]{36}$/i.test(which)
+        ? await db.query('DELETE FROM sessions WHERE user_id = $1 AND id = $2 RETURNING id', [userId, which])
+        : [];
+  return rows.length;
 }

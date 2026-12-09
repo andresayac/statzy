@@ -31,7 +31,7 @@ import type { Principal } from '../auth.js';
 import { Schedules } from '../schedules/service.js';
 import { Investigations } from '../investigations/service.js';
 import { resetMail, trySend, twoFactorAlertMail, type Mailer } from '../mail.js';
-import { openSession, readSession, SESSION_COOKIE, signIn, signOut, switchTeam, type Session } from '../sessions.js';
+import { endSessions, openSession, openSessions, readSession, SESSION_COOKIE, signIn, signOut, switchTeam, type Session, type SessionFrom } from '../sessions.js';
 import { hashToken } from '../crypto.js';
 import { confirmSetup, enrollTicket, finishEnrollment, finishWithCode, issueTicket, newRecovery, secondStep, startSetup, turnOff, twoFactorStatus } from '../two-factor.js';
 import { addressKey, clientAddress, Limiter } from '../limiter.js';
@@ -148,6 +148,8 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     return clientAddress(socketAddress(c.env), forwarded, trustProxy);
   };
 
+  /** Where a request comes from, kept with a session it opens: the person sees it among their open sessions. */
+  const from = (c: Ctx): SessionFrom => ({ address: addressOf(c), userAgent: c.req.header('user-agent') });
   /** A session opened for someone: in the activity log of each organization they belong to, with how and from where. */
   const signedIn = (c: Ctx, userId: string, method: string) => auditPerson(db, userId, { action: 'auth.sign_in', details: { method, address: addressOf(c) ?? null } });
   /**
@@ -224,7 +226,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
         }
       };
       const wrong = (userId: string) => auditPerson(db, userId, { action: 'auth.sign_in_failed', details: { address: addressOf(c) ?? null } });
-      const result = email && password ? await signIn(db, email, password, addressOf(c), onlySso, wrong) : null;
+      const result = email && password ? await signIn(db, email, password, addressOf(c), onlySso, wrong, c.req.header('user-agent')) : null;
       if (!result) return c.json({ error: 'Wrong email or password.' }, 401);
       // The password was right; a code (or setting it up) comes next, with this ticket.
       if ('twoFactor' in result) return c.json({ two_factor: result.twoFactor, ticket: result.ticket });
@@ -245,7 +247,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     const b = await body(c);
     try {
       const done = await finishWithCode(db, services.pool.box, ticketOf(b), codeOf(b), (userId, braked) => codeFailed(c, userId, braked));
-      setSessionCookie(c, await openSession(db, done.userId), secure);
+      setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
       await signedIn(c, done.userId, 'two_factor');
       return c.json({ ok: true });
     } catch (err) {
@@ -266,7 +268,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     const b = await body(c);
     try {
       const done = await finishEnrollment(db, services.pool.box, ticketOf(b), codeOf(b));
-      setSessionCookie(c, await openSession(db, done.userId), secure);
+      setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
       await signedIn(c, done.userId, 'two_factor_setup');
       return c.json({ recovery_codes: done.recovery_codes });
     } catch (err) {
@@ -323,7 +325,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
         browser,
         publicUrl: options.publicUrl,
       });
-      setSessionCookie(c, await openSession(db, done.userId), secure);
+      setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
       await signedIn(c, done.userId, 'sso');
       return c.redirect('/', 303);
     } catch (err) {
@@ -373,7 +375,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     c.header('cache-control', 'no-store');
     try {
       const done = await finishSaml(db, { state: c.req.query('state') ?? '', browser, publicUrl: options.publicUrl });
-      setSessionCookie(c, await openSession(db, done.userId), secure);
+      setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
       await signedIn(c, done.userId, 'saml');
       return c.redirect('/', 303);
     } catch (err) {
@@ -469,7 +471,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       // Joining an organization that requires two-step sign-in: setting it up comes before the first session.
       const step = await secondStep(db, done.userId);
       if (step !== 'none') return c.json({ two_factor: step, ticket: await issueTicket(db, done.userId, step) });
-      setSessionCookie(c, await openSession(db, done.userId), secure);
+      setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
       await signedIn(c, done.userId, 'invitation');
       return c.json({ ok: true });
     } catch (err) {
@@ -697,6 +699,26 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     }
   });
 
+  // ---- the person's open sessions ----
+
+  /** Where the person is signed in: each session's browser, address, start and last use, this one marked. */
+  app.get('/api/me/sessions', async (c) => {
+    const s = needSession(c);
+    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    return c.json({ sessions: await openSessions(db, s.userId, s.sessionId) });
+  });
+
+  /** Ends one of them, or every other one ('others'): a browser left signed in, or one the person does not know. */
+  app.delete('/api/me/sessions/:id', async (c) => {
+    const s = needSession(c);
+    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    const which = c.req.param('id');
+    if (which === s.sessionId) return c.json({ error: 'This is the session you are using: sign out instead.', code: 'session.current' }, 400);
+    const ended = await endSessions(db, s.userId, s.sessionId, which);
+    if (ended) await twoFactorAudit(s, which === 'others' ? 'session.end_others' : 'session.end');
+    return c.json({ ended });
+  });
+
   // ---- the person's own password ----
 
   /** Whether the person can change a password here: they have one, and no organization of theirs signs in only with its provider. */
@@ -721,7 +743,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
         throw new UserError('Your organization signs in with single sign-on: use its button instead of a password.', 'forbidden', 'auth.sso_required');
       }
       await changePassword(db, { id: s.userId, email: s.email }, str(b, 'current') ?? '', str(b, 'password') ?? '', addressOf(c));
-      setSessionCookie(c, await openSession(db, s.userId), secure);
+      setSessionCookie(c, await openSession(db, s.userId, from(c)), secure);
       if (s.principal) await audit(db, { organizationId: s.principal.organizationId, teamId: s.principal.teamId, actorId: s.userId, action: 'password.change', target: s.email });
       return c.json({ ok: true });
     } catch (err) {

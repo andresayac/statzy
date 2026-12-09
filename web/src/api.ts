@@ -2042,7 +2042,21 @@ export const security = {
   password: () => request<{ has_password: boolean; allowed: boolean }>('GET', '/api/me/password'),
   /** Changes it with the current one: the person's other sessions and personal tokens end. */
   changePassword: (current: string, password: string) => request<{ ok: true }>('POST', '/api/me/password', { current, password }),
+  /** Where the person is signed in. */
+  sessions: () => request<{ sessions: OpenSession[] }>('GET', '/api/me/sessions'),
+  /** Ends one session, or every other one ('others'). */
+  endSessions: (which: string) => request<{ ended: number }>('DELETE', `/api/me/sessions/${enc(which)}`),
 };
+
+/** A session of the person's: its browser and system ("Chrome · Windows", or empty), address, start and last use. */
+export interface OpenSession {
+  id: string;
+  current: boolean;
+  device: string;
+  address: string | null;
+  created_at: string;
+  last_seen_at: string;
+}
 
 export const api = {
   /** The person's own accounts in the team's applications. */

@@ -5,6 +5,7 @@ import { sweepRetention } from './retention.js';
 import { metrics } from './metrics.js';
 import { sweepStaleTurns } from './turns.js';
 import { sweepBundles } from './pages.js';
+import { SESSION_IDLE_DAYS } from './sessions.js';
 
 /**
  * Tables that only grow are trimmed at start and once an hour: sessions past
@@ -21,7 +22,7 @@ import { sweepBundles } from './pages.js';
 export async function sweep(db: Db): Promise<Record<string, number>> {
   const run = async (sql: string) => (await db.query(`${sql} RETURNING 1`)).length;
   const deleted = {
-    sessions: await run('DELETE FROM sessions WHERE expires_at < now()'),
+    sessions: await run(`DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now() - make_interval(days => ${SESSION_IDLE_DAYS})`),
     password_resets: await run(`DELETE FROM password_resets WHERE expires_at < now() - interval '7 days'`),
     invitations: await run(
       `DELETE FROM invitations
