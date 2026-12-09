@@ -24,7 +24,7 @@ The platform also:
 
 ### PostgreSQL and MySQL
 
-A connection's address says which kind of database it reaches: `http(s)://` is ClickHouse, `postgres://host:5432/database` is PostgreSQL (one database; the team chooses among its schemas) and `mysql://host:3306` is MySQL or MariaDB. Add `?sslmode=require` (PostgreSQL) or `?ssl=true` (MySQL) to encrypt the connection; MySQL 8 users with `caching_sha2_password` need it. A read-only user per team:
+A connection's address says which kind of database it reaches: `http(s)://` is ClickHouse, `postgres://host:5432/database` is PostgreSQL (one database; the team chooses among its schemas) and `mysql://host:3306` is MySQL or MariaDB. Add `?sslmode=require` (PostgreSQL) or `?ssl=true` (MySQL) to encrypt the connection; MySQL 8 users with `caching_sha2_password` need it. These encrypt without checking whose certificate the server shows, as PostgreSQL's own `require` does: across a network you do not control, use `?sslmode=verify-full` (PostgreSQL) or `?ssl=verify` (MySQL), which also check it against the system's certificate authorities. A read-only user per team:
 
 ```sql
 -- PostgreSQL

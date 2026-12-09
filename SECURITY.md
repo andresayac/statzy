@@ -22,6 +22,7 @@ What follows is what an installation can rely on, and what it is left to set up.
 
 - The team is the unit of isolation: its connections, datasets, dashboards, files and assistant are its own.
 - Queries are checked before they run: one read statement, only the team's databases, no table functions that reach files, other servers or the network. This is a second line: the first is the database user each connection uses, which should only be able to read what the team may read. For rows that differ by area, see [Row access](docs/row-access.md).
+- Every member of a team, viewers included, may ask the assistant (or Claude, with a personal token) questions that run read queries on the team's connections: asking of the data is what the assistant is for. What anyone reads is what the connection's database user reads, or their area's own user (see [Row access](docs/row-access.md)); viewers cannot save datasets or change dashboards. Give a team's connection a user that reads only what all of its members may read.
 - Imported files live in a DuckDB database per team with external access, extensions and settings locked.
 - Secrets (database passwords, application keys, the assistant's key) are encrypted with `SECRET_KEY`. Keep that key safe and backed up: without it they cannot be read again. To replace it, the old one goes in `SECRET_KEY_PREVIOUS` and `npm run cli -- secret-key reseal` seals everything again with the new one (see [install](docs/install.md)).
 
