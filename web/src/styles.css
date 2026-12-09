@@ -275,6 +275,11 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .field input, .field select { color: var(--ink); font-size: 14px; font-weight: 400; min-height: 36px; }
 .field.inline { flex-direction: row; align-items: center; gap: var(--space-2); }
 .field.inline input, .field.inline select { min-height: 32px; font-size: 13px; }
+/* Beside its label, the minimum of 100% would be the label's whole width, measured before it (a cycle): the select
+   grew past the label onto what follows. Here the longest option is its width, and the label is the cap: it may
+   shrink, and the select with it, when the row is narrower than both. */
+.field.inline { min-width: 0; }
+.field.inline select { width: var(--select-natural, auto); min-width: 0; max-width: 100%; }
 .search-field { position: relative; display: flex; align-items: center; }
 .search-field svg.lucide { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
 .search-field input { padding-left: 32px; width: 100%; border-radius: var(--radius-md); }
@@ -1526,6 +1531,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .dash-filters { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-height: 36px; }
 .dash-filter-list { flex: 1 1 320px; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
 /* Its label stays at the first row of chips when they wrap. */
+.dash-filter-list > .filter { min-width: 0; }
 .dash-filter-list .list-filter { flex: 0 1 auto; align-items: flex-start; }
 .dash-filter-list .filter-label { min-width: 0; padding-top: 6px; }
 .dash-filters .filter > .muted.small { padding-left: var(--space-2); }
