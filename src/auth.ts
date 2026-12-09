@@ -19,7 +19,7 @@ export interface Principal {
 
 /**
  * Resolves a personal token to its person and team. A token stops working
- * when it is revoked or when the person leaves the team.
+ * when it is revoked, when it expires, or when the person leaves the team.
  */
 export async function authenticate(db: Db, token: string): Promise<Principal | null> {
   if (!token.startsWith('pt_') || token.length > 200) return null;
@@ -43,7 +43,7 @@ export async function authenticate(db: Db, token: string): Promise<Principal | n
        JOIN teams t ON t.id = k.team_id
        JOIN organizations o ON o.id = t.organization_id
        JOIN team_members m ON m.team_id = k.team_id AND m.user_id = k.user_id
-      WHERE k.token_hash = $1 AND k.revoked_at IS NULL`,
+      WHERE k.token_hash = $1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())`,
     [hashToken(token)],
   );
   const r = rows[0];

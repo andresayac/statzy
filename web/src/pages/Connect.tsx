@@ -1,8 +1,18 @@
 import { useState, type FormEvent } from 'react';
 import { Trash2, TriangleAlert } from 'lucide-react';
 import { api, type Me } from '../api';
-import { relativeTime, t } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, Icon, useAction, useLoad } from '../ui';
+import { relativeTime, t, type MessageKey } from '../i18n';
+import { confirmAction, CopyButton, ErrorText, formatDay, Icon, useAction, useLoad } from '../ui';
+
+/** How long a new token lasts: days, or 0 until revoked. 90 unless chosen otherwise. */
+const EXPIRY_DAYS = [30, 90, 365, 0] as const;
+
+/** When a token stops working, as its list says it: on a day, already, or never. */
+function expiryText(expiresAt: string | null): { text: string; ended: boolean } {
+  if (!expiresAt) return { text: t('connect.noExpiry'), ended: false };
+  const ended = new Date(expiresAt).getTime() <= Date.now();
+  return { text: t(ended ? 'connect.expired' : 'connect.expires', { date: formatDay(expiresAt) }), ended };
+}
 
 /** Where the token goes: Claude Code takes a command; Claude Desktop, a block of its settings file. */
 type Client = 'code' | 'desktop';
@@ -30,6 +40,7 @@ function setupFor(client: Client, url: string, token: string): string {
 export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The platform's MCP address, for the instructions before a token exists. */ mcpUrl: string }) {
   const [client, setClient] = useState<Client>('code');
   const [name, setName] = useState('Claude Code');
+  const [days, setDays] = useState<number>(90);
   const [created, setCreated] = useState<{ token: string; mcp_url: string } | null>(null);
   const [notice, setNotice] = useState('');
   const tokens = useLoad(() => api.tokens().then((r) => r.tokens), []);
@@ -39,7 +50,7 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
   const create = (e: FormEvent) => {
     e.preventDefault();
     void creating.run(async () => {
-      const r = await api.createToken(name);
+      const r = await api.createToken(name, days);
       setCreated({ token: r.token, mcp_url: r.mcp_url });
       await tokens.reload();
     });
@@ -74,6 +85,16 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
               <label className="field grow">
                 <span>{t('connect.tokenName')}</span>
                 <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
+              </label>
+              <label className="field">
+                <span>{t('connect.expiry')}</span>
+                <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                  {EXPIRY_DAYS.map((d) => (
+                    <option key={d} value={d}>
+                      {t(`connect.expiry.${d}` as MessageKey)}
+                    </option>
+                  ))}
+                </select>
               </label>
               <button type="submit" className="btn btn-primary field-button" disabled={creating.busy}>
                 {creating.busy ? t('connect.creating') : t('connect.create')}
@@ -157,7 +178,10 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
                 <span>
                   <strong>{tk.name}</strong> <span className="muted small">{tk.prefix}…</span>
                 </span>
-                <span className="muted small">{tk.last_used_at ? t('connect.lastUsed', { when: relativeTime(tk.last_used_at) }) : t('connect.neverUsed')}</span>
+                <span className="muted small">
+                  {tk.last_used_at ? t('connect.lastUsed', { when: relativeTime(tk.last_used_at) }) : t('connect.neverUsed')} ·{' '}
+                  <span className={expiryText(tk.expires_at).ended ? 'warn-text' : undefined}>{expiryText(tk.expires_at).text}</span>
+                </span>
                 <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" onClick={() => void revoke(tk.prefix)} disabled={revoking.busy} aria-label={`${t('connect.revoke')} ${tk.name}`}>
                   <Icon icon={Trash2} />
                   {t('connect.revoke')}

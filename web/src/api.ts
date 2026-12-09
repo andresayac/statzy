@@ -2150,7 +2150,9 @@ export const api = {
   checkAlert: (name: string, input: { filters: Record<string, string | string[]>; sources: string[]; condition: AlertCondition | null }, signal?: AbortSignal) =>
     request<{ columns: Record<string, string[] | null>; check: AlertCheck | null }>('POST', `/api/dashboards/${encodeURIComponent(name)}/schedules/check`, input, { signal }),
   tokens: () =>
-    request<{ tokens: { prefix: string; name: string; created_at: string; last_used_at: string | null }[] }>('GET', '/api/tokens'),
-  createToken: (name: string) => request<{ token: string; prefix: string; mcp_url: string }>('POST', '/api/tokens', { name }),
+    request<{ tokens: { prefix: string; name: string; created_at: string; last_used_at: string | null; expires_at: string | null }[] }>('GET', '/api/tokens'),
+  /** A personal token that lasts expiresDays (30, 90 or 365), or until revoked (0). */
+  createToken: (name: string, expiresDays: number) =>
+    request<{ token: string; prefix: string; expires_at: string | null; mcp_url: string }>('POST', '/api/tokens', { name, expires_days: expiresDays }),
   revokeToken: (prefix: string) => request<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(prefix)}`),
 };

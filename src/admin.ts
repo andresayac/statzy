@@ -307,19 +307,31 @@ export async function createToken(db: Db, input: { team: string; email: string; 
   return issueToken(db, { userId, teamId: team.id, name: input.name });
 }
 
-/** Creates a personal token. The token itself is returned once and never stored. */
-export async function issueToken(db: Db, input: { userId: string; teamId: string; name?: string | undefined }) {
+/** Days a personal token may last; 0: until it is revoked. */
+export const TOKEN_EXPIRY_DAYS = [30, 90, 365, 0] as const;
+
+/**
+ * Creates a personal token. The token itself is returned once and never
+ * stored. With expiresDays (30, 90 or 365) it stops working by itself then;
+ * without, or 0, it works until revoked.
+ */
+export async function issueToken(db: Db, input: { userId: string; teamId: string; name?: string | undefined; expiresDays?: number | undefined }) {
+  const days = input.expiresDays ?? 0;
+  if (!(TOKEN_EXPIRY_DAYS as readonly number[]).includes(days)) {
+    throw new UserError(`A token lasts ${TOKEN_EXPIRY_DAYS.filter(Boolean).join(', ')} days, or until it is revoked (0).`, 'invalid', 'token.expiry');
+  }
   const { token, prefix, hash } = newToken();
+  const expiresAt = days ? new Date(Date.now() + days * 86_400_000) : null;
   await db.query(
-    'INSERT INTO api_tokens (id, user_id, team_id, name, prefix, token_hash) VALUES ($1, $2, $3, $4, $5, $6)',
-    [randomUUID(), input.userId, input.teamId, input.name?.trim().slice(0, 80) || 'Personal token', prefix, hash],
+    'INSERT INTO api_tokens (id, user_id, team_id, name, prefix, token_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [randomUUID(), input.userId, input.teamId, input.name?.trim().slice(0, 80) || 'Personal token', prefix, hash, expiresAt],
   );
-  return { token, prefix };
+  return { token, prefix, expires_at: expiresAt ? expiresAt.toISOString() : null };
 }
 
 export async function listTokens(db: Db, input: { userId: string; teamId: string }) {
-  return db.query<{ prefix: string; name: string; created_at: Date; last_used_at: Date | null }>(
-    `SELECT prefix, name, created_at, last_used_at FROM api_tokens
+  return db.query<{ prefix: string; name: string; created_at: Date; last_used_at: Date | null; expires_at: Date | null }>(
+    `SELECT prefix, name, created_at, last_used_at, expires_at FROM api_tokens
       WHERE user_id = $1 AND team_id = $2 AND revoked_at IS NULL ORDER BY created_at DESC`,
     [input.userId, input.teamId],
   );

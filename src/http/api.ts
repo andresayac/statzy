@@ -2043,6 +2043,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
         name: t.name,
         created_at: new Date(t.created_at).toISOString(),
         last_used_at: t.last_used_at ? new Date(t.last_used_at).toISOString() : null,
+        expires_at: t.expires_at ? new Date(t.expires_at).toISOString() : null,
       })),
     });
   });
@@ -2051,10 +2052,17 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     const ctx = withTeam(c);
     if (ctx.error) return ctx.error;
     const p = ctx.session.principal!;
-    const name = (await body(c))['name'];
-    const t = await issueToken(db, { userId: p.userId, teamId: p.teamId, name: typeof name === 'string' ? name : undefined });
-    await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'token.create', target: t.prefix });
-    return c.json({ token: t.token, prefix: t.prefix, mcp_url: `${options.publicUrl}/mcp` });
+    const b = await body(c);
+    const name = b['name'];
+    try {
+      // Without expires_days (API clients from before), it lasts until revoked.
+      const days = b['expires_days'] === undefined ? undefined : typeof b['expires_days'] === 'number' ? b['expires_days'] : Number.NaN;
+      const t = await issueToken(db, { userId: p.userId, teamId: p.teamId, name: typeof name === 'string' ? name : undefined, expiresDays: days });
+      await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'token.create', target: t.prefix, details: { expires_at: t.expires_at } });
+      return c.json({ token: t.token, prefix: t.prefix, expires_at: t.expires_at, mcp_url: `${options.publicUrl}/mcp` });
+    } catch (err) {
+      return fail(c, err);
+    }
   });
 
   app.delete('/api/tokens/:prefix', async (c) => {

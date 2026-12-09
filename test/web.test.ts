@@ -167,6 +167,27 @@ describe('dashboards in the web app', () => {
     expect((await eva.req('DELETE', `/api/tokens/${created.json.prefix}`)).status).toBe(200);
     expect(await authenticate(world.db, created.json.token)).toBeNull();
   });
+
+  it('gives a token the days it lasts, after which it stops working', async () => {
+    const eva = new Browser();
+    await eva.login('eva@demo.com');
+    // Without a choice (clients from before), it lasts until revoked.
+    expect((await eva.req('POST', '/api/tokens', { name: 'Old client' })).json.expires_at).toBeNull();
+    const created = await eva.req('POST', '/api/tokens', { name: 'Claude Desktop', expires_days: 90 });
+    const days = (new Date(created.json.expires_at).getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(89.9);
+    expect(days).toBeLessThanOrEqual(90);
+    expect(await authenticate(world.db, created.json.token)).not.toBeNull();
+    expect((await eva.req('GET', '/api/tokens')).json.tokens.find((t: { prefix: string }) => t.prefix === created.json.prefix).expires_at).toBe(created.json.expires_at);
+    for (const bad of [7, -1, 'ninety', null]) {
+      expect(await eva.req('POST', '/api/tokens', { name: 'x', expires_days: bad }), String(bad)).toMatchObject({ status: 400, json: { code: 'token.expiry' } });
+    }
+    // Its day comes: Claude can no longer use it.
+    await world.db.query("UPDATE api_tokens SET expires_at = now() - interval '1 minute' WHERE prefix = $1", [created.json.prefix]);
+    expect(await authenticate(world.db, created.json.token)).toBeNull();
+    const mcp = await app.request('http://localhost/mcp', { method: 'POST', headers: { host: 'localhost', authorization: `Bearer ${created.json.token}`, 'content-type': 'application/json' }, body: '{}' });
+    expect(mcp.status).toBe(401);
+  });
 });
 
 describe('frame and plugin files', () => {

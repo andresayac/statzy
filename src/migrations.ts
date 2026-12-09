@@ -1390,6 +1390,13 @@ ALTER TABLE sessions ADD COLUMN user_agent text NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN address text;
 `,
   },
+  {
+    version: 58,
+    sql: `
+-- A personal token may last a while and then stop working by itself; null: until revoked.
+ALTER TABLE api_tokens ADD COLUMN expires_at timestamptz;
+`,
+  },
 ];
 
 /**
