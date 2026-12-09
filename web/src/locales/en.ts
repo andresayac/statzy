@@ -2057,6 +2057,8 @@ export const en = {
   'files.importing': 'Importing…',
   'files.imported': 'Imported as the table {name}: {rows}, {columns}.',
   'files.warnings': 'Some values did not fit their column and were left empty:',
+  'files.uncalculated.one': '{n} cell holds a formula whose result is not stored in the file, so it was left empty. This happens when a program writes the workbook. Open it in a spreadsheet application, save it and import it again.',
+  'files.uncalculated.other': '{n} cells hold formulas whose results are not stored in the file, so they were left empty. This happens when a program writes the workbook. Open it in a spreadsheet application, save it and import it again.',
   'files.viewer': 'Editors and team leads import files.',
   'files.unavailable': 'This installation does not keep imported files.',
   'files.empty': 'The team has not imported any file yet.',

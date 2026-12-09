@@ -61,6 +61,29 @@ describe('reading files to import', () => {
     expect(plainNumber('12.5')).toBe('12.5');
   });
 
+  it('counts the formulas a workbook holds no result for, which read as empty', () => {
+    const head = `<row r="1"><c r="A1" t="inlineStr"><is><t>units</t></is></c><c r="B1" t="inlineStr"><is><t>double</t></is></c><c r="C1" t="inlineStr"><is><t>next</t></is></c><c r="D1" t="inlineStr"><is><t>note</t></is></c><c r="E1" t="inlineStr"><is><t>ratio</t></is></c></row>`;
+    // As a program writes them (an empty result, or none) and as a spreadsheet application saves them (a number, empty text, an error).
+    const sheet = `${head}
+      <row r="2"><c r="A2"><v>3</v></c><c r="B2" s="4"><f>A2*2</f><v></v></c><c r="C2"><f>A2+1</f><v>4</v></c><c r="D2" t="str"><f>IF(A2=0,"none","")</f><v></v></c><c r="E2" t="e"><f>A2/0</f><v>#DIV/0!</v></c></row>
+      <row r="3"><c r="A3"><v>5</v></c><c r="B3"><f t="shared" si="0"/></c><c r="C3"><f>A3+1</f><v>6</v></c></row>`;
+    const read = readTable('written.xlsx', workbook(sheet));
+    expect(read.rows).toEqual([
+      ['3', '', '4', '', ''],
+      ['5', '', '6', '', ''],
+    ]);
+    expect(read.uncalculated).toBe(2);
+    expect(readFirstSheet(workbook(sheet), 1, 10)).toMatchObject({ total: 3, uncalculated: 2 });
+    // A workbook saved with its results, and a file that is not a workbook, have none to tell.
+    expect(readTable('saved.xlsx', workbook(`${head}<row r="2"><c r="A2"><v>3</v></c><c r="B2"><f>A2*2</f><v>6</v></c></row>`))).not.toHaveProperty('uncalculated');
+    expect(readTable('plain.csv', text('units,double\n3,6\n'))).not.toHaveProperty('uncalculated');
+    // Nothing but formulas without results is not an empty sheet.
+    expect(() => readTable('only.xlsx', workbook('<row r="1"><c r="A1"><f>1+1</f></c><c r="B1"><f>A1*2</f><v></v></c></row>'))).toThrow(
+      expect.objectContaining({ code: 'import.no_formula_results' }),
+    );
+    expect(() => readTable('empty.xlsx', workbook('<row r="1"><c r="A1" s="2"/></row>'))).toThrow(expect.objectContaining({ code: 'import.empty_sheet' }));
+  });
+
   it('counts what it unpacks, not what the zip says, and refuses damaged workbooks quickly', () => {
     const bomb = workbook(`<row><c r="A1" t="inlineStr"><is><t>${'x'.repeat(200_000)}</t></is></c></row>`);
     expect(() => readFirstSheet(bomb, 10, 10, 100_000)).toThrow(expect.objectContaining({ code: 'import.workbook_too_large' }));
@@ -188,6 +211,20 @@ describe('the team file store', () => {
       { name: 'units', type: 'BIGINT' },
     ]);
     expect(thousands.warnings).toEqual([]);
+    expect(thousands.formulas_without_result).toBe(0);
+    // A workbook's formulas without results: the import says how many cells they left empty.
+    const written = await importTable(world.db, world.files, world.services.pool, ana, {
+      table: 'written',
+      fileName: 'written.xlsx',
+      ...readTable(
+        'written.xlsx',
+        workbook(
+          '<row r="1"><c r="A1" t="inlineStr"><is><t>units</t></is></c><c r="B1" t="inlineStr"><is><t>double</t></is></c></row><row r="2"><c r="A2"><v>3</v></c><c r="B2"><f>A2*2</f><v></v></c></row>',
+        ),
+      ),
+      replace: false,
+    });
+    expect(written).toMatchObject({ rows: 1, formulas_without_result: 1, warnings: [] });
     const ws = new Workspace(world.services, ana);
     expect((await ws.runQuery({ connection: 'files', sql: 'SELECT amount, units FROM amounts ORDER BY id' })).rows).toEqual([
       [1234.5, 1234],

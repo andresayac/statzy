@@ -172,15 +172,30 @@ function tooManyColumns(): never {
   throw new UserError(`The file has more than ${MAX_IMPORT_COLUMNS} columns.`, 'invalid', 'import.too_many_columns', { max: MAX_IMPORT_COLUMNS });
 }
 
-/** A file as a header row and rows of text cells, by what its bytes and name say it is. */
-export function readTable(fileName: string, bytes: Uint8Array): { header: string[]; rows: string[][]; commaDecimals: boolean } {
+/**
+ * A file as a header row and rows of text cells, by what its bytes and name
+ * say it is. uncalculated, for a workbook that has them: cells whose formula
+ * has no result in the file, read as empty.
+ */
+export function readTable(fileName: string, bytes: Uint8Array): { header: string[]; rows: string[][]; commaDecimals: boolean; uncalculated?: number } {
   if (!bytes.length) throw new UserError('The file is empty.', 'invalid', 'file.empty');
   if (bytes.length > MAX_IMPORT_BYTES) throw new UserError('The file is too large (at most 25 MB).', 'invalid', 'file.too_large', { max: '25 MB' });
   let all: string[][];
   let commaDecimals = false;
+  let uncalculated = 0;
   if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
     const sheet = readFirstSheet(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), MAX_IMPORT_ROWS + 1, MAX_IMPORT_COLUMNS);
-    if (!sheet.rows.length) throw unreadable('the first sheet of the workbook is empty.', 'import.empty_sheet');
+    if (!sheet.rows.length) {
+      // Nothing but formulas the file holds no results for is not an empty sheet: say what to do about it.
+      if (sheet.uncalculated) {
+        throw unreadable(
+          'the formulas of its first sheet have no results stored in the file. Open the workbook in a spreadsheet application, save it and import it again.',
+          'import.no_formula_results',
+        );
+      }
+      throw unreadable('the first sheet of the workbook is empty.', 'import.empty_sheet');
+    }
+    uncalculated = sheet.uncalculated;
     // The header is one of the rows the sheet counts.
     if (sheet.total - 1 > MAX_IMPORT_ROWS) tooManyRows();
     if (sheet.width > MAX_IMPORT_COLUMNS) tooManyColumns();
@@ -200,7 +215,7 @@ export function readTable(fileName: string, bytes: Uint8Array): { header: string
   for (const r of all) if (r.length > width) width = r.length;
   if (width > MAX_IMPORT_COLUMNS) tooManyColumns();
   const pad = (r: string[]) => Array.from({ length: width }, (_, i) => (r[i] ?? '').trim());
-  return { header: pad(all[0]!), rows: all.slice(1).map(pad), commaDecimals };
+  return { header: pad(all[0]!), rows: all.slice(1).map(pad), commaDecimals, ...(uncalculated ? { uncalculated } : {}) };
 }
 
 /** Column names as SQL can use them: lower case, letters, digits and underscores, each one different. */
@@ -358,8 +373,8 @@ export async function importTable(
   store: FileStore,
   pool: ConnectorPool,
   who: Principal,
-  input: { table: string; fileName: string; header: string[]; rows: string[][]; commaDecimals: boolean; replace: boolean },
-): Promise<ImportedTable & { connection: string; warnings: ImportWarning[] }> {
+  input: { table: string; fileName: string; header: string[]; rows: string[][]; commaDecimals: boolean; replace: boolean; uncalculated?: number },
+): Promise<ImportedTable & { connection: string; warnings: ImportWarning[]; formulas_without_result: number }> {
   if (who.role === 'viewer') throw new UserError('Viewers cannot import files. Ask an editor or a team lead.', 'forbidden', 'import.viewer');
   if (!TABLE_NAME.test(input.table)) {
     throw new UserError('Name the table with lowercase letters, digits and underscores, starting with a letter.', 'invalid', 'import.table_name');
@@ -465,7 +480,8 @@ export async function importTable(
   // The connection's tables changed: the next query sees them.
   await db.query("UPDATE connections SET updated_at = now() WHERE team_id = $1 AND kind = 'files'", [who.teamId]);
   const [saved] = (await listImports(db, who.teamId)).filter((t) => t.name === input.table);
-  return { ...saved!, connection, warnings };
+  // Cells of a workbook whose formulas had no result in the file: empty in the table, for the person to know.
+  return { ...saved!, connection, warnings, formulas_without_result: input.uncalculated ?? 0 };
 }
 
 /** Deletes an imported table: the table first, then its row, so a failure leaves something Files can delete again. */

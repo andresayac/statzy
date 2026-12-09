@@ -11,6 +11,11 @@ import { ZipReader, type ZipErrors } from './zip.js';
  * with indexOf, so a damaged or hostile file costs at most the budget. Dates
  * come out as ISO text (2026-11-30, 2026-11-30 14:05:00) from the number
  * formats in the styles; numbers in exponent notation as decimals.
+ *
+ * A formula is read as the result the file holds for it: nothing is
+ * calculated here. A workbook written by a program, not saved from a
+ * spreadsheet application, may hold formulas with no result; those cells read
+ * as empty and are counted, so whoever shows the sheet can say so.
  */
 
 /** Bytes unpacked at most from one workbook: a 25 MB file of 200,000 rows unpacks to about this much. */
@@ -248,6 +253,8 @@ export interface Sheet {
   total: number;
   /** Columns up to the last one with a value. */
   width: number;
+  /** Cells of the whole sheet with a formula whose result the file does not hold: they read as empty. */
+  uncalculated: number;
 }
 
 function resolveTarget(target: string): string {
@@ -337,8 +344,9 @@ function sheetRows(sheet: Buffer, strings: string[], formats: CellFormat[], date
   const rows: string[][] = [];
   let total = 0;
   let width = 0;
+  let uncalculated = 0;
   let cells: string[] | undefined;
-  let cell: { col: number; type: string; style: number; value?: string; inline: string[] } | undefined;
+  let cell: { col: number; type: string; style: number; value?: string; inline: string[]; formula?: boolean } | undefined;
   let previousCol = -1;
   let phonetic = 0;
   const endRow = () => {
@@ -362,6 +370,8 @@ function sheetRows(sheet: Buffer, strings: string[], formats: CellFormat[], date
         if (tag.closing) {
           if (cell && cells) {
             const value = cellValue(cell, strings, formats, date1904);
+            // A formula that gives a number always has one stored; one that gives empty text is a text cell (t="str").
+            if (cell.formula && cell.type === 'n' && value === '') uncalculated += 1;
             if (value !== '') {
               width = Math.max(width, cell.col + 1);
               if (cell.col < maxColumns) {
@@ -386,6 +396,10 @@ function sheetRows(sheet: Buffer, strings: string[], formats: CellFormat[], date
       case 'v':
         if (cell && !tag.closing && !tag.empty) cell.value = textAfter(sheet, tag);
         break;
+      case 'f':
+        // Also the empty tag of a cell that shares another cell's formula.
+        if (cell && !tag.closing) cell.formula = true;
+        break;
       case 'rPh':
         if (!tag.empty) phonetic += tag.closing ? -1 : 1;
         break;
@@ -394,7 +408,7 @@ function sheetRows(sheet: Buffer, strings: string[], formats: CellFormat[], date
         break;
     }
   }
-  return { rows, total, width };
+  return { rows, total, width, uncalculated };
 }
 
 function cellValue(cell: { type: string; style: number; value?: string; inline: string[] }, strings: string[], formats: CellFormat[], date1904: boolean): string {

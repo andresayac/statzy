@@ -47,6 +47,17 @@ describe('workbooks attached for the assistant', () => {
     expect(file.data).toContain('Sheet "Notes":\n"Checked, ""twice"""');
   });
 
+  it('says which sheets hold formulas with no result in the file, so their empty cells are not taken for missing data', () => {
+    const book = workbook([
+      { name: 'Summary', xml: rows([[inline('A1', 'Sales'), '<c r="B1"><f>Detail!B2</f><v></v></c>'], [inline('A2', 'Target'), '<c r="B2"><f>Detail!B3</f></c>']]) },
+      { name: 'Detail', xml: rows([[inline('A1', 'what'), inline('B1', 'units')], [inline('A2', 'sales'), num('B2', 12)], [inline('A3', 'target'), '<c r="B3"><f>B2*2</f><v>24</v></c>']]) },
+    ]);
+    const text = readUpload('written.xlsx', new Uint8Array(book)).data;
+    expect(text).toContain('Sheet "Summary":\nSales\nTarget\n[Empty here: 2 cell(s) of this sheet hold a formula whose result is not stored in the file');
+    expect(text).toContain('Sheet "Detail":\nwhat,units\nsales,12\ntarget,24');
+    expect(text.match(/\[Empty here:/g)).toHaveLength(1);
+  });
+
   it('keeps to 8 sheets and 300 rows each, saying how many rows there were', () => {
     const many = Array.from({ length: 10 }, (_, i) => ({ name: `S${i + 1}`, xml: rows([[inline('A1', `sheet ${i + 1}`)]]) }));
     const tall = rows(Array.from({ length: 450 }, (_, i) => [num(`A${i + 1}`, i + 1)]));
