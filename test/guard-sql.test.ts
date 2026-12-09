@@ -60,6 +60,24 @@ describe('PostgreSQL queries', () => {
     no("SELECT lo_import('/etc/passwd')", /lo_import\(\) is not allowed/);
     no('SELECT pg_terminate_backend(1)', /not allowed/);
     no('SELECT * FROM json_populate_record(NULL::other.t, \'{}\')', /json_populate_record\(\) is not allowed/);
+    // Called through their schema, whether written plain or in quotes.
+    no("SELECT pg_catalog.query_to_xml('select * from other.secrets', true, false, '')", /query_to_xml\(\) is not allowed/);
+    no('SELECT "pg_catalog"."pg_read_file"(\'/etc/passwd\')', /pg_read_file\(\) is not allowed/);
+    no("SELECT public.dblink_connect('host=x')", /dblink_connect\(\) is not allowed/);
+    // SQL in a string, other schemas' code, other sessions, locks and messages that outlast the query.
+    no("SELECT ts_stat('select to_tsvector(note) from other.secrets')", /ts_stat\(\) is not allowed/);
+    no("SELECT ts_rewrite('a'::tsquery, 'select a, b from other.secrets')", /ts_rewrite\(\) is not allowed/);
+    no("SELECT pg_get_viewdef('other.v'::regclass)", /pg_get_viewdef\(\) is not allowed/);
+    no('SELECT (pg_stat_get_activity(NULL)).query', /pg_stat_get_activity\(\) is not allowed/);
+    no('SELECT pg_advisory_lock(1)', /pg_advisory_lock\(\) is not allowed/);
+    no("SELECT pg_notify('c', 'x')", /pg_notify\(\) is not allowed/);
+  });
+
+  it('checks the tables TABLE reads, wherever it stands', () => {
+    ok('SELECT * FROM sales.orders UNION ALL TABLE sales.archive');
+    no('SELECT * FROM sales.orders UNION ALL TABLE other.secrets', /"other" is not one of them/);
+    no('SELECT * FROM (TABLE other.secrets) s', /"other" is not one of them/);
+    no('SELECT 1 WHERE 1 IN (TABLE other.ids)', /"other" is not one of them/);
   });
 
   it('refuses anything but one read', () => {
@@ -136,6 +154,21 @@ describe('MySQL queries', () => {
     no('SELECT (SELECT authentication_string FROM mysql.user LIMIT 1)', /mysql\.user/);
     no('SELECT * FROM performance_schema.threads', /not allowed/);
     no('SELECT other.leak(1)', /function other\.leak\(\) is not allowed/);
+  });
+
+  it('reads index hints and FOR SYSTEM_TIME as part of their table, and TABLE wherever it stands', () => {
+    ok('SELECT * FROM sales.orders IGNORE INDEX FOR ORDER BY (PRIMARY), shop.lines');
+    ok('SELECT * FROM sales.orders FORCE KEY FOR JOIN (by_day) JOIN shop.lines l ON l.id = 1');
+    ok('SELECT * FROM sales.orders FOR SYSTEM_TIME ALL');
+    ok('SELECT * FROM sales.orders UNION ALL TABLE shop.archive');
+    no('SELECT * FROM sales.orders IGNORE INDEX FOR ORDER BY (PRIMARY), other.secrets', /"other" is not one of them/);
+    no('SELECT * FROM sales.orders USE INDEX FOR GROUP BY (PRIMARY), other.secrets', /"other" is not one of them/);
+    no('SELECT * FROM sales.orders USE INDEX (by_day), other.secrets', /"other" is not one of them/);
+    no('SELECT * FROM sales.orders FOR SYSTEM_TIME ALL, other.secrets', /"other" is not one of them/);
+    no('SELECT 1 UNION TABLE other.secrets', /"other" is not one of them/);
+    no('SELECT * FROM (TABLE other.secrets) AS s', /"other" is not one of them/);
+    no('WITH c AS (TABLE other.secrets) SELECT * FROM c', /"other" is not one of them/);
+    no('SELECT * FROM sales.orders WHERE EXISTS (TABLE mysql.user)', /mysql\.user/);
   });
 
   it('refuses comments MySQL runs, files and anything but one read', () => {
@@ -217,6 +250,7 @@ describe('SQL Server queries', () => {
     no("SELECT * FROM ::fn_trace_gettable('c:\\x.trc', default)", /"::" only follows a type/);
     no('SELECT * FROM {oj sales.orders LEFT OUTER JOIN other.secrets ON 1 = 1}', /ODBC escapes/);
     no('SELECT * FROM CONTAINSTABLE(other.secrets, *, \'x\')', /table function CONTAINSTABLE\(\) is not allowed/);
+    no("SELECT OBJECT_DEFINITION(OBJECT_ID('other.usp_secret'))", /OBJECT_DEFINITION\(\) is not allowed/i);
   });
 
   it('refuses anything but one read, even without a ";" between statements', () => {
@@ -289,6 +323,9 @@ describe('BigQuery queries', () => {
     no("SELECT * FROM EXTERNAL_QUERY('us.conn', 'SELECT 1')", /EXTERNAL_QUERY\(\) is not allowed/i);
     no('SELECT * FROM ML.PREDICT(MODEL sales.m, TABLE sales.orders)', /written without a database/);
     no("SELECT AI.GENERATE('hi')", /function AI\.GENERATE\(\) is not allowed/);
+    // A table or a model passed to a function is checked as one read after FROM.
+    no('SELECT ML.PREDICT(MODEL other.m, TABLE sales.orders)', /"other" is not one of them/);
+    no('SELECT ML.PREDICT(MODEL sales.m, TABLE other.secrets)', /"other" is not one of them/);
     no('SELECT bqutil.fn.median([1])', /call functions as dataset\.function\(\)/);
     no('SELECT other.leak(1)', /function other\.leak\(\) is not allowed/);
   });
@@ -331,6 +368,8 @@ describe('Snowflake queries', () => {
       String.raw`SELECT 'it\'s', 'it''s', $$a 'dollar' string$$, payload:city::string FROM sales.events // a comment` + '\n',
       'SELECT * FROM sales.orders SAMPLE (10) QUALIFY ROW_NUMBER() OVER (PARTITION BY channel ORDER BY day DESC) = 1',
       'SELECT sales.margin(amount) FROM sales.orders',
+      'SELECT * FROM TABLE(sales.daily_totals(1))',
+      "SELECT t.value FROM TABLE(SPLIT_TO_TABLE('a,b', ',')) t",
     ]) {
       ok(sql);
     }
@@ -347,6 +386,12 @@ describe('Snowflake queries', () => {
     no('SELECT $1 FROM @my_stage', /Stages \(@name\) are not read/);
     no('SELECT SYSTEM$WHITELIST()', /SYSTEM\$WHITELIST\(\) is not allowed/);
     no("SELECT GET_DDL('table', 'sales.orders')", /GET_DDL\(\) is not allowed/);
+    // TABLE(…) holds a call: a table named in a string or a variable could be any table.
+    no("SELECT * FROM TABLE('OTHER.SECRETS')", /TABLE\(…\) takes a table function's call/);
+    no("SELECT * FROM TABLE('OTHERDB.OTHER.SECRETS') t", /TABLE\(…\) takes a table function's call/);
+    no('SELECT * FROM TABLE($t)', /TABLE\(…\) takes a table function's call/);
+    no("SELECT * FROM TABLE(IDENTIFIER('OTHER.SECRETS'))", /IDENTIFIER\(\) is not allowed/);
+    no("SELECT * FROM IDENTIFIER('OTHER.SECRETS')", /not allowed/);
     no('SELECT other.leak(1)', /function OTHER\.LEAK\(\) is not allowed/);
   });
 

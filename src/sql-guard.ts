@@ -834,6 +834,17 @@ interface Rules {
   qualify?: { container: string; elsewhere: string };
   /** Calls written a.b.c(…) are refused, unless their first part is one of these (BigQuery's SAFE.NET.HOST). */
   chains?: ReadonlySet<string>;
+  /**
+   * Words a table (or a model) follows anywhere in a query, not only after
+   * FROM: TABLE db.t is a whole query in PostgreSQL and MySQL, and may stand
+   * in a subquery, a UNION or after IN; BigQuery passes TABLE db.t and
+   * MODEL db.m to functions.
+   */
+  tableWords?: ReadonlySet<string>;
+  /** MySQL: index hints (USE INDEX FOR ORDER BY (…)) and FOR SYSTEM_TIME belong to the table before them. */
+  mysql?: boolean;
+  /** Snowflake: TABLE(…) holds a table function's call, never a table's name in a string or a variable. */
+  tableHoldsCall?: boolean;
 }
 
 const CLICKHOUSE_RULES: Rules = {
@@ -878,8 +889,11 @@ const POSTGRES_RULES: Rules = {
     'json_object_keys', 'jsonb_object_keys', 'jsonb_path_query',
   ]),
   tableFunctionList: 'generate_series, unnest, regexp_split_to_table, json(b)_each, json(b)_array_elements, json(b)_to_recordset',
+  // Besides reaching files and other servers: running SQL written in a string (query_to_xml, ts_stat,
+  // ts_rewrite, xpath_table), reading the code of other schemas' views and functions (pg_get_…def),
+  // other sessions' activity, and locks or messages that outlast the query.
   externalFn:
-    /^(dblink\w*|pg_read_\w+|pg_ls_\w+|pg_stat_file|pg_file_\w+|pg_logdir_ls|lo_\w+|set_config|query_to_xml\w*|table_to_xml\w*|schema_to_xml\w*|database_to_xml\w*|cursor_to_xml\w*|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_switch_wal|pg_promote|pg_import_system_collations|pg_create_\w+|pg_drop_\w+|pg_replication_\w+|txid_current|pg_current_xact_id|nextval|setval)$/,
+    /^(dblink\w*|pg_read_\w+|pg_ls_\w+|pg_stat_file|pg_file_\w+|pg_logdir_ls|lo_\w+|set_config|query_to_xml\w*|table_to_xml\w*|schema_to_xml\w*|database_to_xml\w*|cursor_to_xml\w*|ts_stat|ts_rewrite|xpath_table|pg_get_\w*def|pg_stat_get_\w+|pg_advisory_\w+|pg_try_advisory_\w+|pg_notify|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_switch_wal|pg_promote|pg_import_system_collations|pg_create_\w+|pg_drop_\w+|pg_replication_\w+|txid_current|pg_current_xact_id|nextval|setval)$/,
   namedObjectFn: null,
   notAlias: SQL_NOT_ALIAS,
   endOfTables: SQL_END_OF_TABLES,
@@ -888,6 +902,7 @@ const POSTGRES_RULES: Rules = {
   clickhouse: false,
   catalogPrefix: 'pg_',
   functionSchemas: new Set(['pg_catalog']),
+  tableWords: new Set(['TABLE']),
 };
 
 /**
@@ -910,6 +925,8 @@ const MYSQL_RULES: Rules = {
   joins: new Set(['JOIN', 'STRAIGHT_JOIN']),
   clickhouse: false,
   functionSchemas: new Set(),
+  tableWords: new Set(['TABLE']),
+  mysql: true,
 };
 
 /**
@@ -928,7 +945,7 @@ const TSQL_RULES: Rules = {
   tableFunctions: new Set(['openjson', 'string_split', 'generate_series', 'values']),
   tableFunctionList: 'OPENJSON, STRING_SPLIT, GENERATE_SERIES, VALUES',
   externalFn:
-    /^(openrowset|opendatasource|openquery|openxml|fn_get_audit_file|fn_xe_file_target_read_file|fn_trace_gettable|fn_dblog|fn_dump_dblog|fn_virtualfilestats|fn_get_sql|xp_\w+|sp_\w+)$/,
+    /^(openrowset|opendatasource|openquery|openxml|fn_get_audit_file|fn_xe_file_target_read_file|fn_trace_gettable|fn_dblog|fn_dump_dblog|fn_virtualfilestats|fn_get_sql|object_definition|xp_\w+|sp_\w+)$/,
   namedObjectFn: null,
   notAlias: new Set([...SQL_NOT_ALIAS, 'APPLY', 'PIVOT', 'UNPIVOT', 'OPTION']),
   endOfTables: new Set([...SQL_END_OF_TABLES].filter((w) => w !== 'FOR')),
@@ -964,7 +981,7 @@ const SNOWFLAKE_RULES: Rules = {
   tableFunctions: new Set(['table', 'flatten', 'generator', 'split_to_table', 'strtok_split_to_table']),
   tableFunctionList: 'FLATTEN, GENERATOR, SPLIT_TO_TABLE (alone, in TABLE(…) or after LATERAL)',
   externalFn:
-    /^(result_scan|\w*_history|query_acceleration_\w+|stage_\w+|system\$\w+|get_ddl|get_presigned_url|build_\w*_url|get_stage_location|get_relative_path|get_absolute_path|infer_schema|validate\w*|get_query_operator_stats|policy_references|tag_references\w*|external_table_\w+|current_ip_address)$/,
+    /^(result_scan|\w*_history|query_acceleration_\w+|stage_\w+|system\$\w+|get_ddl|get_presigned_url|build_\w*_url|get_stage_location|get_relative_path|get_absolute_path|infer_schema|validate\w*|get_query_operator_stats|policy_references|tag_references\w*|external_table_\w+|current_ip_address|identifier)$/,
   namedObjectFn: null,
   notAlias: new Set([...SQL_NOT_ALIAS, 'QUALIFY', 'SAMPLE', 'TABLESAMPLE', 'AT', 'BEFORE', 'CHANGES', 'MATCH_RECOGNIZE', 'PIVOT', 'UNPIVOT', 'START', 'CONNECT']),
   endOfTables: SQL_END_OF_TABLES,
@@ -974,6 +991,8 @@ const SNOWFLAKE_RULES: Rules = {
   functionSchemas: new Set(),
   qualify: { container: 'schema', elsewhere: "in the connection's database (other databases are not read)" },
   chains: new Set(),
+  tableWords: new Set(['TABLE']),
+  tableHoldsCall: true,
 };
 
 const BIGQUERY_RULES: Rules = {
@@ -994,6 +1013,7 @@ const BIGQUERY_RULES: Rules = {
   functionSchemas: new Set(['safe', 'net', 'hll_count', 'kll_quantiles', 'keys', 'aead', 'deterministic_aead', 'ml']),
   qualify: { container: 'dataset', elsewhere: "in the connection's project (other projects are not read)" },
   chains: new Set(['safe']),
+  tableWords: new Set(['TABLE', 'MODEL']),
 };
 
 class ClickHouseCheck {
@@ -1009,6 +1029,8 @@ class ClickHouseCheck {
   readonly #inNames: { db: string; table: string; frame: Frame }[] = [];
   /** SQL Server: the names the query's WITH gives, in lower case (a name without a schema may be one of them). */
   readonly #ctes = new Set<string>();
+  /** MySQL: where the index hint being read ends (its parenthesis). */
+  #hintEnd = -1;
 
   constructor(tokens: Token[], databases: readonly string[], rules: Rules = CLICKHOUSE_RULES) {
     this.#t = tokens;
@@ -1027,6 +1049,28 @@ class ClickHouseCheck {
       }
       checkTable(db, table, this.#databases, this.#r);
     }
+  }
+
+  /**
+   * MySQL: whether token i is a word of an index hint, USE|IGNORE|FORCE
+   * INDEX|KEY [FOR JOIN|ORDER BY|GROUP BY] (…), which belongs to the table
+   * before it: its FOR, ORDER and GROUP end no list of tables, so
+   * "FROM t IGNORE INDEX FOR ORDER BY (x), db.u" still checks db.u.
+   */
+  #inIndexHint(i: number): boolean {
+    if (!this.#r.mysql) return false;
+    if (i < this.#hintEnd) return true;
+    const t = this.#t;
+    if (!isWord(t[i], 'USE', 'IGNORE', 'FORCE') || !isWord(t[i + 1], 'INDEX', 'KEY')) return false;
+    let k = i + 2;
+    if (isWord(t[k], 'FOR')) {
+      if (isWord(t[k + 1], 'JOIN')) k += 2;
+      else if (isWord(t[k + 1], 'ORDER', 'GROUP') && isWord(t[k + 2], 'BY')) k += 3;
+      else return false;
+    }
+    if (!isSymbol(t[k], '(')) return false;
+    this.#hintEnd = k;
+    return true;
   }
 
   /** The alias after a table that ends before token k, recorded in the frame that reads it. */
@@ -1201,6 +1245,14 @@ class ClickHouseCheck {
         this.#tableParens.add(j + 1);
         return j + 1;
       }
+      // Snowflake's TABLE(…) holds a call, TABLE(FLATTEN(…)) or TABLE(schema.udtf(…)): TABLE('db.schema.t') or TABLE($t) would read any table.
+      if (fn === 'table' && this.#r.tableHoldsCall) {
+        let k = j + 2;
+        while (isName(t[k]) && isSymbol(t[k + 1], '.')) k += 2;
+        if (!isName(t[k]) || !isSymbol(t[k + 1], '(')) {
+          throw refuse("TABLE(…) takes a table function's call, such as TABLE(FLATTEN(…)): a table named in a string or a variable is not read.");
+        }
+      }
       if (!this.#r.tableFunctions.has(fn)) {
         throw refuse(
           `The table function ${tok.value}() is not allowed: queries may only read the databases of this connection. Table functions that only make rows are allowed: ${this.#r.tableFunctionList}.`,
@@ -1277,12 +1329,15 @@ class ClickHouseCheck {
       }
 
       // A word after "." or "AS" is a name (db.settings, x AS from), not a keyword.
-      if (tok.kind === 'word' && !isSymbol(prev, '.') && !isWord(prev, 'AS')) {
+      if (tok.kind === 'word' && !isSymbol(prev, '.') && !isWord(prev, 'AS') && !this.#inIndexHint(i)) {
         const w = upper(tok);
+        // TABLE db.t (a query of its own, in a subquery or a UNION), BigQuery's MODEL db.m: a table to check, wherever it is.
+        if (this.#r.tableWords?.has(w) && isName(t[i + 1])) this.#tablePositions.add(i + 1);
         // SAMPLE 1/10 OFFSET 1/2 belongs to the table before it: "FROM t SAMPLE 1/10 OFFSET 1/2, db.x" goes on listing tables.
         if (this.#r.clickhouse && w === 'SAMPLE' && frame.tables) frame.sampled = true;
         else if (w === 'OFFSET' && frame.sampled) frame.sampled = false;
-        else if (this.#r.endOfTables.has(w)) frame.tables = false;
+        // MariaDB's FOR SYSTEM_TIME belongs to the table before it: "FROM t FOR SYSTEM_TIME ALL, db.x" goes on listing tables.
+        else if (this.#r.endOfTables.has(w) && !(this.#r.mysql && w === 'FOR' && isWord(t[i + 1], 'SYSTEM_TIME'))) frame.tables = false;
         // SQL Server: FOR XML, FOR JSON and FOR BROWSE end the query; FOR SYSTEM_TIME belongs to a table.
         else if (this.#r.tsql && w === 'FOR' && isWord(t[i + 1], 'XML', 'JSON', 'BROWSE')) frame.tables = false;
         // MySQL's STRAIGHT_JOIN joins tables as JOIN does; "SELECT STRAIGHT_JOIN …" is a hint, not a join.
@@ -1350,7 +1405,13 @@ class ClickHouseCheck {
           const builtIn = isSymbol(t[i + 3], '(') && this.#r.functionSchemas?.has(tok.value.toLowerCase());
           if (!builtIn) checkTable(tok.value, t[i + 2]!.value, this.#databases, this.#r);
         }
-        if (isSymbol(t[i + 1], '(') && !isSymbol(prev, '.')) this.#functionCall(i);
+        if (isSymbol(t[i + 1], '(')) {
+          if (!isSymbol(prev, '.')) this.#functionCall(i);
+          // schema.function(…): a function that reaches outside is refused whatever schema names it (pg_catalog.query_to_xml).
+          else if (this.#r.externalFn.test(tok.value.toLowerCase())) {
+            throw refuse(`The function ${tok.value}() is not allowed: queries may only read the databases of this connection.`);
+          }
+        }
         // database.schema.function(…) runs in another database (another project in BigQuery); column.method(…) chains are not told apart from it.
         const chains = this.#r.chains;
         if (chains && !chains.has(tok.value.toLowerCase()) && !isSymbol(prev, '.') && isSymbol(t[i + 1], '.') && isName(t[i + 2]) && isSymbol(t[i + 3], '.')) {
