@@ -3,7 +3,7 @@ import type { Hono } from 'hono';
 import { addOrganizationAdmin, createInvitation } from '../src/access.js';
 import { createApp } from '../src/app.js';
 import { findTeam } from '../src/admin.js';
-import { base32, codeAt, fromBase32, matchCode, otpauthUri, qrSvg, stepOf } from '../src/two-factor.js';
+import { base32, codeAt, CODE_BRAKES, fromBase32, matchCode, otpauthUri, qrSvg, stepOf } from '../src/two-factor.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 
 /**
@@ -238,5 +238,69 @@ describe('an organization that requires it', () => {
   it('asks nothing more once it no longer requires it', async () => {
     expect((await ana.req('PUT', '/api/admin/orgs/demo/two-factor', { required: false })).json).toEqual({ required: false });
     expect((await new Browser().login('luis@demo.com')).json).toEqual({ ok: true });
+  });
+});
+
+describe('guessing codes', () => {
+  const eva = new Browser();
+  let secret = '';
+  let evaId = '';
+  /** A code that is not good now, nor a step either side, nor the next one. */
+  const wrong = (n: number) => {
+    const good = new Set([-1, 0, 1, 2].map((a) => code(secret, a)));
+    let c = String(100_000 + n * 7919).slice(-6);
+    while (good.has(c)) c = String((Number(c) + 1) % 1_000_000).padStart(6, '0');
+    return c;
+  };
+  const brakeRows = () =>
+    world.db.query('SELECT 1 FROM rate_limits WHERE key_hash IN ($1, $2)', [CODE_BRAKES.window.keyHash(evaId), CODE_BRAKES.day.keyHash(evaId)]);
+
+  it('Eva turns it on', async () => {
+    await eva.login('eva@demo.com');
+    secret = (await eva.req('POST', '/api/me/two-factor/setup', {})).json.secret;
+    expect((await eva.req('POST', '/api/me/two-factor/confirm', { code: code(secret) })).status).toBe(200);
+    evaId = (await world.db.query<{ id: string }>("SELECT id FROM users WHERE email = 'eva@demo.com'"))[0]!.id;
+  });
+
+  it('is braked across sign-ins: a right password gives a new ticket, not new guesses', async () => {
+    const b = new Browser();
+    let n = 0;
+    for (let round = 0; round < 2; round++) {
+      const { ticket } = (await b.login('eva@demo.com')).json;
+      for (let i = 0; i < 5; i++) expect((await b.req('POST', '/api/auth/two-factor', { ticket, code: wrong(n++) })).json.code).toBe('two_factor.wrong_code');
+    }
+    const third = await b.login('eva@demo.com');
+    expect(third.json.two_factor).toBe('code');
+    // Even the right code waits now.
+    expect(await b.req('POST', '/api/auth/two-factor', { ticket: third.json.ticket, code: code(secret, 1) })).toMatchObject({ status: 403, json: { code: 'two_factor.too_many' } });
+    expect((await b.req('GET', '/api/me')).status).toBe(401);
+  });
+
+  it('lets the person in once the window ends, and a right code lifts the brakes', async () => {
+    await world.db.query("UPDATE rate_limits SET window_end = now() - interval '1 second' WHERE key_hash = $1", [CODE_BRAKES.window.keyHash(evaId)]);
+    const b = new Browser();
+    const { ticket } = (await b.login('eva@demo.com')).json;
+    expect((await b.req('POST', '/api/auth/two-factor', { ticket, code: code(secret, 1) })).json).toEqual({ ok: true });
+    expect(await brakeRows()).toHaveLength(0);
+  });
+
+  it('holds thirty codes a day, whatever the windows', async () => {
+    const b = new Browser();
+    const { ticket } = (await b.login('eva@demo.com')).json;
+    expect((await b.req('POST', '/api/auth/two-factor', { ticket, code: wrong(100) })).json.code).toBe('two_factor.wrong_code');
+    // As if the day had already seen thirty, in windows that ended.
+    await world.db.query('UPDATE rate_limits SET count = 30 WHERE key_hash = $1', [CODE_BRAKES.day.keyHash(evaId)]);
+    await world.db.query('DELETE FROM rate_limits WHERE key_hash = $1', [CODE_BRAKES.window.keyHash(evaId)]);
+    expect((await b.req('POST', '/api/auth/two-factor', { ticket, code: code(secret, 2) })).json.code).toBe('two_factor.too_many');
+    await world.db.query('DELETE FROM rate_limits WHERE key_hash IN ($1, $2)', [CODE_BRAKES.window.keyHash(evaId), CODE_BRAKES.day.keyHash(evaId)]);
+  });
+
+  it('is braked in a session too: turning it off or new recovery codes', async () => {
+    for (let i = 0; i < 10; i++) {
+      const path = i % 2 ? '/api/me/two-factor/off' : '/api/me/two-factor/recovery';
+      expect((await eva.req('POST', path, { code: wrong(200 + i) })).json.code).toBe('two_factor.wrong_code');
+    }
+    expect((await eva.req('POST', '/api/me/two-factor/off', { code: code(secret, 2) })).json.code).toBe('two_factor.too_many');
+    expect((await eva.req('GET', '/api/me/two-factor')).json.enabled).toBe(true);
   });
 });

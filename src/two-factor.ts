@@ -3,6 +3,7 @@ import qrcode from 'qrcode-generator';
 import { hashToken, type SecretBox } from './crypto.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
+import { Limiter } from './limiter.js';
 
 /**
  * Two-step sign-in: after the password, a code from an authenticator app
@@ -200,15 +201,43 @@ async function enable(db: Db, userId: string, secret: Buffer, sealed: string, co
 }
 
 /**
+ * Brakes on guessing a person's codes, wherever the guesses come from: the
+ * second step of any number of sign-ins, or a session turning it off. A
+ * ticket's own attempts do not bound them, since every right password gives a
+ * new ticket. Three codes in a million are good at any moment, so these allow
+ * under one chance in ten thousand a day. Each attempt counts when it
+ * starts, before the code is checked; a right code lifts both, since only the
+ * person's app or recovery codes give one. Nothing else lifts them: not a
+ * right password, nor a new one.
+ */
+export const CODE_BRAKES = {
+  window: new Limiter('two-factor', 10, 15 * 60_000),
+  day: new Limiter('two-factor-day', 30, 24 * 3_600_000),
+} as const;
+
+const tooMany = () =>
+  new UserError('Too many wrong codes. Wait a while and try again; if you lost your phone and your recovery codes, ask an admin of your organization.', 'forbidden', 'two_factor.too_many');
+
+/**
  * Checks a code of someone with two-step sign-in on: one from the app (each
  * step once) or an unused recovery code (then used up). False when it is
- * neither.
+ * neither; refused when the person's brakes are used up.
  */
 export async function checkCode(db: Db, box: SecretBox, userId: string, typed: string): Promise<boolean> {
   const r = await rowOf(db, userId);
   if (!r.totp_enabled_at || !r.totp_secret || typed.length > 40) return false;
+  if (!(await CODE_BRAKES.window.take(db, userId)) || !(await CODE_BRAKES.day.take(db, userId))) throw tooMany();
+  const right = await matches(db, box, userId, r, typed);
+  if (right) {
+    await CODE_BRAKES.window.clear(db, userId);
+    await CODE_BRAKES.day.clear(db, userId);
+  }
+  return right;
+}
+
+async function matches(db: Db, box: SecretBox, userId: string, r: Row, typed: string): Promise<boolean> {
   const last = r.totp_last_step === null ? null : Number(r.totp_last_step);
-  const step = matchCode(fromBase32(box.open(r.totp_secret)), typed, Date.now(), last);
+  const step = matchCode(fromBase32(box.open(r.totp_secret!)), typed, Date.now(), last);
   if (step !== null) {
     // Only forward: two sign-ins with codes at once cannot both use the same step.
     const moved = await db.query('UPDATE users SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id', [userId, step]);
