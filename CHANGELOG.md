@@ -8,6 +8,12 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - The README says what Statzy is, shows it (screenshots in light and dark), and gets it running in a few minutes with Docker and the sample data. What it said before moved to [docs/features.md](docs/features.md), [docs/install.md](docs/install.md), [docs/connections.md](docs/connections.md) and [docs/development.md](docs/development.md), unchanged.
 - **Connect Claude** names the platform `statzy` in Claude Code and Claude Desktop, instead of `dashboards`. A connection added with the old name keeps working.
 
+### Layout
+- Opening a dashboard folds the menu, so the dashboard has the width. The button in the top bar (or Ctrl+B) shows it there; opening another dashboard folds it again, and the other pages keep the menu as it was left.
+- Statzy's mark and name head the menu, at the height of the top bar, with the button that hides the menu. With the menu hidden, the mark is in the top bar, before the button that shows it. Both lead to **Dashboards**.
+- A field in focus has a crisp edge in the accent, two pixels, drawn inside: the soft halo around it read as a second border. The search (Ctrl+K), the question box on **Dashboards** and the composer in **Analysis** no longer draw a ring of their own inside a box that already shows the focus.
+- A list beside its label is as wide as its longest choice, and no longer runs past its label onto what follows.
+
 ### Filters
 - A list filter with more than eight choices is a button that says what is chosen ("All", the one choice, "3 chosen") and opens a panel to find and check them: a real report's 19 queues took five rows of chips.
 - A list filter can open with some choices picked (`default`), as a report that is almost always read for one instance or one role. **All** is still one click away and stays in the address; deliveries, PDFs and share links without a choice use the default.

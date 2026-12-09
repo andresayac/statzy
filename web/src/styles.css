@@ -1378,8 +1378,13 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .topbar { flex: none; display: flex; align-items: center; gap: 8px; height: var(--shell-top); min-width: 0; padding: 0 12px 0 8px; background: var(--shell); border-bottom: 1px solid var(--line); }
 .topbar-menu { flex: none; }
 .topbar-sep { flex: none; width: 1px; height: 16px; margin: 0 4px 0 2px; background: var(--line); }
+/* The app's mark, a link to the dashboards; it and the menu button sit at the menu's top while the menu is shown. */
+.topbar-brand { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-right: -4px; border-radius: var(--radius-md); }
+.topbar-brand:hover { background: var(--shell-hover); }
+@media (width >= 768px) and (height >= 560px) {
+  .shell[data-menu='shown'] :is(.topbar-brand, .topbar-menu, .topbar-sep) { display: none; }
+}
 .topbar-tabs { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; }
-.topbar-title { padding-left: 8px; font-weight: 600; }
 .topbar-search { flex: none; display: inline-flex; align-items: center; gap: 8px; width: 240px; height: 36px; padding: 0 6px 0 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; font-weight: 400; text-align: left; cursor: pointer; }
 .topbar-search:hover { border-color: var(--line-strong); color: var(--ink); }
 .topbar-search .topbar-search-text:first-of-type { flex: 1; }
@@ -1418,6 +1423,11 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 }
 .sidebar > * { flex-shrink: 0; }
 .drawer-scrim { position: fixed; inset: 0; z-index: var(--z-drawer-scrim); background: var(--scrim); }
+/* The menu's top: the app's name, as tall as the page's top bar beside it, with the button that hides the menu. */
+.sidebar-brand { display: flex; align-items: center; gap: 4px; height: var(--shell-top); }
+.brand-link { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: var(--radius-md); color: var(--ink); text-decoration: none; font-family: var(--display); font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
+.brand-link:hover { background: var(--shell-hover); }
+.brand-mark { width: 29px; height: 18px; flex: none; }
 .sidebar-top { display: flex; align-items: center; gap: 2px; height: 48px; margin-bottom: 8px; }
 .sidebar-top .pop { flex: 1; min-width: 0; }
 .sidebar-close { display: none; }
@@ -1430,15 +1440,13 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   /* Visible at once on opening (the slide still runs), so the focus can move into it; hidden only once it slid away. */
   .shell[data-menu='shown'] .sidebar-slot { transform: none; visibility: visible; box-shadow: var(--shadow-lg); transition: transform 0.2s ease, visibility 0s; }
   .sidebar-close { display: inline-flex; }
+  .sidebar-hide { display: none; }
 }
 .sidebar-new { justify-content: center; width: 100%; min-height: 32px; margin-bottom: 8px; border-radius: var(--radius-lg); }
 .team-switch { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 48px; padding: 8px; border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background-color 0.12s ease; }
 .team-switch:hover { background: var(--shell-hover); }
-.team-switch.static { cursor: default; }
-.team-switch.static:hover { background: transparent; }
 .team-mark { width: 32px; height: 32px; border-radius: var(--radius-lg); background: var(--ink); color: var(--surface); display: grid; place-items: center; font-weight: 600; font-size: 14px; flex: none; }
 .team-mark.small { width: 24px; height: 24px; font-size: 12px; border-radius: var(--radius-md); }
-.app-icon { width: 32px; height: 32px; flex: none; }
 .team-names { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .team-name { font-size: 14px; font-weight: 600; line-height: 18px; letter-spacing: -0.01em; }
 .team-org { font-size: 12px; line-height: 16px; color: var(--muted); }

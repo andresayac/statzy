@@ -1162,20 +1162,32 @@ test('on a tablet, a menu opened from the top bar opens above the panel that cov
   }
 });
 
-test('the dashboard header follows the room it has: the menu folds beside a docked panel, and a narrow header moves Comments and Share into More', async () => {
+test('the dashboard header follows the room it has: the menu folds on a dashboard and again beside a docked panel, and a narrow header moves Comments and Share into More', async () => {
   const size = page.viewportSize()!;
   try {
     await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/');
+    await expect(page.locator('.shell')).toHaveAttribute('data-menu', 'shown');
+    // A dashboard is a canvas: opening it folds the menu; the button in the bar shows it, with the focus on the one
+    // that hides it again.
     await page.goto(`/d/${DASHBOARD}`);
     await expectSampleDrawn(page);
+    await expect(page.locator('.shell')).toHaveAttribute('data-menu', 'hidden');
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await expect(page.locator('.shell')).toHaveAttribute('data-menu', 'shown');
+    await expect(page.getByRole('button', { name: 'Hide the menu' })).toBeFocused();
     await page.getByRole('button', { name: 'Assistant', exact: true }).click();
-    // Beside the menu and the panel the dashboard would have a phone's width: the menu folds.
+    // Beside the menu and the panel the dashboard would have a phone's width: the menu folds again.
     await expect(page.locator('.shell')).toHaveAttribute('data-menu', 'hidden');
     // The menu's column closes with a short transition.
     await expect.poll(async () => (await page.locator('iframe.dash-frame').boundingBox())!.width).toBeGreaterThan(500);
     await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    await expect(page.locator('.shell')).toHaveAttribute('data-menu', 'hidden');
+    // The other pages keep the menu as the person left it. The app's mark, in the bar while the menu is folded, leads there.
+    await page.locator('.topbar-brand').click();
     await expect(page.locator('.shell')).toHaveAttribute('data-menu', 'shown');
+    await page.goto(`/d/${DASHBOARD}`);
+    await expectSampleDrawn(page);
 
     await page.setViewportSize({ width: 400, height: 800 });
     await expect(page.locator('.dash-top .crumbs')).toBeHidden();
@@ -1222,13 +1234,15 @@ test('shortcuts work with the focus inside the dashboard, the phone menu takes t
   const size = page.viewportSize()!;
   try {
     await page.setViewportSize({ width: 390, height: 800 });
-    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await expect.poll(() => page.evaluate("document.activeElement?.closest('#app-menu') !== null")).toBe(true);
     await page.keyboard.press('Escape');
   } finally {
     await page.setViewportSize(size);
   }
 
+  // On a dashboard the menu is folded: the button in the bar shows it.
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.locator('.team-switch').click();
   await page.getByRole('menuitem', { name: 'Team settings' }).click();
   await expect(page).toHaveURL(/\/admin\/t\//);

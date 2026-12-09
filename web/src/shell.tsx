@@ -25,7 +25,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { api, chat, type DashboardSummary, type Me } from './api';
-import { StatzyIcon } from './brand';
+import { StatzyMark } from './brand';
 import { currentLanguage, LANGUAGES, pickLanguage, t, type Language, type MessageKey } from './i18n';
 import { Link, navigate } from './router';
 import type { ThemeChoice } from './theme';
@@ -34,8 +34,12 @@ import { MEDIA } from './breakpoints';
 
 /** What pages may ask of the frame around them. */
 interface ShellApi {
-  /** Hides the menu while a page needs the width (the editor); the menu button still shows it there. */
-  setCompact(on: boolean): void;
+  /**
+   * Hides the menu while a page is a canvas (a dashboard) and wants the width, for the reason given ('reading',
+   * 'editing'…); false gives the menu back as the person left it. The menu button still shows it on that page; a new
+   * reason, or another page, hides it again.
+   */
+  setCompact(reason: string | false): void;
   /** The dashboards changed (published, created): the navigation counts again. */
   refreshLibrary(): void;
 }
@@ -246,12 +250,16 @@ export function Shell(props: {
     }
   });
   const beside = useMedia(BESIDE_QUERY);
-  // A page that needs the width (the editor) hides it; the button still shows it there, for that page only.
-  const [compact, setCompact] = useState(false);
+  // A page that is a canvas (a dashboard, read or edited) hides it; the button still shows it there, for that page only.
+  const [compact, setCompact] = useState<string | false>(false);
   const [compactOpen, setCompactOpen] = useState(false);
   // On a phone it opens over the page, and closes on choosing.
   const [phoneOpen, setPhoneOpen] = useState(false);
   const menuRef = useRef<HTMLElement>(null);
+  // The button that shows the menu is in the top bar while it is hidden; the one that hides it, at the menu's top.
+  const barButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
   /** The search: closed, to go somewhere, or to open what is picked in a new tab. */
   const [palette, setPalette] = useState<false | 'go' | 'tab'>(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -280,14 +288,19 @@ export function Shell(props: {
     );
   }, [team]);
 
+  // Opening a dashboard (another one, or the same for another reason, as editing) hides the menu again.
   useEffect(() => {
     if (compact) setCompactOpen(false);
-  }, [compact]);
+  }, [compact, path]);
   const shown = !beside ? phoneOpen : compact ? compactOpen : open;
   const over = !beside && phoneOpen;
 
-  // The button in the top bar, and Ctrl+B (⌘B): shows or hides the menu. Beside the page, the choice is remembered.
+  // The menu's buttons, and Ctrl+B (⌘B): show or hide it. Beside the page, the choice is remembered (not on a dashboard).
   const toggle = useCallback(() => {
+    // The button pressed goes away with the change: the focus moves to the one that takes its place. So it does when
+    // the menu closes around the focus.
+    const at = document.activeElement;
+    refocus.current = Boolean(at && (at === barButton.current || menuRef.current?.contains(at)));
     if (!beside) setPhoneOpen((v) => !v);
     else if (compact) setCompactOpen((v) => !v);
     else
@@ -300,6 +313,12 @@ export function Shell(props: {
         return !v;
       });
   }, [beside, compact]);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    // On a phone the menu is a dialog over the page, which takes and gives back the focus itself.
+    if (beside) (shown ? menuButton.current : barButton.current)?.focus();
+  }, [shown, beside]);
 
   // Ctrl+K (⌘K) searches from anywhere; Ctrl+B (⌘B) shows or hides the menu.
   useEffect(() => {
@@ -343,7 +362,7 @@ export function Shell(props: {
     const timer = setTimeout(() => {
       setArrived(document.title.replace(/ · [^·]*$/, ''));
       const from = document.activeElement;
-      if (from && from !== document.body && !from.closest('.sidebar, .palette, .topbar-menu')) return;
+      if (from && from !== document.body && !from.closest('.sidebar, .palette, .topbar-menu, .topbar-brand')) return;
       const heading = document.querySelector<HTMLElement>('.tab-page:not([hidden]) h1');
       if (!heading) return;
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
@@ -361,8 +380,29 @@ export function Shell(props: {
 
   const nav = (
     <nav className="sidebar" id="app-menu" aria-label={t('nav.main')} ref={menuRef} inert={!shown} {...(over ? { role: 'dialog', 'aria-modal': true } : {})}>
-      <div className="sidebar-top">
-        {team ? (
+      {/* The app's name heads the menu, at the height of the page's top bar, with the button that hides the menu. */}
+      <div className="sidebar-brand">
+        <Link href="/" className="brand-link">
+          <StatzyMark className="brand-mark" />
+          <span className="brand-name">{t('app.name')}</span>
+        </Link>
+        <button
+          ref={menuButton}
+          type="button"
+          className="btn btn-ghost btn-icon sidebar-hide"
+          onClick={toggle}
+          aria-label={t('nav.hide')}
+          title={`${t('nav.hide')} (${shortcutLabel('b')})`}
+          aria-keyshortcuts="Control+B Meta+B"
+        >
+          <Icon icon={PanelLeft} />
+        </button>
+        <button data-autofocus type="button" className="btn btn-ghost btn-small btn-icon sidebar-close" onClick={() => setPhoneOpen(false)} aria-label={t('nav.menuClose')} title={t('nav.menuClose')}>
+          <Icon icon={X} />
+        </button>
+      </div>
+      {team && (
+        <div className="sidebar-top">
           <Popover
             className="team-switch"
             align="start"
@@ -422,18 +462,8 @@ export function Shell(props: {
               </>
             )}
           </Popover>
-        ) : (
-          <span className="team-switch static">
-            <StatzyIcon className="app-icon" />
-            <span className="team-names">
-              <span className="team-name">{t('app.name')}</span>
-            </span>
-          </span>
-        )}
-        <button data-autofocus type="button" className="btn btn-ghost btn-small btn-icon sidebar-close" onClick={() => setPhoneOpen(false)} aria-label={t('nav.menuClose')} title={t('nav.menuClose')}>
-          <Icon icon={X} />
-        </button>
-      </div>
+        </div>
+      )}
 
       {team && assistant && (
         <Link href="/new" className="btn btn-primary sidebar-new" aria-current={section === 'new' ? 'page' : undefined}>
@@ -612,7 +642,12 @@ export function Shell(props: {
           {over && <div className="drawer-scrim" onClick={() => setPhoneOpen(false)} aria-hidden="true" />}
           <div className="shell-body">
             <header className="topbar">
+              {/* With the menu hidden, the app's mark stays where the menu put it, before the button that shows it. */}
+              <Link href="/" className="topbar-brand" aria-label={t('app.name')} title={t('app.name')}>
+                <StatzyMark className="brand-mark" />
+              </Link>
               <button
+                ref={barButton}
                 type="button"
                 className="btn btn-ghost btn-icon topbar-menu"
                 onClick={toggle}
@@ -625,9 +660,7 @@ export function Shell(props: {
                 <Icon icon={PanelLeft} />
               </button>
               <span className="topbar-sep" aria-hidden="true" />
-              <div className="topbar-tabs" ref={setSlot}>
-                {!team && <span className="topbar-title ellipsis">{t('app.name')}</span>}
-              </div>
+              <div className="topbar-tabs" ref={setSlot} />
               {team && (
                 <button type="button" className="topbar-search" onClick={() => setPalette('go')} title={`${t('nav.search')} (${shortcutLabel('k')})`} aria-keyshortcuts="Control+K Meta+K">
                   <Icon icon={Search} />

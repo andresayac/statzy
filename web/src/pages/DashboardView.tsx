@@ -254,15 +254,16 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     if (on && version !== 'draft') reloadDraft();
   };
 
-  // While editing, the navigation folds to make room for the studio.
-  // So does it while a side panel is docked on a laptop-sized window (1024–1439 px): beside the menu and the panel the
-  // dashboard would have a phone's width. The menu button still shows it, and the person's own choice is kept.
+  // A dashboard is a canvas: opening it folds the navigation, to give it the width. So does starting to edit (the
+  // studio's columns), and docking a side panel on a laptop-sized window (1024–1439 px), where beside the menu and the
+  // panel the dashboard would have a phone's width. The menu button still shows it; each of these folds it again. The
+  // person's own choice for other pages is kept.
   const { setCompact } = shell;
   const panelDocksTight = useMedia(MEDIA.docksTight);
   const docked = panel !== null && panelDocksTight;
   useEffect(() => {
     if (!active) return;
-    setCompact(editing || docked);
+    setCompact(editing ? 'editing' : docked ? 'docked' : 'reading');
     return () => setCompact(false);
   }, [editing, docked, active, setCompact]);
   // A dashboard that is gone names its tab so, not after the address.
