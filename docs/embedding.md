@@ -56,7 +56,7 @@ The page in the frame tells the site its height (a `pt-embed-height` message) ea
 | `title=0` | Hides the title, the line under it and the description. |
 | `filters=0` | Hides the filters and the downloads. |
 | `theme=light` or `theme=dark` | Chooses the theme. Left out, it follows the viewer's device. |
-| `lang=en` or `lang=es` | Chooses the language of the interface. |
+| `lang=en`, `lang=es`, `lang=pt` or `lang=fr` | Chooses the language of the interface. |
 | Filter values, such as `period=last_7_days` or `channel=Web` | Opens the dashboard with those filters set, as in any link. |
 
 ## Signed views

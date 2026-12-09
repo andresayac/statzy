@@ -29,7 +29,7 @@ Statzy runs on your server, next to your databases, with your own AI key: Anthro
 - **Connect your data.** ClickHouse, PostgreSQL, MySQL and MariaDB, SQL Server, BigQuery, Snowflake and SQLite, plus files your team imports (CSV, Excel, JSON). A small agent reaches databases in another network, and other applications (a CRM, a ticketing tool) connect over MCP.
 - **Teams and access.** Organizations, teams and areas, roles, rows limited by area through the database's own users, single sign-on (OpenID Connect and SAML), SCIM, two-step sign-in, and an activity log.
 - **Extend it.** Plugins add components, themes, connectors and download formats, with a kit and a gallery. Statzy is also an MCP server, so Claude Code and Claude Desktop can build dashboards in it.
-- **In English and Spanish**: the interface and the words of every component in a dashboard follow each person's language, and emails the installation's.
+- **In English, Spanish, Portuguese and French**: the interface, the words of every component in a dashboard and the emails follow each person's language, kept with their account.
 
 Everything in detail: [docs/features.md](docs/features.md).
 

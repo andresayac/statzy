@@ -4,6 +4,10 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 
 ## Unreleased
 
+### Languages
+- Portuguese (Brazil) and French join English and Spanish: the interface, the words of every component in a dashboard, the emails, the server's own pages (stop receiving a delivery), the sample data and the plugins that ship with the platform.
+- Each person's language is kept with their account: every browser they sign in from follows it, and so do the emails they get (password links, invitations to an existing account, comments, scheduled deliveries and alerts, two-step warnings), with dates in the team's region unless they read another language. People who have not chosen one get the installation's, as before.
+
 ### Security
 - With an https `PUBLIC_URL`, every answer asks browsers to keep to https (`Strict-Transport-Security`, a year). The web API's answers are never cached unless they say so; the app's pages, the dashboard frame and pages made outside the platform refuse the camera, the microphone, location, payment and other features no page uses, and the app's window is kept from pages of other sites. `/health` no longer says which version runs.
 - `SECRET_KEY` can be replaced: with the old key in `SECRET_KEY_PREVIOUS` the platform still opens what it sealed, and `npm run cli -- secret-key reseal` seals every kept secret again with the new one, then says the old one can go.

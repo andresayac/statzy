@@ -110,7 +110,7 @@ What `ctx` gives a component:
 | `resolveFormat(format, rows)` | The format with its currency fixed for these rows (`money:COP`), or `null` when they mix currencies |
 | `theme` | `mode` (light or dark), `color` (ink, muted, line, surface, sunken, accent, accentSoft, good, bad, warn, bg), `series` (categorical palette, in order), `single` (color of a chart with one series: the page's accent) and `font` |
 | `locale` | The dashboard's language and region, such as `es-CO` |
-| `t(key, vars, fallback)` | Interface text in the dashboard's language. Keys the platform knows (`data.empty`, `data.truncated`, `table.download`…) come in English and Spanish; for its own text a plugin passes the fallback in the right language (see `funnel`). `{name}` in the text takes `vars.name` |
+| `t(key, vars, fallback)` | Interface text in the dashboard's language. Keys the platform knows (`data.empty`, `data.truncated`, `table.download`…) come in every language of the platform (English, Spanish, Portuguese, French); for its own text a plugin passes the fallback in the right language (see `funnel`), and `translations` in `plugin.json` gives its title and description in each. `{name}` in the text takes `vars.name` |
 | `libs.echarts` | Apache ECharts, shared by all plugins |
 | `onResize(callback)` | Called when the component's size changes after it is drawn (not for the first size), at most once per frame |
 | `showError(message)` | Replaces the component with an error message |

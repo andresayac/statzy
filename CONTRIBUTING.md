@@ -19,7 +19,7 @@ pnpm dev:web    # the web app with hot reload, in a second terminal
 - `pnpm run typecheck`, `pnpm run lint` and `pnpm test` pass. Tests that need a local ClickHouse are skipped when there is none.
 - `pnpm run test:e2e` passes when the change touches the web app or the frame.
 - New behaviour has tests: server tests in `test/`, web app, frame and plugin tests in `test/web/`.
-- Code, comments, interface texts and documentation are in English. Interface texts also get their Spanish translation in `web/src/locales/es.ts`.
+- Code, comments, interface texts and documentation are in English. Interface texts also get their translations in `web/src/locales/` (`es.ts`, `pt.ts`, `fr.ts`), and so do the frame’s texts (`web/frame/runtime.ts`) and the server’s emails and pages: a missing one does not compile. The list of languages is `src/shared/languages.ts`.
 - Examples stay neutral: no company, customer or person names, and nothing that only fits one business.
 - Comments explain why, in plain words. Keep functions small and follow the naming around them.
 
