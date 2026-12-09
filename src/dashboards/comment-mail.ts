@@ -1,4 +1,5 @@
 import type { MailMessage } from '../mail.js';
+import { languageOf, type Language } from '../shared/languages.js';
 
 /** An email telling someone about a comment on a dashboard: they were mentioned, or someone replied in a thread they wrote in. */
 export interface CommentMailInput {
@@ -10,7 +11,7 @@ export interface CommentMailInput {
   body: string;
   /** Opens the dashboard with the thread. */
   url: string;
-  /** The installation's language. */
+  /** The reader's language, or the installation's locale. */
   language: string;
 }
 
@@ -35,17 +36,38 @@ const TEXT = {
       reply: 'Recibes este correo porque escribiste en este hilo.',
     },
   },
-};
+  pt: {
+    mention: (who: string, title: string) => `${who} mencionou você em "${title}"`,
+    reply: (who: string, title: string) => `${who} respondeu em uma conversa de "${title}"`,
+    on: (block: string) => `No bloco "${block}":`,
+    open: 'Abrir o comentário',
+    why: {
+      mention: 'Você recebe este e-mail porque foi mencionado em um comentário.',
+      reply: 'Você recebe este e-mail porque escreveu nesta conversa.',
+    },
+  },
+  fr: {
+    mention: (who: string, title: string) => `${who} vous a mentionné dans « ${title} »`,
+    reply: (who: string, title: string) => `${who} a répondu dans une discussion de « ${title} »`,
+    on: (block: string) => `Sur le bloc « ${block} » :`,
+    open: 'Ouvrir le commentaire',
+    why: {
+      mention: 'Vous recevez cet e-mail parce que vous avez été mentionné dans un commentaire.',
+      reply: 'Vous recevez cet e-mail parce que vous avez écrit dans cette discussion.',
+    },
+  },
+} satisfies Record<Language, unknown>;
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export function commentMail(m: CommentMailInput): MailMessage {
-  const T = m.language.toLowerCase().startsWith('es') ? TEXT.es : TEXT.en;
+  const lang = languageOf(m.language);
+  const T = TEXT[lang];
   const subject = (m.why === 'mention' ? T.mention : T.reply)(m.author, m.dashboard);
   const quote = m.body.length > 600 ? `${m.body.slice(0, 600)}…` : m.body;
   const text = [subject, '', T.on(m.block), quote, '', `${T.open}: ${m.url}`, '', T.why[m.why]].join('\n');
   const html = `<!doctype html>
-<html lang="${m.language.slice(0, 2)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(subject)}</title></head>
+<html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:24px;background:#f3f4f6;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;">
 <tr><td style="padding:24px 24px 8px;">

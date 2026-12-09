@@ -14,6 +14,7 @@ import {
 } from '../imports.js';
 import type { McpServices } from '../mcp.js';
 import { loadSample } from '../sample.js';
+import { languageOf } from '../shared/languages.js';
 import { fail, type ApiApp, type Ctx } from './common.js';
 
 /**
@@ -89,7 +90,7 @@ export function filesRoutes(app: ApiApp, services: McpServices) {
       store();
       // The dashboard's words in the language of the person who loads it.
       const body = (await c.req.json().catch(() => ({}))) as { language?: unknown };
-      const result = await loadSample(services, ctx.who, new Date(), body.language === 'es' ? 'es' : 'en');
+      const result = await loadSample(services, ctx.who, new Date(), languageOf(typeof body.language === 'string' ? body.language : null));
       await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: 'file.sample', target: result.dashboard });
       return c.json(result);
     } catch (err) {

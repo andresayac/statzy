@@ -1,4 +1,5 @@
-import type { MailAttachment, MailLocale, MailMessage } from '../mail.js';
+import { dateLocale, mailLanguage, type MailAttachment, type MailLocale, type MailMessage } from '../mail.js';
+import type { Language } from '../shared/languages.js';
 import type { Aggregate, DatePreset, DateRange } from '../shared/template.js';
 import type { AlertCondition, Check, FigureRef, FigureValue, Operator } from './alerts.js';
 import type { Figure } from './figures.js';
@@ -57,54 +58,64 @@ export interface Delivery {
   alert?: AlertMail | null | undefined;
 }
 
-type Lang = 'en' | 'es';
-const langOf = (l: MailLocale): Lang => (l.locale.toLowerCase().startsWith('es') ? 'es' : 'en');
+type Lang = Language;
 
 const PRESETS: Record<Lang, Partial<Record<DatePreset, string>>> = {
   en: { today: 'Today', yesterday: 'Yesterday', last_7_days: 'Last 7 days', last_30_days: 'Last 30 days', this_month: 'This month', last_month: 'Last month', this_year: 'This year' },
   es: { today: 'Hoy', yesterday: 'Ayer', last_7_days: 'Últimos 7 días', last_30_days: 'Últimos 30 días', this_month: 'Este mes', last_month: 'El mes pasado', this_year: 'Este año' },
+  pt: { today: 'Hoje', yesterday: 'Ontem', last_7_days: 'Últimos 7 dias', last_30_days: 'Últimos 30 dias', this_month: 'Este mês', last_month: 'Mês passado', this_year: 'Este ano' },
+  fr: { today: 'Aujourd’hui', yesterday: 'Hier', last_7_days: '7 derniers jours', last_30_days: '30 derniers jours', this_month: 'Ce mois-ci', last_month: 'Le mois dernier', this_year: 'Cette année' },
 };
 
-const TEXT = {
-  en: {
-    asOf: 'Data as of',
-    open: 'Open the dashboard',
-    mixed: 'Mixed currencies',
-    failed: 'Could not be read',
-    previous: 'vs previous period',
-    first: 'over the period',
-    noFigures: 'This dashboard has no key figures to show here. Open it to see its charts and tables.',
-    someFailed: (n: number) => `${n === 1 ? 'One data source' : `${n} data sources`} could not be read. Open the dashboard to see what happened.`,
-    attached: {
-      csv: (format: string) => `The data is attached as ${format}.`,
-      pdf: 'The dashboard is attached as PDF.',
-      both: (format: string) => `The dashboard is attached as PDF, and its data as ${format}.`,
-    },
-    tab: (label: string) => `Tab: ${label}`,
-    why: (who: string, team: string, when: string) => `${when}, because ${who} scheduled it in ${team}. To change it, open the dashboard and go to Share.`,
-    whyOutside: (who: string, team: string, when: string) => `${when}, because ${who} (${team}) added you to this delivery.`,
-    noFiguresOutside: 'This dashboard has no key figures to show here.',
-    someFailedOutside: (n: number) => `${n === 1 ? 'One data source' : `${n} data sources`} could not be read.`,
-    stop: 'Stop receiving it',
-    test: 'This is a test you asked for: the scheduled delivery goes to the people chosen, at its time.',
-    testSubject: 'Test',
-    alert: {
-      ops: { above: 'is above', at_least: 'is at or above', below: 'is below', at_most: 'is at or below', equals: 'is', not_equals: 'is not' } as Record<Operator, string>,
-      aggs: { sum: 'Sum', avg: 'Average', min: 'Minimum', max: 'Maximum', count: 'Count', first: 'First', last: 'Last' } as Record<Aggregate, string>,
-      figure: (agg: string, column: string, source: string) => `${agg} of ${column} (${source})`,
-      rows: (source: string) => `Rows (${source})`,
-      noMatch: (a: string, b: string) => `${a} and ${b} do not match`,
-      resolved: 'Resolved',
-      difference: 'Difference',
-      allowed: 'allowed',
-      quiet: 'Right now this does not hold:',
-      unknown: 'It could not be checked now:',
-      problem: { source_failed: 'its data could not be read', no_column: (c: string) => `its data has no column "${c}"`, no_value: 'nothing to work it out from' },
-      why: (who: string, team: string, when: string) => `Checked ${when}, because ${who} set this alert in ${team}. To change it, open the dashboard and go to Share.`,
-      whyOutside: (who: string, team: string, when: string) => `Checked ${when}, because ${who} (${team}) added you to this alert.`,
-      test: 'This is a test you asked for: the alert goes to the people chosen when its condition starts to hold.',
-    },
+const EN = {
+  asOf: 'Data as of',
+  open: 'Open the dashboard',
+  mixed: 'Mixed currencies',
+  failed: 'Could not be read',
+  previous: 'vs previous period',
+  first: 'over the period',
+  noFigures: 'This dashboard has no key figures to show here. Open it to see its charts and tables.',
+  someFailed: (n: number) => `${n === 1 ? 'One data source' : `${n} data sources`} could not be read. Open the dashboard to see what happened.`,
+  attached: {
+    csv: (format: string) => `The data is attached as ${format}.`,
+    pdf: 'The dashboard is attached as PDF.',
+    both: (format: string) => `The dashboard is attached as PDF, and its data as ${format}.`,
   },
+  tab: (label: string) => `Tab: ${label}`,
+  why: (who: string, team: string, when: string) => `${when}, because ${who} scheduled it in ${team}. To change it, open the dashboard and go to Share.`,
+  whyOutside: (who: string, team: string, when: string) => `${when}, because ${who} (${team}) added you to this delivery.`,
+  noFiguresOutside: 'This dashboard has no key figures to show here.',
+  someFailedOutside: (n: number) => `${n === 1 ? 'One data source' : `${n} data sources`} could not be read.`,
+  stop: 'Stop receiving it',
+  test: 'This is a test you asked for: the scheduled delivery goes to the people chosen, at its time.',
+  testSubject: 'Test',
+  when: {
+    hourly: 'Every hour',
+    daily: (at: string) => `Every day at ${at}`,
+    weekdays: (at: string) => `Monday to Friday at ${at}`,
+    weekly: (day: string, at: string) => `Every ${day} at ${at}`,
+    monthly: (n: number, at: string) => `On day ${n} of every month at ${at}`,
+  },
+  alert: {
+    ops: { above: 'is above', at_least: 'is at or above', below: 'is below', at_most: 'is at or below', equals: 'is', not_equals: 'is not' } as Record<Operator, string>,
+    aggs: { sum: 'Sum', avg: 'Average', min: 'Minimum', max: 'Maximum', count: 'Count', first: 'First', last: 'Last' } as Record<Aggregate, string>,
+    figure: (agg: string, column: string, source: string) => `${agg} of ${column} (${source})`,
+    rows: (source: string) => `Rows (${source})`,
+    noMatch: (a: string, b: string) => `${a} and ${b} do not match`,
+    resolved: 'Resolved',
+    difference: 'Difference',
+    allowed: 'allowed',
+    quiet: 'Right now this does not hold:',
+    unknown: 'It could not be checked now:',
+    problem: { source_failed: 'its data could not be read', no_column: (c: string) => `its data has no column "${c}"`, no_value: 'nothing to work it out from' },
+    why: (who: string, team: string, when: string) => `Checked ${when}, because ${who} set this alert in ${team}. To change it, open the dashboard and go to Share.`,
+    whyOutside: (who: string, team: string, when: string) => `Checked ${when}, because ${who} (${team}) added you to this alert.`,
+    test: 'This is a test you asked for: the alert goes to the people chosen when its condition starts to hold.',
+  },
+};
+
+const TEXT: Record<Lang, typeof EN> = {
+  en: EN,
   es: {
     asOf: 'Datos a',
     open: 'Abrir el tablero',
@@ -127,9 +138,16 @@ const TEXT = {
     stop: 'Dejar de recibirlo',
     test: 'Es una prueba que pediste: el envío programado llega a las personas elegidas, a su hora.',
     testSubject: 'Prueba',
+    when: {
+      hourly: 'Cada hora',
+      daily: (at: string) => `Todos los días a las ${at}`,
+      weekdays: (at: string) => `De lunes a viernes a las ${at}`,
+      weekly: (day: string, at: string) => `Cada ${day} a las ${at}`,
+      monthly: (n: number, at: string) => `El día ${n} de cada mes a las ${at}`,
+    },
     alert: {
-      ops: { above: 'supera', at_least: 'llega a', below: 'está por debajo de', at_most: 'no pasa de', equals: 'es', not_equals: 'no es' } as Record<Operator, string>,
-      aggs: { sum: 'Suma', avg: 'Media', min: 'Mínimo', max: 'Máximo', count: 'Recuento', first: 'Primero', last: 'Último' } as Record<Aggregate, string>,
+      ops: { above: 'supera', at_least: 'llega a', below: 'está por debajo de', at_most: 'no pasa de', equals: 'es', not_equals: 'no es' },
+      aggs: { sum: 'Suma', avg: 'Media', min: 'Mínimo', max: 'Máximo', count: 'Recuento', first: 'Primero', last: 'Último' },
       figure: (agg: string, column: string, source: string) => `${agg} de ${column} (${source})`,
       rows: (source: string) => `Filas (${source})`,
       noMatch: (a: string, b: string) => `${a} y ${b} no cuadran`,
@@ -144,42 +162,123 @@ const TEXT = {
       test: 'Es una prueba que pediste: la alerta llega a las personas elegidas cuando su condición empieza a cumplirse.',
     },
   },
-} as const;
+  pt: {
+    asOf: 'Dados de',
+    open: 'Abrir o painel',
+    mixed: 'Moedas diferentes',
+    failed: 'Não foi possível ler',
+    previous: 'vs período anterior',
+    first: 'no período',
+    noFigures: 'Este painel não tem números-chave para mostrar aqui. Abra-o para ver os gráficos e as tabelas.',
+    someFailed: (n: number) => `${n === 1 ? 'Uma fonte de dados não pôde ser lida' : `${n} fontes de dados não puderam ser lidas`}. Abra o painel para ver o que aconteceu.`,
+    attached: {
+      csv: (format: string) => `Os dados vão anexados em ${format}.`,
+      pdf: 'O painel vai anexado em PDF.',
+      both: (format: string) => `O painel vai anexado em PDF, e os dados em ${format}.`,
+    },
+    tab: (label: string) => `Aba: ${label}`,
+    why: (who: string, team: string, when: string) => `${when}, porque ${who} o programou em ${team}. Para alterar, abra o painel e vá em Compartilhar.`,
+    whyOutside: (who: string, team: string, when: string) => `${when}, porque ${who} (${team}) adicionou você a este envio.`,
+    noFiguresOutside: 'Este painel não tem números-chave para mostrar aqui.',
+    someFailedOutside: (n: number) => `${n === 1 ? 'Uma fonte de dados não pôde ser lida' : `${n} fontes de dados não puderam ser lidas`}.`,
+    stop: 'Parar de receber',
+    test: 'Este é um teste que você pediu: o envio programado chega às pessoas escolhidas, no horário definido.',
+    testSubject: 'Teste',
+    when: {
+      hourly: 'A cada hora',
+      daily: (at: string) => `Todos os dias às ${at}`,
+      weekdays: (at: string) => `De segunda a sexta às ${at}`,
+      // Sábado and domingo are masculine; the other days, feminine.
+      weekly: (day: string, at: string) => `${/^(s[aá]bado|domingo)/i.test(day) ? 'Todo' : 'Toda'} ${day} às ${at}`,
+      monthly: (n: number, at: string) => `No dia ${n} de cada mês às ${at}`,
+    },
+    alert: {
+      ops: { above: 'é maior que', at_least: 'é pelo menos', below: 'é menor que', at_most: 'é no máximo', equals: 'é', not_equals: 'não é' },
+      aggs: { sum: 'Soma', avg: 'Média', min: 'Mínimo', max: 'Máximo', count: 'Contagem', first: 'Primeiro', last: 'Último' },
+      figure: (agg: string, column: string, source: string) => `${agg} de ${column} (${source})`,
+      rows: (source: string) => `Linhas (${source})`,
+      noMatch: (a: string, b: string) => `${a} e ${b} não batem`,
+      resolved: 'Resolvido',
+      difference: 'Diferença',
+      allowed: 'permitida',
+      quiet: 'Neste momento isto não acontece:',
+      unknown: 'Não foi possível verificar agora:',
+      problem: { source_failed: 'os dados não puderam ser lidos', no_column: (c: string) => `os dados não têm a coluna "${c}"`, no_value: 'não há com o que calcular' },
+      why: (who: string, team: string, when: string) => `Verificado ${when}, porque ${who} criou este alerta em ${team}. Para alterar, abra o painel e vá em Compartilhar.`,
+      whyOutside: (who: string, team: string, when: string) => `Verificado ${when}, porque ${who} (${team}) adicionou você a este alerta.`,
+      test: 'Este é um teste que você pediu: o alerta chega às pessoas escolhidas quando a condição começa a acontecer.',
+    },
+  },
+  fr: {
+    asOf: 'Données au',
+    open: 'Ouvrir le tableau de bord',
+    mixed: 'Devises multiples',
+    failed: 'Lecture impossible',
+    previous: 'vs période précédente',
+    first: 'sur la période',
+    noFigures: 'Ce tableau de bord n’a pas de chiffres clés à afficher ici. Ouvrez-le pour voir ses graphiques et ses tableaux.',
+    someFailed: (n: number) => `${n === 1 ? 'Une source de données n’a pas pu être lue' : `${n} sources de données n’ont pas pu être lues`}. Ouvrez le tableau de bord pour voir ce qui s’est passé.`,
+    attached: {
+      csv: (format: string) => `Les données sont jointes au format ${format}.`,
+      pdf: 'Le tableau de bord est joint en PDF.',
+      both: (format: string) => `Le tableau de bord est joint en PDF, et ses données au format ${format}.`,
+    },
+    tab: (label: string) => `Onglet : ${label}`,
+    why: (who: string, team: string, when: string) => `${when}, car ${who} l’a programmé dans ${team}. Pour le modifier, ouvrez le tableau de bord et allez dans Partager.`,
+    whyOutside: (who: string, team: string, when: string) => `${when}, car ${who} (${team}) vous a ajouté à cet envoi.`,
+    noFiguresOutside: 'Ce tableau de bord n’a pas de chiffres clés à afficher ici.',
+    someFailedOutside: (n: number) => `${n === 1 ? 'Une source de données n’a pas pu être lue' : `${n} sources de données n’ont pas pu être lues`}.`,
+    stop: 'Ne plus le recevoir',
+    test: 'Ceci est un test que vous avez demandé : l’envoi programmé parvient aux personnes choisies, à son heure.',
+    testSubject: 'Test',
+    when: {
+      hourly: 'Toutes les heures',
+      daily: (at: string) => `Tous les jours à ${at}`,
+      weekdays: (at: string) => `Du lundi au vendredi à ${at}`,
+      weekly: (day: string, at: string) => `Chaque ${day} à ${at}`,
+      monthly: (n: number, at: string) => `Le ${n} de chaque mois à ${at}`,
+    },
+    alert: {
+      ops: { above: 'est supérieur à', at_least: 'est supérieur ou égal à', below: 'est inférieur à', at_most: 'est inférieur ou égal à', equals: 'est', not_equals: 'n’est pas' },
+      aggs: { sum: 'Somme', avg: 'Moyenne', min: 'Minimum', max: 'Maximum', count: 'Nombre', first: 'Premier', last: 'Dernier' },
+      figure: (agg: string, column: string, source: string) => `${agg} de ${column} (${source})`,
+      rows: (source: string) => `Lignes (${source})`,
+      noMatch: (a: string, b: string) => `${a} et ${b} ne concordent pas`,
+      resolved: 'Résolue',
+      difference: 'Écart',
+      allowed: 'autorisé',
+      quiet: 'Pour l’instant, ce n’est pas le cas :',
+      unknown: 'Vérification impossible pour l’instant :',
+      problem: { source_failed: 'ses données n’ont pas pu être lues', no_column: (c: string) => `ses données n’ont pas de colonne « ${c} »`, no_value: 'rien à partir de quoi le calculer' },
+      why: (who: string, team: string, when: string) => `Vérifiée ${when}, car ${who} a créé cette alerte dans ${team}. Pour la modifier, ouvrez le tableau de bord et allez dans Partager.`,
+      whyOutside: (who: string, team: string, when: string) => `Vérifiée ${when}, car ${who} (${team}) vous a ajouté à cette alerte.`,
+      test: 'Ceci est un test que vous avez demandé : l’alerte parvient aux personnes choisies quand sa condition commence à être remplie.',
+    },
+  },
+};
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-function weekdayName(weekday: number, locale: string): string {
+function weekdayName(weekday: number, language: Lang): string {
   // 1 January 2024 was a Monday.
-  return new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, weekday)));
+  return new Intl.DateTimeFormat(language, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, weekday)));
 }
 
 /** "Every Monday at 08:00 (Europe/Madrid)". */
 export function describeWhen(when: When, timeZone: string, l: MailLocale): string {
   const at = `${pad(when.hour)}:00`;
-  const lang = langOf(l);
-  const day = when.weekday ? weekdayName(when.weekday, lang === 'es' ? 'es' : 'en') : '';
-  let text: string;
-  if (when.frequency === 'hourly') {
-    text = lang === 'es' ? 'Cada hora' : 'Every hour';
-  } else if (lang === 'es') {
-    text =
-      when.frequency === 'daily'
-        ? `Todos los días a las ${at}`
+  const lang = mailLanguage(l);
+  const W = TEXT[lang].when;
+  const text =
+    when.frequency === 'hourly'
+      ? W.hourly
+      : when.frequency === 'daily'
+        ? W.daily(at)
         : when.frequency === 'weekdays'
-          ? `De lunes a viernes a las ${at}`
+          ? W.weekdays(at)
           : when.frequency === 'weekly'
-            ? `Cada ${day} a las ${at}`
-            : `El día ${when.month_day} de cada mes a las ${at}`;
-  } else {
-    text =
-      when.frequency === 'daily'
-        ? `Every day at ${at}`
-        : when.frequency === 'weekdays'
-          ? `Monday to Friday at ${at}`
-          : when.frequency === 'weekly'
-            ? `Every ${day} at ${at}`
-            : `On day ${when.month_day} of every month at ${at}`;
-  }
+            ? W.weekly(when.weekday ? weekdayName(when.weekday, lang) : '', at)
+            : W.monthly(when.month_day ?? 1, at);
   return `${text} (${timeZone})`;
 }
 
@@ -193,14 +292,14 @@ function day(iso: string, locale: string): string {
 
 /** "Last 7 days · 28 Nov 2026 – 4 Dec 2026". */
 export function periodText(p: Delivery['periods'][number], l: MailLocale): string {
-  const name = PRESETS[langOf(l)][p.preset] ?? p.preset;
-  const dates = p.range.from === p.range.to ? day(p.range.from, l.locale) : `${day(p.range.from, l.locale)} – ${day(p.range.to, l.locale)}`;
+  const name = PRESETS[mailLanguage(l)][p.preset] ?? p.preset;
+  const dates = p.range.from === p.range.to ? day(p.range.from, dateLocale(l)) : `${day(p.range.from, dateLocale(l))} – ${day(p.range.to, dateLocale(l))}`;
   return `${name} · ${dates}`;
 }
 
 function moment(date: Date, l: MailLocale, timeZone: string): string {
   try {
-    return new Intl.DateTimeFormat(l.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date);
+    return new Intl.DateTimeFormat(dateLocale(l), { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date);
   } catch {
     return date.toISOString();
   }
@@ -220,7 +319,7 @@ function attachedText(attachments: MailAttachment[], lang: Lang, format = 'CSV')
  * print at the foot of each sheet.
  */
 export function pdfText(d: Pick<Delivery, 'title' | 'team' | 'periods' | 'loadedAt' | 'timeZone'>, l: MailLocale, tab?: string): { heading: { title: string; lines: string[] }; footer: string } {
-  const T = TEXT[langOf(l)];
+  const T = TEXT[mailLanguage(l)];
   const lines = d.periods.map((p) => (d.periods.length > 1 ? `${p.label}: ` : '') + periodText(p, l));
   if (tab) lines.push(T.tab(tab));
   lines.push(`${T.asOf} ${moment(d.loadedAt, l, d.timeZone)}`);
@@ -234,14 +333,14 @@ const TONE = { good: '#047857', bad: '#b45309', flat: '#6b7280' } as const;
 /** A figure's name: its label on the page, or what it adds up and from where. */
 export function figureName(ref: FigureRef, sources: Record<string, string>, l: MailLocale): string {
   if (ref.label) return ref.label;
-  const A = TEXT[langOf(l)].alert;
+  const A = TEXT[mailLanguage(l)].alert;
   const source = sources[ref.source] ?? ref.source;
   return ref.column ? A.figure(A.aggs[ref.aggregate], ref.column, source) : A.rows(source);
 }
 
 /** "Sales is below 100", "Orders and Invoices do not match". */
 export function conditionSentence(a: Pick<AlertMail, 'condition' | 'check' | 'sources'>, l: MailLocale): string {
-  const A = TEXT[langOf(l)].alert;
+  const A = TEXT[mailLanguage(l)].alert;
   const c = a.condition;
   if (c.kind === 'match') return A.noMatch(figureName(c.figure, a.sources, l), figureName(c.other, a.sources, l));
   return `${figureName(c.figure, a.sources, l)} ${A.ops[c.op]} ${a.check.limit}`;
@@ -249,7 +348,7 @@ export function conditionSentence(a: Pick<AlertMail, 'condition' | 'check' | 'so
 
 /** The figures an alert read, one line each, and for a match how far apart they are. */
 function alertLines(a: AlertMail, l: MailLocale): string[] {
-  const A = TEXT[langOf(l)].alert;
+  const A = TEXT[mailLanguage(l)].alert;
   const shown = (v: FigureValue) =>
     v.problem === null ? v.text : v.problem === 'no_column' ? A.problem.no_column(v.missing ?? '') : A.problem[v.problem];
   const refs = a.condition.kind === 'match' ? [a.condition.figure, a.condition.other] : [a.condition.figure];
@@ -268,7 +367,7 @@ const BANNER = {
 
 /** The first line of an alert's email: what happened to its condition. */
 function alertHeading(a: AlertMail, l: MailLocale): string {
-  const A = TEXT[langOf(l)].alert;
+  const A = TEXT[mailLanguage(l)].alert;
   const sentence = conditionSentence(a, l);
   if (a.event === 'firing') return `⚠ ${sentence}`;
   if (a.event === 'resolved') return `✓ ${A.resolved}: ${sentence}`;
@@ -278,7 +377,7 @@ function alertHeading(a: AlertMail, l: MailLocale): string {
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 export function deliveryMail(d: Delivery, l: MailLocale): MailMessage {
-  const lang = langOf(l);
+  const lang = mailLanguage(l);
   const T = TEXT[lang];
   const periods = d.periods.map((p) => (d.periods.length > 1 ? `${p.label}: ` : '') + periodText(p, l));
   const alert = d.alert ?? null;

@@ -138,8 +138,15 @@ describe('reading files', () => {
     const numbers = (t: (typeof en)[number]) => t.rows.map((r) => r.filter((_, i) => !['store', 'channel', 'category', 'product'].includes(t.header[i]!)));
     expect(numbers(es[0]!)).toEqual(numbers(en[0]!));
     expect(numbers(es[1]!)).toEqual(numbers(en[1]!));
+    // Every language of the platform has every word of the sample.
+    for (const language of ['pt', 'fr']) {
+      const local = sampleTables(day, language);
+      expect(numbers(local[0]!)).toEqual(numbers(en[0]!));
+      expect([...column(local[0]!, 'category')].some((w) => ['Electronics', 'Home', 'Garden', 'Toys', 'Clothing'].includes(w!))).toBe(false);
+    }
+    expect([...column(sampleTables(day, 'fr')[1]!, 'channel')].sort()).toEqual(['Direct', 'E-mail', 'Recherche', 'Réseaux sociaux']);
     // A language it does not know keeps English.
-    expect(sampleTables(day, 'fr')).toEqual(en);
+    expect(sampleTables(day, 'de')).toEqual(en);
   });
 });
 

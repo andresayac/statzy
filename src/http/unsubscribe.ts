@@ -2,6 +2,7 @@ import type { Context, Hono } from 'hono';
 import type { McpServices } from '../mcp.js';
 import { describeWhen } from '../schedules/mail.js';
 import { stopDelivery, stopLink } from '../schedules/service.js';
+import { languageOf, type Language } from '../shared/languages.js';
 
 /**
  * The link in every delivery email to stop receiving it, for members and for
@@ -30,11 +31,29 @@ const TEXT = {
     gone: 'Este enlace ya no funciona',
     goneText: 'Quien lo recibía ya no está en este envío, o el envío se borró.',
   },
-} as const;
+  pt: {
+    title: (t: string) => `Parar de receber “${t}”?`,
+    gets: (email: string, t: string, when: string, who: string, team: string) => `${email} recebe “${t}” por e-mail: ${when.charAt(0).toLowerCase()}${when.slice(1)}. Quem programou foi ${who} (${team}).`,
+    button: 'Parar de receber',
+    done: 'Pronto',
+    doneText: (email: string, t: string) => `${email} não vai mais receber “${t}” por e-mail.`,
+    gone: 'Este link não funciona mais',
+    goneText: 'Quem o recebia não está mais neste envio, ou o envio foi excluído.',
+  },
+  fr: {
+    title: (t: string) => `Ne plus recevoir « ${t} » ?`,
+    gets: (email: string, t: string, when: string, who: string, team: string) => `${email} reçoit « ${t} » par e-mail : ${when.charAt(0).toLowerCase()}${when.slice(1)}. ${who} (${team}) l’a programmé.`,
+    button: 'Ne plus le recevoir',
+    done: 'C’est fait',
+    doneText: (email: string, t: string) => `${email} ne recevra plus « ${t} » par e-mail.`,
+    gone: 'Ce lien ne fonctionne plus',
+    goneText: 'La personne qui le recevait ne fait plus partie de cet envoi, ou l’envoi a été supprimé.',
+  },
+} satisfies Record<Language, unknown>;
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-function page(c: Context, lang: 'en' | 'es', title: string, body: string, status: 200 | 404 = 200) {
+function page(c: Context, lang: Language, title: string, body: string, status: 200 | 404 = 200) {
   const html = `<!doctype html>
 <html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title></head>
 <body style="margin:0;padding:48px 16px;background:#f3f4f6;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
@@ -56,14 +75,14 @@ const paragraph = (text: string) => `<p style="margin:0 0 16px;font-size:15px;li
 
 export function unsubscribeRoutes(app: Hono, services: McpServices) {
   const gone = (c: Context) => {
-    const lang = (services.locale ?? 'en').toLowerCase().startsWith('es') ? 'es' : 'en';
+    const lang = languageOf(services.locale);
     return page(c, lang, TEXT[lang].gone, paragraph(TEXT[lang].goneText), 404);
   };
 
   app.get('/unsubscribe/:token', async (c) => {
     const found = await stopLink(services, c.req.param('token'));
     if (!found) return gone(c);
-    const lang = found.region.locale.toLowerCase().startsWith('es') ? 'es' : 'en';
+    const lang = languageOf(found.region.locale);
     const T = TEXT[lang];
     const when = describeWhen(found.when, found.region.timeZone, found.region);
     return page(
@@ -79,7 +98,7 @@ export function unsubscribeRoutes(app: Hono, services: McpServices) {
     const token = c.req.param('token');
     const found = await stopLink(services, token);
     if (!found || !(await stopDelivery(services, token))) return gone(c);
-    const lang = found.region.locale.toLowerCase().startsWith('es') ? 'es' : 'en';
+    const lang = languageOf(found.region.locale);
     return page(c, lang, TEXT[lang].done, paragraph(TEXT[lang].doneText(found.email, found.title)));
   });
 }

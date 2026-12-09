@@ -13,6 +13,7 @@ import type { Mailer, MailMessage } from '../mail.js';
 import type { McpServices } from '../mcp.js';
 import { describeWhen } from '../schedules/mail.js';
 import { nextRun, parseWhen, type Frequency, type When } from '../schedules/when.js';
+import { languageOf as platformLanguage, toLanguage, type Language } from '../shared/languages.js';
 import { todayIn } from '../shared/template.js';
 import { claimTurn } from '../turns.js';
 import { teamRegion } from '../workspace.js';
@@ -75,7 +76,7 @@ const SELECT = 'SELECT s.*, u.name AS created_by_name FROM analysis_schedules s 
 const whenOf = (r: Pick<Row, 'frequency' | 'weekday' | 'month_day' | 'hour'>): When => ({ frequency: r.frequency, weekday: r.weekday, month_day: r.month_day, hour: r.hour });
 const iso = (v: Date | string | null) => (v === null ? null : new Date(v).toISOString());
 const stopKey = () => randomBytes(24).toString('base64url');
-const languageOf = (v: unknown, fallback: string): 'en' | 'es' => (typeof v === 'string' && /^(en|es)$/.test(v) ? (v as 'en' | 'es') : fallback.toLowerCase().startsWith('es') ? 'es' : 'en');
+const languageOf = (v: unknown, fallback: string): Language => (typeof v === 'string' && toLanguage(v) === v ? v : platformLanguage(fallback));
 
 /** The input of an investigation from a request: every field optional when changing one. */
 export interface InvestigationInput {

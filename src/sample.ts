@@ -3,6 +3,7 @@ import { Dashboards, type PlatformServices } from './dashboards/service.js';
 import type { ParamDef } from './params.js';
 import { importTable, sampleTables } from './imports.js';
 import { UserError } from './errors.js';
+import type { Language } from './shared/languages.js';
 import { previousRange } from './shared/template.js';
 import { Workspace } from './workspace.js';
 
@@ -154,9 +155,49 @@ const SAMPLE_TEXTS = {
     visitors: 'Visitantes',
     conversion: 'Conversión',
   },
-} as const;
+  pt: {
+    title: 'Vendas da loja de exemplo',
+    description: 'Dados inventados de uma pequena loja com três unidades e um site, para experimentar a plataforma. Altere-o ou pergunte ao assistente.',
+    period: 'Período',
+    channel: 'Canal',
+    salesByStore: 'Vendas por loja',
+    webTraffic: 'Tráfego do site',
+    revenue: 'Receita',
+    orders: 'Pedidos',
+    averageOrder: 'Ticket médio',
+    returns: 'Devoluções',
+    revenueByDay: 'Receita por dia',
+    byCategory: 'Receita por categoria',
+    storesAndChannels: 'Lojas e canais',
+    store: 'Loja',
+    trafficByChannel: 'Tráfego do site por canal',
+    sessions: 'Sessões',
+    visitors: 'Visitantes',
+    conversion: 'Conversão',
+  },
+  fr: {
+    title: 'Ventes de la boutique exemple',
+    description: 'Données inventées d’une petite boutique avec trois magasins et un site web, pour essayer la plateforme. Modifiez-le ou interrogez l’assistant.',
+    period: 'Période',
+    channel: 'Canal',
+    salesByStore: 'Ventes par magasin',
+    webTraffic: 'Trafic web',
+    revenue: 'Chiffre d’affaires',
+    orders: 'Commandes',
+    averageOrder: 'Panier moyen',
+    returns: 'Retours',
+    revenueByDay: 'Chiffre d’affaires par jour',
+    byCategory: 'Chiffre d’affaires par catégorie',
+    storesAndChannels: 'Magasins et canaux',
+    store: 'Magasin',
+    trafficByChannel: 'Trafic web par canal',
+    sessions: 'Sessions',
+    visitors: 'Visiteurs',
+    conversion: 'Conversion',
+  },
+} satisfies Record<Language, Record<string, string>>;
 
-export type SampleLanguage = keyof typeof SAMPLE_TEXTS;
+export type SampleLanguage = Language;
 
 /** The sample dashboard in a language (its blocks keep their names, which are ids, in English). */
 export function sampleDashboard(language: SampleLanguage = 'en') {

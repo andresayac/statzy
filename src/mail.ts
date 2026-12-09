@@ -1,6 +1,7 @@
 import { createTransport } from 'nodemailer';
 import type { Role } from './admin.js';
 import { metrics } from './metrics.js';
+import { languageOf, toLanguage, type Language } from './shared/languages.js';
 
 /** Outgoing mail. Optional: without it, invitation and reset links are shown to copy. */
 
@@ -26,11 +27,19 @@ export interface Mailer {
   send(message: MailMessage): Promise<void>;
 }
 
-/** Language and time zone of the installation: emails follow them. */
+/** Locale and time zone of the team or the installation: emails follow them, in the reader's language when they chose one. */
 export interface MailLocale {
   locale: string;
   timeZone: string;
+  /** The language the person who reads it chose; else the locale's. */
+  language?: Language | null | undefined;
 }
+
+/** The language an email is written in. */
+export const mailLanguage = (l: MailLocale): Language => l.language ?? languageOf(l.locale);
+
+/** The locale dates and numbers are written in: the region's, unless the reader reads another language. */
+export const dateLocale = (l: MailLocale): string => (l.language && l.language !== toLanguage(l.locale) ? l.language : l.locale);
 
 /** A mailer that counts what it sends, and what the mail server refused, for /metrics. */
 export function countedMailer(mailer: Mailer): Mailer {
@@ -87,20 +96,76 @@ export async function trySend(mailer: Mailer | undefined, message: MailMessage):
   }
 }
 
-const spanish = (l: MailLocale) => l.locale.toLowerCase().startsWith('es');
-
 function when(date: Date, l: MailLocale): string {
   try {
-    return new Intl.DateTimeFormat(l.locale, { dateStyle: 'long', timeStyle: 'short', timeZone: l.timeZone }).format(date);
+    return new Intl.DateTimeFormat(dateLocale(l), { dateStyle: 'long', timeStyle: 'short', timeZone: l.timeZone }).format(date);
   } catch {
     return date.toUTCString();
   }
 }
 
-const ROLE_NAMES: Record<'en' | 'es', Record<Role, string>> = {
-  en: { lead: 'lead', editor: 'editor', viewer: 'viewer' },
-  es: { lead: 'responsable', editor: 'editor', viewer: 'lector' },
-};
+interface Invitation {
+  invitedBy: string;
+  team: string;
+  organization: string;
+  role: string;
+  until: string;
+}
+
+const TEXT = {
+  en: {
+    roles: { lead: 'lead', editor: 'editor', viewer: 'viewer' },
+    teamSubject: (i: Invitation) => `${i.invitedBy} invited you to ${i.team} (${i.organization})`,
+    organizationSubject: (i: Invitation) => `${i.invitedBy} invited you to administer ${i.organization}`,
+    teamText: (i: Invitation) => `${i.invitedBy} invited you to the ${i.team} team of ${i.organization} as ${i.role}.`,
+    organizationText: (i: Invitation) => `${i.invitedBy} invited you to administer the ${i.organization} organization: create its teams and appoint their leads.`,
+    accept: 'Open this link to accept:',
+    invitationUntil: (until: string) => `The link works until ${until}. If you were not expecting this, ignore this email.`,
+    resetSubject: 'Set a new password',
+    resetAsked: 'Someone asked to set a new password for this email.',
+    resetOpen: 'Open this link to choose a new one:',
+    resetUntil: (until: string) => `The link works once, until ${until}. If it was not you, ignore this email: your password does not change.`,
+  },
+  es: {
+    roles: { lead: 'responsable', editor: 'editor', viewer: 'lector' },
+    teamSubject: (i: Invitation) => `${i.invitedBy} te ha invitado a ${i.team} (${i.organization})`,
+    organizationSubject: (i: Invitation) => `${i.invitedBy} te ha invitado a administrar ${i.organization}`,
+    teamText: (i: Invitation) => `${i.invitedBy} te ha invitado al equipo ${i.team} de ${i.organization} como ${i.role}.`,
+    organizationText: (i: Invitation) => `${i.invitedBy} te ha invitado a administrar la organización ${i.organization}: crear sus equipos y nombrar a sus responsables.`,
+    accept: 'Abre este enlace para aceptar:',
+    invitationUntil: (until: string) => `El enlace funciona hasta el ${until}. Si no esperabas esta invitación, ignora este correo.`,
+    resetSubject: 'Elige una contraseña nueva',
+    resetAsked: 'Alguien ha pedido una contraseña nueva para este correo.',
+    resetOpen: 'Abre este enlace para elegirla:',
+    resetUntil: (until: string) => `El enlace funciona una sola vez, hasta el ${until}. Si no has sido tú, ignora este correo: tu contraseña no cambia.`,
+  },
+  pt: {
+    roles: { lead: 'responsável', editor: 'editor', viewer: 'leitor' },
+    teamSubject: (i: Invitation) => `${i.invitedBy} convidou você para ${i.team} (${i.organization})`,
+    organizationSubject: (i: Invitation) => `${i.invitedBy} convidou você para administrar ${i.organization}`,
+    teamText: (i: Invitation) => `${i.invitedBy} convidou você para a equipe ${i.team} de ${i.organization} como ${i.role}.`,
+    organizationText: (i: Invitation) => `${i.invitedBy} convidou você para administrar a organização ${i.organization}: criar as equipes e nomear os responsáveis.`,
+    accept: 'Abra este link para aceitar:',
+    invitationUntil: (until: string) => `O link funciona até ${until}. Se você não esperava este convite, ignore este e-mail.`,
+    resetSubject: 'Defina uma nova senha',
+    resetAsked: 'Alguém pediu uma nova senha para este e-mail.',
+    resetOpen: 'Abra este link para escolher uma:',
+    resetUntil: (until: string) => `O link funciona uma única vez, até ${until}. Se não foi você, ignore este e-mail: sua senha não muda.`,
+  },
+  fr: {
+    roles: { lead: 'responsable', editor: 'éditeur', viewer: 'lecteur' },
+    teamSubject: (i: Invitation) => `${i.invitedBy} vous a invité à rejoindre ${i.team} (${i.organization})`,
+    organizationSubject: (i: Invitation) => `${i.invitedBy} vous a invité à administrer ${i.organization}`,
+    teamText: (i: Invitation) => `${i.invitedBy} vous a invité dans l’équipe ${i.team} de ${i.organization} en tant que ${i.role}.`,
+    organizationText: (i: Invitation) => `${i.invitedBy} vous a invité à administrer l’organisation ${i.organization} : créer ses équipes et nommer leurs responsables.`,
+    accept: 'Ouvrez ce lien pour accepter :',
+    invitationUntil: (until: string) => `Le lien fonctionne jusqu’au ${until}. Si vous n’attendiez pas cette invitation, ignorez cet e-mail.`,
+    resetSubject: 'Choisissez un nouveau mot de passe',
+    resetAsked: 'Quelqu’un a demandé un nouveau mot de passe pour cette adresse.',
+    resetOpen: 'Ouvrez ce lien pour le choisir :',
+    resetUntil: (until: string) => `Le lien ne fonctionne qu’une fois, jusqu’au ${until}. Si ce n’était pas vous, ignorez cet e-mail : votre mot de passe ne change pas.`,
+  },
+} satisfies Record<Language, unknown>;
 
 export function invitationMail(
   input: {
@@ -115,42 +180,14 @@ export function invitationMail(
   },
   l: MailLocale,
 ): MailMessage {
+  const T = TEXT[mailLanguage(l)];
   const until = when(input.expiresAt, l);
-  if (spanish(l)) {
-    const role = input.role ? ROLE_NAMES.es[input.role] : '';
-    const team = input.kind === 'team';
-    return {
-      to: input.to,
-      subject: team
-        ? `${input.invitedBy} te ha invitado a ${input.team} (${input.organization})`
-        : `${input.invitedBy} te ha invitado a administrar ${input.organization}`,
-      text: [
-        team
-          ? `${input.invitedBy} te ha invitado al equipo ${input.team} de ${input.organization} como ${role}.`
-          : `${input.invitedBy} te ha invitado a administrar la organización ${input.organization}: crear sus equipos y nombrar a sus responsables.`,
-        '',
-        'Abre este enlace para aceptar:',
-        input.url,
-        '',
-        `El enlace funciona hasta el ${until}. Si no esperabas esta invitación, ignora este correo.`,
-      ].join('\n'),
-    };
-  }
-  const role = input.role ? ROLE_NAMES.en[input.role] : '';
+  const i: Invitation = { invitedBy: input.invitedBy, team: input.team ?? '', organization: input.organization, role: input.role ? T.roles[input.role] : '', until };
   const team = input.kind === 'team';
   return {
     to: input.to,
-    subject: team ? `${input.invitedBy} invited you to ${input.team} (${input.organization})` : `${input.invitedBy} invited you to administer ${input.organization}`,
-    text: [
-      team
-        ? `${input.invitedBy} invited you to the ${input.team} team of ${input.organization} as ${role}.`
-        : `${input.invitedBy} invited you to administer the ${input.organization} organization: create its teams and appoint their leads.`,
-      '',
-      'Open this link to accept:',
-      input.url,
-      '',
-      `The link works until ${until}. If you were not expecting this, ignore this email.`,
-    ].join('\n'),
+    subject: team ? T.teamSubject(i) : T.organizationSubject(i),
+    text: [team ? T.teamText(i) : T.organizationText(i), '', T.accept, input.url, '', T.invitationUntil(until)].join('\n'),
   };
 }
 
@@ -189,31 +226,10 @@ export function twoFactorAlertMail(input: { to: string; at: Date; address: strin
 }
 
 export function resetMail(input: { to: string; url: string; expiresAt: Date }, l: MailLocale): MailMessage {
-  const until = when(input.expiresAt, l);
-  if (spanish(l)) {
-    return {
-      to: input.to,
-      subject: 'Elige una contraseña nueva',
-      text: [
-        'Alguien ha pedido una contraseña nueva para este correo.',
-        '',
-        'Abre este enlace para elegirla:',
-        input.url,
-        '',
-        `El enlace funciona una sola vez, hasta el ${until}. Si no has sido tú, ignora este correo: tu contraseña no cambia.`,
-      ].join('\n'),
-    };
-  }
+  const T = TEXT[mailLanguage(l)];
   return {
     to: input.to,
-    subject: 'Set a new password',
-    text: [
-      'Someone asked to set a new password for this email.',
-      '',
-      'Open this link to choose a new one:',
-      input.url,
-      '',
-      `The link works once, until ${until}. If it was not you, ignore this email: your password does not change.`,
-    ].join('\n'),
+    subject: T.resetSubject,
+    text: [T.resetAsked, '', T.resetOpen, input.url, '', T.resetUntil(when(input.expiresAt, l))].join('\n'),
   };
 }

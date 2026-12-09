@@ -2,6 +2,7 @@ import type { AnalysisAnswer } from '../ai/analysis.js';
 import type { MailMessage } from '../mail.js';
 import { describeWhen } from '../schedules/mail.js';
 import type { When } from '../schedules/when.js';
+import { languageOf, type Language } from '../shared/languages.js';
 
 /**
  * The email of a scheduled investigation: the question, the answer the
@@ -31,8 +32,6 @@ export interface InvestigationMailInput {
   language: string;
 }
 
-type Lang = 'en' | 'es';
-
 const TEXT = {
   en: {
     subject: 'Investigation',
@@ -60,9 +59,34 @@ const TEXT = {
     onlyWhen: (cond: string) => `Solo se envía cuando: ${cond}`,
     stop: 'Dejar de recibirla',
   },
-} as const;
+  pt: {
+    subject: 'Investigação',
+    asOf: 'Respondida em',
+    findings: 'O que encontrou',
+    confidence: { confirmed: 'confirmado', likely: 'provável', inconclusive: 'inconclusivo' },
+    unverified: 'O que não conseguiu verificar',
+    next: 'Próximo passo',
+    open: 'Abrir a resposta completa',
+    openHint: 'Com as tabelas, os gráficos e a consulta de cada número.',
+    why: (who: string, team: string, when: string) => `${when}, porque ${who} programou esta pergunta em ${team}.`,
+    onlyWhen: (cond: string) => `Só é enviada quando: ${cond}`,
+    stop: 'Parar de receber',
+  },
+  fr: {
+    subject: 'Investigation',
+    asOf: 'Réponse du',
+    findings: 'Ce qu’elle a trouvé',
+    confidence: { confirmed: 'confirmé', likely: 'probable', inconclusive: 'non concluant' },
+    unverified: 'Ce qu’elle n’a pas pu vérifier',
+    next: 'Prochaine étape',
+    open: 'Ouvrir la réponse complète',
+    openHint: 'Avec ses tableaux, ses graphiques et la requête derrière chaque chiffre.',
+    why: (who: string, team: string, when: string) => `${when}, car ${who} a programmé cette question dans ${team}.`,
+    onlyWhen: (cond: string) => `Elle n’est envoyée que lorsque : ${cond}`,
+    stop: 'Ne plus la recevoir',
+  },
+} satisfies Record<Language, unknown>;
 
-const langOf = (language: string): Lang => (language.toLowerCase().startsWith('es') ? 'es' : 'en');
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The question, short enough for a subject line. */
@@ -83,7 +107,7 @@ function moment(date: Date, locale: string, timeZone: string): string {
 export const attentionOf = (answer: AnalysisAnswer) => answer.alert?.holds === true;
 
 export function investigationMail(m: InvestigationMailInput): MailMessage {
-  const lang = langOf(m.language);
+  const lang = languageOf(m.language);
   const T = TEXT[lang];
   const a = m.answer;
   const attention = m.alertWhen !== null && attentionOf(a);
