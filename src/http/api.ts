@@ -5,6 +5,7 @@ import { appNamed, refreshApp } from '../apps/apps.js';
 import { isUserError, UserError } from '../errors.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createOrganization, createTeam, issueToken, listTokens, revokeToken } from '../admin.js';
+import { tokenMaxDays } from '../session-limits.js';
 import {
   acceptInvitation,
   addOrganizationAdmin,
@@ -2051,6 +2052,8 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     const p = ctx.session.principal!;
     const tokens = await listTokens(db, { userId: p.userId, teamId: p.teamId });
     return c.json({
+      // The most days a new token may last, when the organization limits it.
+      max_days: await tokenMaxDays(db, p.teamId),
       tokens: tokens.map((t) => ({
         prefix: t.prefix,
         name: t.name,
@@ -2068,7 +2071,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     const b = await body(c);
     const name = b['name'];
     try {
-      // Without expires_days (API clients from before), it lasts until revoked.
+      // Without expires_days (API clients from before), it lasts until revoked, or as long as the organization allows.
       const days = b['expires_days'] === undefined ? undefined : typeof b['expires_days'] === 'number' ? b['expires_days'] : Number.NaN;
       const t = await issueToken(db, { userId: p.userId, teamId: p.teamId, name: typeof name === 'string' ? name : undefined, expiresDays: days });
       await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'token.create', target: t.prefix, details: { expires_at: t.expires_at } });

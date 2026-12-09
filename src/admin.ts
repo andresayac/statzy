@@ -7,6 +7,7 @@ import { pinnedVersions } from './catalog.js';
 import type { ConnectionSettings } from './connectors/types.js';
 import { pluginTexts, type PluginRegistry } from './plugins.js';
 import { clearSignInBrake, hashPassword } from './sessions.js';
+import { tokenMaxDays } from './session-limits.js';
 import { MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from './limiter.js';
 import { kindOfUrl, pluginKinds, serverCodeRuns, usesCredentials } from './connectors/kinds.js';
 import { teamAccess } from './connection-access.js';
@@ -313,12 +314,17 @@ export const TOKEN_EXPIRY_DAYS = [30, 90, 365, 0] as const;
 /**
  * Creates a personal token. The token itself is returned once and never
  * stored. With expiresDays (30, 90 or 365) it stops working by itself then;
- * without, or 0, it works until revoked.
+ * with 0 it works until revoked. Without, it lasts as long as the
+ * organization allows: until revoked, unless it sets a limit.
  */
 export async function issueToken(db: Db, input: { userId: string; teamId: string; name?: string | undefined; expiresDays?: number | undefined }) {
-  const days = input.expiresDays ?? 0;
+  const max = await tokenMaxDays(db, input.teamId);
+  const days = input.expiresDays ?? max ?? 0;
   if (!(TOKEN_EXPIRY_DAYS as readonly number[]).includes(days)) {
     throw new UserError(`A token lasts ${TOKEN_EXPIRY_DAYS.filter(Boolean).join(', ')} days, or until it is revoked (0).`, 'invalid', 'token.expiry');
+  }
+  if (max !== null && (days === 0 || days > max)) {
+    throw new UserError(`This organization's personal tokens last ${max} days at most.`, 'invalid', 'token.too_long', { p1: max });
   }
   const { token, prefix, hash } = newToken();
   const expiresAt = days ? new Date(Date.now() + days * 86_400_000) : null;

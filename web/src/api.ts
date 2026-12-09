@@ -1413,6 +1413,16 @@ export const RETENTION_CHOICES = {
   activity: [90, 365, 730, 1825, null],
 } as const;
 
+/** How long an organization's people stay signed in: hours a session may go unused, and days a personal token may last (null: no limit). */
+export interface SessionLimits {
+  idle_hours: number;
+  token_max_days: number | null;
+}
+
+/** The choices an admin has for each: a week unused is the default, and no limit on tokens. */
+export const SESSION_IDLE_CHOICES = [1, 8, 24, 72, 168] as const;
+export const TOKEN_MAX_CHOICES = [30, 90, 365, null] as const;
+
 export interface CreateOptions {
   connections: { name: string; kind: string; databases: string[] }[];
   datasets: number;
@@ -1514,6 +1524,8 @@ export interface OrganizationAdmin {
   share_links: boolean;
   /** Members who sign in with a password also need a code from an app. */
   require_two_factor?: boolean;
+  /** How long a session may go unused and a personal token may last. */
+  sessions?: SessionLimits;
   /** How long it keeps assistant conversations, the query log and the activity log, in days; null as long as it exists. */
   retention?: Retention;
   active_share_links: number;
@@ -1801,6 +1813,9 @@ export const admin = {
   setShareLinks: (org: string, enabled: boolean) => request<{ enabled: boolean }>('PUT', `/api/admin/orgs/${enc(org)}/share-links`, { enabled }),
   setTwoFactorRequired: (org: string, required: boolean) => request<{ required: boolean }>('PUT', `/api/admin/orgs/${enc(org)}/two-factor`, { required }),
   setRetention: (org: string, retention: Partial<Retention>) => request<Retention>('PUT', `/api/admin/orgs/${enc(org)}/retention`, retention),
+  /** Changes either limit; a token limit shortens the tokens that last longer (how many it shortened comes back). */
+  setSessionLimits: (org: string, limits: Partial<SessionLimits>) =>
+    request<SessionLimits & { tokens_shortened: number }>('PUT', `/api/admin/orgs/${enc(org)}/sessions`, limits),
   /** Takes two-step sign-in off a member who lost their phone and recovery codes (organization admins). */
   resetTwoFactor: (team: string, email: string) => request<{ ok: true }>('DELETE', `${teamPath(team)}/members/${enc(email)}/two-factor`),
   /** Domains as typed (separated by commas or spaces); the answer has them as saved. */
@@ -2152,8 +2167,12 @@ export const api = {
   /** While an alert is set: the columns of the sources it may read (null: could not be read), and its condition checked now. */
   checkAlert: (name: string, input: { filters: Record<string, string | string[]>; sources: string[]; condition: AlertCondition | null }, signal?: AbortSignal) =>
     request<{ columns: Record<string, string[] | null>; check: AlertCheck | null }>('POST', `/api/dashboards/${encodeURIComponent(name)}/schedules/check`, input, { signal }),
+  /** The person's tokens in the active team, and the most days a new one may last when the organization limits it. */
   tokens: () =>
-    request<{ tokens: { prefix: string; name: string; created_at: string; last_used_at: string | null; expires_at: string | null }[] }>('GET', '/api/tokens'),
+    request<{ max_days: number | null; tokens: { prefix: string; name: string; created_at: string; last_used_at: string | null; expires_at: string | null }[] }>(
+      'GET',
+      '/api/tokens',
+    ),
   /** A personal token that lasts expiresDays (30, 90 or 365), or until revoked (0). */
   createToken: (name: string, expiresDays: number) =>
     request<{ token: string; prefix: string; expires_at: string | null; mcp_url: string }>('POST', '/api/tokens', { name, expires_days: expiresDays }),

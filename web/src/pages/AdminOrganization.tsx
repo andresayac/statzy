@@ -1,5 +1,5 @@
 import { useCallback, useState, type FormEvent } from 'react';
-import { admin, RETENTION_CHOICES, type Delivery, type Retention } from '../api';
+import { admin, RETENTION_CHOICES, SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES, type Delivery, type Retention, type SessionLimits } from '../api';
 import { plural, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
@@ -62,6 +62,71 @@ function TwoFactorSetting({ org, required, reload }: { org: string; required: bo
       <ErrorText>{action.error}</ErrorText>
     </div>
   );
+}
+
+/**
+ * How long the organization's people stay signed in: a session unused for so
+ * long ends, and a personal token lasts at most so many days. Limiting tokens
+ * shortens the ones that last longer, which is said before.
+ */
+function SessionLimitsSetting({ org, limits, reload }: { org: string; limits: SessionLimits; reload: () => Promise<void> | void }) {
+  const action = useAction();
+  const saved = useSavedMark();
+  const [notice, setNotice] = useState('');
+  const choose = async (change: Partial<SessionLimits>, field: 'idle' | 'tokens') => {
+    const days = change.token_max_days;
+    const shorter = typeof days === 'number' && (limits.token_max_days === null || days < limits.token_max_days);
+    if (shorter && !(await confirmAction(t('org.sess.confirmTokens', { time: tokenFor(days) }), { confirm: t('org.sess.limitTokens') }))) return;
+    setNotice('');
+    void action.run(async () => {
+      const r = await admin.setSessionLimits(org, change);
+      if (r.tokens_shortened) setNotice(plural(r.tokens_shortened, 'org.sess.shortened.one', 'org.sess.shortened.other'));
+      await reload();
+      saved.mark(field);
+    });
+  };
+  return (
+    <div className="panel">
+      <h2>{t('org.sess.title')}</h2>
+      <p className="muted">{t('org.sess.intro')}</p>
+      <div className="stack-tight keep-fields">
+        <label className="field inline">
+          <span>{t('org.sess.idle')}</span>
+          <select value={String(limits.idle_hours)} disabled={action.busy} onChange={(e) => void choose({ idle_hours: Number(e.target.value) }, 'idle')}>
+            {SESSION_IDLE_CHOICES.map((h) => (
+              <option key={h} value={h}>
+                {h < 24 ? plural(h, 'org.sess.hours.one', 'org.sess.hours.other') : plural(h / 24, 'org.keep.days.one', 'org.keep.days.other')}
+              </option>
+            ))}
+          </select>
+          <SavedMark show={saved.saved === 'idle'} />
+        </label>
+        <label className="field inline">
+          <span>{t('org.sess.tokens')}</span>
+          <select
+            value={limits.token_max_days === null ? '' : String(limits.token_max_days)}
+            disabled={action.busy}
+            onChange={(e) => void choose({ token_max_days: e.target.value === '' ? null : Number(e.target.value) }, 'tokens')}
+          >
+            {TOKEN_MAX_CHOICES.map((d) => (
+              <option key={String(d)} value={d === null ? '' : String(d)}>
+                {d === null ? t('org.sess.noLimit') : tokenFor(d)}
+              </option>
+            ))}
+          </select>
+          <SavedMark show={saved.saved === 'tokens'} />
+        </label>
+      </div>
+      <p className="muted small">{t('org.sess.hint')}</p>
+      {notice && <p className="muted small">{notice}</p>}
+      <ErrorText>{action.error}</ErrorText>
+    </div>
+  );
+}
+
+/** A token's longest life in words: 30 days, 90 days, 1 year. */
+function tokenFor(days: number): string {
+  return days % 365 === 0 ? plural(days / 365, 'org.keep.years.one', 'org.keep.years.other') : plural(days, 'org.keep.days.one', 'org.keep.days.other');
 }
 
 /**
@@ -373,6 +438,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
       {tab === 'security' && (
         <>
           <TwoFactorSetting org={org} required={data.require_two_factor ?? false} reload={reload} />
+          {data.sessions && <SessionLimitsSetting org={org} limits={data.sessions} reload={reload} />}
           <DomainsSetting org={org} domains={data.domains ?? []} canByHand={data.can_verify_by_hand ?? false} reload={reload} />
           <SsoSetting org={org} sso={data.sso} redirectUri={data.sso_redirect_uri} serviceProvider={data.sso_service_provider} teams={data.teams.map((x) => ({ id: x.id, name: x.name }))} reload={reload} />
           {data.scim && <ScimSetting org={org} scim={data.scim} reload={reload} />}

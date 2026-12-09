@@ -7,6 +7,7 @@ import { toLanguage, type Language } from './shared/languages.js';
 import { UserError } from './errors.js';
 import { addressKey, clearSubject, Limiter, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH, normalizeAddress } from './limiter.js';
 import { issueTicket, secondStep } from './two-factor.js';
+import { idleHoursSql, SESSION_IDLE_HOURS } from './session-limits.js';
 
 /** Web sign-in: password hashes, session cookies and the active team. */
 
@@ -17,8 +18,12 @@ import { issueTicket, secondStep } from './two-factor.js';
  */
 const SCRYPT = { N: 16_384, r: 8, p: 5, keyLength: 64 };
 export const SESSION_DAYS = 14;
-/** A session nobody used for this long ends, before its fourteen days: a browser left signed in somewhere is not a way in for good. */
-export const SESSION_IDLE_DAYS = 7;
+/**
+ * A session nobody used for this long ends, before its fourteen days: a
+ * browser left signed in somewhere is not a way in for good. An organization
+ * may ask for less (session-limits.ts); this is the most any session gets.
+ */
+export const SESSION_IDLE_DAYS = SESSION_IDLE_HOURS / 24;
 /** Where a session was opened from: shown to the person among their open sessions. */
 export interface SessionFrom {
   address?: string | undefined;
@@ -222,8 +227,8 @@ export async function readSession(db: Db, token: string): Promise<Session | null
   const rows = await db.query<{ id: string; user_id: string; email: string; name: string; language: string | null; active_team_id: string | null; seen_long_ago: boolean }>(
     `SELECT s.id, s.user_id, u.email, u.name, u.language, s.active_team_id, s.last_seen_at < now() - interval '1 minute' AS seen_long_ago
        FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(days => $2)`,
-    [hashToken(token), SESSION_IDLE_DAYS],
+      WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(hours => ${idleHoursSql('s.user_id')})`,
+    [hashToken(token)],
   );
   const s = rows[0];
   if (!s) return null;
@@ -310,9 +315,9 @@ export function deviceOf(userAgent: string): string {
 export async function openSessions(db: Db, userId: string, currentId: string): Promise<OpenSession[]> {
   const rows = await db.query<{ id: string; user_agent: string; address: string | null; created_at: Date | string; last_seen_at: Date | string }>(
     `SELECT id, user_agent, address, created_at, last_seen_at FROM sessions
-      WHERE user_id = $1 AND expires_at > now() AND last_seen_at > now() - make_interval(days => $2)
+      WHERE user_id = $1 AND expires_at > now() AND last_seen_at > now() - make_interval(hours => ${idleHoursSql('$1')})
       ORDER BY last_seen_at DESC`,
-    [userId, SESSION_IDLE_DAYS],
+    [userId],
   );
   return rows.map((r) => ({
     id: r.id,

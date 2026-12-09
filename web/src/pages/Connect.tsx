@@ -43,7 +43,20 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
   const [days, setDays] = useState<number>(90);
   const [created, setCreated] = useState<{ token: string; mcp_url: string } | null>(null);
   const [notice, setNotice] = useState('');
-  const tokens = useLoad(() => api.tokens().then((r) => r.tokens), []);
+  const [maxDays, setMaxDays] = useState<number | null>(null);
+  const tokens = useLoad(
+    () =>
+      api.tokens().then((r) => {
+        // An organization that limits tokens: only the lengths within it, and the longest of them chosen when 90 days is too long.
+        // A server from before says nothing: no limit.
+        const max = r.max_days ?? null;
+        setMaxDays(max);
+        if (max !== null) setDays((d) => (d === 0 || d > max ? max : d));
+        return r.tokens;
+      }),
+    [],
+  );
+  const choices = EXPIRY_DAYS.filter((d) => maxDays === null || (d !== 0 && d <= maxDays));
   const creating = useAction();
   const revoking = useAction();
 
@@ -81,25 +94,28 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
         <li className="panel">
           <h2>{t('connect.step1', { team: team.name })}</h2>
           {!created ? (
-            <form className="row" onSubmit={create}>
-              <label className="field grow">
-                <span>{t('connect.tokenName')}</span>
-                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
-              </label>
-              <label className="field">
-                <span>{t('connect.expiry')}</span>
-                <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-                  {EXPIRY_DAYS.map((d) => (
-                    <option key={d} value={d}>
-                      {t(`connect.expiry.${d}` as MessageKey)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="submit" className="btn btn-primary field-button" disabled={creating.busy}>
-                {creating.busy ? t('connect.creating') : t('connect.create')}
-              </button>
-            </form>
+            <>
+              <form className="row" onSubmit={create}>
+                <label className="field grow">
+                  <span>{t('connect.tokenName')}</span>
+                  <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
+                </label>
+                <label className="field">
+                  <span>{t('connect.expiry')}</span>
+                  <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                    {choices.map((d) => (
+                      <option key={d} value={d}>
+                        {t(`connect.expiry.${d}` as MessageKey)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit" className="btn btn-primary field-button" disabled={creating.busy}>
+                  {creating.busy ? t('connect.creating') : t('connect.create')}
+                </button>
+              </form>
+              {maxDays !== null && <p className="muted small">{t('connect.expiryLimited', { days: maxDays })}</p>}
+            </>
           ) : (
             <div className="stack">
               <div className="code-row">

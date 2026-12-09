@@ -91,6 +91,7 @@ const ADMIN_ACTIONS: [method: string, pattern: string, action: string][] = [
   ['PUT', '/api/admin/orgs/:org/ai', 'ai.settings'],
   ['PUT', '/api/admin/orgs/:org/share-links', 'org.share_links'],
   ['PUT', '/api/admin/orgs/:org/two-factor', 'org.two_factor'],
+  ['PUT', '/api/admin/orgs/:org/sessions', 'org.sessions'],
   ['PUT', '/api/admin/orgs/:org/retention', 'org.retention'],
   ['DELETE', '/api/admin/teams/:org/:team/members/:email/two-factor', 'member.two_factor_reset'],
   ['PUT', '/api/admin/orgs/:org/delivery-domains', 'org.delivery_domains'],

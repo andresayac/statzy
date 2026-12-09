@@ -81,6 +81,7 @@ import { parseDomains } from '../schedules/outside.js';
 import { deleteDesignSystem, listDesignSystems, saveDesignSystem, setTeamDesignSystem, teamDesignChoices } from '../design-systems.js';
 import { removeSso, saveSso, SSO_CALLBACK_PATH, ssoSettings } from '../sso.js';
 import { addDomain, listDomains, removeDomain, verifyDomain } from '../domains.js';
+import { sessionLimitsOf, setSessionLimits } from '../session-limits.js';
 import { serviceProvider } from '../saml.js';
 import { createScimToken, removeScimToken, scimStatus } from '../scim.js';
 import { SCIM_PATH } from './scim.js';
@@ -224,6 +225,15 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
     if (found.action === 'domain.add') {
       // As the organization keeps it: lower case, without spaces or @.
       named = ((await c.res.clone().json().catch(() => ({}))) as { domain?: string }).domain ?? named;
+    }
+    if (found.action === 'org.sessions') {
+      // Limits are no secret, though one is named after tokens: the log has what was set, and how many tokens it shortened.
+      const r = (await c.res.clone().json().catch(() => ({}))) as { idle_hours?: number; token_max_days?: number | null; tokens_shortened?: number };
+      details = {
+        ...('idle_hours' in b ? { idle_hours: r.idle_hours } : {}),
+        ...('token_max_days' in b ? { token_max_days: r.token_max_days } : {}),
+        ...(r.tokens_shortened ? { tokens_shortened: r.tokens_shortened } : {}),
+      };
     }
     if (found.action === 'guide.import') {
       // The files are kept with the guide: the log says which guide, and how many files came and stayed out.
@@ -483,6 +493,8 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
         retention: await retentionOf(db, org.id),
         // Members who sign in with a password also need a code from an app.
         require_two_factor: (await db.query<{ r: boolean }>('SELECT require_two_factor AS r FROM organizations WHERE id = $1', [org.id]))[0]?.r ?? false,
+        // How long a session may go unused, and how long a personal token may last.
+        sessions: await sessionLimitsOf(db, org.id),
         active_share_links:
           (
             await db.query<{ n: number }>(
@@ -671,6 +683,15 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const required = (await body(c))['required'] === true;
       await db.query('UPDATE organizations SET require_two_factor = $2 WHERE id = $1', [org.id, required]);
       return c.json({ required });
+    }),
+  );
+
+  // How long a session of the organization's people may go unused, and how long their personal tokens may last.
+  app.put(
+    '/api/admin/orgs/:org/sessions',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json(await setSessionLimits(db, org.id, await body(c)));
     }),
   );
 

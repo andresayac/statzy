@@ -36,4 +36,14 @@ describe('connecting Claude', () => {
     await waitFor(() => expect(server.to('POST /api/tokens')[0]!.body).toEqual({ name: 'Claude Code', expires_days: 30 }));
     expect(await screen.findByText('pt_new')).toBeTruthy();
   });
+
+  it('offers only the lengths the organization allows, and says its limit', async () => {
+    fakeServer({ 'GET /api/tokens': () => ({ max_days: 30, tokens: [] }) });
+    render(<Connect team={team} mcpUrl="https://dash.acme.com/mcp" />);
+    expect(await screen.findByText(t('connect.expiryLimited', { days: 30 }))).toBeTruthy();
+    const expiry = screen.getByLabelText(t('connect.expiry')) as HTMLSelectElement;
+    // 90 days is too long: the longest allowed is chosen, and neither a year nor never is offered.
+    expect(expiry.value).toBe('30');
+    expect([...expiry.options].map((o) => o.value)).toEqual(['30']);
+  });
 });
