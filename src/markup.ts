@@ -1,4 +1,4 @@
-import { DomHandler, type Document, type DomHandlerOptions } from 'domhandler';
+import { DomHandler, isTag, type Document, type DomHandlerOptions } from 'domhandler';
 import { Parser, type ParserOptions } from 'htmlparser2';
 import { UserError } from './errors.js';
 
@@ -16,9 +16,18 @@ import { UserError } from './errors.js';
  */
 export const MAX_MARKUP_DEPTH = 300;
 
+/** The outermost element around the one past the depth, to say where it is. */
+export interface Outermost {
+  name: string;
+  attribs: Record<string, string>;
+}
+
 /** Markup that nests deeper than it may: nothing of it is read. */
 export class MarkupTooDeep extends UserError {
-  constructor(readonly max: number) {
+  constructor(
+    readonly max: number,
+    readonly outermost: Outermost | null,
+  ) {
     super(`The markup nests elements more than ${max} deep.`, 'invalid', 'markup.too_deep', { p1: max });
   }
 }
@@ -26,6 +35,7 @@ export class MarkupTooDeep extends UserError {
 /** A tree builder that stops the parser at the first element past the depth. */
 class Bounded extends DomHandler {
   tooDeep = false;
+  outermost: Outermost | null = null;
   stop: () => void = () => undefined;
 
   constructor(
@@ -39,6 +49,8 @@ class Bounded extends DomHandler {
     // The stack holds the document and the elements open in it.
     if (this.tagStack.length > this.max) {
       this.tooDeep = true;
+      const top = this.tagStack[1];
+      if (top && isTag(top)) this.outermost = { name: top.name, attribs: { ...top.attribs } };
       this.stop();
       return;
     }
@@ -55,7 +67,7 @@ export function parseMarkup(text: string, options: ParserOptions & DomHandlerOpt
   const parser = new Parser(handler, options);
   handler.stop = () => parser.pause();
   parser.write(text);
-  if (handler.tooDeep) throw new MarkupTooDeep(max);
+  if (handler.tooDeep) throw new MarkupTooDeep(max, handler.outermost);
   parser.end();
   return handler.root;
 }

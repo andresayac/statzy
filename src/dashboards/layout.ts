@@ -1,4 +1,4 @@
-import { parseDocument } from 'htmlparser2';
+import { parseMarkup } from '../markup.js';
 import { isTag, isText, type ChildNode, type Element } from 'domhandler';
 import { WIDTHS } from '../shared/template.js';
 
@@ -71,7 +71,7 @@ function headingOf(block: Element): string {
 
 /** The blocks of a page (of its first tab, when it has tabs), as the gallery draws them. */
 export function layoutOf(html: string, tabs?: readonly { id: string }[]): LayoutBlock[] {
-  const dom = parseDocument(html, { lowerCaseTags: true, lowerCaseAttributeNames: true });
+  const dom = parseMarkup(html, { lowerCaseTags: true, lowerCaseAttributeNames: true });
   const first = tabs?.[0]?.id;
   const out: LayoutBlock[] = [];
   for (const node of dom.children) {

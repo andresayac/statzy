@@ -1,4 +1,4 @@
-import { parseDocument } from 'htmlparser2';
+import { parseMarkup } from '../markup.js';
 import { isTag, isText, type Element } from 'domhandler';
 import { z } from 'zod';
 import { UserError } from '../errors.js';
@@ -72,7 +72,7 @@ export function lookWithoutDefaults(look: Look, underDesign = false): Look | und
 export const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'p', 'span', 'strong', 'em', 'b', 'i', 'small', 'mark', 'li', 'summary', 'figcaption', 'caption', 'th', 'td', 'blockquote']);
 
 function parse(html: string) {
-  return parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+  return parseMarkup(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
 }
 
 function escapeText(text: string): string {

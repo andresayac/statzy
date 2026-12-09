@@ -1,4 +1,4 @@
-import { parseDocument } from 'htmlparser2';
+import { parseMarkup } from '../markup.js';
 import { isTag, type ChildNode, type Element } from 'domhandler';
 import {
   aggregate,
@@ -52,7 +52,7 @@ export function figureElements(doc: DashboardDoc, everyTab = false): Element[] {
       else walk(node.children, own);
     }
   };
-  walk(parseDocument(doc.html, { lowerCaseTags: true, lowerCaseAttributeNames: true }).children, undefined);
+  walk(parseMarkup(doc.html, { lowerCaseTags: true, lowerCaseAttributeNames: true }).children, undefined);
   return out;
 }
 

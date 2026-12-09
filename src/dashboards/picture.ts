@@ -1,4 +1,4 @@
-import { parseDocument } from 'htmlparser2';
+import { parseMarkup } from '../markup.js';
 import { isTag } from 'domhandler';
 import { UserError } from '../errors.js';
 import type { PageRenderer, ShotDevice } from '../render.js';
@@ -31,14 +31,14 @@ export interface Picture {
 
 /** The tab a block of the page is on, or undefined when the page has no such block. */
 function tabOfBlock(html: string, block: string): { found: boolean; tab: string | null } {
-  for (const node of parseDocument(html, { lowerCaseTags: true, lowerCaseAttributeNames: true }).children) {
+  for (const node of parseMarkup(html, { lowerCaseTags: true, lowerCaseAttributeNames: true }).children) {
     if (isTag(node) && node.name === 'section' && node.attribs['data-block']?.trim() === block) return { found: true, tab: node.attribs['data-tab'] ?? null };
   }
   return { found: false, tab: null };
 }
 
 function blockNames(html: string): string[] {
-  return parseDocument(html, { lowerCaseTags: true, lowerCaseAttributeNames: true })
+  return parseMarkup(html, { lowerCaseTags: true, lowerCaseAttributeNames: true })
     .children.filter((n) => isTag(n) && n.name === 'section' && n.attribs['data-block'] !== undefined)
     .map((n) => (isTag(n) ? n.attribs['data-block']!.trim() : ''));
 }

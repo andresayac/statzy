@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isTag, type ChildNode } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
 import { MAX_MARKUP_DEPTH, MarkupTooDeep, parseMarkup } from '../src/markup.js';
+import { splitBlocks, validateDashboard } from '../src/dashboards/validate.js';
 
 /** Markup read within a depth: htmlparser2's cost grows with the square of how deep tags nest. */
 
@@ -38,5 +39,18 @@ describe('reading markup within a depth', () => {
     expect(() => parseMarkup('<div>'.repeat(200_000))).toThrow(MarkupTooDeep);
     // Read whole, the first took about 15 seconds.
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('tells whoever saves a page nested that deep what to change, without reading it whole', () => {
+    const html = `<section data-block="Sales">${'<b>'.repeat(66_000)}</section>`;
+    const started = performance.now();
+    const result = validateDashboard({ title: 'Deep', data: {}, html }, { datasets: new Map(), components: new Map() });
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(result).toMatchObject({ ok: false, errors: ['Block "Sales": Elements are nested more than 100 levels deep. Use fewer levels.'] });
+    // Deep before any block: the page is named.
+    expect(validateDashboard({ title: 'Deep', data: {}, html: '<b>'.repeat(400) }, { datasets: new Map(), components: new Map() }).errors).toEqual([
+      'html: Elements are nested more than 100 levels deep. Use fewer levels.',
+    ]);
+    expect(() => splitBlocks(html)).toThrow(MarkupTooDeep);
   });
 });

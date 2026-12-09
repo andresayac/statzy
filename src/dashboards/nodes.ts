@@ -1,4 +1,4 @@
-import { parseDocument } from 'htmlparser2';
+import { parseMarkup } from '../markup.js';
 import { isTag, type ChildNode, type Element } from 'domhandler';
 import { EACH } from '../shared/template.js';
 
@@ -19,7 +19,7 @@ interface Numbered {
 
 /** Every element in document order, with its block. Without recursion, so a deeply nested page cannot overflow the stack. */
 function numbered(html: string): Numbered[] {
-  const dom = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+  const dom = parseMarkup(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
   const out: Numbered[] = [];
   const stack: { nodes: ChildNode[]; i: number; block: Element | null }[] = [{ nodes: dom.children, i: 0, block: null }];
   while (stack.length) {

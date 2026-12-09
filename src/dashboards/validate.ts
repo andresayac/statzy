@@ -1,4 +1,4 @@
-import { parseDocument } from 'htmlparser2';
+import { MarkupTooDeep, parseMarkup } from '../markup.js';
 import { isComment, isTag, isText, type ChildNode, type Element } from 'domhandler';
 import { z } from 'zod';
 import { ParamValue, coerceValue, type ParamDef } from '../params.js';
@@ -729,9 +729,22 @@ class Checker {
     }
   }
 
+  /** Whether the page nests so deep it was not read at all (parseMarkup). */
+  pageTooDeep = false;
+
   /** The blocks of the page; with onlyTab, only the blocks of that tab. */
   checkPage(onlyTab?: string) {
-    const dom = parseDocument(this.html, { withStartIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+    let dom: ReturnType<typeof parseMarkup>;
+    try {
+      dom = parseMarkup(this.html, { withStartIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+    } catch (err) {
+      if (!(err instanceof MarkupTooDeep)) throw err;
+      this.pageTooDeep = true;
+      // Named as the walk names it: the block it happens in, when the page got that far.
+      const block = err.outermost?.name === 'section' ? err.outermost.attribs['data-block'] : undefined;
+      this.error(block !== undefined ? `Block "${q(block)}"` : 'html', `Elements are nested more than ${MAX_DEPTH} levels deep. Use fewer levels.`);
+      return;
+    }
     const seen = new Set<string>();
     for (const node of dom.children) {
       if (isText(node)) {
@@ -878,6 +891,7 @@ export function validateDashboard(input: unknown, ctx: ValidationContext): Valid
     return { ok: c.errors.length === 0, errors: c.errors, warnings: c.warnings, blocks: [], doc };
   }
   c.checkPage();
+  if (c.pageTooDeep) return { ok: false, errors: c.errors, warnings: c.warnings, blocks: [], doc };
   if (!c.blocks.length && !c.errors.length) c.error('html', 'Add at least one block: <section data-block="Name">…</section>.');
 
   // A list filter's choices come from a data source: that counts as a use.
@@ -1011,7 +1025,7 @@ export function dependentFilters(doc: Pick<DashboardDoc, 'filters' | 'data'>) {
 
 /** Splits a page into its top-level blocks, keeping the exact source of each. */
 export function splitBlocks(html: string): { name: string; start: number; end: number }[] {
-  const dom = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: true });
+  const dom = parseMarkup(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: true });
   const out: { name: string; start: number; end: number }[] = [];
   for (const node of dom.children) {
     if (isTag(node) && node.name === 'section' && node.attribs['data-block'] !== undefined && node.startIndex !== null && node.endIndex !== null) {
@@ -1023,7 +1037,7 @@ export function splitBlocks(html: string): { name: string; start: number; end: n
 
 /** The source text of the blocks of one tab. */
 export function blocksOfTab(html: string, tab: string): string[] {
-  const dom = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+  const dom = parseMarkup(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
   const out: string[] = [];
   for (const node of dom.children) {
     if (isTag(node) && node.attribs['data-tab'] === tab && node.startIndex !== null && node.endIndex !== null) {
