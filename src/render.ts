@@ -365,13 +365,16 @@ export function createPageRenderer(
         return await launch(sandboxed);
       } catch (err) {
         if (!sandboxed) throw err;
+        // Without the sandbox, once: when that fails too, there is no browser at all (not installed,
+        // say), and the sandbox was not what stopped it, so nothing is said of it.
+        const plain = await launch(false);
         sandboxed = false;
         console.warn(
           '[render] Chromium could not start in its sandbox, so it runs without it:',
           (err instanceof Error ? err.message : String(err)).split('\n')[0],
           '— in a container, allow unprivileged user namespaces (or run Chromium apart) to keep the pages it draws sandboxed.',
         );
-        return launch(false);
+        return plain;
       }
     });
     browser = launching;
