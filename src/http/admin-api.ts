@@ -1,5 +1,6 @@
 import {
   addAreaMember,
+  beyondOrganization,
   CONNECTION_DEFAULTS,
   connectionKind,
   checkConnectionHost,
@@ -647,6 +648,15 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
         [team.id, email],
       );
       if (!member) throw new UserError(`${email} is not a member of this team.`, 'not_found', 'member.not_in_team', { p1: email });
+      // Two-step sign-in guards every organization the person works in: only an installation admin takes it off someone who is not this one's alone.
+      if (!(await isInstallationAdmin(db, s.userId)) && (await beyondOrganization(db, member.id, team.organizationId))) {
+        throw new UserError(
+          `${email} also belongs to another organization, or administers the installation: only an installation admin takes two-step sign-in off them.`,
+          'forbidden',
+          'two_factor.not_theirs',
+          { p1: email },
+        );
+      }
       await clearTwoFactor(db, member.id);
       return c.json({ ok: true });
     }),

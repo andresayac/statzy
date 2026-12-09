@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import { addOrganizationAdmin, createInvitation } from '../src/access.js';
 import { createApp } from '../src/app.js';
-import { findTeam } from '../src/admin.js';
+import { createOrganization, createTeam, findTeam, removeMember, setMember } from '../src/admin.js';
 import { base32, codeAt, CODE_BRAKES, fromBase32, matchCode, otpauthUri, qrSvg, stepOf } from '../src/two-factor.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 
@@ -223,6 +223,17 @@ describe('an organization that requires it', () => {
     expect(logged[0]!.target).toBe('luis@demo.com');
     // Still required: the next sign-in sets it up again.
     expect((await new Browser().login('luis@demo.com')).json.two_factor).toBe('enroll');
+  });
+
+  it('leaves it to an installation admin for someone who also belongs to another organization', async () => {
+    await createOrganization(world.db, { name: 'Other', slug: 'other' });
+    await createTeam(world.db, { organization: 'other', name: 'Ops' });
+    await setMember(world.db, { team: 'other/ops', email: 'luis@demo.com', role: 'editor' });
+    expect(await ana.req('DELETE', '/api/admin/teams/demo/spain/members/luis@demo.com/two-factor')).toMatchObject({ status: 403, json: { code: 'two_factor.not_theirs' } });
+    await world.db.query("UPDATE users SET is_admin = true WHERE email = 'ana@demo.com'");
+    expect((await ana.req('DELETE', '/api/admin/teams/demo/spain/members/luis@demo.com/two-factor')).json).toEqual({ ok: true });
+    await world.db.query("UPDATE users SET is_admin = false WHERE email = 'ana@demo.com'");
+    await removeMember(world.db, { team: 'other/ops', email: 'luis@demo.com' });
   });
 
   it('has people who join it by invitation set it up before their first session', async () => {
