@@ -27,6 +27,9 @@ window.matchMedia ??= (query: string) =>
     dispatchEvent: () => false,
   }) as MediaQueryList;
 
+// Nothing scrolls without layout: bringing an element into view does nothing.
+Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+
 // Without layout, the text an element shows is its text content.
 if (!('innerText' in HTMLElement.prototype)) {
   Object.defineProperty(HTMLElement.prototype, 'innerText', {
