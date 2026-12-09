@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig, loadDotEnv, serverPluginsOf } from './config.js';
 import { isUserError, UserError } from './errors.js';
 import { openRuntime, type Runtime } from './runtime.js';
+import { resealAll } from './secret-key.js';
 import {
   addAreaMember,
   CONNECTION_DEFAULTS,
@@ -74,6 +75,8 @@ Usage: npm run cli -- <command> [options]
   plugin list
   plugin enable --team <org/team> --plugin <name>
   plugin disable --team <org/team> --plugin <name>
+  secret-key reseal                      After replacing SECRET_KEY (the old one in SECRET_KEY_PREVIOUS): seals every
+                                         kept secret again with the new key; then SECRET_KEY_PREVIOUS can go
 
 Plugin kit (no database needed; see docs/plugins.md):
   plugin new <name> [--dir <folder>]     A new plugin with one working component, to start from (folder: plugins)
@@ -185,6 +188,24 @@ function reportDatabases(reachable: string[], chosen: string[]) {
 async function run(rt: Runtime, command: string, action: string | undefined, flags: Flags) {
   const key = action ? `${command} ${action}` : command;
   switch (key) {
+    case 'secret-key reseal': {
+      if (!rt.box.rotating) {
+        console.log('SECRET_KEY_PREVIOUS is not set: everything is already sealed with SECRET_KEY. To replace the key, start with the new one in SECRET_KEY and the old one in SECRET_KEY_PREVIOUS, then run this.');
+      }
+      const report = await resealAll(rt.db, rt.box);
+      const sealed = Object.entries(report.sealed);
+      console.log(sealed.length ? `Sealed again with SECRET_KEY: ${sealed.map(([k, n]) => `${k} ${n}`).join(', ')}` : 'Nothing to seal again.');
+      const unreadable = Object.entries(report.unreadable);
+      if (unreadable.length) {
+        console.log(
+          `No key given opens these: ${unreadable.map(([k, n]) => `${k} ${n}`).join(', ')}. They were sealed with a key the platform was not given: add it to SECRET_KEY_PREVIOUS and run this again, or set those secrets anew.`,
+        );
+        process.exitCode = 1;
+      } else if (rt.box.rotating) {
+        console.log('Every secret is sealed with SECRET_KEY: SECRET_KEY_PREVIOUS can go. Recovery codes made with the old key work only while it is set: people may make new ones in Security.');
+      }
+      return;
+    }
     case 'show': {
       const data = await overview(rt.db);
       if (!data.organizations.length) console.log('No organizations yet. Start with: org create --name "My company"');

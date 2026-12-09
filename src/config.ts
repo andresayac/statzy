@@ -12,6 +12,7 @@ const Env = z.object({
   DATABASE_URL: z.string().optional(),
   DATA_DIR: z.string().default('./data'),
   SECRET_KEY: z.string().optional(),
+  SECRET_KEY_PREVIOUS: z.string().optional(),
   NODE_ENV: z.string().optional(),
   PUBLIC_URL: z.string().url().optional(),
   PLUGINS_DIR: z.string().default('./plugins'),
@@ -40,6 +41,8 @@ export interface Config {
   databaseUrl?: string;
   dataDir: string;
   secretKey: Buffer;
+  /** Keys SECRET_KEY replaces (SECRET_KEY_PREVIOUS): they still open what they sealed until it is sealed again. */
+  previousSecretKeys: Buffer[];
   production: boolean;
   /** Address people use to open the platform, for links. Defaults to http://HOST:PORT. */
   publicUrl: string;
@@ -129,6 +132,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: e.PORT,
     dataDir,
     secretKey: readSecretKey(e.SECRET_KEY, dataDir, production),
+    previousSecretKeys: (e.SECRET_KEY_PREVIOUS ?? '')
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map((k, i) => decodeKey(k, `SECRET_KEY_PREVIOUS (key ${i + 1})`)),
     production,
     publicUrl: (e.PUBLIC_URL ?? `http://${urlHost}:${e.PORT}`).replace(/\/$/, ''),
     pluginsDir: resolve(e.PLUGINS_DIR),

@@ -96,7 +96,7 @@ export async function openRuntime(config: Config, options: { sharing?: Sharing }
     unlock();
     throw err;
   }
-  const box = new SecretBox(config.secretKey);
+  const box = new SecretBox(config.secretKey, config.previousSecretKeys);
   const files = new FileStore(join(config.dataDir, 'files'));
   const sharing = options.sharing ?? defaultSharing(db);
   const { results, slots, relay } = sharedState(db, sharing, box);

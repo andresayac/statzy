@@ -6,6 +6,7 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 
 ### Security
 - With an https `PUBLIC_URL`, every answer asks browsers to keep to https (`Strict-Transport-Security`, a year). The web API's answers are never cached unless they say so; the app's pages, the dashboard frame and pages made outside the platform refuse the camera, the microphone, location, payment and other features no page uses, and the app's window is kept from pages of other sites. `/health` no longer says which version runs.
+- `SECRET_KEY` can be replaced: with the old key in `SECRET_KEY_PREVIOUS` the platform still opens what it sealed, and `npm run cli -- secret-key reseal` seals every kept secret again with the new one, then says the old one can go.
 - Personal tokens (for Claude) can expire: **Connect Claude** makes one for 90 days unless you choose 30 days, a year or no end, and the list says when each one ends. An expired token stops working at once. Tokens made before, and those made through the API without a choice, last until revoked.
 - **Open sessions** in **Security**: where you are signed in (browser and system, address, start and last use), with a button to sign out of one, or of every other one. A session now also ends after a week unused, besides its fourteen days.
 - Invitations go out as the platform's email with the inviter's name in them: one person makes or renews at most 50 in an hour.

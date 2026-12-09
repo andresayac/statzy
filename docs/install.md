@@ -18,6 +18,7 @@ The log shows a one-time link to choose the admin's password (valid 24 hours; re
 Imported files are kept in the `app-data` volume (`/app/data/files`, one DuckDB file per team).
 
 - Keep a copy of `SECRET_KEY`: without it, saved connection passwords cannot be read.
+- To replace `SECRET_KEY` (it leaked, or by policy): put the new key in `SECRET_KEY` and the old one in `SECRET_KEY_PREVIOUS`, restart, and run `npm run cli -- secret-key reseal` (with Docker, `docker compose exec app node dist/cli.js secret-key reseal`). It seals every kept secret again with the new key and says when `SECRET_KEY_PREVIOUS` can go. Until then the old key still opens what it sealed. Recovery codes of two-step sign-in made before work only while the old key is set: people can make new ones in **Security**.
 - By default the port is only published on this machine. To open it, set `BIND_ADDRESS=0.0.0.0` and `PUBLIC_URL` to the address people use, ideally https behind a reverse proxy, and then set `TRUST_PROXY=1`.
 - The command line runs inside the container: `docker compose exec app node dist/cli.js show`.
 - The data lives in the `db-data` volume. Back it up with `docker compose exec -T db pg_dump -U dashboards dashboards > backup.sql`.
@@ -47,6 +48,7 @@ With Docker the variables go in `deploy/.env` (see its `.env.example`); from the
 | `DATABASE_URL` | PostgreSQL for the platform. Without it, the embedded one is used. The password can go in `PGPASSWORD` instead of the address (Docker Compose does that) |
 | `DATA_DIR` | Folder of the embedded database and the development key |
 | `SECRET_KEY` | Encryption key (32 bytes, base64). Required with `NODE_ENV=production` |
+| `SECRET_KEY_PREVIOUS` | While `SECRET_KEY` is being replaced: the key (or keys, comma separated) it replaces, which still open what they sealed until `secret-key reseal` seals it again |
 | `OUTBOUND_PRIVATE_NETWORKS` | Whether applications (MCP), identity providers and model APIs may be on this machine or a private network (10.x, 172.16–31.x, 192.168.x, 100.64.x, localhost, fc00::/7). On unless `off`; an installation hosting organizations it does not trust turns it off. Databases are not affected. The machine's metadata service is never reached either way |
 | `PLUGINS_DIR` | Folder with the installed plugins. Default `./plugins` |
 | `SERVER_PLUGINS` | Plugins whose server code may run in the server (their connectors and download formats), by folder name and comma separated, e.g. `excel,sqlite`; `none` for none. Unset: the ones that ship with the platform (`bigquery`, `excel`, `snowflake`, `sqlite`, `sqlserver`). That code runs with the server's own rights, so name only plugins you trust |

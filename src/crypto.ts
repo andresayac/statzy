@@ -1,12 +1,25 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 
-/** Encrypts connection secrets at rest with AES-256-GCM. */
+/**
+ * Encrypts secrets at rest with AES-256-GCM, and signs texts, with the
+ * installation's key (SECRET_KEY). While the key is being replaced, the
+ * keys it replaces (SECRET_KEY_PREVIOUS) still open what they sealed and
+ * still pass what they signed; everything new uses the current key, and
+ * `npm run cli -- secret-key reseal` seals again what the old ones sealed.
+ */
 export class SecretBox {
   readonly #key: Buffer;
+  readonly #previous: Buffer[];
 
-  constructor(key: Buffer) {
-    if (key.length !== 32) throw new Error('SecretBox needs a 32-byte key');
+  constructor(key: Buffer, previous: readonly Buffer[] = []) {
+    for (const k of [key, ...previous]) if (k.length !== 32) throw new Error('SecretBox needs 32-byte keys');
     this.#key = key;
+    this.#previous = [...previous];
+  }
+
+  /** Whether keys being replaced are still accepted. */
+  get rotating(): boolean {
+    return this.#previous.length > 0;
   }
 
   seal(plain: string): string {
@@ -22,17 +35,35 @@ export class SecretBox {
    * passes for another.
    */
   mac(purpose: string, text: string): string {
-    const key = createHmac('sha256', this.#key).update(`purpose:${purpose}`).digest();
-    return createHmac('sha256', key).update(text, 'utf8').digest('base64url');
+    return macWith(this.#key, purpose, text);
+  }
+
+  /** The signatures a text may carry: with the current key first, then with each key being replaced. */
+  macs(purpose: string, text: string): string[] {
+    return [this.#key, ...this.#previous].map((k) => macWith(k, purpose, text));
   }
 
   open(sealed: string): string {
     if (!sealed.startsWith('v1:')) throw new Error('Unknown secret format');
     const raw = Buffer.from(sealed.slice(3), 'base64');
-    const decipher = createDecipheriv('aes-256-gcm', this.#key, raw.subarray(0, 12));
-    decipher.setAuthTag(raw.subarray(12, 28));
-    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+    let last: unknown;
+    // The current key opens what it sealed; a key being replaced, what it sealed before.
+    for (const key of [this.#key, ...this.#previous]) {
+      try {
+        const decipher = createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
+        decipher.setAuthTag(raw.subarray(12, 28));
+        return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+      } catch (err) {
+        last = err;
+      }
+    }
+    throw last;
   }
+}
+
+function macWith(key: Buffer, purpose: string, text: string): string {
+  const derived = createHmac('sha256', key).update(`purpose:${purpose}`).digest();
+  return createHmac('sha256', derived).update(text, 'utf8').digest('base64url');
 }
 
 /** Personal access tokens. Only the hash is stored; the token is shown once. */

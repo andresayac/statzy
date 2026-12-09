@@ -427,8 +427,8 @@ export function pageToken(box: SecretBox, grant: Omit<PageGrant, 'exp'>, seconds
 export function readPageToken(box: SecretBox, token: string, now = Date.now()): PageGrant | null {
   const m = /^([A-Za-z0-9_-]{10,400})\.([A-Za-z0-9_-]{43})$/.exec(token);
   if (!m) return null;
-  const expected = box.mac(TOKEN_PURPOSE, m[1]!);
-  if (expected.length !== m[2]!.length || !timingSafe(expected, m[2]!)) return null;
+  // Signed with the current key, or with one being replaced (an address handed out before the change).
+  if (!box.macs(TOKEN_PURPOSE, m[1]!).some((expected) => expected.length === m[2]!.length && timingSafe(expected, m[2]!))) return null;
   try {
     const v = JSON.parse(Buffer.from(m[1]!, 'base64url').toString('utf8')) as { b?: unknown; e?: unknown; l?: unknown };
     if (typeof v.b !== 'string' || typeof v.e !== 'number' || v.e * 1000 < now) return null;

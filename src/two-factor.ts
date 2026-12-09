@@ -130,6 +130,8 @@ const normalCode = (code: string) => code.trim().toLowerCase().replace(/\s+/g, '
  * their SHA-256 (legacyRecoveryKey) still work until used or replaced.
  */
 const recoveryKey = (box: SecretBox, code: string) => `k1:${box.mac('recovery-code', normalCode(code))}`;
+/** What a code may be kept as: with the current key, a key being replaced, or before keys (SHA-256). */
+const recoveryKeys = (box: SecretBox, code: string) => [...box.macs('recovery-code', normalCode(code)).map((m) => `k1:${m}`), legacyRecoveryKey(code)];
 const legacyRecoveryKey = (code: string) => hashToken(normalCode(code));
 
 async function saveRecoveryCodes(db: Db, box: SecretBox, userId: string): Promise<string[]> {
@@ -252,10 +254,9 @@ async function matches(db: Db, box: SecretBox, userId: string, r: Row, typed: st
     const moved = await db.query('UPDATE users SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id', [userId, step]);
     return moved.length > 0;
   }
-  const used = await db.query('UPDATE user_recovery_codes SET used_at = now() WHERE user_id = $1 AND code_hash IN ($2, $3) AND used_at IS NULL RETURNING user_id', [
+  const used = await db.query('UPDATE user_recovery_codes SET used_at = now() WHERE user_id = $1 AND code_hash = ANY($2::text[]) AND used_at IS NULL RETURNING user_id', [
     userId,
-    recoveryKey(box, typed),
-    legacyRecoveryKey(typed),
+    recoveryKeys(box, typed),
   ]);
   return used.length > 0;
 }
