@@ -1,8 +1,8 @@
 import { randomBytes, X509Certificate } from 'node:crypto';
 import { generateServiceProviderMetadata, SAML, SamlStatusError, ValidateInResponseTo, type CacheProvider, type Profile } from '@node-saml/node-saml';
 import { isTag, type ChildNode, type Element } from 'domhandler';
-import { parseDocument } from 'htmlparser2';
 import { isEmail, MAX_NAME_LENGTH } from './admin.js';
+import { MarkupTooDeep, parseMarkup } from './markup.js';
 import { UserError } from './errors.js';
 import { outboundFetch } from './outbound.js';
 
@@ -127,7 +127,13 @@ function* elements(nodes: ChildNode[]): Generator<Element> {
 export function readIdpMetadata(xml: string): SamlProvider {
   if (xml.length > MAX_METADATA_BYTES) throw fail('The metadata is too large to be a provider’s.', 'sso.saml_metadata');
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw fail('The metadata has a document type declaration, which a provider’s metadata does not need.', 'sso.saml_metadata');
-  const doc = parseDocument(xml, { xmlMode: true });
+  let doc: ReturnType<typeof parseMarkup>;
+  try {
+    doc = parseMarkup(xml, { xmlMode: true });
+  } catch (err) {
+    if (err instanceof MarkupTooDeep) throw fail('The metadata nests its elements far deeper than a provider’s metadata does.', 'sso.saml_metadata');
+    throw err;
+  }
   const all = [...elements(doc.children)];
   const entity = all.find((e) => localName(e) === 'EntityDescriptor');
   const idp = all.find((e) => localName(e) === 'IDPSSODescriptor');
@@ -297,7 +303,11 @@ export async function checkSamlResponse(
   return samlPersonOf(profile, o.groupsAttribute);
 }
 
-/** The issuer an answer says it comes from, unchecked: only to start again a sign-in its provider began. */
+/**
+ * The issuer an answer says it comes from, unchecked: only to start again a
+ * sign-in its provider began. Anyone can post an answer, signed in or not: one
+ * that nests deeper than any provider's names no issuer, read no further.
+ */
 export function claimedIssuer(response: string): string {
   let xml: string;
   try {
@@ -306,7 +316,13 @@ export function claimedIssuer(response: string): string {
     return '';
   }
   if (xml.length > MAX_RESPONSE_BYTES * 2) return '';
-  const doc = parseDocument(xml, { xmlMode: true });
+  let doc: ReturnType<typeof parseMarkup>;
+  try {
+    doc = parseMarkup(xml, { xmlMode: true });
+  } catch (err) {
+    if (err instanceof MarkupTooDeep) return '';
+    throw err;
+  }
   const issuer = [...elements(doc.children)].find((e) => localName(e) === 'Issuer');
   return issuer ? text(issuer).trim().slice(0, 500) : '';
 }

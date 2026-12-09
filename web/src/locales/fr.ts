@@ -2971,6 +2971,7 @@ export const errorsFr: Record<string, string> = {
   'session.current': 'C’est la session que vous utilisez : pour la fermer, déconnectez-vous.',
   'invite.too_many': 'Vous avez envoyé {p1} invitations au cours de la dernière heure. Patientez un moment avant d’en envoyer d’autres.',
   'token.expiry': 'Un jeton dure 30, 90 ou 365 jours, ou jusqu’à sa révocation.',
+  'markup.too_deep': 'Le code imbrique des éléments sur plus de {p1} niveaux.',
   'token.too_long': 'Les jetons personnels de cette organisation durent au plus {p1} jours.',
   'org.session_idle': 'Une session peut rester inutilisée {p1} heures.',
   'org.token_max': 'Les jetons personnels peuvent durer au plus {p1} jours, ou sans limite.',

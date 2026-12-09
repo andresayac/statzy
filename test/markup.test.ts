@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { isTag, type ChildNode } from 'domhandler';
+import { parseDocument } from 'htmlparser2';
+import { MAX_MARKUP_DEPTH, MarkupTooDeep, parseMarkup } from '../src/markup.js';
+
+/** Markup read within a depth: htmlparser2's cost grows with the square of how deep tags nest. */
+
+/** The deepest element of a tree. */
+const depthOf = (nodes: ChildNode[]): number => Math.max(0, ...nodes.filter(isTag).map((n) => 1 + depthOf(n.children)));
+
+describe('reading markup within a depth', () => {
+  it('reads what parseDocument reads, as long as it nests no deeper than the limit', () => {
+    const html = '<section data-block="A"><h2>Sales</h2><table><tr><td>1<td>2</table><p>one<p>two<br><img src="x.png"></section>';
+    const options = { withStartIndices: true, withEndIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true };
+    expect(JSON.stringify(parseMarkup(html, options).children, ['name', 'attribs', 'data', 'children', 'startIndex', 'endIndex'])).toBe(
+      JSON.stringify(parseDocument(html, options).children, ['name', 'attribs', 'data', 'children', 'startIndex', 'endIndex']),
+    );
+    const xml = `<r>${'<a>'.repeat(MAX_MARKUP_DEPTH - 1)}x${'</a>'.repeat(MAX_MARKUP_DEPTH - 1)}</r>`;
+    expect(depthOf(parseMarkup(xml, { xmlMode: true }).children)).toBe(MAX_MARKUP_DEPTH);
+  });
+
+  it('refuses one element past the limit, whether it is closed or not', () => {
+    expect(() => parseMarkup('<a>'.repeat(MAX_MARKUP_DEPTH + 1), { xmlMode: true })).toThrow(MarkupTooDeep);
+    expect(() => parseMarkup(`${'<div>'.repeat(MAX_MARKUP_DEPTH + 1)}${'</div>'.repeat(MAX_MARKUP_DEPTH + 1)}`)).toThrow(
+      expect.objectContaining({ code: 'markup.too_deep', params: { p1: MAX_MARKUP_DEPTH } }),
+    );
+  });
+
+  it('counts what stays open: empty elements and the tags HTML closes by itself do not add up', () => {
+    const many = 20_000;
+    expect(() => parseMarkup(`<div>${'<br>'.repeat(many)}${'<p>x'.repeat(many)}${'<li>y'.repeat(many)}</div>`)).not.toThrow();
+    expect(() => parseMarkup(`<r>${'<a/>'.repeat(many)}</r>`, { xmlMode: true })).not.toThrow();
+  });
+
+  it('stops at the limit, so a megabyte of opening tags is refused at once', () => {
+    const started = performance.now();
+    expect(() => parseMarkup('<a>'.repeat(340_000), { xmlMode: true })).toThrow(MarkupTooDeep);
+    expect(() => parseMarkup('<div>'.repeat(200_000))).toThrow(MarkupTooDeep);
+    // Read whole, the first took about 15 seconds.
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});

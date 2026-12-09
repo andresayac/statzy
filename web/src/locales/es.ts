@@ -2742,6 +2742,7 @@ export const errorsEs: Record<string, string> = {
   'team.not_found': "El equipo «{p1}» no existe.",
   'token.not_found': "No hay ningún token activo que empiece por {p1}.",
   'token.expiry': 'Un token dura 30, 90 o 365 días, o hasta que se revoque.',
+  'markup.too_deep': 'El código anida elementos a más de {p1} niveles de profundidad.',
   'token.too_long': 'Los tokens personales de esta organización duran como mucho {p1} días.',
   'org.session_idle': 'Una sesión puede estar sin usar {p1} horas.',
   'org.token_max': 'Los tokens personales pueden durar como mucho {p1} días, o no tener límite.',

@@ -2971,6 +2971,7 @@ export const errorsPt: Record<string, string> = {
   'session.current': 'É a sessão que você está usando: para encerrá-la, saia da sua conta.',
   'invite.too_many': 'Você enviou {p1} convites na última hora. Aguarde um pouco antes de enviar mais.',
   'token.expiry': 'Um token dura 30, 90 ou 365 dias, ou até ser revogado.',
+  'markup.too_deep': 'O código aninha elementos a mais de {p1} níveis de profundidade.',
   'token.too_long': 'Os tokens pessoais desta organização duram no máximo {p1} dias.',
   'org.session_idle': 'Uma sessão pode ficar sem uso por {p1} horas.',
   'org.token_max': 'Os tokens pessoais podem durar no máximo {p1} dias, ou não ter limite.',

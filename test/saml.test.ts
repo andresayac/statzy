@@ -6,7 +6,7 @@ import type { Hono } from 'hono';
 import type { Profile } from '@node-saml/node-saml';
 import { addOrganizationAdmin } from '../src/access.js';
 import { createApp } from '../src/app.js';
-import { readCertificates, readIdpMetadata, samlPersonOf } from '../src/saml.js';
+import { claimedIssuer, readCertificates, readIdpMetadata, samlPersonOf } from '../src/saml.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 import { SamlIdp, selfSigned, type Answer } from './saml-idp.js';
 
@@ -252,6 +252,17 @@ describe('signing in with a SAML provider', () => {
     expect((await new Browser().req('POST', '/api/auth/login', { email: 'ana@demo.com', password: PASSWORD }, { origin: 'https://idp.example' })).status).toBe(403);
   });
 
+  it('reads no further than a provider nests an answer, so a post of nested tags does not hold the server', async () => {
+    // Opening tags only, as many as the largest answer holds: read whole, it held the process for seconds.
+    const nested = Buffer.from('<a>'.repeat(120_000)).toString('base64');
+    const started = performance.now();
+    expect((await post({ SAMLResponse: nested })).location).toBe('/login?sso=sso.expired');
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(claimedIssuer(Buffer.from(`${'<x>'.repeat(301)}<saml:Issuer>${idp.entityId}</saml:Issuer>`).toString('base64'))).toBe('');
+    // An answer as providers write it still names its provider.
+    expect(claimedIssuer(idp.answer({ audience: SP_ENTITY, acs: ACS, nameId: 'marta@demo.com' }))).toBe(idp.entityId);
+  });
+
   it('switches back to OpenID Connect without keeping SAML’s settings, and asks for its secret', async () => {
     const r = await admin.req('PUT', '/api/admin/orgs/demo/sso', { ...config(), protocol: 'oidc', issuer: 'http://127.0.0.1:1', client_id: 'x' });
     expect(r.json).toMatchObject({ code: 'sso.missing', params: { p1: 'client secret' } });
@@ -280,5 +291,10 @@ describe('what a SAML answer says', () => {
     expect(readIdpMetadata(idp.metadata({ certificates: [idp.certificate, second] })).certificates).toHaveLength(2);
     const expired = selfSigned(generateKeyPairSync('rsa', { modulusLength: 2048 }), 'Old key', 1, new Date('2020-01-01'));
     expect(() => readCertificates(expired)).not.toThrow();
+  });
+
+  it('refuses metadata that nests its elements deeper than any provider does', () => {
+    const deep = `${'<x>'.repeat(5_000)}${idp.metadata({ certificates: [idp.certificate] })}`;
+    expect(() => readIdpMetadata(deep)).toThrow(expect.objectContaining({ code: 'sso.saml_metadata' }));
   });
 });
