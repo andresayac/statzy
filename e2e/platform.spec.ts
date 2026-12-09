@@ -864,6 +864,12 @@ test('an organization admin connects its directory: SCIM adds a person whose gro
     const directory = page.locator('.panel').filter({ has: page.getByRole('heading', { name: 'Directory sync (SCIM)' }) });
     await expect(directory.getByText(/Set up single sign-on first/)).toBeVisible();
     await expect(directory.getByRole('button', { name: 'Create token' })).toBeDisabled();
+    // Single sign-on names only domains the organization has shown are its own: the installation admin accepts this one.
+    await page.getByLabel('Domain', { exact: true }).fill('example.org');
+    await page.getByRole('button', { name: 'Add domain' }).click();
+    await page.getByRole('button', { name: 'Accept without DNS' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Accept without DNS' }).click();
+    await expect(page.getByText(/Accepted by an installation admin/)).toBeVisible();
     await page.getByRole('button', { name: 'Set up single sign-on' }).click();
     await page.getByLabel('Name on the button').fill('Company login');
     await page.getByLabel('Issuer').fill(issuer);
