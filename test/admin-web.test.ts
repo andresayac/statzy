@@ -3,6 +3,7 @@ import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { createUser, setPassword } from '../src/admin.js';
 import { setInstallationAdmin } from '../src/access.js';
+import { INVITATIONS } from '../src/http/admin-api.js';
 import type { MailMessage, Mailer } from '../src/mail.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 
@@ -177,6 +178,23 @@ describe('invitations', () => {
     // Another team's lead cannot touch it.
     const eva = await signedIn('eva@demo.com');
     expect((await eva.req('DELETE', `/api/admin/teams/demo/spain/invitations/${current.id}`)).status).toBe(404);
+  });
+
+  it('brakes someone who sends invitation after invitation', async () => {
+    const ana = await signedIn('ana@demo.com');
+    const [me] = await world.db.query<{ id: string }>("SELECT id FROM users WHERE email = 'ana@demo.com'");
+    // As if she had sent the hour's fifty.
+    await world.db.query(
+      `INSERT INTO rate_limits (key_hash, window_start, window_end, count) VALUES ($1, now(), now() + interval '1 hour', 50)
+       ON CONFLICT (key_hash) DO UPDATE SET count = 50, window_end = now() + interval '1 hour'`,
+      [INVITATIONS.keyHash(me!.id)],
+    );
+    expect(await ana.req('POST', '/api/admin/teams/demo/spain/invitations', { email: 'many@demo.com', role: 'viewer' })).toMatchObject({
+      status: 403,
+      json: { code: 'invite.too_many' },
+    });
+    await world.db.query('DELETE FROM rate_limits WHERE key_hash = $1', [INVITATIONS.keyHash(me!.id)]);
+    expect((await ana.req('POST', '/api/admin/teams/demo/spain/invitations', { email: 'many@demo.com', role: 'viewer' })).status).toBe(200);
   });
 
   it('refuses bad roles and emails', async () => {

@@ -58,6 +58,7 @@ import {
 } from '../ai/settings.js';
 import type { PlatformServices } from '../dashboards/service.js';
 import { UserError } from '../errors.js';
+import { Limiter } from '../limiter.js';
 import {
   allowRemovedFiles,
   deleteGuide,
@@ -120,6 +121,9 @@ export interface AdminApiOptions {
 }
 
 const NOT_FOUND = 'Not found, or you cannot manage it.';
+
+/** Invitations one person may make or renew in an hour: enough to bring a whole team in, not to send the platform's email to anyone at will. */
+export const INVITATIONS = new Limiter('invitations', 50, 3_600_000);
 
 /**
  * Why a connection could not be made, in words that say what to check and
@@ -278,6 +282,12 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
   };
 
   const teamRef = (t: TeamRef) => `${t.organizationSlug}/${t.slug}`;
+  /** Each invitation made or renewed counts against its inviter's brake: invitations go out as the platform's email, with the inviter's name in them. */
+  const inviting = async (userId: string) => {
+    if (!(await INVITATIONS.take(db, userId))) {
+      throw new UserError(`You sent ${INVITATIONS.max} invitations in the last hour. Wait a while before sending more.`, 'forbidden', 'invite.too_many', { p1: INVITATIONS.max });
+    }
+  };
   const inviteUrl = (token: string) => `${options.publicUrl}/invite/${token}`;
 
   /** Sends the invitation by email when possible; otherwise the inviter gets the link to pass on. */
@@ -729,6 +739,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
     '/api/admin/orgs/:org/invitations',
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
+      await inviting(s.userId);
       const inv = await createInvitation(db, {
         email: str(await body(c), 'email') ?? '',
         invitedBy: s.userId,
@@ -742,6 +753,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
     '/api/admin/orgs/:org/invitations/:id/renew',
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
+      await inviting(s.userId);
       const inv = await renewInvitation(db, c.req.param('id') ?? '', { organizationId: org.id }, s.userId);
       return c.json(await deliver(inv, s.name, { kind: 'organization', organization: org.name }));
     }),
@@ -1203,6 +1215,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
       const role = roleOf(b['role']);
+      await inviting(s.userId);
       const inv = await createInvitation(db, { email: str(b, 'email') ?? '', invitedBy: s.userId, target: { kind: 'team', teamId: team.id, role } });
       return c.json(await deliver(inv, s.name, { kind: 'team', team, role }));
     }),
@@ -1212,6 +1225,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
     '/api/admin/teams/:org/:team/invitations/:id/renew',
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
+      await inviting(s.userId);
       const inv = await renewInvitation(db, c.req.param('id') ?? '', { teamId: team.id }, s.userId);
       const role = ((await db.query<{ role: Role }>('SELECT role FROM invitations WHERE id = $1', [inv.id]))[0]?.role ?? 'viewer') as Role;
       return c.json(await deliver(inv, s.name, { kind: 'team', team, role }));

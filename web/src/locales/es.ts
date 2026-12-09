@@ -2671,6 +2671,7 @@ export const errorsEs: Record<string, string> = {
   'invite.account_exists': "Ya hay una cuenta con el correo {p1}. Inicia sesión para aceptar la invitación.",
   'invite.expired': "Esta invitación caducó. Pide una nueva.",
   'invite.gone': "Esa invitación no existe o ya se usó.",
+  'invite.too_many': 'Has enviado {p1} invitaciones en la última hora. Espera un rato antes de enviar más.',
   'invite.not_found': "Esta invitación no existe o se retiró.",
   'invite.used': "Esta invitación ya se usó.",
   'invite.wrong_account': "Esta invitación es para {p1}. Cierra sesión y entra con ese correo para aceptarla.",
