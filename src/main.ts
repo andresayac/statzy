@@ -80,15 +80,18 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
   );
   for (const line of startup) console.log(line);
   // Whether a browser starts is known after trying once; the try does not hold up the server.
+  // The dashboard's PDF button always uses it; deliveries only when there is email to send them.
+  const drawn = `Dashboards drawn on the server (PDF button${mailer ? ', PDF in deliveries' : ''}, pictures for the assistant)`;
+  const fallback = "the PDF button prints from the person's browser instead";
   if (renderer) {
     void renderer.available().then((ok) =>
       console.log(
         ok
-          ? `Dashboards drawn on the server (${mailer ? 'PDF in deliveries, ' : ''}pictures for the assistant): on (${config.pdfBrowser?.executablePath ?? "Playwright's Chromium"})`
-          : 'Dashboards drawn on the server (PDF in deliveries, pictures for the assistant): off, no browser started. Set PDF_BROWSER to a Chrome or Chromium, or run: npx playwright install chromium',
+          ? `${drawn}: on (${config.pdfBrowser?.executablePath ?? "Playwright's Chromium"})`
+          : `${drawn}: off, no browser started, so ${fallback}. Set PDF_BROWSER to a Chrome or Chromium, or run: npx playwright install chromium`,
       ),
     );
-  } else console.log('Dashboards drawn on the server (PDF in deliveries, pictures for the assistant): off (PDF_BROWSER=off)');
+  } else console.log(`${drawn}: off (PDF_BROWSER=off), so ${fallback}`);
 });
 
 // Old sessions, used links, ended brakes, assistant turns a stopped process left
