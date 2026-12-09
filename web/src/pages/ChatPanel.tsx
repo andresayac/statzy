@@ -399,7 +399,8 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
           case 'file':
             return (
               <div key={i} className="chat-file">
-                <span className="tag">{t(`chat.file.${item.file_kind}` as MessageKey)}</span>
+                {/* A web page is kept as its text, like a spreadsheet: its name tells them apart. */}
+                <span className="tag">{t(/\.html?$/i.test(item.name) ? 'chat.file.page' : (`chat.file.${item.file_kind}` as MessageKey))}</span>
                 <span>{item.name}</span>
               </div>
             );

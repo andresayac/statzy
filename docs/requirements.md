@@ -122,7 +122,7 @@ Datasets (the named, reusable queries behind every figure):
 | ID | Requirement | Scope | Status |
 |---|---|---|---|
 | CRE-1 | Creating a dashboard is a step-by-step wizard that ends in a draft made by the AI: how to start, where the data comes from, look and format. | Core | Done |
-| CRE-2 | Four starting points: describe it in words, attach a report you already receive (Excel, CSV, PDF or image) for the AI to rebuild, start from a template, or explore the team's data with proposals from the AI. | Core | Done |
+| CRE-2 | Four starting points: describe it in words, attach a report you already receive (Excel, CSV, PDF, image or a web page saved as HTML) for the AI to rebuild, start from a template, or explore the team's data with proposals from the AI. | Core | Done |
 | CRE-3 | Data step: you choose a team connection or import a file (FUE-14). The AI explains in plain language where the data will come from, what it will count, which filters it will add and what it did not find. The person corrects it before creating. The query is only shown if requested. | Core | Done. The data step can import a file |
 | CRE-4 | Look and format step: a design system (TAB-16) and a format (TAB-17); then, if needed, accent color and density. | Core | Done. The step offers the organization's design systems (the team's is the default) next to format, accent and density |
 | CRE-5 | The AI delivers a quick draft and leaves the assumptions it made in view. | Core | Done |

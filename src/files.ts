@@ -1,17 +1,20 @@
 import { UserError } from './errors.js';
+import { pageText } from './page-text.js';
 import { readSheets, type Sheet } from './xlsx.js';
 
 /**
  * Files a person attaches for the assistant to read, such as a report they
  * already receive and want rebuilt with the team's data. Images and PDFs go
- * to the model as they are; spreadsheets (Excel, CSV) as text. Workbooks are
- * read with the same hardened reader as imported files (src/xlsx.ts).
+ * to the model as they are; spreadsheets (Excel, CSV) and web pages (HTML)
+ * as text. Workbooks are read with the same hardened reader as imported
+ * files (src/xlsx.ts); of a web page only its text is kept (src/page-text.ts):
+ * nothing of it is run, drawn or fetched.
  */
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 /** The API reads images up to this size. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-/** Text of a spreadsheet the model reads at most. */
+/** Text of a spreadsheet or a web page the model reads at most. */
 export const MAX_TEXT_CHARS = 60_000;
 /** Files attached to one message at most. */
 export const MAX_FILES_PER_MESSAGE = 3;
@@ -50,14 +53,14 @@ export interface ReadFile {
   kind: FileKind;
   /** Bytes of the file as uploaded. */
   size: number;
-  /** base64 for images and PDFs, the text itself for spreadsheets. */
+  /** base64 for images and PDFs, the text itself for spreadsheets and web pages. */
   data: string;
 }
 
 const tooLarge = (max: string) => new UserError(`The file is too large (at most ${max}).`, 'invalid', 'file.too_large', { max });
 const unreadable = () => new UserError('The file could not be read. Save it again and try once more.', 'invalid', 'file.unreadable');
 const unsupported = () =>
-  new UserError('Attach an image (PNG, JPEG, GIF or WebP), a PDF, an Excel workbook (.xlsx) or a CSV file.', 'invalid', 'file.unsupported');
+  new UserError('Attach an image (PNG, JPEG, GIF or WebP), a PDF, an Excel workbook (.xlsx), a CSV file or a web page (.html).', 'invalid', 'file.unsupported');
 
 function startsWith(bytes: Uint8Array, ...values: number[]): boolean {
   return values.every((v, i) => bytes[i] === v);
@@ -89,6 +92,7 @@ export function readUpload(rawName: string, bytes: Uint8Array): ReadFile {
   if (type === 'application/zip') {
     return { name, media_type: 'text/plain', kind: 'text', size: bytes.length, data: clipText(workbookText(name, buffer())) };
   }
+  if (/\.html?$/i.test(name)) return { name, media_type: 'text/plain', kind: 'text', size: bytes.length, data: webPageText(name, bytes) };
   if (/\.(csv|tsv|txt)$/i.test(name)) {
     if (bytes.includes(0)) throw unreadable();
     const text = new TextDecoder('utf-8').decode(bytes).replace(/^﻿/, '');
@@ -100,6 +104,59 @@ export function readUpload(rawName: string, bytes: Uint8Array): ReadFile {
 function clipText(text: string): string {
   if (text.length <= MAX_TEXT_CHARS) return text;
   return `${text.slice(0, MAX_TEXT_CHARS)}\n[Cut: ${text.length - MAX_TEXT_CHARS} more characters.]`;
+}
+
+// ---------------------------------------------------------------- Web pages
+
+/** A web page with fewer letters and digits than this shows nothing to rebuild a report from: its code draws it when it opens, or it is all pictures. */
+const MIN_PAGE_LETTERS = 30;
+/** Hidden text is mentioned from this many characters: less is the preview line of an email. */
+const HIDDEN_NOTE_CHARS = 400;
+
+const decode = (bytes: Uint8Array, charset: string, fatal = false): string | null => {
+  try {
+    return new TextDecoder(charset, { fatal }).decode(bytes);
+  } catch {
+    // Not that charset's bytes, or a charset this Node does not have.
+    return null;
+  }
+};
+
+/**
+ * The page's source as text. UTF-16 says so in its first bytes. Otherwise
+ * UTF-8 when the bytes are valid UTF-8, whatever the page declares (most are,
+ * and bytes of another charset almost never pass for it); else the charset
+ * its <meta> declares, else Windows-1252, what pages without one were written in.
+ */
+function pageSource(bytes: Uint8Array): string {
+  if (startsWith(bytes, 0xff, 0xfe)) return decode(bytes, 'utf-16le') ?? '';
+  if (startsWith(bytes, 0xfe, 0xff)) return decode(bytes, 'utf-16be') ?? '';
+  if (bytes.includes(0)) throw unreadable();
+  const utf8 = decode(bytes, 'utf-8', true);
+  if (utf8 !== null) return utf8;
+  const head = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 4096)).toString('latin1');
+  const declared = /<meta[^>]+charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(head)?.[1];
+  return (declared ? decode(bytes, declared) : null) ?? decode(bytes, 'windows-1252') ?? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
+}
+
+/** A web page as text: its title and what it says, with what was left out said too. */
+function webPageText(name: string, bytes: Uint8Array): string {
+  const page = pageText(pageSource(bytes), MAX_TEXT_CHARS);
+  if (page.letters < MIN_PAGE_LETTERS) {
+    throw new UserError(
+      'This page has no text to read: its code draws it when it opens, or it is all pictures. Print it as a PDF or take a screenshot of it, and attach that.',
+      'invalid',
+      'file.page_no_text',
+    );
+  }
+  const parts = [
+    `Web page "${name}", as text: its headings, lines and tables (the cells of a row between "|"). Its scripts, styles and pictures are not here, so neither is what it draws with them, charts above all.`,
+  ];
+  if (page.title) parts.push(`Title: ${page.title}`);
+  parts.push('', page.text);
+  if (page.cut) parts.push('[Cut: the page goes on.]');
+  if (page.hidden >= HIDDEN_NOTE_CHARS) parts.push(`[Left out: about ${page.hidden} characters of text that the page keeps hidden.]`);
+  return parts.join('\n');
 }
 
 // ---------------------------------------------------------------- Excel

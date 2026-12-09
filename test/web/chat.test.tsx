@@ -204,4 +204,24 @@ describe('ChatPanel', () => {
     expect(screen.getByText(en['chat.notice.limit'])).toBeTruthy();
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true);
   });
+
+  it('names each attached file for what it is: a web page is kept as text, like a spreadsheet', async () => {
+    const file = (name: string, file_kind: 'image' | 'pdf' | 'text') => ({ kind: 'file', turn: 1, name, media_type: 'text/plain', file_kind });
+    const server = fakeServer({
+      'GET /api/chat': () => ({ conversations: [] }),
+      'GET /api/chat/c7': () => ({
+        id: 'c7',
+        title: 'Rebuild it',
+        mode: 'create',
+        dashboard: null,
+        running: false,
+        items: [file('leads.xlsx', 'text'), file('Weekly report.HTML', 'text'), file('old.htm', 'text'), file('scan.pdf', 'pdf'), { kind: 'user', turn: 1, text: 'Rebuild it' }],
+      }),
+    });
+    render(<ChatPanel conversation="c7" usage={usage} context={() => ({})} onChange={vi.fn()} />);
+    await waitFor(() => expect(within(log()).getByText('Rebuild it')).toBeTruthy());
+    expect(server.to('GET /api/chat/c7')).toHaveLength(1);
+    const tags = [...log().querySelectorAll('.chat-file')].map((el) => el.textContent);
+    expect(tags).toEqual([`${en['chat.file.text']}leads.xlsx`, `${en['chat.file.page']}Weekly report.HTML`, `${en['chat.file.page']}old.htm`, `${en['chat.file.pdf']}scan.pdf`]);
+  });
 });

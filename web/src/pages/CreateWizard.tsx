@@ -41,7 +41,7 @@ const START_KINDS: Start[] = ['describe', 'report', 'template', 'explore'];
 /** A dashboard of the team, a template another team shares with it, or a common layout. */
 type Template = { dashboard: string; title: string } | { shared: string; title: string; team: string } | { starter: string };
 
-const ACCEPT = '.xlsx,.csv,.pdf,image/png,image/jpeg,image/gif,image/webp';
+const ACCEPT = '.xlsx,.csv,.pdf,.html,.htm,image/png,image/jpeg,image/gif,image/webp';
 const MAX_FILE = 10 * 1024 * 1024;
 const MAX_IMAGE = 5 * 1024 * 1024;
 /** Kept per conversation, in this browser tab; signing out forgets them all. */

@@ -384,6 +384,14 @@ describe('the creation wizard', () => {
     expect(unsupported).toMatchObject({ status: 400, json: { code: 'file.unsupported' } });
     const huge = await ana.req('POST', `/api/chat/${other}/files?name=a.pdf`, undefined, { bytes: new Uint8Array(11 * 1024 * 1024), type: 'application/pdf' });
     expect(huge.status).toBe(413);
+    // A report that is a web page is kept as its text; one with no text of its own is refused.
+    const page = await ana.req('POST', `/api/chat/${other}/files?name=${encodeURIComponent('weekly report.html')}`, undefined, {
+      bytes: new TextEncoder().encode('<h1>Weekly report</h1><table><tr><th>Campaign</th><th>Leads</th></tr><tr><td>Home Fiber</td><td>120</td></tr></table>'),
+      type: 'text/html',
+    });
+    expect(page).toMatchObject({ status: 200, json: { name: 'weekly report.html', kind: 'text' } });
+    const shell = await ana.req('POST', `/api/chat/${other}/files?name=app.html`, undefined, { bytes: new TextEncoder().encode('<div id="root"></div><script src="app.js"></script>'), type: 'text/html' });
+    expect(shell).toMatchObject({ status: 400, json: { code: 'file.page_no_text' } });
     // Someone else's conversation looks missing.
     const luis = await signIn('luis@demo.com');
     expect((await luis.req('POST', `/api/chat/${conv}/files?name=a.png`, undefined, { bytes: PNG, type: 'image/png' })).status).toBe(404);
