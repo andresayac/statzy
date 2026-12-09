@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isTag, type ChildNode } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
@@ -52,5 +54,18 @@ describe('reading markup within a depth', () => {
       'html: Elements are nested more than 100 levels deep. Use fewer levels.',
     ]);
     expect(() => splitBlocks(html)).toThrow(MarkupTooDeep);
+  });
+
+  it('is how the server builds every tree: nothing in it reads markup with the parser’s own readers', () => {
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []));
+    const src = resolve(import.meta.dirname, '../src');
+    const inSrc = (found: string[]) => found.map((f) => f.slice(src.length + 1).replaceAll('\\', '/')).sort();
+    const sources = files(src).map((file) => ({ file, text: readFileSync(file, 'utf8') }));
+    // Called, not named in a comment: a reader without a depth would bring the cost back.
+    const unbounded = sources.filter((s) => /\b(?:parseDocument|parseDOM|parseFeed|createDocumentStream|createDomStream)\s*\(/.test(s.text));
+    expect(inSrc(unbounded.map((s) => s.file))).toEqual([]);
+    // Two files use the parser at all, each within a depth of its own: the tree, and a web page read as text.
+    expect(inSrc(sources.filter((s) => /from 'htmlparser2'/.test(s.text)).map((s) => s.file))).toEqual(['markup.ts', 'page-text.ts']);
   });
 });
