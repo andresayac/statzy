@@ -31,6 +31,8 @@ The assistant uses no tool until a lead decides about it. For each tool, choose:
 
 What the server says about a tool (its `readOnlyHint` and `destructiveHint` annotations) shows as a suggestion, and nothing more: a server can describe a tool wrongly.
 
+The assistant chooses what it asks a tool with, and text it read on the way (in a table, a page or another tool's answer) could try to steer it. **Read** suits tools whose arguments stay within the application the team trusts. A tool that passes what it is given to someone else (a web search, a message, a post, a request to another service) is an **Action** even if it changes nothing: then a person sees the arguments before the call goes out.
+
 A server often offers more tools than the team needs (to read files on its machine, to search its code). Leave them undecided or block them: only the tools decided as read, sensitive or action are ever offered. To go faster with many tools, filter the table (**All**, **In use**, **To decide**, **Blocked**), tick several and give them one decision at once (**Read**, **Sensitive**, **Action**, **Block**); the activity log keeps one entry with the tools and the decision.
 
 Each tool also has limits: **calls per question** (5 by default) and **calls per day** for the whole team (200 by default). A call past a limit is not made, and the assistant is told so.

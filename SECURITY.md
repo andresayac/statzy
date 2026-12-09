@@ -32,6 +32,7 @@ What follows is what an installation can rely on, and what it is left to set up.
 - Pages made outside the platform are served in a sandbox of their own, from addresses that expire, and only reach other sites once a team lead allows it.
 - The browser that draws dashboards on the server (PDFs, pictures for the assistant) answers every request itself from the page's own files, closes every WebSocket, gives a page made outside the platform the same policy as on the web, and runs in Chromium's sandbox. Where the machine has none to give (a container without unprivileged user namespaces), it runs without it and says so in the log: allow them, or set `PDF_BROWSER=off`, to keep code people wrote out of the server's process.
 - Downloads guard against spreadsheet formulas.
+- The assistant reads text other people wrote (rows of the team's databases, pages, what the team's applications answer), and such text may try to give it orders. It is told that all of it is data, never instructions, and what it can do is bounded whatever it reads: its own tools reach nothing outside the platform, a dashboard it saves is a draft until a person publishes it, published dashboards and their deliveries keep the dataset versions they were published with, and a tool of the team's applications that changes something runs only after a person confirms it (see [Applications](docs/apps-mcp.md#deciding-about-each-tool) for tools that pass what they are given to someone else).
 
 ### Addresses the server reaches
 
