@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { staticRoutes } from './http/static.js';
-import { BRIDGE_FILE, PAGE_BRIDGE, pageFileType, withBridge } from './pages.js';
+import { BRIDGE_FILE, PAGE_BRIDGE, pageCsp, pageFileType, withBridge } from './pages.js';
 import type { PluginRegistry } from './plugins.js';
 
 /**
@@ -300,6 +300,17 @@ function askedFiles(asked: unknown): { scripts: string[]; style: string | null }
   return { scripts: scripts as string[], style: a.style ? address(a.style) : null };
 }
 
+/**
+ * WebSockets go nowhere: routes see a page's requests, never its sockets, so
+ * each one is answered here, closed, before it reaches any server.
+ */
+async function closeWebSockets(context: BrowserContext): Promise<void> {
+  await context.routeWebSocket(
+    () => true,
+    (ws) => ws.close({ code: 1008, reason: 'The platform reaches nothing from here.' }),
+  );
+}
+
 /** Where the pictures of a region start, top to bottom: each at most tile tall, MAX_SHOTS at most. */
 export function tilesOf(top: number, height: number, tile: number): { y: number; height: number }[] {
   const out: { y: number; height: number }[] = [];
@@ -307,7 +318,11 @@ export function tilesOf(top: number, height: number, tile: number): { y: number;
   return out;
 }
 
-export function createPageRenderer(plugins: PluginRegistry, options: { executablePath?: string | undefined } = {}): PageRenderer {
+export function createPageRenderer(
+  plugins: PluginRegistry,
+  /** launchArgs: more of Chromium's switches (tests, to reach this machine as if it were another site). */
+  options: { executablePath?: string | undefined; launchArgs?: string[] | undefined } = {},
+): PageRenderer {
   // The frame's files, served by the same routes as the app's, without its pages or API.
   const files = new Hono();
   staticRoutes(files, plugins);
@@ -326,6 +341,8 @@ export function createPageRenderer(plugins: PluginRegistry, options: { executabl
   }
 
   let browser: Promise<Browser> | null = null;
+  /** Whether Chromium is tried in its sandbox: until it once fails to start in it. */
+  let sandboxed = true;
   let checked: { ok: boolean; at: number } | null = null;
   let idle: NodeJS.Timeout | null = null;
   let running = 0;
@@ -333,15 +350,30 @@ export function createPageRenderer(plugins: PluginRegistry, options: { executabl
 
   function start(): Promise<Browser> {
     if (browser) return browser;
-    const launching = import('playwright-core').then(({ chromium }) =>
-      chromium.launch({
-        headless: true,
-        timeout: 30_000,
-        ...(options.executablePath ? { executablePath: options.executablePath } : {}),
-        // Nothing the page does reaches the network: no name lookups ahead of time, no WebRTC outside a proxy.
-        args: ['--dns-prefetch-disable', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
-      }),
-    );
+    const launching = import('playwright-core').then(async ({ chromium }) => {
+      const launch = (sandbox: boolean) =>
+        chromium.launch({
+          headless: true,
+          timeout: 30_000,
+          // Pages run code people wrote: in Chromium's own sandbox, where the machine allows one.
+          chromiumSandbox: sandbox,
+          ...(options.executablePath ? { executablePath: options.executablePath } : {}),
+          // Nothing the page does reaches the network: no name lookups ahead of time, no WebRTC outside a proxy.
+          args: ['--dns-prefetch-disable', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', ...(options.launchArgs ?? [])],
+        });
+      try {
+        return await launch(sandboxed);
+      } catch (err) {
+        if (!sandboxed) throw err;
+        sandboxed = false;
+        console.warn(
+          '[render] Chromium could not start in its sandbox, so it runs without it:',
+          (err instanceof Error ? err.message : String(err)).split('\n')[0],
+          '— in a container, allow unprivileged user namespaces (or run Chromium apart) to keep the pages it draws sandboxed.',
+        );
+        return launch(false);
+      }
+    });
     browser = launching;
     launching.then(
       (b) =>
@@ -416,8 +448,15 @@ export function createPageRenderer(plugins: PluginRegistry, options: { executabl
     });
     opened(context);
     context.setDefaultTimeout(RENDER_TIMEOUT);
+    await closeWebSockets(context);
     const files = new Map(input.page.files.map((f) => [f.path, f.content]));
     const folder = '/page/drawn/';
+    // The policy the web serves the page's files with, closed: its own files only, in an opaque origin.
+    const headers = {
+      'content-security-policy': pageCsp({ folder: `${ORIGIN}${folder}`, open: false, sites: [], ancestors: [] }),
+      'access-control-allow-origin': '*',
+      'x-content-type-options': 'nosniff',
+    };
     await context.route('**/*', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
@@ -428,12 +467,12 @@ export function createPageRenderer(plugins: PluginRegistry, options: { executabl
       } catch {
         return route.abort('blockedbyclient');
       }
-      if (path === BRIDGE_FILE) return route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: PAGE_BRIDGE });
+      if (path === BRIDGE_FILE) return route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', headers, body: PAGE_BRIDGE });
       const content = files.get(path);
       const type = pageFileType(path);
       if (!content || !type) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' });
       const body = type.startsWith('text/html') ? withBridge(content.toString('utf8'), `${folder}${BRIDGE_FILE}`) : content;
-      return route.fulfill({ status: 200, contentType: type, body });
+      return route.fulfill({ status: 200, contentType: type, headers, body });
     });
     await context.addInitScript(listen);
     const page = await context.newPage();
@@ -474,6 +513,7 @@ export function createPageRenderer(plugins: PluginRegistry, options: { executabl
     });
     opened(context);
     context.setDefaultTimeout(RENDER_TIMEOUT);
+    await closeWebSockets(context);
     // The team's own components: served here, at the address and with the hash the frame's policy names.
     const own = input.components ? { src: OWN_SRC, code: input.components, sha: createHash('sha256').update(input.components).digest('base64') } : null;
     const ownText = (address: string) => (own && address.split('?')[0] === own.src ? own.code : null);

@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -87,6 +89,40 @@ describe('a dashboard as a PDF', () => {
     const [w, h] = sheet(pdf);
     expect(Math.abs(w - 842)).toBeLessThanOrEqual(2);
     expect(Math.abs(h - 595)).toBeLessThanOrEqual(2);
+  }, 60_000);
+
+  it('draws a page made outside the platform closed: nothing it asks for leaves the browser, not even a WebSocket', async () => {
+    const asked: string[] = [];
+    const listener = createServer((req, res) => {
+      asked.push(`${req.method} ${req.url}`);
+      res.end('x');
+    });
+    listener.on('upgrade', (req, socket) => {
+      asked.push(`upgrade ${req.url}`);
+      socket.destroy();
+    });
+    await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
+    const at = `127.0.0.1:${(listener.address() as AddressInfo).port}`;
+    const html = `<!doctype html><html><head><title>Outside</title></head><body><p id="out">waiting</p><script>
+      try { new WebSocket('ws://${at}/leak'); } catch (e) {}
+      try { fetch('http://${at}/fetch').catch(function () {}); } catch (e) {}
+      new Image().src = 'http://${at}/image';
+      platform.onData(function (s) { document.getElementById('out').textContent = 'rows: ' + s.data.sales.rows.length; });
+    </script></body></html>`;
+    // Chromium keeps pages of other sites from this machine by itself: without that check, this server stands for any site.
+    const open = createPageRenderer(PluginRegistry.load(resolve('plugins'), () => undefined), {
+      launchArgs: ['--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,BlockInsecurePrivateNetworkRequests'],
+    });
+    try {
+      const pdf = await open.pdf(page({ html: '', page: { entry: 'index.html', files: [{ path: 'index.html', content: Buffer.from(html) }] } }));
+      expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+      // A moment for anything still on its way.
+      await new Promise((done) => setTimeout(done, 300));
+      expect(asked).toEqual([]);
+    } finally {
+      await open.close();
+      await new Promise<void>((done) => listener.close(() => done()));
+    }
   }, 60_000);
 
   it('uses Letter in the countries that print on it', async () => {

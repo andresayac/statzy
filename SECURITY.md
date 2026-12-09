@@ -28,6 +28,7 @@ What follows is what an installation can rely on, and what it is left to set up.
 
 - Dashboards are drawn in a sandboxed frame with an opaque origin: no cookies, no session, no network, and only the platform's scripts run, by hash. Their HTML is checked against a short list of tags.
 - Pages made outside the platform are served in a sandbox of their own, from addresses that expire, and only reach other sites once a team lead allows it.
+- The browser that draws dashboards on the server (PDFs, pictures for the assistant) answers every request itself from the page's own files, closes every WebSocket, gives a page made outside the platform the same policy as on the web, and runs in Chromium's sandbox. Where the machine has none to give (a container without unprivileged user namespaces), it runs without it and says so in the log: allow them, or set `PDF_BROWSER=off`, to keep code people wrote out of the server's process.
 - Downloads guard against spreadsheet formulas.
 
 ### Addresses the server reaches
