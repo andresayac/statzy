@@ -181,6 +181,17 @@ const versioned = (c: Context, otherwise: string) => (c.req.query('v') ? 'public
 /** A file name with a content hash in it (Vite's name-HASH.ext): it never changes. */
 const HASHED = /-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
 
+/**
+ * Browser features no page of the platform uses, nor any code people write
+ * inside it (frames inherit the policy): refused outright. The clipboard and
+ * full screen stay as browsers give them.
+ */
+export const PERMISSIONS_POLICY =
+  'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), screen-wake-lock=(), xr-spatial-tracking=(), browsing-topics=()';
+
+/** Headers of the app's own pages: the policy above, and a window no page of another site holds a handle to. */
+const APP_DOCUMENT = { 'permissions-policy': PERMISSIONS_POLICY, 'cross-origin-opener-policy': 'same-origin', 'x-content-type-options': 'nosniff' };
+
 const APP_CSP = [
   "default-src 'self'",
   "script-src 'self'",
@@ -460,6 +471,7 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'cache-control': 'no-store',
+      'permissions-policy': PERMISSIONS_POLICY,
     });
   });
 
@@ -475,6 +487,8 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
         'content-security-policy': APP_CSP.replace("frame-ancestors 'none'", `frame-ancestors ${sites.length ? sites.join(' ') : "'none'"}`),
         'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
+        'permissions-policy': PERMISSIONS_POLICY,
+        'x-content-type-options': 'nosniff',
       };
       return (await sendFile(c, WEB_DIR, 'index.html', headers)) ?? c.text('The web app is not built yet. Run: npm run build:web', 503, headers);
     });
@@ -490,6 +504,7 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
       'content-security-policy': APP_CSP,
       'cache-control': 'no-cache',
       'referrer-policy': 'same-origin',
+      ...APP_DOCUMENT,
     });
     return res ?? c.text('The web app is not built yet. Run: npm run build:web', 503);
   });

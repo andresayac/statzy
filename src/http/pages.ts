@@ -18,6 +18,7 @@ import {
   withBridge,
 } from '../pages.js';
 import { embedSitesByPrefix } from '../shares.js';
+import { PERMISSIONS_POLICY } from './static.js';
 
 /**
  * A page made outside the platform, on the web: its files at an address that
@@ -81,6 +82,7 @@ export function pageFileRoutes(app: Hono, db: Db, box: SecretBox) {
     const ancestors = grant.link ? await embedSitesByPrefix(db, grant.link) : [];
     const headers: Record<string, string> = {
       'content-security-policy': pageCsp({ folder, open: info.approved, sites: info.sites, ancestors }),
+      'permissions-policy': PERMISSIONS_POLICY,
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       // The page runs in an opaque origin: its module scripts and fonts are fetched with CORS.

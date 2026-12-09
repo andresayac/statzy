@@ -353,8 +353,34 @@ describe('downloads and files', () => {
     for (const icon of manifest.icons) expect((await app.request(`${ORIGIN}${icon.src}`, { headers: { host: 'localhost' } })).status, icon.src).toBe(200);
   });
 
-  it('reports the database in the health check', async () => {
-    expect(await req('GET', '/health')).toMatchObject({ status: 200, json: { ok: true, database: true } });
+  it('reports the database in the health check, and not which version runs', async () => {
+    const health = await req('GET', '/health');
+    expect(health).toMatchObject({ status: 200 });
+    expect(health.json).toEqual({ ok: true, database: true });
+  });
+
+  it('keeps the web API out of caches, and sends the app with the features it refuses', async () => {
+    const me = await app.request(`${ORIGIN}/api/me`, { headers: { host: 'localhost' } });
+    expect(me.headers.get('cache-control')).toBe('no-store');
+    expect(me.headers.get('x-content-type-options')).toBe('nosniff');
+    // An answer that says how it is cached keeps its own word.
+    const auth = await app.request(`${ORIGIN}/api/auth/sso/saml/metadata`, { headers: { host: 'localhost' } });
+    expect(auth.headers.get('cache-control')).toBe('public, max-age=3600');
+    const frame = await app.request(`${ORIGIN}/frame`, { headers: { host: 'localhost' } });
+    expect(frame.headers.get('permissions-policy')).toContain('camera=()');
+    if (existsSync(join(WEB_DIR, 'index.html'))) {
+      const page = await app.request(`${ORIGIN}/dashboards`, { headers: { host: 'localhost' } });
+      expect(page.headers.get('permissions-policy')).toContain('microphone=()');
+      expect(page.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+    }
+    // Plain http: no HSTS, which only an https address may ask for.
+    expect(me.headers.get('strict-transport-security')).toBeNull();
+  });
+
+  it('asks browsers to keep to https when the platform is served over it', async () => {
+    const secure = createApp({ ...world.services, publicUrl: 'https://dash.example.com' }, { host: '127.0.0.1', locale: 'en-US' }).app;
+    const res = await secure.request(`${ORIGIN}/health`, { headers: { host: 'localhost' } });
+    expect(res.headers.get('strict-transport-security')).toBe('max-age=31536000');
   });
 });
 

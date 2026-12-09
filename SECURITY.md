@@ -15,6 +15,7 @@ What follows is what an installation can rely on, and what it is left to set up.
 - Passwords are hashed with scrypt. Sign-in attempts are slowed per email, per address and per visitor, and timing does not reveal whether an email has an account.
 - Two-step sign-in (TOTP, with recovery codes) can be required by an organization. Wrong codes are braked per person, whatever sign-in or session they come from. Changing a password, or turning two-step sign-in on, closes the person's other sessions and revokes their personal tokens.
 - Single sign-on (OpenID Connect with PKCE, or SAML 2.0) ties each sign-in to the browser that started it, and checks the provider's signature, issuer, audience and time. Installation admins, and people who belong to another organization, never sign in through an organization's provider. A provider and a directory (SCIM) work only within email domains their organization verified with a DNS record, and act only on people who belong to that organization alone.
+- The web API's answers are never cached (`no-store`), and the app's pages refuse the browser features no page uses (camera, microphone, location, payment and the like) and keep their window from pages of other sites (`Cross-Origin-Opener-Policy`). `/health` says whether the platform answers, not which version runs.
 - State-changing requests must come from the platform's own pages (the `Origin` header is checked). Session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` when `PUBLIC_URL` is https.
 
 ### Teams and data
@@ -37,7 +38,7 @@ Team leads and organization admins set addresses the server connects to: databas
 
 ## What an installation should do
 
-- Run it behind a reverse proxy with HTTPS, set `PUBLIC_URL` to its https address, and set `TRUST_PROXY` to the number of proxies so sign-in limits see real visitors. Send `Strict-Transport-Security` from the proxy.
+- Run it behind a reverse proxy with HTTPS, set `PUBLIC_URL` to its https address, and set `TRUST_PROXY` to the number of proxies so sign-in limits see real visitors. With an https `PUBLIC_URL` the platform sends `Strict-Transport-Security` itself (a year, this host only); the proxy may send a stronger one (subdomains, preload).
 - Give each connection a database user that can only read, and only what the team may see.
 - Choose installation admins with care: they install plugins, and a plugin's server code runs with the platform's rights when `SERVER_PLUGINS` names it.
 - If the server runs in a cloud, prefer IMDSv2 (AWS) or the equivalent, as a second line behind the check above.

@@ -79,6 +79,19 @@ export function createApp(input: McpServices, options: AppOptions) {
     metrics.httpRequests.inc({ part, status: statusClass(c.res.status) });
     if (!(c.res.headers.get('content-type') ?? '').startsWith('text/event-stream')) metrics.httpSeconds.observe({ part }, (performance.now() - started) / 1000);
   });
+  // Served over https: browsers keep to https for a year, whatever a link or a typed address says.
+  if (services.publicUrl.startsWith('https://')) {
+    app.use('*', async (c, next) => {
+      await next();
+      c.header('strict-transport-security', 'max-age=31536000');
+    });
+  }
+  // Answers of the web API hold people's data: never kept by the browser or a proxy unless an answer says otherwise.
+  app.use('/api/*', async (c, next) => {
+    await next();
+    if (!c.res.headers.has('cache-control')) c.header('cache-control', 'no-store');
+    if (!c.res.headers.has('x-content-type-options')) c.header('x-content-type-options', 'nosniff');
+  });
   // DNS rebinding protection for everything; browser Origin checks only for
   // the MCP endpoint (the dashboard frame fetches fonts with Origin: null).
   if (options.allowedHosts) {
@@ -117,7 +130,8 @@ export function createApp(input: McpServices, options: AppOptions) {
     onerror: (err) => console.error('[mcp]', err.message),
   });
 
-  // Healthy means the platform's own database answers too, within two seconds.
+  // Healthy means the platform's own database answers too, within two seconds. Which version runs is
+  // not said to whoever asks (a known version points at its known flaws): /metrics and MCP say it.
   app.get('/health', async (c) => {
     const db = await Promise.race([
       services.db.query('SELECT 1').then(
@@ -126,7 +140,7 @@ export function createApp(input: McpServices, options: AppOptions) {
       ),
       new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2_000).unref()),
     ]);
-    return c.json({ ok: db, database: db, ...SERVER_INFO }, db ? 200 : 503);
+    return c.json({ ok: db, database: db }, db ? 200 : 503, { 'cache-control': 'no-store' });
   });
 
   // What the server counts, for a scraper with the metrics token; without one set, as if it did not exist.
