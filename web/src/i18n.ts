@@ -1,3 +1,4 @@
+import { LANGUAGES, toLanguage, type Language } from '../../src/shared/languages';
 import { en, type MessageKey } from './locales/en';
 
 /**
@@ -8,13 +9,15 @@ import { en, type MessageKey } from './locales/en';
  * English is part of the app; every other language is a file of its own,
  * loaded once, when it is chosen: before the first paint for the language the
  * app starts in, before the switch for one picked later.
+ *
+ * A signed-in person's choice is kept with their account: every browser they
+ * sign in from follows it, and so do the emails they get.
  */
 
 export type { MessageKey };
 
-/** Languages of the interface, each named in its own language. */
-export const LANGUAGES = { en: 'English', es: 'Español' } as const;
-export type Language = keyof typeof LANGUAGES;
+/** Languages of the interface, each named in its own language: the platform's (src/shared/languages). */
+export { LANGUAGES, toLanguage, type Language };
 
 interface Catalog {
   messages: Record<MessageKey, string>;
@@ -25,6 +28,8 @@ interface Catalog {
 const catalogs: Partial<Record<Language, Catalog>> = { en: { messages: en } };
 const loaders: Record<Exclude<Language, 'en'>, () => Promise<Catalog>> = {
   es: () => import('./locales/es').then((m) => ({ messages: m.es, errors: m.errorsEs })),
+  pt: () => import('./locales/pt').then((m) => ({ messages: m.pt, errors: m.errorsPt })),
+  fr: () => import('./locales/fr').then((m) => ({ messages: m.fr, errors: m.errorsFr })),
 };
 const loading = new Map<Language, Promise<void>>();
 const STORAGE_KEY = 'language';
@@ -51,13 +56,8 @@ export function loadLanguage(language: Language): Promise<void> {
   return pending;
 }
 
-export function toLanguage(value: string | null | undefined): Language | null {
-  const code = (value ?? '').split('-')[0]?.toLowerCase() ?? '';
-  return code in LANGUAGES ? (code as Language) : null;
-}
-
 /** The language this person picked in this browser, if any. */
-function savedLanguage(): Language | null {
+export function savedLanguage(): Language | null {
   try {
     return toLanguage(localStorage.getItem(STORAGE_KEY));
   } catch {
@@ -66,11 +66,13 @@ function savedLanguage(): Language | null {
 }
 
 /**
- * The interface language: the person's choice; else the installation's
+ * The interface language: the one the signed-in person keeps with their
+ * account; else the one picked in this browser; else the installation's
  * language (LOCALE); else the browser's; else English.
  */
-export function chooseLanguage(installationLocale?: string | null): Language {
+export function chooseLanguage(installationLocale?: string | null, accountLanguage?: string | null): Language {
   return (
+    toLanguage(accountLanguage) ??
     savedLanguage() ??
     toLanguage(installationLocale) ??
     (navigator.languages ?? []).map(toLanguage).find((l): l is Language => l !== null) ??
@@ -97,16 +99,35 @@ export function localized<K extends string>(item: { [P in K]?: string } & { text
   return item.texts?.[current]?.[key] ?? item[key] ?? '';
 }
 
+/** Keeps a signed-in person's choice with their account; null while nobody is signed in. */
+let keepChoice: ((language: Language) => Promise<unknown>) | null = null;
+
+/** Tells the language picker where to keep the choice of the person signed in (null: only in this browser). */
+export function keepLanguageWith(keep: ((language: Language) => Promise<unknown>) | null) {
+  keepChoice = keep;
+}
+
 /**
- * Changes the language once its text is loaded, remembers it in this browser
- * and tells the app to draw again. If the text cannot be loaded (offline), the
- * language stays as it was.
+ * Changes the language the person picked, and keeps it with their account
+ * when they are signed in. If its text cannot be loaded (offline), the
+ * language stays as it was and nothing is kept.
  */
 export async function pickLanguage(language: Language): Promise<void> {
+  if (!(await applyLanguage(language))) return;
+  // Not waited for: the interface has changed already, and a failure only means other browsers and emails do not follow.
+  keepChoice?.(language).catch(() => undefined);
+}
+
+/**
+ * Changes the language once its text is loaded, remembers it in this browser
+ * and tells the app to draw again: the person's pick, or the one their account
+ * keeps. False when the text could not be loaded.
+ */
+export async function applyLanguage(language: Language): Promise<boolean> {
   try {
     await loadLanguage(language);
   } catch {
-    return;
+    return false;
   }
   try {
     localStorage.setItem(STORAGE_KEY, language);
@@ -115,6 +136,7 @@ export async function pickLanguage(language: Language): Promise<void> {
   }
   setLanguage(language);
   window.dispatchEvent(new Event(CHANGE_EVENT));
+  return true;
 }
 
 export function onLanguageChange(callback: () => void): () => void {

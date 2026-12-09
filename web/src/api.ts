@@ -1,4 +1,4 @@
-import { currentLanguage, t, translateError, type PluginTexts } from './i18n';
+import { currentLanguage, t, translateError, type Language, type PluginTexts } from './i18n';
 import type { Look } from '../../src/shared/template';
 import type { DesignTokens } from '../../src/shared/design';
 import type { GuideFileProblem, GuideReadMode } from '../../src/shared/skill';
@@ -447,7 +447,8 @@ export const teamSharing = {
 };
 
 export interface Me {
-  user: { name: string; email: string };
+  /** language: the one the person keeps with their account; null when they have not chosen one. */
+  user: { name: string; email: string; language?: Language | null };
   admin: {
     installation: boolean;
     organizations: { id: string; name: string }[];
@@ -2065,6 +2066,8 @@ export const api = {
   connectApp: (name: string) => request<{ url: string }>('POST', `/api/me/apps/${enc(name)}/sign-in`, {}),
   disconnectApp: (name: string) => request<{ ok: true }>('DELETE', `/api/me/apps/${enc(name)}`),
   me: () => request<Me>('GET', '/api/me'),
+  /** Keeps the person's interface language with their account: other browsers and their emails follow it. */
+  setLanguage: (language: Language | null) => request<{ language: Language | null }>('PUT', '/api/me/language', { language }),
   login: (email: string, password: string) => request<{ ok: true } | SecondStep>('POST', '/api/auth/login', { email, password }),
   logout: () => request<{ ok: true }>('POST', '/api/auth/logout', {}),
   switchTeam: (team: string) => request<{ ok: true }>('POST', '/api/me/team', { team }),

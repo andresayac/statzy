@@ -89,7 +89,7 @@ import { agentReaches } from '../agents/protocol.js';
 import { TeamComponents } from '../team-components.js';
 import { approveBundle, pageAddress, pageToken, pendingPages } from '../pages.js';
 import { adminAction, audit, listAudit, redact } from '../audit.js';
-import { invitationMail, trySend, type Mailer } from '../mail.js';
+import { chosenLanguages, invitationMail, trySend, type Mailer } from '../mail.js';
 import { body, fail, str, type ApiApp, type Ctx } from './common.js';
 import { canonicalLocale, DEFAULT_CURRENCY, isCurrency, isTimeZone } from '../shared/template.js';
 import { clearTwoFactor } from '../two-factor.js';
@@ -311,7 +311,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
         ...(target.kind === 'team' ? { team: target.team.name, role: target.role } : {}),
         expiresAt: inv.expiresAt,
       },
-      { locale: options.locale, timeZone: services.timeZone },
+      { locale: options.locale, timeZone: services.timeZone, language: (await chosenLanguages(db, [inv.email])).get(inv.email.toLowerCase()) },
     );
     const sent = await trySend(options.mailer, mail);
     return { email: inv.email, sent, ...(sent ? {} : { url }), expires_at: inv.expiresAt.toISOString() };

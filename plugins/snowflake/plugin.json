@@ -27,6 +27,26 @@
           "description": "Snowflake: la cuenta y una base de datos en la dirección, con el warehouse en el que corren las consultas (?warehouse=) y, si quieres, un rol (?role=). El usuario entra con un token de acceso programático, o con su clave privada (PEM) para la autenticación con par de claves; la API SQL de Snowflake no acepta contraseñas. Lo que lee son los esquemas del equipo en la base de datos."
         }
       }
+    },
+    "pt": {
+      "title": "Snowflake",
+      "description": "Lê um banco de dados de uma conta do Snowflake, só para leitura, pela API SQL dele, com um token de acesso programático ou um par de chaves.",
+      "connectors": {
+        "snowflake": {
+          "title": "Snowflake",
+          "description": "Snowflake: a conta e um banco de dados no endereço, com o warehouse em que as consultas rodam (?warehouse=) e, se quiser, um papel (?role=). O usuário entra com um token de acesso programático, ou com a chave privada (PEM) para a autenticação por par de chaves; a API SQL do Snowflake não aceita senhas. O que ele lê são os esquemas da equipe no banco de dados."
+        }
+      }
+    },
+    "fr": {
+      "title": "Snowflake",
+      "description": "Lit une base de données d’un compte Snowflake, en lecture seule, via son API SQL, avec un jeton d’accès programmatique ou une paire de clés.",
+      "connectors": {
+        "snowflake": {
+          "title": "Snowflake",
+          "description": "Snowflake : le compte et une base de données dans l’adresse, avec l’entrepôt où s’exécutent les requêtes (?warehouse=) et, si vous le souhaitez, un rôle (?role=). L’utilisateur se connecte avec un jeton d’accès programmatique, ou avec sa clé privée (PEM) pour l’authentification par paire de clés ; l’API SQL de Snowflake n’accepte pas les mots de passe. Ce qu’il lit, ce sont les schémas de l’équipe dans la base de données."
+        }
+      }
     }
   }
 }

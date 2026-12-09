@@ -22,6 +22,24 @@
           "title": "Excel"
         }
       }
+    },
+    "pt": {
+      "title": "Excel",
+      "description": "Baixa os dados como pastas de trabalho do Excel (.xlsx): uma planilha com as colunas como linha de cabeçalho, os números como números e as datas como datas, o cabeçalho fixo e os filtros aplicados.",
+      "formats": {
+        "xlsx": {
+          "title": "Excel"
+        }
+      }
+    },
+    "fr": {
+      "title": "Excel",
+      "description": "Télécharge les données en classeurs Excel (.xlsx) : une feuille avec les colonnes en ligne d’en-tête, les nombres en nombres et les dates en dates, l’en-tête figé et les filtres posés.",
+      "formats": {
+        "xlsx": {
+          "title": "Excel"
+        }
+      }
     }
   }
 }

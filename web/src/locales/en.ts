@@ -1710,7 +1710,7 @@ export const en = {
   'share.signedHint': 'For portals: the site fixes filters for each person (each customer sees their own figures), and the address alone shows nothing. You get a secret to sign with.',
   'share.signedNoPassword': 'A signed link has no password: the token of each view lets it in.',
   'share.embedCode': 'Code for the site',
-  'share.embedCodeHint': 'Paste it where the dashboard goes; the frame takes the dashboard’s height. At the end of the address, ?title=0 hides the title, ?filters=0 the filters, and theme=dark or light and lang=en or es choose its look and language.',
+  'share.embedCodeHint': 'Paste it where the dashboard goes; the frame takes the dashboard’s height. At the end of the address, ?title=0 hides the title, ?filters=0 the filters, and theme=dark or light and lang=en, es, pt or fr choose its look and language.',
   'share.copyCode': 'Copy code',
   'share.secret': 'Secret to sign each view with',
   'share.secretHint': 'Keep it on the site’s server, never in the page.',

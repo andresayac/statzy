@@ -73,6 +73,14 @@
     "es": {
       "title": "Mapas",
       "description": "Un mapa del mundo con cada país sombreado según su valor. Las formas de los países (Natural Earth, dominio público, vía world-atlas) pesan unos 100 KB, así que solo las cargan los equipos que activan este plugin."
+    },
+    "pt": {
+      "title": "Mapas",
+      "description": "Um mapa do mundo com cada país sombreado conforme o valor dele. As formas dos países (Natural Earth, domínio público, via world-atlas) pesam cerca de 100 KB, então só as equipes que ativam este plugin as carregam."
+    },
+    "fr": {
+      "title": "Cartes",
+      "description": "Une carte du monde avec chaque pays ombré selon sa valeur. Les formes des pays (Natural Earth, domaine public, via world-atlas) pèsent environ 100 Ko : seules les équipes qui activent ce plugin les chargent donc."
     }
   }
 }

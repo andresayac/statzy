@@ -27,6 +27,26 @@
           "description": "Google BigQuery: un proyecto, nombrado en la dirección, con una cuenta de servicio (su correo como usuario y su clave JSON como contraseña). Lo que lee son los datasets del equipo. Una consulta factura como mucho 10 GB salvo que la dirección diga otra cosa (?maxBytesBilled=50GB); añade ?location=EU para datos guardados en una región."
         }
       }
+    },
+    "pt": {
+      "title": "BigQuery",
+      "description": "Lê os datasets de um projeto do Google BigQuery, só para leitura, com uma conta de serviço. Cada consulta é limitada ao máximo que pode faturar.",
+      "connectors": {
+        "bigquery": {
+          "title": "BigQuery",
+          "description": "Google BigQuery: um projeto, indicado no endereço, com uma conta de serviço (o e-mail dela como usuário e a chave JSON como senha). O que ele lê são os datasets da equipe. Uma consulta fatura no máximo 10 GB, a menos que o endereço diga outra coisa (?maxBytesBilled=50GB); adicione ?location=EU para dados guardados em uma região."
+        }
+      }
+    },
+    "fr": {
+      "title": "BigQuery",
+      "description": "Lit les jeux de données d’un projet Google BigQuery, en lecture seule, avec un compte de service. Chaque requête est limitée au maximum qu’elle peut facturer.",
+      "connectors": {
+        "bigquery": {
+          "title": "BigQuery",
+          "description": "Google BigQuery : un projet, nommé dans l’adresse, avec un compte de service (son e-mail comme utilisateur et sa clé JSON comme mot de passe). Ce qu’il lit, ce sont les jeux de données de l’équipe. Une requête facture au maximum 10 Go, sauf si l’adresse indique autre chose (?maxBytesBilled=50GB) ; ajoutez ?location=EU pour des données stockées dans une région."
+        }
+      }
     }
   }
 }

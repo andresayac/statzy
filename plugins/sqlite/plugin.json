@@ -28,6 +28,26 @@
           "description": "Un archivo de base de datos SQLite de la carpeta de SQLite del servidor (SQLITE_DIR), abierto solo para lectura. No tiene usuario ni contraseña."
         }
       }
+    },
+    "pt": {
+      "title": "SQLite",
+      "description": "Lê arquivos de bancos de dados SQLite de uma pasta do servidor, só para leitura. Quem administra o servidor indica a pasta com SQLITE_DIR; cada conexão indica um arquivo dela.",
+      "connectors": {
+        "sqlite": {
+          "title": "SQLite",
+          "description": "Um arquivo de banco de dados SQLite da pasta de SQLite do servidor (SQLITE_DIR), aberto só para leitura. Não tem usuário nem senha."
+        }
+      }
+    },
+    "fr": {
+      "title": "SQLite",
+      "description": "Lit des fichiers de bases de données SQLite d’un dossier du serveur, en lecture seule. La personne qui administre le serveur indique le dossier avec SQLITE_DIR ; chaque connexion nomme l’un de ses fichiers.",
+      "connectors": {
+        "sqlite": {
+          "title": "SQLite",
+          "description": "Un fichier de base de données SQLite du dossier SQLite du serveur (SQLITE_DIR), ouvert en lecture seule. Il n’a ni utilisateur ni mot de passe."
+        }
+      }
     }
   }
 }

@@ -286,9 +286,14 @@ describe('the plugins that ship with the platform, at work', () => {
       body: JSON.stringify({ team: 'demo/spain' }),
     });
     const me = (await (await app.request('http://localhost/api/me', { headers })).json()) as Record<string, unknown>;
-    expect(me['data_formats']).toEqual([{ id: 'xlsx', title: 'Excel', extension: 'xlsx', texts: { es: { title: 'Excel' } } }]);
+    expect(me['data_formats']).toEqual([{ id: 'xlsx', title: 'Excel', extension: 'xlsx', texts: { es: { title: 'Excel' }, pt: { title: 'Excel' }, fr: { title: 'Excel' } } }]);
     expect(me['connection_kinds']).toEqual([
-      expect.objectContaining({ kind: 'sqlite', schemes: ['sqlite'], credentials: false, texts: { es: { title: 'SQLite', description: expect.stringMatching(/^Un archivo de base de datos SQLite/) } } }),
+      expect.objectContaining({ kind: 'sqlite', schemes: ['sqlite'], credentials: false, texts: {
+          es: { title: 'SQLite', description: expect.stringMatching(/^Un archivo de base de datos SQLite/) },
+          pt: { title: 'SQLite', description: expect.stringMatching(/^Um arquivo de banco de dados SQLite/) },
+          fr: { title: 'SQLite', description: expect.stringMatching(/^Un fichier de base de données SQLite/) },
+        },
+      }),
     ]);
 
     const res = await app.request('http://localhost/api/dashboards/sales/csv/sales?format=xlsx', { headers });

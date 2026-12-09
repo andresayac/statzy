@@ -1397,6 +1397,15 @@ ALTER TABLE sessions ADD COLUMN address text;
 ALTER TABLE api_tokens ADD COLUMN expires_at timestamptz;
 `,
   },
+  {
+    version: 59,
+    sql: `
+-- The language each person chose for the interface, wherever they sign in;
+-- the emails they get come in it too. NULL: they have not chosen one, and
+-- their team's language applies.
+ALTER TABLE users ADD COLUMN language text;
+`,
+  },
 ];
 
 /**

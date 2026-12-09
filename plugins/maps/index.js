@@ -45,6 +45,20 @@
       'map.aria': '{n} países, de {low} a {high}; el más alto {top} ({value})',
       'map.missing': 'Los mapas no están disponibles en este marco.',
     },
+    pt: {
+      'map.kind': 'Mapa por países',
+      'map.unknown': 'Não estão no mapa: {list}.',
+      'map.none': 'Nenhum país dos dados está no mapa: {list}. Escreva os países como códigos ISO (BR, BRA) ou pelo nome.',
+      'map.aria': '{n} países, de {low} a {high}; o maior {top} ({value})',
+      'map.missing': 'Os mapas não estão disponíveis neste quadro.',
+    },
+    fr: {
+      'map.kind': 'Carte par pays',
+      'map.unknown': 'Absents de la carte : {list}.',
+      'map.none': 'Aucun pays des données n’est sur la carte : {list}. Écrivez les pays en codes ISO (FR, FRA) ou par leur nom.',
+      'map.aria': '{n} pays, de {low} à {high} ; le plus élevé {top} ({value})',
+      'map.missing': 'Les cartes ne sont pas disponibles dans ce cadre.',
+    },
   };
 
   function text(ctx, key, vars) {

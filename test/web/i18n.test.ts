@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '../../web/src/locales/en';
-import { es } from '../../web/src/locales/es';
+import { errorsEs, es } from '../../web/src/locales/es';
+import { errorsFr, fr } from '../../web/src/locales/fr';
+import { errorsPt, pt } from '../../web/src/locales/pt';
 
 /*
  * Interface text: English is part of the app, Spanish is loaded when chosen;
@@ -26,12 +28,25 @@ afterEach(() => {
 describe('catalogs', () => {
   const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
-  it('have the same keys in every language', () => {
-    expect(Object.keys(es).sort()).toEqual(Object.keys(en).sort());
+  const catalogs = { es, pt, fr };
+  const errors = { es: errorsEs, pt: errorsPt, fr: errorsFr };
+
+  it('exist for every language of the platform', () => {
+    expect(Object.keys(i18n.LANGUAGES)).toEqual(['en', ...Object.keys(catalogs)]);
   });
 
-  it('fill the same values in every language', () => {
-    const differ = Object.keys(en).filter((key) => placeholders(en[key as keyof typeof en]).join() !== placeholders(es[key as keyof typeof es]).join());
+  it.each(Object.entries(catalogs))('have the same keys in every language (%s)', (_, catalog) => {
+    expect(Object.keys(catalog).sort()).toEqual(Object.keys(en).sort());
+  });
+
+  it.each(Object.entries(catalogs))('fill the same values in every language (%s)', (_, catalog) => {
+    const differ = Object.keys(en).filter((key) => placeholders(en[key as keyof typeof en]).join() !== placeholders(catalog[key as keyof typeof catalog]).join());
+    expect(differ).toEqual([]);
+  });
+
+  it.each(Object.entries(errors))('translate the same server errors, with the same values (%s)', (_, catalog) => {
+    expect(Object.keys(catalog).sort()).toEqual(Object.keys(errorsEs).sort());
+    const differ = Object.keys(errorsEs).filter((code) => placeholders(errorsEs[code]!).join() !== placeholders(catalog[code]!).join());
     expect(differ).toEqual([]);
   });
 
@@ -108,20 +123,55 @@ describe('choosing the language', () => {
   };
 
   it('reads language codes, whatever their region or case', () => {
-    expect(['es-CO', 'EN', 'en-us', 'fr', '', null, undefined].map((v) => i18n.toLanguage(v))).toEqual(['es', 'en', 'en', null, null, null, null]);
+    expect(['es-CO', 'EN', 'en-us', 'fr', '', null, undefined].map((v) => i18n.toLanguage(v))).toEqual(['es', 'en', 'en', 'fr', null, null, null]);
   });
 
   it('prefers the person choice, then the installation, then the browser, then English', () => {
-    languages(['fr-FR', 'es-MX']);
+    languages(['de-DE', 'es-MX']);
     expect(i18n.chooseLanguage()).toBe('es');
     expect(i18n.chooseLanguage('en-GB')).toBe('en');
     localStorage.setItem('language', 'es');
     expect(i18n.chooseLanguage('en-GB')).toBe('es');
     localStorage.clear();
-    languages(['fr-FR'], 'de-DE');
+    languages(['it-IT'], 'de-DE');
     expect(i18n.chooseLanguage()).toBe('en');
     languages([], 'es-AR');
     expect(i18n.chooseLanguage()).toBe('es');
+  });
+
+  it('prefers the language the signed-in person keeps with their account over everything else', () => {
+    languages(['es-ES']);
+    localStorage.setItem('language', 'es');
+    expect(i18n.chooseLanguage('en-US', 'fr')).toBe('fr');
+    expect(i18n.chooseLanguage('en-US', 'pt-BR')).toBe('pt');
+    // A language the platform does not speak is no choice.
+    expect(i18n.chooseLanguage('en-US', 'de')).toBe('es');
+    expect(i18n.chooseLanguage('en-US', null)).toBe('es');
+  });
+
+  it('keeps the pick with the account of the person signed in, and only in the browser otherwise', async () => {
+    const keep = vi.fn(() => Promise.resolve());
+    i18n.keepLanguageWith(keep);
+    await i18n.pickLanguage('pt');
+    expect(keep).toHaveBeenCalledWith('pt');
+    expect(i18n.t('app.error')).toBe(pt['app.error']);
+    // A failure to keep it changes nothing on screen.
+    keep.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+    await i18n.pickLanguage('fr');
+    expect(i18n.currentLanguage()).toBe('fr');
+    i18n.keepLanguageWith(null);
+    await i18n.pickLanguage('en');
+    expect(keep).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem('language')).toBe('en');
+  });
+
+  it('follows the account language without keeping it again', async () => {
+    const keep = vi.fn(() => Promise.resolve());
+    i18n.keepLanguageWith(keep);
+    expect(await i18n.applyLanguage('fr')).toBe(true);
+    expect(i18n.currentLanguage()).toBe('fr');
+    expect(keep).not.toHaveBeenCalled();
+    i18n.keepLanguageWith(null);
   });
 
   it('remembers a language picked, and tells the app to draw again', async () => {

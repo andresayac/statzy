@@ -28,6 +28,26 @@
           "description": "Microsoft SQL Server 2016 o posterior, o Azure SQL Database, con un inicio de sesión de SQL Server. La dirección nombra el servidor y una base de datos; lo que lee son los esquemas del equipo en ella (dbo, sales…). Va cifrada: añade ?trustServerCertificate=true para un servidor con su propio certificado, o ?encrypt=false para uno sin cifrado."
         }
       }
+    },
+    "pt": {
+      "title": "SQL Server",
+      "description": "Lê o Microsoft SQL Server (2016 ou posterior) e o Azure SQL Database, só para leitura. Cada conexão lê um banco de dados; o que ela lê são os esquemas da equipe nele.",
+      "connectors": {
+        "sqlserver": {
+          "title": "SQL Server",
+          "description": "Microsoft SQL Server 2016 ou posterior, ou Azure SQL Database, com um login do SQL Server. O endereço indica o servidor e um banco de dados; o que ele lê são os esquemas da equipe nele (dbo, sales…). A conexão é criptografada: adicione ?trustServerCertificate=true para um servidor com certificado próprio, ou ?encrypt=false para um sem criptografia."
+        }
+      }
+    },
+    "fr": {
+      "title": "SQL Server",
+      "description": "Lit Microsoft SQL Server (2016 ou ultérieur) et Azure SQL Database, en lecture seule. Chaque connexion lit une base de données ; ce qu’elle lit, ce sont les schémas de l’équipe dans celle-ci.",
+      "connectors": {
+        "sqlserver": {
+          "title": "SQL Server",
+          "description": "Microsoft SQL Server 2016 ou ultérieur, ou Azure SQL Database, avec une connexion SQL Server. L’adresse nomme le serveur et une base de données ; ce qu’il lit, ce sont les schémas de l’équipe dans celle-ci (dbo, sales…). La connexion est chiffrée : ajoutez ?trustServerCertificate=true pour un serveur avec son propre certificat, ou ?encrypt=false pour un serveur sans chiffrement."
+        }
+      }
     }
   }
 }

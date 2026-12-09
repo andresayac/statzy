@@ -33,14 +33,15 @@ const firstMe: Promise<FirstMe> = api.me().then(
 preloadPage(location.pathname);
 
 /**
- * The installation's language decides the default, so it is read before the
- * first paint, and so is that language's text (English is already here). If
- * it cannot be loaded, the app starts in English.
+ * The language the person keeps with their account, else the installation's,
+ * decides the default, so both are read before the first paint, and so is
+ * that language's text (English is already here). If it cannot be loaded,
+ * the app starts in English.
  */
-async function start(installationLocale: string | null) {
+async function start(installationLocale: string | null, accountLanguage: string | null) {
   // A page embedded in another site may be asked for a language (?lang=es), whatever this browser chose.
   const asked = location.pathname.startsWith('/embed/') ? toLanguage(new URLSearchParams(location.search).get('lang')) : null;
-  const language = asked ?? chooseLanguage(installationLocale);
+  const language = asked ?? chooseLanguage(installationLocale, accountLanguage);
   try {
     await loadLanguage(language);
     setLanguage(language);
@@ -58,7 +59,4 @@ async function start(installationLocale: string | null) {
   );
 }
 
-void account.options().then(
-  (o) => start(o.locale),
-  () => start(null),
-);
+void Promise.all([account.options().catch(() => null), firstMe]).then(([o, first]) => start(o?.locale ?? null, 'me' in first ? (first.me.user.language ?? null) : null));

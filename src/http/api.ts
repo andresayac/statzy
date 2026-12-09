@@ -30,8 +30,8 @@ import { teamDesignChoices } from '../design-systems.js';
 import type { Principal } from '../auth.js';
 import { Schedules } from '../schedules/service.js';
 import { Investigations } from '../investigations/service.js';
-import { resetMail, trySend, twoFactorAlertMail, type Mailer } from '../mail.js';
-import { endSessions, openSession, openSessions, readSession, SESSION_COOKIE, signIn, signOut, switchTeam, type Session, type SessionFrom } from '../sessions.js';
+import { chosenLanguages, resetMail, trySend, twoFactorAlertMail, type Mailer } from '../mail.js';
+import { endSessions, openSession, openSessions, readSession, SESSION_COOKIE, setLanguage, signIn, signOut, switchTeam, type Session, type SessionFrom } from '../sessions.js';
 import { hashToken } from '../crypto.js';
 import { confirmSetup, enrollTicket, finishEnrollment, finishWithCode, issueTicket, newRecovery, secondStep, startSetup, turnOff, twoFactorStatus } from '../two-factor.js';
 import { addressKey, clientAddress, Limiter } from '../limiter.js';
@@ -42,6 +42,7 @@ import type { checkOpenAiKey } from '../ai/openai-compatible.js';
 import type { McpServices } from '../mcp.js';
 import type { PageRenderer } from '../render.js';
 import { printDashboard } from '../dashboards/print.js';
+import { toLanguage } from '../shared/languages.js';
 import { editDashboardData } from '../data-edits.js';
 import { adminRoutes } from './admin-api.js';
 import { chatRoutes, type ChatApiOptions } from './chat-api.js';
@@ -161,11 +162,11 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     const address = addressOf(c) ?? null;
     await auditPerson(db, userId, { action: 'auth.two_factor_failed', details: { braked, address } });
     if (!braked || !options.mailer || !(await TWO_FACTOR_ALERTS.take(db, userId))) return;
-    const [person] = await db.query<{ email: string }>('SELECT email FROM users WHERE id = $1', [userId]);
+    const [person] = await db.query<{ email: string; language: string | null }>('SELECT email, language FROM users WHERE id = $1', [userId]);
     if (person) {
       await trySend(
         options.mailer,
-        twoFactorAlertMail({ to: person.email, at: new Date(), address, url: `${options.publicUrl}/security` }, { locale: options.locale, timeZone: services.timeZone }),
+        twoFactorAlertMail({ to: person.email, at: new Date(), address, url: `${options.publicUrl}/security` }, { locale: options.locale, timeZone: services.timeZone, language: toLanguage(person.language) }),
       );
     }
   };
@@ -413,7 +414,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
               options.mailer,
               resetMail(
                 { to: reset.email, url: `${options.publicUrl}/reset/${reset.token}`, expiresAt: reset.expiresAt },
-                { locale: options.locale, timeZone: services.timeZone },
+                { locale: options.locale, timeZone: services.timeZone, language: (await chosenLanguages(db, [reset.email])).get(reset.email.toLowerCase()) },
               ),
             );
           }
@@ -553,7 +554,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
         organizations: scope.organizations.map((o) => ({ id: o.slug, name: o.name })),
         teams: scope.teams.map((t) => ({ id: t.ref, name: t.name, organization: t.organization })),
       },
-      user: { name: s.name, email: s.email },
+      user: { name: s.name, email: s.email, language: s.language },
       teams: s.teams.map(({ ref, name, organization, role }) => ({ id: ref, name, organization, role })),
       active_team: s.principal ? `${s.principal.organizationSlug}/${s.principal.teamSlug}` : null,
       locale: options.locale,
@@ -562,6 +563,17 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       data_formats: dataFormats(),
       connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials, ...(k.port ? { port: k.port } : {}), texts: k.texts ?? {} })),
     });
+  });
+
+  /** The interface language the person chose, kept with them: other browsers and their emails follow it. */
+  app.put('/api/me/language', async (c) => {
+    const s = needSession(c);
+    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    try {
+      return c.json({ language: await setLanguage(db, s.userId, (await body(c)).language ?? null) });
+    } catch (err) {
+      return fail(c, err);
+    }
   });
 
   // ---- the person's own accounts in the team's applications (MCP-10) ----
@@ -781,6 +793,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   /** Emails about a comment: to the people mentioned, and to those who wrote in its thread before. */
   const tellAbout = async (slug: string, title: string, author: string, block: string, body: string, threadId: string, notices: CommentNotice[]) => {
+    const languages = await chosenLanguages(db, notices.map((n) => n.to));
     for (const n of notices) {
       await trySend(
         options.mailer,
@@ -792,7 +805,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
           block,
           body,
           url: `${options.publicUrl.replace(/\/+$/, '')}/d/${encodeURIComponent(slug)}?comments=${threadId}`,
-          language: options.locale,
+          language: languages.get(n.to.toLowerCase()) ?? options.locale,
         }),
       );
     }

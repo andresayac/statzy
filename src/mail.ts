@@ -1,5 +1,6 @@
 import { createTransport } from 'nodemailer';
 import type { Role } from './admin.js';
+import type { Db } from './db.js';
 import { metrics } from './metrics.js';
 import { languageOf, toLanguage, type Language } from './shared/languages.js';
 
@@ -37,6 +38,20 @@ export interface MailLocale {
 
 /** The language an email is written in. */
 export const mailLanguage = (l: MailLocale): Language => l.language ?? languageOf(l.locale);
+
+/**
+ * The language each of these addresses chose, by address in lower case.
+ * Addresses without an account, or whose owner chose none, are not in it:
+ * their email follows the team's language.
+ */
+export async function chosenLanguages(db: Db, emails: string[]): Promise<Map<string, Language>> {
+  if (!emails.length) return new Map();
+  const rows = await db.query<{ email: string; language: string }>(
+    'SELECT lower(email) AS email, language FROM users WHERE lower(email) = ANY($1::text[]) AND language IS NOT NULL',
+    [[...new Set(emails.map((e) => e.toLowerCase()))]],
+  );
+  return new Map(rows.flatMap((r) => (toLanguage(r.language) ? [[r.email, toLanguage(r.language)!] as const] : [])));
+}
 
 /** The locale dates and numbers are written in: the region's, unless the reader reads another language. */
 export const dateLocale = (l: MailLocale): string => (l.language && l.language !== toLanguage(l.locale) ? l.language : l.locale);
@@ -191,37 +206,43 @@ export function invitationMail(
   };
 }
 
+const ALERT = {
+  en: {
+    subject: 'Someone has your password',
+    what: (at: string, from: string) => `On ${at} someone signed in with your password${from ? ` from ${from}` : ''} and then typed many wrong verification codes. Your two-step sign-in stopped them.`,
+    notYou: 'If it was not you, change your password now:',
+    you: 'If it was you, there is nothing to do: wait a while and sign in again with the code your app shows.',
+  },
+  es: {
+    subject: 'Alguien tiene tu contraseña',
+    what: (at: string, from: string) => `El ${at} alguien entró con tu contraseña${from ? ` desde ${from}` : ''} y luego escribió muchos códigos de verificación equivocados. Tu verificación en dos pasos lo detuvo.`,
+    notYou: 'Si no has sido tú, cambia tu contraseña ahora:',
+    you: 'Si has sido tú, no hace falta hacer nada: espera un rato y vuelve a entrar con el código que muestra tu app.',
+  },
+  pt: {
+    subject: 'Alguém tem a sua senha',
+    what: (at: string, from: string) => `Em ${at} alguém entrou com a sua senha${from ? ` a partir de ${from}` : ''} e depois digitou muitos códigos de verificação errados. Sua verificação em duas etapas o impediu.`,
+    notYou: 'Se não foi você, altere sua senha agora:',
+    you: 'Se foi você, não é preciso fazer nada: aguarde um pouco e entre de novo com o código que seu app mostra.',
+  },
+  fr: {
+    subject: 'Quelqu’un connaît votre mot de passe',
+    what: (at: string, from: string) => `Le ${at}, quelqu’un s’est connecté avec votre mot de passe${from ? ` depuis ${from}` : ''} puis a saisi de nombreux codes de vérification erronés. Votre validation en deux étapes l’a arrêté.`,
+    notYou: 'Si ce n’était pas vous, changez votre mot de passe maintenant :',
+    you: 'Si c’était vous, il n’y a rien à faire : patientez un moment et reconnectez-vous avec le code qu’affiche votre application.',
+  },
+} satisfies Record<Language, unknown>;
+
 /**
  * Someone typed the person's password and then many wrong codes: whoever it
  * was knows the password. Sent at most once a day.
  */
 export function twoFactorAlertMail(input: { to: string; at: Date; address: string | null; url: string }, l: MailLocale): MailMessage {
-  const at = when(input.at, l);
-  if (spanish(l)) {
-    return {
-      to: input.to,
-      subject: 'Alguien tiene tu contraseña',
-      text: [
-        `El ${at} alguien entró con tu contraseña${input.address ? ` desde ${input.address}` : ''} y luego escribió muchos códigos de verificación equivocados. Tu verificación en dos pasos lo detuvo.`,
-        '',
-        'Si no has sido tú, cambia tu contraseña ahora:',
-        input.url,
-        '',
-        'Si has sido tú, no hace falta hacer nada: espera un rato y vuelve a entrar con el código que muestra tu app.',
-      ].join('\n'),
-    };
-  }
+  const T = ALERT[mailLanguage(l)];
   return {
     to: input.to,
-    subject: 'Someone has your password',
-    text: [
-      `On ${at} someone signed in with your password${input.address ? ` from ${input.address}` : ''} and then typed many wrong verification codes. Your two-step sign-in stopped them.`,
-      '',
-      'If it was not you, change your password now:',
-      input.url,
-      '',
-      'If it was you, there is nothing to do: wait a while and sign in again with the code your app shows.',
-    ].join('\n'),
+    subject: T.subject,
+    text: [T.what(when(input.at, l), input.address ?? ''), '', T.notYou, input.url, '', T.you].join('\n'),
   };
 }
 

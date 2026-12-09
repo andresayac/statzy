@@ -3,6 +3,7 @@ import type { Db } from './db.js';
 import { hashToken } from './crypto.js';
 import type { Principal } from './auth.js';
 import type { Role } from './admin.js';
+import { toLanguage, type Language } from './shared/languages.js';
 import { UserError } from './errors.js';
 import { addressKey, clearSubject, Limiter, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH, normalizeAddress } from './limiter.js';
 import { issueTicket, secondStep } from './two-factor.js';
@@ -210,14 +211,16 @@ export interface Session {
   userId: string;
   email: string;
   name: string;
+  /** The language the person chose; null: the team's. */
+  language: Language | null;
   teams: TeamMembership[];
   /** The active team, as a principal; null when the person belongs to no team. */
   principal: Principal | null;
 }
 
 export async function readSession(db: Db, token: string): Promise<Session | null> {
-  const rows = await db.query<{ id: string; user_id: string; email: string; name: string; active_team_id: string | null; seen_long_ago: boolean }>(
-    `SELECT s.id, s.user_id, u.email, u.name, s.active_team_id, s.last_seen_at < now() - interval '1 minute' AS seen_long_ago
+  const rows = await db.query<{ id: string; user_id: string; email: string; name: string; language: string | null; active_team_id: string | null; seen_long_ago: boolean }>(
+    `SELECT s.id, s.user_id, u.email, u.name, u.language, s.active_team_id, s.last_seen_at < now() - interval '1 minute' AS seen_long_ago
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(days => $2)`,
     [hashToken(token), SESSION_IDLE_DAYS],
@@ -244,7 +247,15 @@ export async function readSession(db: Db, token: string): Promise<Session | null
       role: active.role,
     };
   }
-  return { sessionId: s.id, userId: s.user_id, email: s.email, name: s.name, teams, principal };
+  return { sessionId: s.id, userId: s.user_id, email: s.email, name: s.name, language: toLanguage(s.language), teams, principal };
+}
+
+/** Remembers the language a person chose, for every browser they sign in from and for their emails; null forgets it. */
+export async function setLanguage(db: Db, userId: string, language: unknown): Promise<Language | null> {
+  const chosen = language === null ? null : typeof language === 'string' && toLanguage(language) === language ? (language as Language) : undefined;
+  if (chosen === undefined) throw new UserError('The language must be one of the platform’s, or null.', 'invalid', 'language.invalid');
+  await db.query('UPDATE users SET language = $2 WHERE id = $1', [userId, chosen]);
+  return chosen;
 }
 
 export async function switchTeam(db: Db, session: Session, ref: string): Promise<boolean> {

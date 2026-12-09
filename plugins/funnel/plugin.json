@@ -24,6 +24,14 @@
     "es": {
       "title": "Embudo",
       "description": "Gráfico de embudo para procesos que pierden volumen etapa a etapa, como de contactos a ventas. También es un ejemplo de cómo escribir un plugin."
+    },
+    "pt": {
+      "title": "Funil",
+      "description": "Gráfico de funil para processos que perdem volume etapa a etapa, como de contatos a vendas. Também é um exemplo de como escrever um plugin."
+    },
+    "fr": {
+      "title": "Entonnoir",
+      "description": "Graphique en entonnoir pour les processus qui perdent du volume d’étape en étape, comme des contacts aux ventes. C’est aussi un exemple d’écriture de plugin."
     }
   }
 }

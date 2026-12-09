@@ -8,7 +8,7 @@ import type { DashboardDoc } from '../dashboards/validate.js';
 import { UserError } from '../errors.js';
 import { csvFileName, dataFileName, toCsv } from '../http/csv.js';
 import { Limiter } from '../limiter.js';
-import type { MailAttachment, Mailer, MailMessage } from '../mail.js';
+import { chosenLanguages, type MailAttachment, type Mailer, type MailMessage } from '../mail.js';
 import type { McpServices } from '../mcp.js';
 import { paperFor, type PageRenderer } from '../render.js';
 import { DATE_PRESETS, type DatePreset, type DateRange } from '../shared/template.js';
@@ -291,10 +291,11 @@ async function compose(
     test: input.test,
     alert: input.alert ?? null,
   };
+  const languages = await chosenLanguages(services.db, to.map((r) => r.email));
   const messages = to.map((r) =>
     deliveryMail(
       { ...content, to: r.email, outside: r.outside, stopUrl: r.stop ? `${base}/unsubscribe/${r.stop}` : null },
-      { locale: region.locale, timeZone: region.timeZone },
+      { locale: region.locale, timeZone: region.timeZone, language: languages.get(r.email.toLowerCase()) },
     ),
   );
   return { messages, failedSources, pdfFailed };

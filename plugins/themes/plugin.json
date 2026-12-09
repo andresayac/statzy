@@ -66,6 +66,42 @@
           "description": "Cifras en monoespaciada, esquinas rectas y un acento óxido: para páginas que son sobre todo números."
         }
       }
+    },
+    "pt": {
+      "title": "Temas",
+      "description": "Três estilos para começar um sistema de design: um editorial com fonte serifada, um azul e tranquilo, e um livro-caixa em monoespaçada. Um administrador da organização adiciona um aos sistemas de design dela e pode alterá-lo lá.",
+      "themes": {
+        "newsprint": {
+          "name": "Jornal",
+          "description": "Títulos e texto serifados, cartões sem borda e um destaque quase preto: um relatório que se lê como um jornal."
+        },
+        "harbor": {
+          "name": "Porto",
+          "description": "A fonte do sistema, um destaque azul-claro e tabelas listradas: tranquilo e familiar."
+        },
+        "ledger": {
+          "name": "Livro-caixa",
+          "description": "Números em monoespaçada, cantos retos e um destaque ferrugem: para páginas que são sobretudo números."
+        }
+      }
+    },
+    "fr": {
+      "title": "Thèmes",
+      "description": "Trois styles pour démarrer un système de design : un éditorial à police serif, un bleu et apaisé, et un livre de comptes en chasse fixe. Un administrateur de l’organisation en ajoute un à ses systèmes de design et peut le modifier là.",
+      "themes": {
+        "newsprint": {
+          "name": "Journal",
+          "description": "Titres et texte serif, cartes sans bordure et un accent presque noir : un rapport qui se lit comme un journal."
+        },
+        "harbor": {
+          "name": "Port",
+          "description": "La police du système, un accent bleu clair et des tableaux rayés : calme et familier."
+        },
+        "ledger": {
+          "name": "Livre de comptes",
+          "description": "Chiffres en chasse fixe, coins droits et un accent rouille : pour des pages qui sont surtout des chiffres."
+        }
+      }
     }
   }
 }

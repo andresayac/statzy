@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, CircleHelp, ThumbsDown, ThumbsUp, TriangleAle
 import { api, chat, errorText, type AnalysisAnswer as Answer, type ChatChange, type DashboardSummary, type Evidence, type RatingSummary } from '../api';
 import { useNavigate } from '../router';
 import { useTabActive } from '../tabs';
-import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
+import { currentLanguage, relativeTime, t, type Language, type MessageKey } from '../i18n';
 import { compare, parseCondition } from '../../../src/shared/template';
 import { CopyButton, Dialog, ErrorText, Icon } from '../ui';
 import { answerScriptRequest } from '../frameScripts';
@@ -61,8 +61,11 @@ export function shape(evidence: Evidence, visual: Answer['visuals'][number]): Pi
   };
 }
 
+/** Without the team's locale, numbers are written as the interface language usually writes them. */
+const USUAL_LOCALE: Record<Language, string> = { en: 'en-US', es: 'es-ES', pt: 'pt-BR', fr: 'fr-FR' };
+
 function frameLocale(locale?: string): string {
-  return locale ?? (currentLanguage() === 'es' ? 'es-ES' : 'en-US');
+  return locale ?? USUAL_LOCALE[currentLanguage()];
 }
 
 /** One table or chart of the answer, drawn in the same sandboxed frame as dashboards. */

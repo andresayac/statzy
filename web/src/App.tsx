@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleHelp, Info, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { api, errorText, isApiError, onSessionEnded, onTeamChanged, setActiveTeam, setInstallationExtras, type Me } from './api';
-import { currentLanguage, onLanguageChange, t } from './i18n';
+import { applyLanguage, currentLanguage, keepLanguageWith, onLanguageChange, savedLanguage, t, toLanguage } from './i18n';
 import { BootLoading } from './brand';
 import { Icon, PageErrorBoundary, PageLoading } from './ui';
 import { forgetStoredWork, setStorageUser, Shell } from './shell';
@@ -120,11 +120,17 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
     setStorageUser(next.user.email);
     setActiveTeam(next.active_team);
     setInstallationExtras(next);
+    // The language the person keeps with their account follows them here: signing in, or changed in another browser.
+    const kept = toLanguage(next.user.language);
+    // This browser remembers it too, so its pages before signing in follow the person's choice.
+    if (kept && (kept !== currentLanguage() || savedLanguage() !== kept)) void applyLanguage(kept);
+    keepLanguageWith((language) => api.setLanguage(language));
     setMe(next);
     setFailed(false);
   }, []);
 
   const signedOut = useCallback(() => {
+    keepLanguageWith(null);
     setActiveTeam(null);
     setMe(null);
   }, []);

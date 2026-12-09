@@ -27,6 +27,8 @@
   var TEXT = {
     en: { 'funnel.rates': '{previous} of the previous stage · {first} of the first' },
     es: { 'funnel.rates': '{previous} de la etapa anterior · {first} de la primera' },
+    pt: { 'funnel.rates': '{previous} da etapa anterior · {first} da primeira' },
+    fr: { 'funnel.rates': '{previous} de l’étape précédente · {first} de la première' },
   };
 
   function text(ctx, key, vars) {

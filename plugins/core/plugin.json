@@ -1199,6 +1199,14 @@
     "es": {
       "title": "Componentes básicos",
       "description": "Cifras clave y tendencias, gráficos de barras, de líneas y combinados, avance hacia objetivos, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona y fichas de perfil. Vienen con la plataforma y los tiene cada equipo."
+    },
+    "pt": {
+      "title": "Componentes básicos",
+      "description": "Números-chave e tendências, gráficos de barras, de linhas e combinados, progresso em relação a metas, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa e fichas de perfil. Vêm com a plataforma e todas as equipes os têm."
+    },
+    "fr": {
+      "title": "Composants de base",
+      "description": "Chiffres clés et tendances, graphiques à barres, en courbes et combinés, progression vers des objectifs, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne et fiches de profil. Ils sont fournis avec la plateforme et chaque équipe les a."
     }
   }
 }
