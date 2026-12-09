@@ -1,2 +1,6 @@
 allowBuilds:
   esbuild: true
+# standardwebhooks 1.4 brings @stablelib/ed25519 1.0.3 (GHSA-x3ff-w252-2g7j). The Anthropic SDK only uses it for
+# webhooks, which the platform does not receive; its own later releases keep to < 1.4 as well.
+overrides:
+  standardwebhooks: 1.3.0
