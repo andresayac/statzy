@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { isEmail, MAX_NAME_LENGTH, removeMember } from './admin.js';
+import { beyondOrganization, isEmail, MAX_NAME_LENGTH, removeMember } from './admin.js';
 import { audit } from './audit.js';
 import type { Db } from './db.js';
 import { applyTeams, teamsFor, type SsoRule } from './sso.js';
@@ -206,7 +206,12 @@ function teamChanges(changes: { added: string[]; changed: string[]; removed: str
   return Object.fromEntries(Object.entries(changes ?? {}).filter(([, teams]) => teams.length));
 }
 
-/** Ends a person's access to the organization: its teams, its admin role, their sessions. */
+/**
+ * Ends a person's access to the organization: its teams and its admin role.
+ * Their sessions end too when the organization was all they had here; someone
+ * who also belongs to another one keeps their way in to it (the teams of this
+ * one are gone from their sessions at once).
+ */
 async function deactivate(db: Db, organizationId: string, userId: string, email: string): Promise<string[]> {
   const teams = await db.query<{ ref: string }>(
     "SELECT o.slug || '/' || t.slug AS ref FROM team_members m JOIN teams t ON t.id = m.team_id JOIN organizations o ON o.id = t.organization_id WHERE m.user_id = $1 AND o.id = $2",
@@ -214,7 +219,7 @@ async function deactivate(db: Db, organizationId: string, userId: string, email:
   );
   for (const t of teams) await removeMember(db, { team: t.ref, email, force: true });
   await db.query('DELETE FROM organization_admins WHERE organization_id = $1 AND user_id = $2', [organizationId, userId]);
-  await db.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+  if (!(await beyondOrganization(db, userId, organizationId))) await db.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
   return teams.map((t) => t.ref);
 }
 
@@ -285,8 +290,20 @@ async function userNameFree(db: Db, organizationId: string, userName: string, us
   if (taken.length) throw new ScimError(409, `The userName ${userName} is someone else’s in the directory.`, 'uniqueness');
 }
 
-/** Changes a person's name, email, external id or whether they are active. */
+/**
+ * Changes a person's name, email, external id or whether they are active.
+ * Who someone is (their email, their name) is the directory's to change only
+ * while the organization is all they have here: a person who has since joined
+ * another one, or administers the installation, keeps theirs. A new email is
+ * refused, since it is how they sign in and recover their password; a new
+ * name is left aside.
+ */
 async function changeUser(db: Db, organizationId: string, p: PersonRow, change: { userName?: string; email?: string; name?: string; externalId?: string | null; active?: boolean }) {
+  const beyond = await beyondOrganization(db, p.user_id, organizationId);
+  if (beyond && change.email && change.email !== p.email) {
+    throw new ScimError(400, `${p.email} also belongs to another organization here, or administers the installation: the directory cannot change their email.`, 'mutability');
+  }
+  if (beyond) delete change.name;
   if (change.userName && change.userName !== p.user_name) await userNameFree(db, organizationId, change.userName, p.user_id);
   if (change.email && change.email !== p.email) {
     const settings = await settingsOf(db, organizationId);
@@ -334,6 +351,8 @@ function operationsOf(body: unknown): PatchOperation[] {
 /** PATCH: what the directory changed, in its operations. Attributes the platform does not keep (a title, a department) are left alone. */
 export async function patchUser(db: Db, organizationId: string, id: string, body: unknown, base: string) {
   const p = await person(db, organizationId, id);
+  // A new userName moves the email along only where the directory may change it (changeUser).
+  const followsUserName = p.email === p.user_name.toLowerCase() && !(await beyondOrganization(db, p.user_id, organizationId));
   const change: { userName?: string; email?: string; name?: string; externalId?: string | null; active?: boolean } = {};
   let given: string | undefined;
   let family: string | undefined;
@@ -347,7 +366,7 @@ export async function patchUser(db: Db, organizationId: string, id: string, body
     else if (key === 'username') {
       change.userName = text(value) || undefined;
       // The email follows the userName only where it came from it (no email of its own): Entra's userName is a UPN.
-      if (isEmail(text(value).toLowerCase()) && p.email === p.user_name.toLowerCase()) change.email ??= text(value).toLowerCase();
+      if (isEmail(text(value).toLowerCase()) && followsUserName) change.email ??= text(value).toLowerCase();
     } else if (key.startsWith('emails')) {
       const v = Array.isArray(value) ? (value[0] as { value?: unknown } | undefined)?.value : typeof value === 'object' && value ? (value as { value?: unknown }).value : value;
       if (isEmail(text(v).toLowerCase())) change.email = text(v).toLowerCase();

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import { addOrganizationAdmin } from '../src/access.js';
-import { createOrganization, createTeam, createUser, listPeople, setMember } from '../src/admin.js';
+import { createOrganization, createTeam, createUser, listPeople, setMember, setPassword } from '../src/admin.js';
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
@@ -327,6 +327,39 @@ describe('deactivating someone', () => {
     expect(again.json.id).toBe(ids.marta);
     await scim('PATCH', `/Groups/${ids.sales}`, patch({ op: 'add', path: 'members', value: [{ value: ids.marta }] }));
     expect(await teamsOf('marta.ruiz@demo.com')).toEqual(['spain:editor:sso']);
+  });
+});
+
+describe('someone who has since joined another organization', () => {
+  it('keeps who they are and their way in: the directory acts only on its own organization', async () => {
+    const created = await scim('POST', '/Users', user('bea@demo.com'));
+    expect(created.status).toBe(201);
+    ids.bea = created.json.id;
+    await scim('PATCH', `/Groups/${ids.sales}`, patch({ op: 'add', path: 'members', value: [{ value: ids.bea }] }));
+    expect(await teamsOf('bea@demo.com')).toEqual(['spain:editor:sso']);
+    // She then joins a team of another organization, with a password of her own.
+    await setMember(world.db, { team: 'other/ops', email: 'bea@demo.com', role: 'editor' });
+    await setPassword(world.db, { email: 'bea@demo.com', password: PASSWORD });
+    const bea = await signIn('bea@demo.com');
+    expect(bea.status).toBe(200);
+
+    // Her email is how she signs in and recovers her password: the directory cannot move it.
+    const moved = await scim('PATCH', `/Users/${ids.bea}`, patch({ op: 'replace', path: 'emails[type eq "work"].value', value: 'someone.else@demo.com' }));
+    expect(moved.json).toMatchObject({ status: '400', scimType: 'mutability' });
+    expect((await scim('PATCH', `/Users/${ids.bea}`, patch({ op: 'replace', path: 'userName', value: 'someone.else@demo.com' }))).status).toBe(200);
+    expect((await world.db.query<{ email: string }>('SELECT email FROM users WHERE id = $1', [ids.bea]))[0]!.email).toBe('bea@demo.com');
+    // Nor her name, which the other organization sees too.
+    const renamed = await scim('PUT', `/Users/${ids.bea}`, user('bea@demo.com', { displayName: 'Not Bea' }));
+    expect(renamed.status).toBe(200);
+    expect(renamed.json.displayName).toBe('bea Directory');
+
+    // Deactivated or deleted, she leaves this organization's teams, and keeps her session and her password for the other.
+    expect((await scim('PATCH', `/Users/${ids.bea}`, patch({ op: 'replace', path: 'active', value: false }))).json.active).toBe(false);
+    expect(await teamsOf('bea@demo.com')).toEqual(['ops:editor:admin']);
+    expect((await bea.browser.req('GET', '/api/me')).json.teams.map((t: { id: string }) => t.id)).toEqual(['other/ops']);
+    expect((await signIn('bea@demo.com')).status).toBe(200);
+    expect((await scim('DELETE', `/Users/${ids.bea}`)).status).toBe(204);
+    expect((await signIn('bea@demo.com')).status).toBe(200);
   });
 });
 

@@ -66,7 +66,11 @@ sends group names, so rules name groups by name.
   Someone new gets an account without a password; they sign in with the
   provider. Someone who already has an account here is taken over, unless they
   are an installation admin or belong to another organization (the directory
-  gets `409`). Names and emails follow the directory's changes.
+  gets `409`). Names and emails follow the directory's changes while the
+  organization is all the person has here. Once they also belong to another
+  organization (or administer the installation), their name stays as it is
+  and a new email is refused (`400`, `mutability`): the email is how they sign
+  in and recover their password, and the other organization knows them by it.
 - **Groups.** Each group the directory pushes is kept with its members. The
   single sign-on's rules give teams and roles by the group's name or its
   `externalId`, as soon as membership changes, not only at the next sign-in.
@@ -78,7 +82,9 @@ sends group names, so rules name groups by name.
   lead. Their sessions, personal tokens, share links and delivery
   subscriptions end, as when an admin removes them, and they lose an
   organization admin role. They can sign in neither with the provider nor with
-  a password. Activating them again gives back the teams their groups give. A
+  a password. Someone who also belongs to another organization only leaves
+  this one: their sessions, their password and the other organization's teams
+  stay theirs. Activating them again gives back the teams their groups give. A
   deleted person answers `404` and can be created again by the directory.
 - Everything the directory does is in the organization's activity log: who it
   added, deactivated, activated or deleted, and which groups changed.

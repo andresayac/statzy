@@ -359,18 +359,36 @@ export async function ssoOption(db: Db): Promise<{ label: string } | 'discover' 
   return rows.length === 1 ? { label: rows[0]!.label } : 'discover';
 }
 
+/** SQL: the person $1 belongs to an organization other than the one aliased `o`, by a team or as its admin. */
+const ELSEWHERE = (org: string) => `(
+  EXISTS (SELECT 1 FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 AND t.organization_id <> ${org})
+  OR EXISTS (SELECT 1 FROM organization_admins a WHERE a.user_id = $1 AND a.organization_id <> ${org})
+)`;
+
 /**
- * Whether someone who knows their password may still use it: not when their
- * email's domain signs in only with its organization's provider. Installation
- * admins always may, so no provider can lock them out.
+ * Whether someone who knows their password may still use it. Not when an
+ * organization they belong to signs in its people of their email's domain
+ * only with its provider, or its directory deactivated them; but only when
+ * that organization is all they have here. Someone who also belongs to
+ * another one keeps their password (that provider does not sign them in, see
+ * provision), and an organization never decides how the people of other
+ * organizations sign in, whatever domain it names. Installation admins always
+ * may, so no provider can lock them out.
  */
 export async function passwordAllowed(db: Db, userId: string, email: string): Promise<boolean> {
   const admin = await db.query<{ is_admin: boolean }>('SELECT is_admin FROM users WHERE id = $1', [userId]);
   if (admin[0]?.is_admin) return true;
-  // Someone their organization's directory deactivated does not sign in at all.
-  if ((await db.query('SELECT 1 FROM scim_users WHERE user_id = $1 AND NOT active LIMIT 1', [userId])).length) return false;
+  const deactivated = await db.query(`SELECT 1 FROM scim_users s WHERE s.user_id = $1 AND NOT s.active AND NOT ${ELSEWHERE('s.organization_id')} LIMIT 1`, [userId]);
+  if (deactivated.length) return false;
   const domain = email.split('@')[1] ?? '';
-  const rows = await db.query('SELECT 1 FROM organization_sso WHERE enabled AND required AND $1 = ANY(domains)', [domain]);
+  const rows = await db.query(
+    `SELECT 1 FROM organization_sso s WHERE s.enabled AND s.required AND $2 = ANY(s.domains)
+        AND (EXISTS (SELECT 1 FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 AND t.organization_id = s.organization_id)
+             OR EXISTS (SELECT 1 FROM organization_admins a WHERE a.user_id = $1 AND a.organization_id = s.organization_id))
+        AND NOT ${ELSEWHERE('s.organization_id')}
+      LIMIT 1`,
+    [userId, domain],
+  );
   return rows.length === 0;
 }
 

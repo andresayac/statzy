@@ -100,6 +100,23 @@ async function findUserId(db: Db, email: string): Promise<string> {
   return rows[0].id;
 }
 
+/**
+ * Whether a person is more than one organization's: in a team of another, its
+ * admin, or an admin of the installation. Then this organization alone does
+ * not speak for them: its directory, its provider and its admins act on what
+ * is its own (its teams, its admin role), never on who the person is or on
+ * their way in.
+ */
+export async function beyondOrganization(db: Db, userId: string, organizationId: string): Promise<boolean> {
+  const rows = await db.query(
+    `SELECT 1 FROM users u WHERE u.id = $1 AND (u.is_admin
+        OR EXISTS (SELECT 1 FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = u.id AND t.organization_id <> $2)
+        OR EXISTS (SELECT 1 FROM organization_admins a WHERE a.user_id = u.id AND a.organization_id <> $2))`,
+    [userId, organizationId],
+  );
+  return rows.length > 0;
+}
+
 async function isMember(db: Db, teamId: string, userId: string): Promise<boolean> {
   return (await db.query('SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2', [teamId, userId])).length > 0;
 }

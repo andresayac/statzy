@@ -318,6 +318,17 @@ describe('signing in with the provider', () => {
     expect((await admin.req('DELETE', '/api/admin/orgs/demo/sso')).status).toBe(200);
     expect((await admin.req('GET', '/api/admin/orgs/demo')).json.sso).toBeNull();
   });
+
+  it('is never the only way in for people of another organization, whatever domains it names', async () => {
+    await createOrganization(world.db, { name: 'Squatter', slug: 'squatter' });
+    await world.db.query(
+      `INSERT INTO organization_sso (organization_id, issuer, client_id, client_secret, label, domains, rules, required, enabled)
+       SELECT id, 'https://idp.squatter.example', 'x', 'v1:x', 'Squatter', ARRAY['demo.com'], '[]'::jsonb, true, true FROM organizations WHERE slug = 'squatter'`,
+    );
+    // Luis works in demo only: an organization he is not in has no say in how he signs in.
+    expect((await signInWithPassword('luis@demo.com')).status).toBe(200);
+    await world.db.query("DELETE FROM organization_sso WHERE organization_id = (SELECT id FROM organizations WHERE slug = 'squatter')");
+  });
 });
 
 describe('what an ID token says', () => {
