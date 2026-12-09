@@ -5,6 +5,7 @@ import { UserError } from './errors.js';
 import { checkPassword, createUser, isEmail, keepOneLead, ROLES, storePasswordHash, type Role } from './admin.js';
 import { hashPassword, SIGN_IN_BRAKES, verifyPassword } from './sessions.js';
 import { addressKey, Limiter, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from './limiter.js';
+import { domainOwner } from './domains.js';
 
 /**
  * Who administers what, invitations and password recovery.
@@ -164,6 +165,19 @@ export interface InvitationView {
   expired: boolean;
 }
 
+/**
+ * Whether an invitation of this organization may make the account of this
+ * email. Not when another organization here verified its domain: accounts of
+ * that domain are made there, by its sign-on or its directory. Otherwise,
+ * where there is no email to send invitations, whoever invites holds the link
+ * and could make the account of someone of that domain first, with a password
+ * of their choosing, and keep the person out of their own organization.
+ */
+async function accountMadeElsewhere(db: Db, email: string, organizationId: string): Promise<string | null> {
+  const owner = await domainOwner(db, email);
+  return owner && owner !== organizationId ? email.split('@')[1]! : null;
+}
+
 /** Creates an invitation and returns its secret token once. A newer invitation replaces a pending one. */
 export async function createInvitation(db: Db, input: { email: string; invitedBy: string; target: InvitationTarget }) {
   const email = normalizeEmail(input.email);
@@ -180,6 +194,18 @@ export async function createInvitation(db: Db, input: { email: string; invitedBy
     role = target.role;
   } else {
     organizationId = target.organizationId;
+  }
+  // Someone of another organization's domain is invited once they have an account, which they make there.
+  if (!(await db.query('SELECT 1 FROM users WHERE email = $1', [email])).length) {
+    const domain = await accountMadeElsewhere(db, email, organizationId);
+    if (domain) {
+      throw new UserError(
+        `${domain} belongs to another organization here: accounts with it are made there. Invite ${email} once they have one.`,
+        'invalid',
+        'invite.domain_elsewhere',
+        { p1: domain, p2: email },
+      );
+    }
   }
   await db.query(
     `UPDATE invitations SET revoked_at = now()
@@ -334,6 +360,16 @@ export async function acceptInvitation(
   } else {
     const existing = await db.query('SELECT 1 FROM users WHERE email = $1', [inv.email]);
     if (existing.length) throw new UserError(`There is already an account for ${inv.email}. Sign in to accept the invitation.`, 'invalid', 'invite.account_exists', { p1: inv.email });
+    // The domain may have been verified elsewhere after the invitation was sent.
+    const domain = await accountMadeElsewhere(db, inv.email, inv.organization_id);
+    if (domain) {
+      throw new UserError(
+        `${domain} belongs to another organization here: your account is made there. Then sign in and accept this invitation.`,
+        'forbidden',
+        'invite.account_elsewhere',
+        { p1: domain },
+      );
+    }
     checkPassword(as.password);
     // Hashing takes a moment: it happens before the transaction, which then only writes.
     hash = await hashPassword(as.password);

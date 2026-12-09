@@ -2690,6 +2690,8 @@ export const errorsEs: Record<string, string> = {
   'email.invalid': "El correo {p1} no es válido.",
   'id.invalid': "El id «{p1}» no es válido. Usa minúsculas, números y guiones.",
   'invite.account_exists': "Ya hay una cuenta con el correo {p1}. Inicia sesión para aceptar la invitación.",
+  'invite.account_elsewhere': '{p1} pertenece a otra organización de esta instalación: tu cuenta se crea allí. Después, inicia sesión y acepta esta invitación.',
+  'invite.domain_elsewhere': '{p1} pertenece a otra organización de esta instalación: las cuentas con ese dominio se crean allí. Invita a {p2} cuando ya tenga una.',
   'invite.expired': "Esta invitación caducó. Pide una nueva.",
   'invite.gone': "Esa invitación no existe o ya se usó.",
   'session.current': 'Es la sesión que estás usando: para cerrarla, sal de tu cuenta.',

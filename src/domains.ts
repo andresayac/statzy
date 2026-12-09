@@ -17,6 +17,10 @@ import { MAX_DOMAINS, parseDomains } from './schedules/outside.js';
  * Microsoft or Slack ask. An installation admin may also accept one by hand,
  * for a domain with no public DNS. A domain is verified by one organization at
  * most; an installation admin releases it by removing it there.
+ *
+ * A verified domain is also the organization's for new accounts: another one
+ * may invite someone of it who already has an account, but its invitation
+ * cannot make that account (see access.ts).
  */
 
 export const RECORD_PREFIX = 'statzy-domain-verification=';
@@ -68,6 +72,14 @@ export async function listDomains(db: Db, organizationId: string): Promise<Domai
 export async function verifiedDomains(db: Db, organizationId: string): Promise<string[]> {
   const rows = await db.query<{ domain: string }>('SELECT domain FROM organization_domains WHERE organization_id = $1 AND verified_at IS NOT NULL ORDER BY domain', [organizationId]);
   return rows.map((r) => r.domain);
+}
+
+/** The organization that verified an email's domain, or null when none has. */
+export async function domainOwner(db: Db, email: string): Promise<string | null> {
+  const domain = email.split('@')[1]?.toLowerCase();
+  if (!domain) return null;
+  const rows = await db.query<{ organization_id: string }>('SELECT organization_id FROM organization_domains WHERE domain = $1 AND verified_at IS NOT NULL', [domain]);
+  return rows[0]?.organization_id ?? null;
 }
 
 /** Adds a domain to verify, with the value its TXT record must hold; one already added comes back as it is. */

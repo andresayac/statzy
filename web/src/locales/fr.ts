@@ -2688,6 +2688,8 @@ export const errorsFr: Record<string, string> = {
   'email.invalid': 'L’e-mail {p1} n’est pas valide.',
   'id.invalid': 'L’id « {p1} » n’est pas valide. Utilisez des minuscules, des chiffres et des tirets.',
   'invite.account_exists': 'Il existe déjà un compte avec l’e-mail {p1}. Connectez-vous pour accepter l’invitation.',
+  'invite.account_elsewhere': '{p1} appartient à une autre organisation de cette installation : votre compte y est créé. Ensuite, connectez-vous et acceptez cette invitation.',
+  'invite.domain_elsewhere': '{p1} appartient à une autre organisation de cette installation : les comptes de ce domaine y sont créés. Invitez {p2} une fois son compte créé.',
   'invite.expired': 'Cette invitation a expiré. Demandez-en une nouvelle.',
   'invite.gone': 'Cette invitation n’existe pas ou a déjà été utilisée.',
   'invite.not_found': 'Cette invitation n’existe pas ou a été retirée.',

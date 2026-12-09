@@ -2688,6 +2688,8 @@ export const errorsPt: Record<string, string> = {
   'email.invalid': 'O e-mail {p1} não é válido.',
   'id.invalid': 'O id «{p1}» não é válido. Use minúsculas, números e hifens.',
   'invite.account_exists': 'Já existe uma conta com o e-mail {p1}. Entre para aceitar o convite.',
+  'invite.account_elsewhere': '{p1} pertence a outra organização desta instalação: a sua conta é criada lá. Depois, entre e aceite este convite.',
+  'invite.domain_elsewhere': '{p1} pertence a outra organização desta instalação: as contas com esse domínio são criadas lá. Convide {p2} quando já tiver uma.',
   'invite.expired': 'Este convite expirou. Peça um novo.',
   'invite.gone': 'Esse convite não existe ou já foi usado.',
   'invite.not_found': 'Este convite não existe ou foi retirado.',

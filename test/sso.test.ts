@@ -4,11 +4,11 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose';
-import { addOrganizationAdmin } from '../src/access.js';
-import { createOrganization, createTeam, setMember } from '../src/admin.js';
+import { acceptInvitation, addOrganizationAdmin, createInvitation } from '../src/access.js';
+import { createOrganization, createTeam, createUser, setMember } from '../src/admin.js';
 import { createApp } from '../src/app.js';
 import { forgetProviders, personOf, teamsFor } from '../src/sso.js';
-import { useTxtLookup } from '../src/domains.js';
+import { addDomain, useTxtLookup, verifyDomain } from '../src/domains.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 
 /** Single sign-on with OpenID Connect, against a provider run here that signs its own ID tokens. */
@@ -243,6 +243,39 @@ describe('setting up single sign-on', () => {
     expect((await admin.req('POST', '/api/admin/orgs/other/domains/intranet.example/verify', { by_hand: true })).json).toMatchObject({ verified: true, method: 'admin' });
     await world.db.query("UPDATE users SET is_admin = false WHERE email = 'ana@demo.com'");
     useTxtLookup();
+  });
+
+  it("leaves the accounts of a verified domain to its organization's own invitations", async () => {
+    const ana = (await world.db.query<{ id: string }>("SELECT id FROM users WHERE email = 'ana@demo.com'"))[0]!.id;
+    const team = async (org: string) =>
+      (await world.db.query<{ id: string }>('SELECT t.id FROM teams t JOIN organizations o ON o.id = t.organization_id WHERE o.slug = $1 LIMIT 1', [org]))[0]!.id;
+    const ops = { kind: 'team' as const, teamId: await team('other'), role: 'viewer' as const };
+    // Another organization cannot make the account of someone of demo.com, whose link it would hold without email.
+    await expect(createInvitation(world.db, { email: 'newbie@demo.com', invitedBy: ana, target: ops })).rejects.toMatchObject({
+      code: 'invite.domain_elsewhere',
+      params: { p1: 'demo.com', p2: 'newbie@demo.com' },
+    });
+    const refused = await admin.req('POST', '/api/admin/orgs/other/invitations', { email: 'newbie@demo.com' });
+    expect(refused.json).toMatchObject({ code: 'invite.domain_elsewhere' });
+    // Someone of demo.com who has an account is invited as before, and accepts signed in.
+    const guest = (await createUser(world.db, { email: 'guest@demo.com', name: 'Guest' })).id;
+    const toGuest = await createInvitation(world.db, { email: 'guest@demo.com', invitedBy: ana, target: ops });
+    await acceptInvitation(world.db, toGuest.token, { userId: guest, email: 'guest@demo.com' });
+    // The organization that verified the domain makes its accounts by invitation.
+    const own = await createInvitation(world.db, { email: 'newbie@demo.com', invitedBy: ana, target: { ...ops, teamId: await team('demo') } });
+    expect((await acceptInvitation(world.db, own.token, { name: 'Newbie', password: PASSWORD })).userId).toBeTruthy();
+
+    // A domain verified after the invitation was sent: the account is no longer made from it.
+    const early = await createInvitation(world.db, { email: 'late@later.example', invitedBy: ana, target: ops });
+    const demo = (await world.db.query<{ id: string }>("SELECT id FROM organizations WHERE slug = 'demo'"))[0]!.id;
+    await addDomain(world.db, demo, ana, 'later.example');
+    await verifyDomain(world.db, demo, ana, 'later.example', true);
+    await expect(acceptInvitation(world.db, early.token, { name: 'Late', password: PASSWORD })).rejects.toMatchObject({
+      code: 'invite.account_elsewhere',
+      params: { p1: 'later.example' },
+    });
+    expect(await world.db.query("SELECT 1 FROM users WHERE email = 'late@later.example'")).toHaveLength(0);
+    expect(await world.db.query('SELECT 1 FROM invitations WHERE id = $1 AND accepted_at IS NULL', [early.id])).toHaveLength(1);
   });
 });
 
