@@ -83,6 +83,14 @@ function script(c: Ctx, code: string | null): Response {
 const SSO_STARTS = new Limiter('sso-start', 30, 15 * 60_000);
 /** PDFs one person may print in ten minutes: each one opens a page in the server's browser. */
 const PDF_PRINTS = new Limiter('pdf-print', 10, 10 * 60_000);
+/**
+ * Requests of a share link that query the team's databases, per link and
+ * visitor's address, in ten minutes: far more than people reading it (a view
+ * asks once, and again for each filter they change), far fewer than a script
+ * trying filter after filter.
+ */
+export const SHARE_QUERIES = new Limiter('share-queries', 600, 10 * 60_000);
+const QUERYING_SHARE_PATH = /^\/api\/shared\/[^/]+\/(data|csv\/[^/]+|drill\/[^/]+(\/csv)?)$/;
 
 /** JSON API used by the web app. Every call is scoped to the session's active team. */
 
@@ -1310,6 +1318,14 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
         fixed = f;
       } else if (!(await isUnlocked(db, opened.link, key))) {
         return c.json({ error: 'This link has a password.', code: 'share.password_needed', needs_password: true }, 401);
+      }
+      // What runs queries on the team's databases (data, downloads, detail lists) is braked per link and visitor:
+      // anyone holding the link could otherwise send query after query, each with other filters past the cache.
+      if (QUERYING_SHARE_PATH.test(c.req.path)) {
+        const from = addressOf(c);
+        if (!(await SHARE_QUERIES.take(db, `${opened.link.id}\n${(from && addressKey(from)) ?? 'unknown'}`))) {
+          return c.json({ error: 'Too many requests for these figures from here. Wait a few minutes and try again.', code: 'share.too_many' }, 429);
+        }
       }
       c.header('cache-control', 'no-store');
       c.header('referrer-policy', 'no-referrer');

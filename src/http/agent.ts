@@ -1,14 +1,20 @@
 import type { Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { gunzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
 import type { Db } from '../db.js';
 import { AGENT_PATH, POLL_HOLD_MS, type AgentAnswer } from '../agents/protocol.js';
 import type { AgentRelay } from '../agents/relay.js';
 import { agentByToken, touchAgent } from '../agents/service.js';
 
-/** An answer travels compressed up to this size, and opens up to the next. */
-const ANSWER_LIMIT = 64 * 1024 * 1024;
-const ANSWER_OPEN_LIMIT = 256 * 1024 * 1024;
+/**
+ * An answer travels compressed up to this size, and opens up to the next: a
+ * query's rows are 20 MB at most (RESULT_BYTES), so this leaves room around
+ * them while one agent's token cannot fill the server's memory.
+ */
+const ANSWER_LIMIT = 32 * 1024 * 1024;
+const ANSWER_OPEN_LIMIT = 64 * 1024 * 1024;
+const gunzipAsync = promisify(gunzip);
 
 /**
  * Where database agents reach the platform: they ask for work (held open a
@@ -45,7 +51,8 @@ export function agentRoutes(app: Hono, db: Db, relay: AgentRelay) {
     let answer: AgentAnswer;
     try {
       const raw = Buffer.from(await c.req.arrayBuffer());
-      const text = (c.req.header('content-encoding') ?? '').toLowerCase() === 'gzip' ? gunzipSync(raw, { maxOutputLength: ANSWER_OPEN_LIMIT }) : raw;
+      // Opened off the main thread: a large answer does not hold up other requests while it unpacks.
+      const text = (c.req.header('content-encoding') ?? '').toLowerCase() === 'gzip' ? await gunzipAsync(raw, { maxOutputLength: ANSWER_OPEN_LIMIT }) : raw;
       answer = JSON.parse(text.toString('utf8')) as AgentAnswer;
       if (!answer || typeof answer !== 'object' || typeof answer.ok !== 'boolean' || (!answer.ok && typeof answer.error?.message !== 'string')) throw new Error('shape');
     } catch {

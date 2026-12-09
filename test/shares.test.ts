@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
+import { hashToken } from '../src/crypto.js';
+import { SHARE_QUERIES } from '../src/http/api.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';
@@ -150,6 +152,21 @@ describe('opening a link', () => {
     expect((await req('GET', `/api/shared/${other}/data`, undefined, '', { 'x-share-key': key })).status).toBe(401);
     for (let i = 0; i < 10; i++) await req('POST', `/api/shared/${t}/unlock`, { password: `guess ${i}` }, '');
     expect(await req('POST', `/api/shared/${t}/unlock`, { password: 'correct horse' }, '')).toMatchObject({ status: 400, json: { code: 'share.locked' } });
+  });
+
+  it('brakes a visitor who sends query after query, and only what runs queries', async () => {
+    const created = await req('POST', '/api/dashboards/sales/links', { expires_days: 7 }, ana);
+    const t = tokenOf(created.json.url);
+    const [link] = await world.db.query<{ id: string }>('SELECT id FROM share_links WHERE token_hash = $1', [hashToken(t)]);
+    expect((await req('GET', `/api/shared/${t}/data?period=yesterday`, undefined, '')).status).toBe(200);
+    // As if this visitor had already sent the window's six hundred.
+    await world.db.query('UPDATE rate_limits SET count = 600 WHERE key_hash = $1', [SHARE_QUERIES.keyHash(`${link!.id}\nunknown`)]);
+    for (const path of ['data?period=last_7_days', 'csv/sales', 'drill/x', 'drill/x/csv']) {
+      expect(await req('GET', `/api/shared/${t}/${path}`, undefined, ''), path).toMatchObject({ status: 429, json: { code: 'share.too_many' } });
+    }
+    // The page itself still opens, and another link is not braked.
+    expect((await req('GET', `/api/shared/${t}`, undefined, '')).status).toBe(200);
+    expect((await req('GET', `/api/shared/${token}/data?period=last_7_days`, undefined, '')).status).toBe(200);
   });
 });
 
