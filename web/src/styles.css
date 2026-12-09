@@ -238,9 +238,11 @@ textarea { width: 100%; box-sizing: border-box; min-height: 64px; padding: 8px 1
 :is(input, select, textarea)[aria-invalid='true'] { border-color: var(--bad); }
 input, select { min-height: 32px; padding: 0 10px; font-size: 13px; }
 input:hover, select:hover, textarea:hover { border-color: var(--muted); }
-/* A field being typed in: its own border turns the accent, with a soft halo, instead of the outline around other controls. */
+/* A field being typed in: its own edge turns the accent and doubles, drawn inside (a pale halo outside read as a second
+   border, and boxes that scroll clipped it), instead of the outline around other controls. The same edge as a chosen
+   .choice. A field without a box of its own, inside one that shows the focus, takes none (see .ask-box, .palette-input). */
 input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']):focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 2px solid transparent; outline-offset: 0; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent);
+  outline: 2px solid transparent; outline-offset: 0; border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus);
 }
 /* Lists to choose from, drawn as shadcn's Select where the browser lets a page style the list (Chromium's customizable
    select): the closed field with a chevron that turns when it opens, and the open list as a raised panel with rounded
@@ -692,7 +694,6 @@ svg.lucide.chat-mark { width: 14px; height: 14px; }
 .chat-empty-title { font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
 .chat-compose { border-top: 1px solid var(--line); padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; }
 .chat-compose textarea { max-height: 220px; }
-.chat-compose textarea:focus-visible { outline: 2px solid transparent; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent); }
 .chat-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 /* Tables and headings in the assistant's answers */
@@ -1469,6 +1470,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .palette { width: min(640px, 100%); max-height: min(70vh, 560px); display: flex; flex-direction: column; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); overflow: hidden; }
 .palette-input { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .palette-input input { flex: 1; border: 0; background: transparent; min-height: 52px; font-size: 15px; padding: 0; outline: none; }
+/* The palette's one line to type in: the open palette is its focus, so the line draws no ring. */
+.palette-input input:focus-visible { box-shadow: none; }
 .palette-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
 .palette-group { padding: 10px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .palette-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px; border-radius: var(--radius-md); cursor: pointer; font-size: 14px; }
@@ -1604,11 +1607,13 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 
 /* Home: one box to describe a dashboard to create, or to ask the data a question */
 .ask-box { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
-.ask-box:focus-within { border-color: var(--ai); box-shadow: 0 0 0 3px var(--ai-soft); }
+/* The box shows the focus, with the edge a field takes; its textarea draws none of its own. */
+.ask-box:focus-within { border-color: var(--ai); box-shadow: inset 0 0 0 1px var(--ai), var(--shadow-sm); }
 .ask-row { display: flex; gap: var(--space-3); align-items: flex-start; }
 .ask-glyph { flex: none; width: 20px; height: 20px; margin-top: 2px; color: var(--ai); }
 .ask-box textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 200px; padding: 0; border: 0; outline: none; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: 15px; line-height: 24px; }
 .ask-box textarea::placeholder { color: var(--muted); }
+.ask-box textarea:focus-visible { box-shadow: none; }
 .ask-foot { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding-left: 32px; }
 @media (width < 480px) {
   .ask-foot { padding-left: 0; }
@@ -1712,8 +1717,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .ana-thread .chat-empty { margin: auto 0 0; }
 .ana-thread .chat-compose { border: 1px solid var(--line-button); border-radius: var(--radius-xl); background: var(--surface); margin-bottom: var(--space-4); box-shadow: var(--shadow-md); }
 .ana-thread .chat-compose textarea { border: 0; padding: 4px 2px; min-height: 44px; }
-.ana-thread .chat-compose textarea:focus-visible { outline: 2px solid transparent; }
-.ana-thread .chat-compose:focus-within { border-color: var(--focus); }
+.ana-thread .chat-compose textarea:focus-visible { outline: 2px solid transparent; box-shadow: none; }
+.ana-thread .chat-compose:focus-within { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus), var(--shadow-md); }
 .ana-page .inspector { height: var(--sheet-h); }
 .inspector-title { flex: 1; align-self: center; font-size: 14px; }
 .recent-menu { width: 340px; }
