@@ -1522,12 +1522,26 @@ export interface OrganizationAdmin {
   design_systems: DesignSystem[];
   /** Themes plugins offer, to add as design systems. */
   plugin_themes?: PluginTheme[];
+  /** Email domains the organization showed are its own, or is showing: single sign-on names only verified ones. */
+  domains?: OrgDomain[];
+  /** This person administers the installation: they may accept a domain without its DNS record. */
+  can_verify_by_hand?: boolean;
   /** The organization's single sign-on, null when it has none; the redirect URI its provider must know. */
   sso: SsoSettings | null;
   sso_redirect_uri: string;
   sso_service_provider: ServiceProvider;
   /** The organization's directory (SCIM): its address, its token, and the people and groups it keeps. */
   scim?: ScimStatus;
+}
+
+/** An email domain of an organization: verified, or waiting for the TXT record that shows it is theirs. */
+export interface OrgDomain {
+  domain: string;
+  verified: boolean;
+  verified_at: string | null;
+  /** By its TXT record, by an installation admin, or named by single sign-on before domains were verified. */
+  method: 'dns' | 'admin' | 'earlier' | null;
+  record: { type: 'TXT'; name: string; value: string } | null;
 }
 
 export interface ScimStatus {
@@ -1810,6 +1824,10 @@ export const admin = {
   pendingPages: (team: string) => request<{ pages: PendingPage[] }>('GET', `${teamPath(team)}/pages`),
   allowPendingPage: (team: string, bundle: string) => request<{ allowed: true; sites: string[] }>('POST', `${teamPath(team)}/pages/${enc(bundle)}/allow`, {}),
   /** Saves the organization's single sign-on, once the server checked that its provider answers. */
+  addDomain: (org: string, domain: string) => request<OrgDomain>('POST', `/api/admin/orgs/${enc(org)}/domains`, { domain }),
+  verifyDomain: (org: string, domain: string, byHand = false) =>
+    request<OrgDomain>('POST', `/api/admin/orgs/${enc(org)}/domains/${enc(domain)}/verify`, byHand ? { by_hand: true } : {}),
+  removeDomain: (org: string, domain: string) => request<{ ok: true }>('DELETE', `/api/admin/orgs/${enc(org)}/domains/${enc(domain)}`),
   saveSso: (org: string, input: SsoInput) => request<SsoSettings>('PUT', `/api/admin/orgs/${enc(org)}/sso`, input),
   removeSso: (org: string) => request<{ ok: true }>('DELETE', `/api/admin/orgs/${enc(org)}/sso`),
   /** A new token for the organization's directory, replacing the one it had: shown once. */

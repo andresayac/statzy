@@ -4,6 +4,11 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 
 ## Unreleased
 
+### Security
+- Wrong codes of two-step sign-in count per person, whatever sign-in or session they come from: ten in fifteen minutes and thirty a day. Before, every right password opened a new sign-in halfway with five more tries, and turning two-step sign-in off, or making new recovery codes, took any number, so whoever had the password or a session could guess the code.
+- An organization acts only on the people who are its own. Its directory (SCIM) no longer changes the email or name of someone who has since joined another organization (a password reset to the new address handed over their account there), and deactivating them takes them out of its own teams only. *Only single sign-on* and a directory's deactivation refuse a password only to people who belong to that organization alone, not to everyone of its domains. Only an installation admin takes two-step sign-in off someone who also belongs to another organization.
+- An organization's email domains are verified, with a TXT record at the domain's DNS provider (or by an installation admin), and single sign-on names only verified domains: an organization could name another's domain, send its people to its own provider, create their accounts first and keep the owner from setting up single sign-on. Domains single sign-on already named stay verified.
+
 ### For people new to Statzy
 - The README says what Statzy is, shows it (screenshots in light and dark), and gets it running in a few minutes with Docker and the sample data. What it said before moved to [docs/features.md](docs/features.md), [docs/install.md](docs/install.md), [docs/connections.md](docs/connections.md) and [docs/development.md](docs/development.md), unchanged.
 - **Connect Claude** names the platform `statzy` in Claude Code and Claude Desktop, instead of `dashboards`. A connection added with the old name keeps working.

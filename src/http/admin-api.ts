@@ -79,6 +79,7 @@ import { shareLinksEnabled } from '../shares.js';
 import { parseDomains } from '../schedules/outside.js';
 import { deleteDesignSystem, listDesignSystems, saveDesignSystem, setTeamDesignSystem, teamDesignChoices } from '../design-systems.js';
 import { removeSso, saveSso, SSO_CALLBACK_PATH, ssoSettings } from '../sso.js';
+import { addDomain, listDomains, removeDomain, verifyDomain } from '../domains.js';
 import { serviceProvider } from '../saml.js';
 import { createScimToken, removeScimToken, scimStatus } from '../scim.js';
 import { SCIM_PATH } from './scim.js';
@@ -207,7 +208,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       ).map((r) => r.id);
     }
     // What it acts on: named in the path, or for something new, its name or email.
-    let named = typeof b['name'] === 'string' ? b['name'] : typeof b['email'] === 'string' ? b['email'] : '';
+    let named = typeof b['name'] === 'string' ? b['name'] : typeof b['email'] === 'string' ? b['email'] : typeof b['domain'] === 'string' ? b['domain'] : '';
     let details = redact(b) as Record<string, unknown>;
     if (found.action === 'page.allow') {
       // The log names the dashboard whose page was allowed, and what it may reach.
@@ -215,6 +216,10 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       named = r.dashboard ?? '';
       found.target = '';
       details = { sites: r.sites ?? [], files: r.files };
+    }
+    if (found.action === 'domain.add') {
+      // As the organization keeps it: lower case, without spaces or @.
+      named = ((await c.res.clone().json().catch(() => ({}))) as { domain?: string }).domain ?? named;
     }
     if (found.action === 'guide.import') {
       // The files are kept with the guide: the log says which guide, and how many files came and stayed out.
@@ -489,6 +494,9 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
           texts: t.texts,
           plugin_texts: t.pluginTexts,
         })),
+        // Email domains it showed are its own (or is showing), and whether this person may accept one without DNS.
+        domains: await listDomains(db, org.id),
+        can_verify_by_hand: await isInstallationAdmin(db, s.userId),
         sso: await ssoSettings(db, org.id, options.publicUrl),
         sso_redirect_uri: `${options.publicUrl}${SSO_CALLBACK_PATH}`,
         // What the installation is for a SAML provider, to give it before anything is saved.
@@ -523,6 +531,37 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const domains = parseDomains((await body(c))['domains']);
       await db.query('UPDATE organizations SET delivery_domains = $2 WHERE id = $1', [org.id, domains]);
       return c.json({ domains });
+    }),
+  );
+
+  // Email domains: added with the TXT record that shows they are the organization's, then verified.
+  app.post(
+    '/api/admin/orgs/:org/domains',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json(await addDomain(db, org.id, s.userId, (await body(c))['domain']));
+    }),
+  );
+
+  // By its TXT record; or, for an installation admin, by hand (a domain with no public DNS).
+  app.post(
+    '/api/admin/orgs/:org/domains/:domain/verify',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const byHand = (await body(c))['by_hand'] === true;
+      if (byHand && !(await isInstallationAdmin(db, s.userId))) {
+        throw new UserError('Only an installation admin accepts a domain without its TXT record.', 'forbidden', 'domain.by_hand');
+      }
+      return c.json(await verifyDomain(db, org.id, s.userId, c.req.param('domain') ?? '', byHand));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/orgs/:org/domains/:domain',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await removeDomain(db, org.id, c.req.param('domain') ?? '');
+      return c.json({ ok: true });
     }),
   );
 

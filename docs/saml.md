@@ -49,6 +49,10 @@ One of three:
 The settings show each certificate's end date, with a warning in the last 30
 days. Sign-ins fail once it has ended, until the new one is added.
 
+The email domains it signs in must be the organization's verified domains
+(see [Email domains](features.md), on the same page, above single sign-on),
+as with OpenID Connect.
+
 ### Microsoft Entra ID
 
 1. **Enterprise applications › New application › Create your own

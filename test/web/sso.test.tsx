@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ScimStatus, SsoSettings } from '../../web/src/api';
+import type { OrgDomain, ScimStatus, SsoSettings } from '../../web/src/api';
 import { t } from '../../web/src/i18n';
+import { DomainsSetting } from '../../web/src/pages/AdminDomains';
 import { keptText, ScimSetting } from '../../web/src/pages/AdminScim';
 import { SsoSetting } from '../../web/src/pages/AdminSso';
 import { Login, ssoErrorText } from '../../web/src/pages/Login';
@@ -200,6 +201,44 @@ describe('the organization’s single sign-on', () => {
       sso_url: 'https://login.microsoftonline.com/tenant/saml2',
       certificate: '',
     });
+  });
+});
+
+describe('the organization’s email domains', () => {
+  const waiting: OrgDomain = { domain: 'acme.com', verified: false, verified_at: null, method: null, record: { type: 'TXT', name: 'acme.com', value: 'statzy-domain-verification=abc123' } };
+  const verified: OrgDomain = { domain: 'acme.org', verified: true, verified_at: '2026-12-05T10:00:00Z', method: 'dns', record: null };
+
+  it('adds a domain, shows the TXT record to add, and checks it', async () => {
+    const server = fakeServer({
+      'POST /api/admin/orgs/acme/domains': () => waiting,
+      'POST /api/admin/orgs/acme/domains/acme.com/verify': () => new Fail(400, 'The TXT record of acme.com was not found.', 'domain.record_missing', { p1: 'acme.com', p2: 'x' }),
+    });
+    const reload = vi.fn();
+    const { rerender } = render(<DomainsSetting org="acme" domains={[]} canByHand={false} reload={reload} />);
+    expect(screen.getByText(t('domains.none'))).toBeTruthy();
+    const user = userEvent.setup({ delay: null });
+    await user.type(screen.getByLabelText(t('domains.label')), 'acme.com');
+    await user.click(screen.getByRole('button', { name: t('domains.add') }));
+    await waitFor(() => expect(server.to('POST /api/admin/orgs/acme/domains')[0]!.body).toEqual({ domain: 'acme.com' }));
+    expect(reload).toHaveBeenCalled();
+
+    rerender(<DomainsSetting org="acme" domains={[waiting, verified]} canByHand={false} reload={reload} />);
+    expect(screen.getByText('statzy-domain-verification=abc123')).toBeTruthy();
+    expect(screen.getByText(t('domains.waiting'))).toBeTruthy();
+    expect(screen.getByText(t('domains.method.dns', { date: formatDay('2026-12-05T10:00:00Z') }))).toBeTruthy();
+    // Accepting without DNS is an installation admin's.
+    expect(screen.queryByRole('button', { name: t('domains.byHand') })).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('domains.check') }));
+    expect(await screen.findByText(/The TXT record of acme.com was not found/)).toBeTruthy();
+  });
+
+  it('lets an installation admin accept one by hand, after asking', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const server = fakeServer({ 'POST /api/admin/orgs/acme/domains/acme.com/verify': () => ({ ...waiting, verified: true, method: 'admin', record: null }) });
+    render(<DomainsSetting org="acme" domains={[waiting]} canByHand reload={vi.fn()} />);
+    await userEvent.setup({ delay: null }).click(screen.getByRole('button', { name: t('domains.byHand') }));
+    expect(window.confirm).toHaveBeenCalledWith(t('domains.confirmByHand', { domain: 'acme.com' }));
+    await waitFor(() => expect(server.to('POST /api/admin/orgs/acme/domains/acme.com/verify')[0]!.body).toEqual({ by_hand: true }));
   });
 });
 

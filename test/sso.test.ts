@@ -8,6 +8,7 @@ import { addOrganizationAdmin } from '../src/access.js';
 import { createOrganization, createTeam, setMember } from '../src/admin.js';
 import { createApp } from '../src/app.js';
 import { forgetProviders, personOf, teamsFor } from '../src/sso.js';
+import { useTxtLookup } from '../src/domains.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 
 /** Single sign-on with OpenID Connect, against a provider run here that signs its own ID tokens. */
@@ -162,6 +163,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  useTxtLookup();
   await provider?.close();
   await world?.db.close();
 });
@@ -169,6 +171,23 @@ afterAll(async () => {
 beforeEach(() => forgetProviders());
 
 describe('setting up single sign-on', () => {
+  it('names only email domains the organization showed are its own', async () => {
+    expect((await admin.req('PUT', '/api/admin/orgs/demo/sso', config())).json).toMatchObject({ code: 'sso.domain_unverified', params: { p1: 'demo.com' } });
+    const added = await admin.req('POST', '/api/admin/orgs/demo/domains', { domain: ' Demo.com ' });
+    expect(added.json).toMatchObject({ domain: 'demo.com', verified: false, record: { type: 'TXT', name: 'demo.com', value: expect.stringMatching(/^statzy-domain-verification=[0-9a-f]{32}$/) } });
+    const txt: Record<string, string[]> = {};
+    useTxtLookup(async (name) => txt[name] ?? []);
+    expect((await admin.req('POST', '/api/admin/orgs/demo/domains/demo.com/verify', {})).json).toMatchObject({ code: 'domain.record_missing' });
+    // Only an installation admin accepts one without its record.
+    expect((await admin.req('POST', '/api/admin/orgs/demo/domains/demo.com/verify', { by_hand: true })).json.code).toBe('domain.by_hand');
+    txt['demo.com'] = ['v=spf1 -all', added.json.record.value];
+    const verified = await admin.req('POST', '/api/admin/orgs/demo/domains/demo.com/verify', {});
+    expect(verified.json).toMatchObject({ domain: 'demo.com', verified: true, method: 'dns', record: null });
+    expect((await admin.req('GET', '/api/admin/orgs/demo')).json.domains).toEqual([verified.json]);
+    const log = await admin.req('GET', '/api/admin/orgs/demo/audit');
+    expect(log.json.entries.slice(0, 2).map((e: { action: string; target: string }) => `${e.action} ${e.target}`)).toEqual(['domain.verify demo.com', 'domain.add demo.com']);
+  });
+
   it('is for organization admins, and checks that the provider answers as the issuer it names', async () => {
     const luis = (await signInWithPassword('luis@demo.com')).browser;
     expect((await luis.req('PUT', '/api/admin/orgs/demo/sso', config())).status).toBe(404);
@@ -209,7 +228,21 @@ describe('setting up single sign-on', () => {
     await createTeam(world.db, { organization: 'other', name: 'Ops' });
     await addOrganizationAdmin(world.db, { organization: 'other', email: 'ana@demo.com' });
     const taken = await admin.req('PUT', '/api/admin/orgs/other/sso', config({ domains: 'demo.com', rules: [] }));
-    expect(taken.json).toMatchObject({ code: 'sso.domain_taken', params: { p1: 'demo.com' } });
+    expect(taken.json).toMatchObject({ code: 'sso.domain_unverified', params: { p1: 'demo.com' } });
+    // Nor can it verify a domain another organization has, whatever its record says.
+    const theirs = await admin.req('POST', '/api/admin/orgs/other/domains', { domain: 'demo.com' });
+    useTxtLookup(async () => [theirs.json.record.value]);
+    expect((await admin.req('POST', '/api/admin/orgs/other/domains/demo.com/verify', {})).json).toMatchObject({ code: 'domain.taken', params: { p1: 'demo.com' } });
+    expect((await admin.req('DELETE', '/api/admin/orgs/other/domains/demo.com')).json).toEqual({ ok: true });
+    // A domain single sign-on uses stays until it is taken out of it.
+    expect((await admin.req('DELETE', '/api/admin/orgs/demo/domains/demo.com')).json.code).toBe('domain.in_use');
+    // An installation admin accepts one by hand: a domain with no public DNS.
+    await world.db.query("UPDATE users SET is_admin = true WHERE email = 'ana@demo.com'");
+    await admin.req('POST', '/api/admin/orgs/other/domains', { domain: 'intranet.example' });
+    expect((await admin.req('GET', '/api/admin/orgs/other')).json.can_verify_by_hand).toBe(true);
+    expect((await admin.req('POST', '/api/admin/orgs/other/domains/intranet.example/verify', { by_hand: true })).json).toMatchObject({ verified: true, method: 'admin' });
+    await world.db.query("UPDATE users SET is_admin = false WHERE email = 'ana@demo.com'");
+    useTxtLookup();
   });
 });
 

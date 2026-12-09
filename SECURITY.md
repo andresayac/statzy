@@ -13,8 +13,8 @@ What follows is what an installation can rely on, and what it is left to set up.
 ### People and sessions
 
 - Passwords are hashed with scrypt. Sign-in attempts are slowed per email, per address and per visitor, and timing does not reveal whether an email has an account.
-- Two-step sign-in (TOTP, with recovery codes) can be required by an organization. Changing a password, or turning two-step sign-in on, closes the person's other sessions and revokes their personal tokens.
-- Single sign-on (OpenID Connect with PKCE, or SAML 2.0) ties each sign-in to the browser that started it, and checks the provider's signature, issuer, audience and time. Installation admins, and people who belong to another organization, never sign in through an organization's provider.
+- Two-step sign-in (TOTP, with recovery codes) can be required by an organization. Wrong codes are braked per person, whatever sign-in or session they come from. Changing a password, or turning two-step sign-in on, closes the person's other sessions and revokes their personal tokens.
+- Single sign-on (OpenID Connect with PKCE, or SAML 2.0) ties each sign-in to the browser that started it, and checks the provider's signature, issuer, audience and time. Installation admins, and people who belong to another organization, never sign in through an organization's provider. A provider and a directory (SCIM) work only within email domains their organization verified with a DNS record, and act only on people who belong to that organization alone.
 - State-changing requests must come from the platform's own pages (the `Origin` header is checked). Session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` when `PUBLIC_URL` is https.
 
 ### Teams and data

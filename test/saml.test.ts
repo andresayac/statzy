@@ -107,6 +107,8 @@ beforeAll(async () => {
   // The world's public address is PUBLIC.
   app = createApp(world.services, { host: '127.0.0.1', locale: 'en-US' }).app as unknown as Hono;
   await addOrganizationAdmin(world.db, { organization: 'demo', email: 'ana@demo.com' });
+  // demo.com is the organization's (sso.test.ts shows how a domain is verified).
+  await world.db.query("INSERT INTO organization_domains (organization_id, domain, token, verified_at, method) SELECT id, 'demo.com', 'x', now(), 'admin' FROM organizations WHERE slug = 'demo'");
   admin = new Browser();
   await admin.req('POST', '/api/auth/login', { email: 'ana@demo.com', password: PASSWORD });
 });

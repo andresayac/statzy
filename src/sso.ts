@@ -8,6 +8,7 @@ import { UserError } from './errors.js';
 import { outboundFetch } from './outbound.js';
 import { certificateInfo, checkSamlResponse, claimedIssuer, fetchIdpMetadata, newRequestId, readCertificates, readIdpMetadata, samlSignInUrl, serviceProvider, type CertificateInfo, type SamlProvider, type ServiceProvider } from './saml.js';
 import { parseDomains } from './schedules/outside.js';
+import { verifiedDomains } from './domains.js';
 
 /**
  * Single sign-on with OpenID Connect (Microsoft Entra ID, Google Workspace,
@@ -281,6 +282,14 @@ export async function saveSso(
   const label = text('label', 40, 'name on the button');
   const domains = parseDomains(b['domains'] ?? []);
   if (!domains.length) throw fail('Name at least one email domain, such as example.com: its people sign in with this provider.', 'sso.no_domains');
+  // Only domains the organization showed are its own: a provider signs in their people, and a directory creates them.
+  const verified = await verifiedDomains(db, o.organizationId);
+  const unverified = domains.filter((d) => !verified.includes(d));
+  if (unverified.length) {
+    throw fail(`Verify ${unverified.join(', ')} first, in the organization's email domains, above: single sign-on names only the organization's own domains.`, 'sso.domain_unverified', {
+      p1: unverified.join(', '),
+    });
+  }
   const groupsClaim = typeof b['groups_claim'] === 'string' && b['groups_claim'].trim() ? b['groups_claim'].trim() : 'groups';
   if (!CLAIM.test(groupsClaim)) throw fail('The groups claim (or attribute) is a name, such as groups or roles.', 'sso.bad_claim');
   const teams = new Map(

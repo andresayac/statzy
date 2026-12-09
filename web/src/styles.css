@@ -1314,6 +1314,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .sso-redirect { font-size: 12px; padding: 6px 8px; background: var(--sunken); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
 .sso-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .sso-sp-row { display: contents; }
+.domain-item { padding-top: var(--space-3); border-top: 1px solid var(--line); }
 .sso-certs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .sso-certs .warn-text { display: inline-flex; align-items: center; gap: 4px; }
 @media (width < 640px) { .sso-pair { grid-template-columns: minmax(0, 1fr); } }

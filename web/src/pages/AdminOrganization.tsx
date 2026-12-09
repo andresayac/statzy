@@ -10,6 +10,7 @@ import { AssistantSettings } from './AdminAssistant';
 import { AuditLog } from './AdminAudit';
 import { DesignSystemsSetting } from './AdminDesignSystems';
 import { SsoSetting } from './AdminSso';
+import { DomainsSetting } from './AdminDomains';
 import { ScimSetting } from './AdminScim';
 
 /** Share links on or off for every team of the organization; while off, the links that exist stop working. */
@@ -372,6 +373,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
       {tab === 'security' && (
         <>
           <TwoFactorSetting org={org} required={data.require_two_factor ?? false} reload={reload} />
+          <DomainsSetting org={org} domains={data.domains ?? []} canByHand={data.can_verify_by_hand ?? false} reload={reload} />
           <SsoSetting org={org} sso={data.sso} redirectUri={data.sso_redirect_uri} serviceProvider={data.sso_service_provider} teams={data.teams.map((x) => ({ id: x.id, name: x.name }))} reload={reload} />
           {data.scim && <ScimSetting org={org} scim={data.scim} reload={reload} />}
           <ShareLinksSetting org={org} enabled={data.share_links} active={data.active_share_links} reload={reload} />
