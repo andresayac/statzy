@@ -4,7 +4,7 @@ Running the platform from its source code, its tests, and where things are. How 
 
 ## Run it from the source code
 
-Node 22 or later and pnpm 12 (`npm install -g pnpm@12.9.1`, the version the Dockerfile and CI use).
+Node 22.19 or later and pnpm 12 (`npm install -g pnpm@12.9.1`, the version the Dockerfile and CI use).
 
 ```bash
 pnpm install

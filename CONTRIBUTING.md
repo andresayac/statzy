@@ -4,7 +4,7 @@ Thank you for helping. This page says how to set up the project, what a change n
 
 ## Set up
 
-You need Node 22 or later and pnpm 12.9.1 (`npm install -g pnpm@12.9.1`).
+You need Node 22.19 or later and pnpm 12.9.1 (`npm install -g pnpm@12.9.1`).
 
 ```sh
 pnpm install

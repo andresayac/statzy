@@ -47,6 +47,7 @@ With Docker the variables go in `deploy/.env` (see its `.env.example`); from the
 | `DATABASE_URL` | PostgreSQL for the platform. Without it, the embedded one is used. The password can go in `PGPASSWORD` instead of the address (Docker Compose does that) |
 | `DATA_DIR` | Folder of the embedded database and the development key |
 | `SECRET_KEY` | Encryption key (32 bytes, base64). Required with `NODE_ENV=production` |
+| `OUTBOUND_PRIVATE_NETWORKS` | Whether applications (MCP), identity providers and model APIs may be on this machine or a private network (10.x, 172.16–31.x, 192.168.x, 100.64.x, localhost, fc00::/7). On unless `off`; an installation hosting organizations it does not trust turns it off. Databases are not affected. The machine's metadata service is never reached either way |
 | `PLUGINS_DIR` | Folder with the installed plugins. Default `./plugins` |
 | `SERVER_PLUGINS` | Plugins whose server code may run in the server (their connectors and download formats), by folder name and comma separated, e.g. `excel,sqlite`; `none` for none. Unset: the ones that ship with the platform (`bigquery`, `excel`, `snowflake`, `sqlite`, `sqlserver`). That code runs with the server's own rights, so name only plugins you trust |
 | `PLUGIN_GALLERY` | Where the plugin gallery's index is: an https address or a file; `off` for none. Unset: the project's own (the `gallery` folder of its repository). Read only when an installation admin opens **Administration › Plugins** or runs `plugin gallery` |

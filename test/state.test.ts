@@ -193,6 +193,13 @@ describe("the visitor's address", () => {
     }
   });
 
+  it('reads OUTBOUND_PRIVATE_NETWORKS as on or off, on unless said', () => {
+    expect(loadConfig({ SECRET_KEY: KEY }).outboundPrivateNetworks).toBe(true);
+    expect(loadConfig({ SECRET_KEY: KEY, OUTBOUND_PRIVATE_NETWORKS: ' OFF ' }).outboundPrivateNetworks).toBe(false);
+    expect(loadConfig({ SECRET_KEY: KEY, OUTBOUND_PRIVATE_NETWORKS: 'on' }).outboundPrivateNetworks).toBe(true);
+    expect(() => loadConfig({ SECRET_KEY: KEY, OUTBOUND_PRIVATE_NETWORKS: 'sometimes' })).toThrow(/OUTBOUND_PRIVATE_NETWORKS must be on or off/);
+  });
+
   it('comes from the connection without a proxy, whatever X-Forwarded-For says, and a hint is logged once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {

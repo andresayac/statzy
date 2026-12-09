@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { checkConnectionHost, connectionUrl } from '../src/admin.js';
 import { checkBaseUrl } from '../src/ai/settings.js';
 import { appUrl } from '../src/apps/apps.js';
-import { checkHost, outboundFetch, reservedAddress, reservedHost } from '../src/outbound.js';
+import { checkAddress, checkHost, outboundFetch, outboundLookup, privateAddress, reservedAddress, reservedHost, setOutboundPolicy } from '../src/outbound.js';
 
 /**
  * Addresses people set never reach the machine's metadata service (its cloud
@@ -15,7 +15,21 @@ import { checkHost, outboundFetch, reservedAddress, reservedHost } from '../src/
 
 describe('addresses reserved for the machine itself', () => {
   it('knows the metadata services in every form of their address', () => {
-    for (const a of ['169.254.169.254', '169.254.0.1', '100.100.100.200', 'fe80::1', 'FE80::abcd%eth0', 'fd00:ec2::254', '::ffff:169.254.169.254', '::ffff:a9fe:a9fe', '64:ff9b::a9fe:a9fe', '[::ffff:a9fe:a9fe]']) {
+    for (const a of [
+      '169.254.169.254',
+      '169.254.0.1',
+      '100.100.100.200',
+      '168.63.129.16',
+      '192.0.0.192',
+      'fe80::1',
+      'FE80::abcd%eth0',
+      'fd00:ec2::254',
+      'fd20:ce::254',
+      '::ffff:169.254.169.254',
+      '::ffff:a9fe:a9fe',
+      '64:ff9b::a9fe:a9fe',
+      '[::ffff:a9fe:a9fe]',
+    ]) {
       expect(reservedAddress(a), a).toBe(true);
     }
     for (const a of ['127.0.0.1', '10.0.0.5', '192.168.1.10', '172.16.0.1', '::1', '8.8.8.8', '::ffff:10.0.0.5', '2001:db8::1', 'not-an-ip']) {
@@ -94,5 +108,45 @@ describe('requests to addresses people set', () => {
     // Asked not to follow, it does not.
     expect((await outboundFetch(`${base}/hop`, { redirect: 'manual' })).status).toBe(307);
     await expect(outboundFetch(`${base}/to-metadata`, { redirect: 'error' })).rejects.toThrow();
+  });
+
+  it('answers as fetch does, with the address it ended at', async () => {
+    const res = await outboundFetch(`${base}/hop`);
+    expect(res).toBeInstanceOf(Response);
+    expect(res.url).toBe(`${base}/end`);
+  });
+
+  it('checks the addresses a name resolves to again when the connection opens', async () => {
+    const lookup = (name: string) =>
+      new Promise<{ code?: string; addresses?: unknown }>((resolve) =>
+        outboundLookup(name, { all: true }, ((err: NodeJS.ErrnoException | null, addresses: unknown) => resolve(err ? { code: err.code } : { addresses })) as never),
+      );
+    expect((await lookup('localhost')).addresses).toEqual(expect.arrayContaining([expect.objectContaining({ address: expect.any(String) })]));
+    // By name, to this machine: the request connects to the address the lookup checked.
+    const port = (server.address() as AddressInfo).port;
+    expect((await outboundFetch(`http://localhost:${port}/end`)).status).toBe(200);
+    setOutboundPolicy({ privateNetworks: false });
+    try {
+      expect((await lookup('localhost')).code).toBe('EADDRNOTALLOWED');
+    } finally {
+      setOutboundPolicy({ privateNetworks: true });
+    }
+  });
+
+  it('closes this machine and private networks to requests over HTTP when the installation says so, not to databases', async () => {
+    setOutboundPolicy({ privateNetworks: false });
+    try {
+      for (const a of ['10.0.0.5', '172.20.1.1', '192.168.1.10', '127.0.0.1', '100.64.0.1', '0.0.0.0', '::1', 'fd12:3456::1', '::ffff:10.0.0.5']) expect(privateAddress(a), a).toBe(true);
+      for (const a of ['8.8.8.8', '172.32.0.1', '2001:db8::1']) expect(privateAddress(a), a).toBe(false);
+      await expect(outboundFetch(`${base}/end`)).rejects.toThrow(/private network/);
+      await expect(outboundFetch(`http://localhost:${(server.address() as AddressInfo).port}/end`)).rejects.toThrow(/private network/);
+      await expect(checkAddress('http://10.0.0.5:8080/mcp')).rejects.toThrow(/private network/);
+      // A database's address is not a request over HTTP: private networks stay reachable for it.
+      await expect(checkHost('10.0.0.5')).resolves.toBeUndefined();
+      await expect(checkConnectionHost('postgres://10.0.0.5:5432/sales')).resolves.toBeUndefined();
+    } finally {
+      setOutboundPolicy({ privateNetworks: true });
+    }
+    expect((await outboundFetch(`${base}/end`)).status).toBe(200);
   });
 });

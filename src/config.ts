@@ -27,6 +27,7 @@ const Env = z.object({
   ADMIN_NAME: z.string().optional(),
   TRUST_PROXY: z.string().optional(),
   METRICS_TOKEN: z.string().optional(),
+  OUTBOUND_PRIVATE_NETWORKS: z.string().optional(),
 });
 
 /** More reverse proxies than this in front of one server is a mistake in the setting. */
@@ -75,6 +76,12 @@ export interface Config {
   trustProxy: number;
   /** Who may read /metrics: a scraper sending this token. Without it, /metrics does not answer. */
   metricsToken?: string;
+  /**
+   * Whether applications, identity providers and model APIs may be on this
+   * machine or a private network (OUTBOUND_PRIVATE_NETWORKS, on unless off).
+   * An installation hosting organizations it does not trust turns it off.
+   */
+  outboundPrivateNetworks: boolean;
 }
 
 /** A metrics token shorter than this is too easy to guess. */
@@ -133,6 +140,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     currency: e.CURRENCY,
     trustProxy,
     pdfBrowser: pdfBrowserOf(e.PDF_BROWSER),
+    outboundPrivateNetworks: onOff(e.OUTBOUND_PRIVATE_NETWORKS, 'OUTBOUND_PRIVATE_NETWORKS', true),
   };
   // Host names the server answers to: compared without port and case.
   const hostName = (h: string) => h.trim().toLowerCase().replace(/^\[(.*)\](:\d+)?$/, '$1').replace(/:\d+$/, '');
@@ -198,6 +206,15 @@ export function serverPluginsOf(value: string | undefined): string[] {
   const wrong = names.filter((n) => !/^[a-z][a-z0-9-]{1,40}$/.test(n));
   if (wrong.length) throw new Error(`Invalid configuration: SERVER_PLUGINS names plugins by their folder (lowercase, e.g. excel,sqlite); "${wrong.join('", "')}" is not one.`);
   return [...new Set(names)];
+}
+
+/** A setting that is on or off; unset or empty, the default. Anything else is refused rather than guessed. */
+function onOff(value: string | undefined, name: string, fallback: boolean): boolean {
+  const v = value?.trim().toLowerCase() ?? '';
+  if (v === '') return fallback;
+  if (['on', 'true', 'yes', '1'].includes(v)) return true;
+  if (['off', 'false', 'no', '0'].includes(v)) return false;
+  throw new Error(`Invalid configuration: ${name} must be on or off; "${value}" is neither.`);
 }
 
 /** PDF_BROWSER: "off" turns PDF files off; a path names the browser; unset, Playwright's Chromium is used if installed. */

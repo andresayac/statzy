@@ -10,9 +10,12 @@ import { startSchedules } from './schedules/service.js';
 import { startInvestigations } from './investigations/service.js';
 import { startExtracts } from './extracts.js';
 import { releaseProcessTurns } from './turns.js';
+import { setOutboundPolicy } from './outbound.js';
 
 loadDotEnv();
 const config = loadConfig();
+// Applications, identity providers and model APIs: on this machine and private networks too, unless OUTBOUND_PRIVATE_NETWORKS=off.
+setOutboundPolicy({ privateNetworks: config.outboundPrivateNetworks });
 const runtime = await openRuntime(config);
 const mailer = config.mail ? countedMailer(createSmtpMailer(config.mail)) : undefined;
 // A headless browser draws dashboards on the server: PDFs for scheduled deliveries (so only with

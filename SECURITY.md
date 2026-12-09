@@ -32,7 +32,7 @@ What follows is what an installation can rely on, and what it is left to set up.
 
 ### Addresses the server reaches
 
-Team leads and organization admins set addresses the server connects to: databases, applications (MCP), identity providers, a model's API. None of them may be the machine's own metadata service (169.254.0.0/16, fe80::/10 and the clouds' known addresses), which hands out the machine's cloud credentials. That address is refused as written, in its other forms, by what a name resolves to, and at every redirect. Private networks and the machine itself stay reachable, because databases usually live there.
+Team leads and organization admins set addresses the server connects to: databases, applications (MCP), identity providers, a model's API. None of them may be the machine's own metadata service (169.254.0.0/16, fe80::/10 and the clouds' known addresses), which hands out the machine's cloud credentials. That address is refused as written, in its other forms, by what a name resolves to, and at every redirect; requests over HTTP connect to the address that was checked, so a name that resolves elsewhere a moment later (DNS rebinding) leads them nowhere else. Private networks and the machine itself stay reachable, because databases usually live there. An installation that hosts organizations it does not trust sets `OUTBOUND_PRIVATE_NETWORKS=off`: applications, identity providers and model APIs then reach public addresses only (databases are not affected; a team reaches one in another network through a database agent).
 
 ## What an installation should do
 
@@ -44,4 +44,4 @@ Team leads and organization admins set addresses the server connects to: databas
 ## Known limits
 
 - Component code (a plugin's, or a team's own component) runs inside the dashboard's frame with the data it draws. It cannot make requests, but it can navigate its own frame to another site, taking data in the address. That is why a team's own components are reviewed by a team lead before published dashboards use them, and why plugins should come from sources you trust. A draft uses a component's latest version, so a draft is only as trustworthy as the people who edit it.
-- A database's address is checked by what its name resolves to when the connection is saved and tested. A name that later resolves elsewhere (DNS rebinding) is not checked again for database connections; requests the server makes over HTTP to applications, identity providers and model APIs are checked on each request.
+- A database's address is checked by what its name resolves to when the connection is saved and tested. A name that later resolves elsewhere (DNS rebinding) is not checked again for database connections; requests the server makes over HTTP to applications, identity providers and model APIs are checked on each request and connect to the address checked.
