@@ -41,7 +41,7 @@ Team leads and organization admins set addresses the server connects to: databas
 
 - Run it behind a reverse proxy with HTTPS, set `PUBLIC_URL` to its https address, and set `TRUST_PROXY` to the number of proxies so sign-in limits see real visitors. With an https `PUBLIC_URL` the platform sends `Strict-Transport-Security` itself (a year, this host only); the proxy may send a stronger one (subdomains, preload).
 - Give each connection a database user that can only read, and only what the team may see.
-- Choose installation admins with care: they install plugins, and a plugin's server code runs with the platform's rights when `SERVER_PLUGINS` names it.
+- Choose installation admins with care: they install plugins, and a plugin's server code runs with the platform's rights when `SERVER_PLUGINS` names it. The project's gallery is read from its repository and its index is not signed: each zip must match the fingerprint its entry gives, but whoever can change the index chooses the entries. [What a gallery is trusted with](docs/plugins.md#what-a-gallery-is-trusted-with) says how to keep your own, or none.
 - If the server runs in a cloud, prefer IMDSv2 (AWS) or the equivalent, as a second line behind the check above.
 
 ## Known limits

@@ -156,6 +156,26 @@ components; its server code, if any, runs only if `SERVER_PLUGINS` names it.
 **Remove** (`plugin remove <name>`) takes it out at the next start. Installing
 and removing are in every organization's activity log.
 
+### What a gallery is trusted with
+
+The fingerprint proves the zip is the one its entry names: a zip changed or
+damaged on the way, or on a server that only holds the files, is refused. It
+does not prove who wrote the entry: whoever can change the index can list any
+zip with its own fingerprint, and the index is not signed. The project's
+gallery lives in the same repository as the platform's code, so whoever could
+change it could also change the platform an installation updates from: it asks
+for no more trust than the platform does.
+
+To trust it less:
+
+- Keep your own gallery. Copy the index and the zips you reviewed to a folder
+  or an https address you control, and set `PLUGIN_GALLERY` to it. Or set
+  `PLUGIN_GALLERY=off` and install none.
+- Prefer plugins without server code. A plugin's components and themes run in
+  the dashboard's sandboxed frame; its connectors and formats run in the
+  server's process with its rights, and only when `SERVER_PLUGINS` names them,
+  so leave them out of it until someone has read that code.
+
 To publish one, `npm run cli -- plugin pack <folder> --index <gallery>/index.json`
 writes its zip beside the index and adds (or replaces) its entry. The same
 files always make the same zip. An index is JSON:
