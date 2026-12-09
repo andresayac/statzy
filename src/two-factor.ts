@@ -121,12 +121,21 @@ export function newRecoveryCodes(): string[] {
   });
 }
 
-const recoveryKey = (code: string) => hashToken(code.trim().toLowerCase().replace(/\s+/g, ''));
+const normalCode = (code: string) => code.trim().toLowerCase().replace(/\s+/g, '');
 
-async function saveRecoveryCodes(db: Db, userId: string): Promise<string[]> {
+/**
+ * What is kept of a recovery code: its HMAC with a key derived from the
+ * server's, so a copy of the database alone does not give the codes back (40
+ * bits each: a plain hash of one is found in minutes). Codes kept before as
+ * their SHA-256 (legacyRecoveryKey) still work until used or replaced.
+ */
+const recoveryKey = (box: SecretBox, code: string) => `k1:${box.mac('recovery-code', normalCode(code))}`;
+const legacyRecoveryKey = (code: string) => hashToken(normalCode(code));
+
+async function saveRecoveryCodes(db: Db, box: SecretBox, userId: string): Promise<string[]> {
   const codes = newRecoveryCodes();
   await db.query('DELETE FROM user_recovery_codes WHERE user_id = $1', [userId]);
-  for (const code of codes) await db.query('INSERT INTO user_recovery_codes (user_id, code_hash) VALUES ($1, $2)', [userId, recoveryKey(code)]);
+  for (const code of codes) await db.query('INSERT INTO user_recovery_codes (user_id, code_hash) VALUES ($1, $2)', [userId, recoveryKey(box, code)]);
   return codes;
 }
 
@@ -190,14 +199,14 @@ export async function confirmSetup(db: Db, box: SecretBox, userId: string, code:
   const r = await rowOf(db, userId);
   if (r.totp_enabled_at) throw new UserError('Two-step sign-in is already on.', 'invalid', 'two_factor.on');
   if (!r.totp_secret) throw new UserError('Start setting it up first.', 'invalid', 'two_factor.not_started');
-  return enable(db, userId, fromBase32(box.open(r.totp_secret)), r.totp_secret, code);
+  return enable(db, box, userId, fromBase32(box.open(r.totp_secret)), r.totp_secret, code);
 }
 
-async function enable(db: Db, userId: string, secret: Buffer, sealed: string, code: string) {
+async function enable(db: Db, box: SecretBox, userId: string, secret: Buffer, sealed: string, code: string) {
   const step = matchCode(secret, code);
   if (step === null) throw new UserError('That code does not match. Type the one the app shows now.', 'invalid', 'two_factor.wrong_code');
   await db.query('UPDATE users SET totp_secret = $2, totp_enabled_at = now(), totp_last_step = $3 WHERE id = $1', [userId, sealed, step]);
-  return { recovery_codes: await saveRecoveryCodes(db, userId) };
+  return { recovery_codes: await saveRecoveryCodes(db, box, userId) };
 }
 
 /**
@@ -243,14 +252,18 @@ async function matches(db: Db, box: SecretBox, userId: string, r: Row, typed: st
     const moved = await db.query('UPDATE users SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id', [userId, step]);
     return moved.length > 0;
   }
-  const used = await db.query('UPDATE user_recovery_codes SET used_at = now() WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL RETURNING user_id', [userId, recoveryKey(typed)]);
+  const used = await db.query('UPDATE user_recovery_codes SET used_at = now() WHERE user_id = $1 AND code_hash IN ($2, $3) AND used_at IS NULL RETURNING user_id', [
+    userId,
+    recoveryKey(box, typed),
+    legacyRecoveryKey(typed),
+  ]);
   return used.length > 0;
 }
 
 /** New recovery codes, the old ones no longer good, after a code shows it is the person. */
 export async function newRecovery(db: Db, box: SecretBox, userId: string, code: string): Promise<{ recovery_codes: string[] }> {
   if (!(await checkCode(db, box, userId, code))) throw new UserError('That code does not match.', 'invalid', 'two_factor.wrong_code');
-  return { recovery_codes: await saveRecoveryCodes(db, userId) };
+  return { recovery_codes: await saveRecoveryCodes(db, box, userId) };
 }
 
 /** Turns it off, after a code shows it is the person; not where an organization of theirs requires it. */
@@ -338,7 +351,7 @@ export async function enrollTicket(db: Db, box: SecretBox, ticket: string) {
 export async function finishEnrollment(db: Db, box: SecretBox, ticket: string, code: string): Promise<{ userId: string; recovery_codes: string[] }> {
   const t = await takeTicket(db, ticket, 'enroll');
   if (!t.pending_secret) throw new UserError('Scan the code first.', 'invalid', 'two_factor.not_started');
-  const done = await enable(db, t.user_id, fromBase32(box.open(t.pending_secret)), t.pending_secret, code);
+  const done = await enable(db, box, t.user_id, fromBase32(box.open(t.pending_secret)), t.pending_secret, code);
   await used(db, t);
   return { userId: t.user_id, ...done };
 }

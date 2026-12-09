@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import { addOrganizationAdmin, createInvitation } from '../src/access.js';
 import { createApp } from '../src/app.js';
+import { hashToken } from '../src/crypto.js';
 import { createOrganization, createTeam, findTeam, removeMember, setMember } from '../src/admin.js';
 import { base32, codeAt, CODE_BRAKES, fromBase32, matchCode, otpauthUri, qrSvg, stepOf } from '../src/two-factor.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
@@ -155,6 +156,19 @@ describe('a person turns it on', () => {
     const again = (await new Browser().login('ana@demo.com')).json.ticket;
     expect((await b.req('POST', '/api/auth/two-factor', { ticket: again, code: recovery[0] })).json.code).toBe('two_factor.wrong_code');
     expect((await ana.req('GET', '/api/me/two-factor')).json.recovery_left).toBe(9);
+  });
+
+  it('keeps recovery codes so a copy of the database does not give them back, and takes those kept before', async () => {
+    const rows = await world.db.query<{ code_hash: string }>("SELECT r.code_hash FROM user_recovery_codes r JOIN users u ON u.id = r.user_id WHERE u.email = 'ana@demo.com'");
+    expect(rows.length).toBe(10);
+    expect(rows.every((r) => r.code_hash.startsWith('k1:'))).toBe(true);
+    expect(rows.map((r) => r.code_hash)).not.toContain(hashToken(recovery[1]!));
+    // A code kept as its SHA-256, before: still good, once.
+    const old = 'abcd-efgh';
+    await world.db.query("INSERT INTO user_recovery_codes (user_id, code_hash) SELECT id, $1 FROM users WHERE email = 'ana@demo.com'", [hashToken(old)]);
+    const b = new Browser();
+    expect((await b.req('POST', '/api/auth/two-factor', { ticket: (await b.login('ana@demo.com')).json.ticket, code: old })).json).toEqual({ ok: true });
+    expect((await b.req('POST', '/api/auth/two-factor', { ticket: (await b.login('ana@demo.com')).json.ticket, code: old })).json.code).toBe('two_factor.wrong_code');
   });
 
   it('refuses a ticket after five wrong codes, or after five minutes', async () => {
