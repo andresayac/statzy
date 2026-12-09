@@ -32,6 +32,28 @@ export async function audit(db: Db, e: AuditEntry): Promise<void> {
   }
 }
 
+/**
+ * Records what happened to a person's way in (a sign-in, a wrong password or
+ * code) in every organization they belong to, by a team or as its admin: it
+ * concerns each of them. Someone in none (an installation admin alone) leaves
+ * no entry.
+ */
+export async function auditPerson(db: Db, userId: string, e: { action: string; details?: Record<string, unknown> }): Promise<void> {
+  try {
+    const rows = await db.query<{ id: string; email: string }>(
+      `SELECT o.id, u.email FROM users u
+         JOIN organizations o ON o.id IN (
+           SELECT t.organization_id FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = u.id
+           UNION SELECT a.organization_id FROM organization_admins a WHERE a.user_id = u.id)
+        WHERE u.id = $1`,
+      [userId],
+    );
+    for (const r of rows) await audit(db, { organizationId: r.id, actorId: userId, action: e.action, target: r.email, details: e.details });
+  } catch (err) {
+    console.error('[audit]', err);
+  }
+}
+
 const SECRET = /pass|secret|token|api_?key|^key$|credential/i;
 
 /** A request body as it may be kept: no secrets, short strings, small lists. */

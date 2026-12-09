@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import { audit } from '../audit.js';
+import { audit, auditPerson } from '../audit.js';
 import { accountsOf, disconnect, endpointFor, finishSignIn, SIGN_IN_CALLBACK, startSignIn } from '../apps/accounts.js';
 import { appNamed, refreshApp } from '../apps/apps.js';
 import { isUserError, UserError } from '../errors.js';
@@ -30,7 +30,7 @@ import { teamDesignChoices } from '../design-systems.js';
 import type { Principal } from '../auth.js';
 import { Schedules } from '../schedules/service.js';
 import { Investigations } from '../investigations/service.js';
-import { resetMail, trySend, type Mailer } from '../mail.js';
+import { resetMail, trySend, twoFactorAlertMail, type Mailer } from '../mail.js';
 import { openSession, readSession, SESSION_COOKIE, signIn, signOut, switchTeam, type Session } from '../sessions.js';
 import { hashToken } from '../crypto.js';
 import { confirmSetup, enrollTicket, finishEnrollment, finishWithCode, issueTicket, newRecovery, secondStep, startSetup, turnOff, twoFactorStatus } from '../two-factor.js';
@@ -90,6 +90,8 @@ const PDF_PRINTS = new Limiter('pdf-print', 10, 10 * 60_000);
  * trying filter after filter.
  */
 export const SHARE_QUERIES = new Limiter('share-queries', 600, 10 * 60_000);
+/** Emails telling someone that whoever typed their password failed their codes: one a day at most. */
+const TWO_FACTOR_ALERTS = new Limiter('two-factor-alert', 1, 24 * 3_600_000);
 const QUERYING_SHARE_PATH = /^\/api\/shared\/[^/]+\/(data|csv\/[^/]+|drill\/[^/]+(\/csv)?)$/;
 
 /** JSON API used by the web app. Every call is scoped to the session's active team. */
@@ -146,6 +148,30 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     return clientAddress(socketAddress(c.env), forwarded, trustProxy);
   };
 
+  /** A session opened for someone: in the activity log of each organization they belong to, with how and from where. */
+  const signedIn = (c: Ctx, userId: string, method: string) => auditPerson(db, userId, { action: 'auth.sign_in', details: { method, address: addressOf(c) ?? null } });
+  /**
+   * A wrong code of two-step sign-in, in the person's activity logs. When their
+   * brakes now refuse codes, whoever typed them knows the password: the person
+   * gets an email saying so, once a day at most.
+   */
+  const codeFailed = async (c: Ctx, userId: string, braked: boolean) => {
+    const address = addressOf(c) ?? null;
+    await auditPerson(db, userId, { action: 'auth.two_factor_failed', details: { braked, address } });
+    if (!braked || !options.mailer || !(await TWO_FACTOR_ALERTS.take(db, userId))) return;
+    const [person] = await db.query<{ email: string }>('SELECT email FROM users WHERE id = $1', [userId]);
+    if (person) {
+      await trySend(
+        options.mailer,
+        twoFactorAlertMail({ to: person.email, at: new Date(), address, url: `${options.publicUrl}/security` }, { locale: options.locale, timeZone: services.timeZone }),
+      );
+    }
+  };
+  /** The same from a session's routes (turning it off, new recovery codes), which throw what checkCode said. */
+  const codeRefused = async (c: Ctx, userId: string, err: unknown) => {
+    if (err instanceof UserError && (err.code === 'two_factor.wrong_code' || err.code === 'two_factor.too_many')) await codeFailed(c, userId, err.code === 'two_factor.too_many');
+  };
+
   // Cross-site requests cannot change anything: state-changing calls must come from our own pages.
   // A SAML provider posts its answer from its own site: that answer only waits for the browser that started the sign-in.
   app.use('/api/*', async (c, next) => {
@@ -197,11 +223,13 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
           throw new UserError('Your organization signs in with single sign-on: use its button instead of a password.', 'forbidden', 'auth.sso_required');
         }
       };
-      const result = email && password ? await signIn(db, email, password, addressOf(c), onlySso) : null;
+      const wrong = (userId: string) => auditPerson(db, userId, { action: 'auth.sign_in_failed', details: { address: addressOf(c) ?? null } });
+      const result = email && password ? await signIn(db, email, password, addressOf(c), onlySso, wrong) : null;
       if (!result) return c.json({ error: 'Wrong email or password.' }, 401);
       // The password was right; a code (or setting it up) comes next, with this ticket.
       if ('twoFactor' in result) return c.json({ two_factor: result.twoFactor, ticket: result.ticket });
       setSessionCookie(c, result, secure);
+      await signedIn(c, result.userId, 'password');
       return c.json({ ok: true });
     } catch (err) {
       return fail(c, err);
@@ -216,8 +244,9 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   app.post('/api/auth/two-factor', async (c) => {
     const b = await body(c);
     try {
-      const done = await finishWithCode(db, services.pool.box, ticketOf(b), codeOf(b));
+      const done = await finishWithCode(db, services.pool.box, ticketOf(b), codeOf(b), (userId, braked) => codeFailed(c, userId, braked));
       setSessionCookie(c, await openSession(db, done.userId), secure);
+      await signedIn(c, done.userId, 'two_factor');
       return c.json({ ok: true });
     } catch (err) {
       return fail(c, err);
@@ -238,6 +267,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     try {
       const done = await finishEnrollment(db, services.pool.box, ticketOf(b), codeOf(b));
       setSessionCookie(c, await openSession(db, done.userId), secure);
+      await signedIn(c, done.userId, 'two_factor_setup');
       return c.json({ recovery_codes: done.recovery_codes });
     } catch (err) {
       return fail(c, err);
@@ -294,6 +324,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
         publicUrl: options.publicUrl,
       });
       setSessionCookie(c, await openSession(db, done.userId), secure);
+      await signedIn(c, done.userId, 'sso');
       return c.redirect('/', 303);
     } catch (err) {
       if (isUserError(err)) return back(err.code ?? 'sso.failed');
@@ -343,6 +374,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     try {
       const done = await finishSaml(db, { state: c.req.query('state') ?? '', browser, publicUrl: options.publicUrl });
       setSessionCookie(c, await openSession(db, done.userId), secure);
+      await signedIn(c, done.userId, 'saml');
       return c.redirect('/', 303);
     } catch (err) {
       if (isUserError(err)) return back(err.code ?? 'sso.failed');
@@ -438,6 +470,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       const step = await secondStep(db, done.userId);
       if (step !== 'none') return c.json({ two_factor: step, ticket: await issueTicket(db, done.userId, step) });
       setSessionCookie(c, await openSession(db, done.userId), secure);
+      await signedIn(c, done.userId, 'invitation');
       return c.json({ ok: true });
     } catch (err) {
       return fail(c, err);
@@ -646,6 +679,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       await twoFactorAudit(s, 'two_factor.recovery');
       return c.json(done);
     } catch (err) {
+      await codeRefused(c, s.userId, err);
       return fail(c, err);
     }
   });
@@ -658,6 +692,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       await twoFactorAudit(s, 'two_factor.off');
       return c.json({ ok: true });
     } catch (err) {
+      await codeRefused(c, s.userId, err);
       return fail(c, err);
     }
   });

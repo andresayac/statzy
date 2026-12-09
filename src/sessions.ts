@@ -135,7 +135,9 @@ export async function signIn(
   password: string,
   address?: string,
   allowed?: (userId: string, email: string) => Promise<void>,
-): Promise<{ token: string; expires: Date } | { twoFactor: 'code' | 'enroll'; ticket: string } | null> {
+  /** Told when an account's password was wrong (not when a brake refused the attempt, or the email has no account). */
+  failed?: (userId: string) => Promise<void>,
+): Promise<{ token: string; expires: Date; userId: string } | { twoFactor: 'code' | 'enroll'; ticket: string } | null> {
   const email = emailInput.trim().toLowerCase();
   if (!email || email.length > MAX_EMAIL_LENGTH || !password || password.length > MAX_PASSWORD_LENGTH) return null;
   const from = address ? addressKey(address) : undefined;
@@ -153,6 +155,8 @@ export async function signIn(
   const user = rows[0];
   // Hash anyway when the person does not exist, so timing does not reveal it.
   const ok = user?.password_hash ? await verifyPassword(password, user.password_hash) : (await hashPassword(password), false);
+  // Not awaited: the answer takes the same time whether or not the email has an account.
+  if (user && !ok) void failed?.(user.id);
   if (!user || !ok) return null;
   await SIGN_IN_BRAKES.visitor.clear(db, visitor);
   if (from) await SIGN_IN_BRAKES.address.giveBack(db, from);
@@ -168,7 +172,7 @@ export async function signIn(
 }
 
 /** Opens a session for someone already identified, in their last team (or their first one). */
-export async function openSession(db: Db, userId: string): Promise<{ token: string; expires: Date }> {
+export async function openSession(db: Db, userId: string): Promise<{ token: string; expires: Date; userId: string }> {
   const last = await db.query<{ last_team_id: string | null }>('SELECT last_team_id FROM users WHERE id = $1', [userId]);
   const teams = await teamsOf(db, userId);
   const token = randomBytes(32).toString('base64url');
@@ -177,7 +181,7 @@ export async function openSession(db: Db, userId: string): Promise<{ token: stri
     'INSERT INTO sessions (id, user_id, token_hash, active_team_id, expires_at) VALUES ($1, $2, $3, $4, $5)',
     [randomUUID(), userId, hashToken(token), (teams.find((t) => t.id === last[0]?.last_team_id) ?? teams[0])?.id ?? null, expires],
   );
-  return { token, expires };
+  return { token, expires, userId };
 }
 
 export async function signOut(db: Db, token: string): Promise<void> {

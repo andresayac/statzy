@@ -119,7 +119,10 @@ describe('the audit log', () => {
     expect(colombia.json.entries.map((e: { action: string }) => e.action)).toEqual(['area.create']);
     const org = await req('GET', '/api/admin/orgs/demo/audit', undefined, ana);
     expect(org.json.entries[0]).toMatchObject({ action: 'area.create', team: { id: 'demo/colombia' } });
-    expect(org.json.entries).toHaveLength(6);
+    // Each sign-in is there too, for the organization, not a team.
+    const signIns = org.json.entries.filter((e: { action: string }) => e.action === 'auth.sign_in');
+    expect(signIns.map((e: { target: string }) => e.target).sort()).toEqual(['ana@demo.com', 'eva@demo.com', 'luis@demo.com']);
+    expect(org.json.entries).toHaveLength(6 + signIns.length);
     const onlySpain = await req('GET', '/api/admin/orgs/demo/audit?team=spain', undefined, ana);
     expect(onlySpain.json.entries).toHaveLength(5);
   });

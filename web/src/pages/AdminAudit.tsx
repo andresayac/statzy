@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AuditEntry, AuditPage } from '../api';
-import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
+import { currentLanguage, hasMessage, relativeTime, t } from '../i18n';
 import { ErrorText } from '../ui';
 
 /**
@@ -71,20 +71,9 @@ export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>;
   );
 }
 
-const KNOWN = new Set([
-  'file.import', 'file.sample', 'file.delete',
-  'organization.create', 'team.create', 'team.rename', 'org_admin.add', 'org_admin.remove', 'invitation.create', 'invitation.renew',
-  'invitation.revoke', 'ai.settings', 'ai.key_removed', 'ai.team_limit', 'member.role', 'member.remove', 'area.create', 'area.rename',
-  'area.delete', 'area.member_add', 'area.member_remove', 'connection.create', 'connection.update', 'connection.delete', 'plugin.enable',
-  'plugin.disable', 'team.region', 'guide.create', 'guide.update', 'guide.delete', 'guide.import', 'guide.file_delete', 'guide.files_allowed', 'dataset.certify', 'dataset.uncertify', 'dashboard.publish',
-  'token.create', 'token.revoke', 'ai.question', 'ai.analysis', 'dashboard.archive', 'dashboard.restore', 'dashboard.delete',
-  'dashboard.duplicate', 'dashboard.move', 'dashboard.access', 'dashboard.team_share', 'dashboard.team_unshare', 'schedule.create', 'schedule.update', 'schedule.delete', 'schedule.unsubscribe', 'dataset.delete', 'dataset.rename', 'share.create', 'share.revoke', 'org.share_links', 'org.delivery_domains', 'setup',
-  'design.create', 'design.update', 'design.delete', 'team.design_system', 'org.sso', 'org.sso_removed', 'sso.provision',
-  'org.scim_token', 'org.scim_token_removed', 'agent.create', 'agent.token', 'agent.delete', 'scim.create', 'scim.deactivate', 'scim.reactivate', 'scim.delete', 'scim.group','component.propose', 'component.review', 'component.delete',
-]);
-
 function actionLabel(action: string): string {
-  return KNOWN.has(action) ? t(`audit.action.${action}` as MessageKey) : action;
+  const key = `audit.action.${action}`;
+  return hasMessage(key) ? t(key) : action;
 }
 
 function Details({ entry: e }: { entry: AuditEntry }) {

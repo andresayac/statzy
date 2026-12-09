@@ -154,6 +154,40 @@ export function invitationMail(
   };
 }
 
+/**
+ * Someone typed the person's password and then many wrong codes: whoever it
+ * was knows the password. Sent at most once a day.
+ */
+export function twoFactorAlertMail(input: { to: string; at: Date; address: string | null; url: string }, l: MailLocale): MailMessage {
+  const at = when(input.at, l);
+  if (spanish(l)) {
+    return {
+      to: input.to,
+      subject: 'Alguien tiene tu contraseña',
+      text: [
+        `El ${at} alguien entró con tu contraseña${input.address ? ` desde ${input.address}` : ''} y luego escribió muchos códigos de verificación equivocados. Tu verificación en dos pasos lo detuvo.`,
+        '',
+        'Si no has sido tú, cambia tu contraseña ahora:',
+        input.url,
+        '',
+        'Si has sido tú, no hace falta hacer nada: espera un rato y vuelve a entrar con el código que muestra tu app.',
+      ].join('\n'),
+    };
+  }
+  return {
+    to: input.to,
+    subject: 'Someone has your password',
+    text: [
+      `On ${at} someone signed in with your password${input.address ? ` from ${input.address}` : ''} and then typed many wrong verification codes. Your two-step sign-in stopped them.`,
+      '',
+      'If it was not you, change your password now:',
+      input.url,
+      '',
+      'If it was you, there is nothing to do: wait a while and sign in again with the code your app shows.',
+    ].join('\n'),
+  };
+}
+
 export function resetMail(input: { to: string; url: string; expiresAt: Date }, l: MailLocale): MailMessage {
   const until = when(input.expiresAt, l);
   if (spanish(l)) {

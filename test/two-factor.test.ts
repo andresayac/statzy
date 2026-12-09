@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Hono } from 'hono';
 import { addOrganizationAdmin, createInvitation } from '../src/access.js';
 import { createApp } from '../src/app.js';
 import { hashToken } from '../src/crypto.js';
+import type { MailMessage } from '../src/mail.js';
 import { createOrganization, createTeam, findTeam, removeMember, setMember } from '../src/admin.js';
 import { base32, codeAt, CODE_BRAKES, fromBase32, matchCode, otpauthUri, qrSvg, stepOf } from '../src/two-factor.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
@@ -327,5 +328,37 @@ describe('guessing codes', () => {
     }
     expect((await eva.req('POST', '/api/me/two-factor/off', { code: code(secret, 2) })).json.code).toBe('two_factor.too_many');
     expect((await eva.req('GET', '/api/me/two-factor')).json.enabled).toBe(true);
+  });
+
+  it('records sign-ins, wrong passwords and wrong codes in the person’s organizations', async () => {
+    const entries = async (action: string) =>
+      world.db.query<{ details: { method?: string; braked?: boolean } }>("SELECT details FROM audit_log WHERE action = $1 AND target = 'eva@demo.com' ORDER BY id", [action]);
+    expect((await entries('auth.sign_in')).map((e) => e.details.method)).toContain('two_factor');
+    const failed = await entries('auth.two_factor_failed');
+    expect(failed.filter((e) => !e.details.braked).length).toBeGreaterThanOrEqual(10);
+    expect(failed.some((e) => e.details.braked)).toBe(true);
+    // A wrong password is written down after the answer, which takes as long as for an email with no account.
+    expect((await new Browser().login('eva@demo.com', 'not her password')).status).toBe(401);
+    await vi.waitFor(async () => expect(await entries('auth.sign_in_failed')).toHaveLength(1));
+    expect((await new Browser().login('nobody@demo.com', 'not a password')).status).toBe(401);
+  });
+
+  it('tells the person, once a day, that whoever typed their password was stopped by the brakes', async () => {
+    const sent: MailMessage[] = [];
+    const plain = app;
+    app = createApp(world.services, { host: '127.0.0.1', locale: 'en-US', mailer: { send: async (m) => void sent.push(m) } }).app as unknown as Hono;
+    try {
+      // Her brakes are used up from the session above: the next code is refused, and she is told.
+      for (let i = 0; i < 2; i++) {
+        const b = new Browser();
+        const { ticket } = (await b.login('eva@demo.com')).json;
+        expect((await b.req('POST', '/api/auth/two-factor', { ticket, code: wrong(300 + i) })).json.code).toBe('two_factor.too_many');
+      }
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ to: 'eva@demo.com', subject: 'Someone has your password' });
+      expect(sent[0]!.text).toContain('http://127.0.0.1:4000/security');
+    } finally {
+      app = plain;
+    }
   });
 });

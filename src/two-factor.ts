@@ -329,10 +329,28 @@ async function takeTicket(db: Db, ticket: string, purpose: 'code' | 'enroll'): P
 
 const used = (db: Db, t: Ticket) => db.query('DELETE FROM sign_in_tickets WHERE ticket_hash = $1', [t.ticket_hash]);
 
-/** The second step of a sign-in: the code (or a recovery code). The person it signs in, or a refusal. */
-export async function finishWithCode(db: Db, box: SecretBox, ticket: string, code: string): Promise<{ userId: string; email: string }> {
+/**
+ * The second step of a sign-in: the code (or a recovery code). The person it
+ * signs in, or a refusal. `failed` is told of a wrong code, and whether the
+ * person's brakes now refuse codes.
+ */
+export async function finishWithCode(
+  db: Db,
+  box: SecretBox,
+  ticket: string,
+  code: string,
+  failed?: (userId: string, braked: boolean) => Promise<void>,
+): Promise<{ userId: string; email: string }> {
   const t = await takeTicket(db, ticket, 'code');
-  if (!(await checkCode(db, box, t.user_id, code))) {
+  let right: boolean;
+  try {
+    right = await checkCode(db, box, t.user_id, code);
+  } catch (err) {
+    if (err instanceof UserError && err.code === 'two_factor.too_many') await failed?.(t.user_id, true);
+    throw err;
+  }
+  if (!right) {
+    await failed?.(t.user_id, false);
     throw new UserError('That code does not match. Type the one your app shows now, or a recovery code.', 'invalid', 'two_factor.wrong_code');
   }
   await used(db, t);

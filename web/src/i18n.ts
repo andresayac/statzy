@@ -129,6 +129,11 @@ function fill(template: string, vars: Record<string, unknown>): string {
 /** Own keys only: a key built from data ("role." + something) must never reach Object.prototype. */
 const lookup = (catalog: Record<string, string>, key: string): string | undefined => (Object.hasOwn(catalog, key) ? catalog[key] : undefined);
 
+/** Whether the interface has a message for a key built from data (an action, a status): every language has English's keys. */
+export function hasMessage(key: string): key is MessageKey {
+  return lookup(en, key) !== undefined;
+}
+
 /** A message in the interface language; the English one if that language lacks it, else the key itself. */
 export function t(key: MessageKey, vars: Record<string, string | number> = {}): string {
   const messages = catalogs[current]?.messages;
