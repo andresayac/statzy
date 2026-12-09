@@ -215,7 +215,8 @@ export async function outboundFetch(input: string | URL | Request, init: Request
         redirect: mode === 'follow' ? 'manual' : mode,
         dispatcher,
         ...(body instanceof ReadableStream ? { duplex: 'half' } : {}),
-      } as Parameters<typeof undiciFetch>[1]),
+        // The platform's fetch types and undici's describe the same objects in two declarations.
+      } as unknown as Parameters<typeof undiciFetch>[1]),
       url,
     );
     if (mode !== 'follow' || !REDIRECTS.has(res.status)) return res;
