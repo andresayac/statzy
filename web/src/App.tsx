@@ -23,6 +23,7 @@ const pageFiles = {
   connect: () => import('./pages/Connect'),
   files: () => import('./pages/FilesPanel'),
   data: () => import('./pages/DataPage'),
+  datasetEditor: () => import('./pages/DatasetEditor'),
   dashboard: () => import('./pages/DashboardView'),
   wizard: () => import('./pages/CreateWizard'),
   chat: () => import('./pages/ChatPanel'),
@@ -42,6 +43,7 @@ const Home = lazy(() => pageFiles.home().then((m) => ({ default: m.Home })));
 const Connect = lazy(() => pageFiles.connect().then((m) => ({ default: m.Connect })));
 const FilesPage = lazy(() => pageFiles.files().then((m) => ({ default: m.FilesPage })));
 const DataPage = lazy(() => pageFiles.data().then((m) => ({ default: m.DataPage })));
+const DatasetEditor = lazy(() => pageFiles.datasetEditor().then((m) => ({ default: m.DatasetEditor })));
 const SecurityPage = lazy(() => pageFiles.security().then((m) => ({ default: m.SecurityPage })));
 const DashboardView = lazy(() => pageFiles.dashboard().then((m) => ({ default: m.DashboardView })));
 const CreateWizard = lazy(() => pageFiles.wizard().then((m) => ({ default: m.CreateWizard })));
@@ -64,6 +66,7 @@ const pageAt: [match: (path: string) => boolean, file: () => Promise<unknown>][]
   [(p) => p === '/assistant' || p === '/analysis', pageFiles.chat],
   [(p) => p === '/files', pageFiles.files],
   [(p) => p === '/data', pageFiles.data],
+  [(p) => p === '/data/dataset' || p.startsWith('/data/dataset/'), pageFiles.datasetEditor],
   [(p) => p === '/connect', pageFiles.connect],
   [(p) => p === '/security', pageFiles.security],
 ];
@@ -263,6 +266,11 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
       if (path === '/connect') return <Connect key={team.id} team={team} mcpUrl={me.mcp_url} />;
       if (path === '/files') return <FilesPage key={team.id} />;
       if (path === '/data') return <DataPage key={team.id} />;
+      // A dataset written by hand: a new one, or one of the team's by name.
+      if (path === '/data/dataset' || path.startsWith('/data/dataset/')) {
+        const name = path === '/data/dataset' ? null : safeDecode(path.slice('/data/dataset/'.length));
+        return <DatasetEditor key={`${team.id}:${path}`} name={name} />;
+      }
       if (path === '/new') {
         return (
           <CreateWizard
@@ -276,7 +284,9 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
           />
         );
       }
-      if (path === '/assistant') return <AssistantPage key={`${team.id}:${query.get('chat') ?? ''}`} conversation={query.get('chat')} assistantSetup={assistantSetup} />;
+      if (path === '/assistant') {
+        return <AssistantPage key={`${team.id}:${query.get('chat') ?? ''}:${query.get('q') ?? ''}`} conversation={query.get('chat')} initial={query.get('q')} assistantSetup={assistantSetup} />;
+      }
       if (path === '/analysis') {
         return <AnalysisPage key={`${team.id}:${query.get('chat') ?? ''}:${query.get('q') ?? ''}`} conversation={query.get('chat')} initial={query.get('q')} locale={me.locale} me={me.user.email} assistantSetup={assistantSetup} />;
       }

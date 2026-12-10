@@ -1,0 +1,440 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { BadgeCheck, Play, Plus, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
+import { api, datasets, errorText, PARAM_TYPES, type DatasetDetail, type ParamDeclaration, type ParamType, type QueryPreview, type TeamData } from '../api';
+import { plural, relativeTime, t } from '../i18n';
+import { lineDiff } from '../lib/line-diff';
+import { Link, useLocation, useNavigate } from '../router';
+import { useTabTitle } from '../tabs';
+import { Breadcrumbs, ErrorText, Icon, LoadFailed, Notice, PageLoading, useAction, useLoad } from '../ui';
+
+/** A dataset's name: lowercase letters, digits and underscores, starting with a letter (as the server checks it). */
+const NAME = /^[a-z][a-z0-9_]{0,62}$/;
+/** Rows a run shows: enough to judge a query. */
+const PREVIEW_ROWS = 100;
+/** Characters of the query sent to the assistant along with its error. */
+const ASK_SQL_CHARS = 4000;
+
+/** What a parameter's default looks like for its type, as the box's hint. */
+const EXAMPLES: Record<ParamType, string> = {
+  string: '',
+  int: '10',
+  float: '1.5',
+  date: '2026-11-30',
+  datetime: '2026-11-30 14:00:00',
+  bool: 'true',
+  'string[]': 'a, b',
+  'int[]': '1, 2',
+  'float[]': '1.5, 2',
+};
+
+/** A parameter as the form holds it: its default as typed. */
+interface ParamRow {
+  key: number;
+  name: string;
+  type: ParamType;
+  value: string;
+  description: string;
+  required?: boolean | undefined;
+}
+
+interface Form {
+  name: string;
+  description: string;
+  connection: string;
+  sql: string;
+  params: ParamRow[];
+}
+
+/** A typed default as its value: numbers, true or false, lists split at commas; empty is none (null). */
+function toValue(type: ParamType, text: string): ParamDeclaration['default'] {
+  const s = text.trim();
+  if (!s) return null;
+  if (type.endsWith('[]')) {
+    const items = s
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    return type === 'string[]' ? items : items.map((x) => (Number.isFinite(Number(x)) ? Number(x) : x));
+  }
+  if (type === 'int' || type === 'float') return Number.isFinite(Number(s)) ? Number(s) : s;
+  if (type === 'bool') return s === 'true' ? true : s === 'false' ? false : s;
+  return s;
+}
+
+function toText(value: ParamDeclaration['default']): string {
+  if (value === null || value === undefined) return '';
+  return Array.isArray(value) ? value.join(', ') : String(value);
+}
+
+function declarations(rows: ParamRow[]): ParamDeclaration[] {
+  return rows
+    .filter((r) => r.name.trim())
+    .map((r) => {
+      const value = toValue(r.type, r.value);
+      return {
+        name: r.name.trim(),
+        type: r.type,
+        ...(r.description.trim() ? { description: r.description.trim() } : {}),
+        default: value,
+        // No default: an optional filter, read with a Nullable placeholder.
+        ...(value === null ? { required: false } : r.required !== undefined ? { required: r.required } : {}),
+      };
+    });
+}
+
+let rowKeys = 0;
+const rowOf = (p?: ParamDeclaration): ParamRow => ({
+  key: ++rowKeys,
+  name: p?.name ?? '',
+  type: p?.type ?? 'string',
+  value: toText(p?.default),
+  description: p?.description ?? '',
+  required: p?.required,
+});
+
+const formOf = (detail: DatasetDetail | null, data: TeamData): Form => ({
+  name: detail?.name ?? '',
+  description: detail?.description ?? '',
+  connection: detail?.connection ?? data.connections[0]?.name ?? '',
+  sql: detail?.sql ?? '',
+  params: (detail?.parameters ?? []).map(rowOf),
+});
+
+/** A cell of a preview, as text: lists and objects as JSON, nothing as a dash. */
+const cellText = (v: unknown) => (v === null || v === undefined ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+/**
+ * A dataset written and fixed by hand: its query, parameters and description,
+ * run to see its first rows (and its error as the assistant would get it), then
+ * saved as a new version with what changed in front. The server applies the
+ * same checks, limits and versions as the assistant's tools. Viewers read it.
+ * `name` null: a new dataset.
+ */
+export function DatasetEditor({ name }: { name: string | null }) {
+  const go = useNavigate();
+  const { query } = useLocation();
+  const { data, error, reload } = useLoad(() => Promise.all([api.teamData(), name ? datasets.get(name) : Promise.resolve(null)]), [name]);
+  const [team, detail] = data ?? [null, null];
+  const [form, setForm] = useState<Form | null>(null);
+  const [preview, setPreview] = useState<QueryPreview | null>(null);
+  const [failure, setFailure] = useState('');
+  const [running, setRunning] = useState(false);
+  const runs = useRef(0);
+  // A dataset just created comes here with ?created: it says so.
+  const [done, setDone] = useState(() => (name && query.has('created') ? t('dsEditor.saved.created', { name }) : ''));
+  const save = useAction();
+  useTabTitle(name ?? t('dsEditor.new'));
+
+  // The form starts from the dataset as saved, once it is read (and again after a save reads it anew).
+  useEffect(() => {
+    if (team) setForm(formOf(detail, team));
+  }, [team, detail]);
+
+  const diff = useMemo(() => (detail && form && form.sql !== detail.sql ? lineDiff(detail.sql, form.sql) : null), [detail, form]);
+
+  if (error) return <LoadFailed error={error} retry={reload} compact={false} />;
+  if (!team || !form) return <PageLoading />;
+  const canEdit = detail ? detail.can_edit : team.can_edit;
+  const set = (patch: Partial<Form>) => setForm({ ...form, ...patch });
+  const setParam = (key: number, patch: Partial<ParamRow>) => set({ params: form.params.map((p) => (p.key === key ? { ...p, ...patch } : p)) });
+
+  const run = async () => {
+    const mine = ++runs.current;
+    setRunning(true);
+    setFailure('');
+    try {
+      const params = Object.fromEntries(declarations(form.params).map((p) => [p.name, p.default ?? null]));
+      const out = await datasets.preview({
+        sql: form.sql,
+        ...(form.connection ? { connection: form.connection } : {}),
+        ...(Object.keys(params).length ? { params } : {}),
+        max_rows: PREVIEW_ROWS,
+      });
+      if (mine !== runs.current) return;
+      setPreview(out);
+    } catch (err) {
+      if (mine !== runs.current) return;
+      setPreview(null);
+      setFailure(errorText(err, t('app.error')));
+    } finally {
+      if (mine === runs.current) setRunning(false);
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const target = detail?.name ?? form.name.trim();
+    setDone('');
+    void save.run(async () => {
+      const saved = await datasets.save(target, {
+        description: form.description,
+        sql: form.sql,
+        parameters: declarations(form.params),
+        ...(form.connection ? { connection: form.connection } : {}),
+      });
+      const said =
+        saved.status === 'created'
+          ? t('dsEditor.saved.created', { name: saved.name })
+          : detail && saved.version === detail.version
+            ? t('dsEditor.saved.same', { n: saved.version })
+            : t('dsEditor.saved.updated', { n: saved.version });
+      setDone(saved.note ? `${said} ${saved.note}` : said);
+      if (!detail) go(`/data/dataset/${encodeURIComponent(saved.name)}?created`, { replace: true });
+      else await reload();
+    });
+  };
+
+  // Ctrl or Cmd + Enter runs the query, as in most query editors.
+  const onSqlKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (form.sql.trim() && !running) void run();
+    }
+  };
+
+  const ask = `/assistant?q=${encodeURIComponent(
+    t(detail ? 'dsEditor.ask.named' : 'dsEditor.ask.new', {
+      name: detail?.name ?? form.name,
+      error: failure,
+      sql: form.sql.length > ASK_SQL_CHARS ? `${form.sql.slice(0, ASK_SQL_CHARS)}…` : form.sql,
+    }),
+  )}`;
+  const changed = detail !== null && form.sql !== detail.sql;
+  const nameOk = detail !== null || NAME.test(form.name.trim());
+  // Nothing to save: the query, description and parameters are as saved.
+  const unchanged =
+    detail !== null &&
+    !changed &&
+    form.description === detail.description &&
+    form.connection === detail.connection &&
+    JSON.stringify(declarations(form.params)) === JSON.stringify(declarations(detail.parameters.map(rowOf)));
+
+  return (
+    <section className="page wide query-editor">
+      <Breadcrumbs items={[{ label: t('nav.data'), href: '/data' }, { label: t('data.tab.datasets'), href: '/data' }, { label: detail?.name ?? t('dsEditor.new') }]} />
+      <div className="page-head">
+        <div>
+          <h1>
+            {detail ? <code>{detail.name}</code> : t('dsEditor.new')}
+            {detail?.certified && (
+              <span className="tag good" title={t('team.datasets.certifiedBy', { who: detail.certified_by ?? '–', when: detail.certified_at ? relativeTime(detail.certified_at) : '' })}>
+                <Icon icon={BadgeCheck} />
+                {t('data.certified')}
+              </span>
+            )}
+          </h1>
+          <p className="muted">
+            {detail
+              ? `${t('dsEditor.version', { n: detail.version })} · ${detail.connection} · ${relativeTime(detail.updated_at)}`
+              : t('dsEditor.newIntro')}
+          </p>
+        </div>
+      </div>
+
+      {detail && (
+        <p className="small">
+          <strong>{t('dsEditor.readBy')}</strong>{' '}
+          {detail.used_by.length === 0
+            ? t('dsEditor.readByNone')
+            : detail.used_by.map((d, i) => (
+                <span key={d.name}>
+                  {i > 0 ? ', ' : ''}
+                  <Link href={`/d/${encodeURIComponent(d.name)}`}>{d.title}</Link>
+                </span>
+              ))}
+        </p>
+      )}
+      {!canEdit && <Notice live={false}>{t('dsEditor.readOnly')}</Notice>}
+      {done && <Notice tone="good" onClose={() => setDone('')}>{done}</Notice>}
+
+      <form className="qe-form" onSubmit={submit}>
+        {!detail && (
+          <div className="field">
+            <label htmlFor="ds-name">{t('dsEditor.name')}</label>
+            <input id="ds-name" className="qe-mono" required autoFocus value={form.name} pattern="[a-z][a-z0-9_]*" maxLength={63} spellCheck={false} onChange={(e) => set({ name: e.target.value })} aria-describedby="ds-name-hint" />
+            <span id="ds-name-hint" className="hint">
+              {t('dsEditor.nameHint')}
+            </span>
+          </div>
+        )}
+        <div className="qe-row">
+          <label className="field grow">
+            <span>{t('dsEditor.description')}</span>
+            <input value={form.description} maxLength={4000} disabled={!canEdit} placeholder={t('dsEditor.descriptionHint')} onChange={(e) => set({ description: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>{t('dsEditor.connection')}</span>
+            <select value={form.connection} disabled={!canEdit} onChange={(e) => set({ connection: e.target.value })}>
+              {team.connections.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="field qe-sql">
+          <label htmlFor="qe-sql">{t('dsEditor.sql')}</label>
+          <textarea
+            id="qe-sql"
+            value={form.sql}
+            rows={14}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            readOnly={!canEdit}
+            onChange={(e) => set({ sql: e.target.value })}
+            onKeyDown={onSqlKey}
+            aria-describedby="ds-sql-hint"
+          />
+          <span id="ds-sql-hint" className="hint">
+            {t('dsEditor.sqlHint')}
+          </span>
+        </div>
+
+        <fieldset className="qe-params">
+          <legend>{t('dsEditor.params')}</legend>
+          {form.params.length === 0 && <p className="muted small">{t('dsEditor.param.none')}</p>}
+          {form.params.length > 0 && (
+            <div className="qe-param-grid" role="group">
+              <span className="qe-param-head">{t('dsEditor.param.name')}</span>
+              <span className="qe-param-head">{t('dsEditor.param.type')}</span>
+              <span className="qe-param-head">{t('dsEditor.param.default')}</span>
+              <span className="qe-param-head">{t('dsEditor.param.description')}</span>
+              <span />
+              {form.params.map((p, i) => (
+                <ParamFields key={p.key} row={p} index={i} disabled={!canEdit} onChange={(patch) => setParam(p.key, patch)} onRemove={() => set({ params: form.params.filter((x) => x.key !== p.key) })} />
+              ))}
+            </div>
+          )}
+          {canEdit && (
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => set({ params: [...form.params, rowOf()] })}>
+              <Icon icon={Plus} />
+              {t('dsEditor.param.add')}
+            </button>
+          )}
+        </fieldset>
+
+        {canEdit && (
+          <div className="qe-actions">
+            <button type="button" className="btn" disabled={running || !form.sql.trim()} onClick={() => void run()} title={t('dsEditor.runKeys')}>
+              <Icon icon={Play} />
+              {running ? t('dsEditor.running') : t('dsEditor.run')}
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={save.busy || !form.sql.trim() || !nameOk || unchanged}>
+              {detail ? t('dsEditor.save.version') : t('dsEditor.save.new')}
+            </button>
+          </div>
+        )}
+        {changed && detail?.certified && (
+          <p className="small warn-text">
+            <Icon icon={TriangleAlert} />
+            {t('dsEditor.warnCertified')}
+          </p>
+        )}
+        {changed && detail && detail.used_by.length > 0 && <p className="small muted">{t('dsEditor.warnUsed')}</p>}
+        <ErrorText>{save.error}</ErrorText>
+      </form>
+
+      {changed && (
+        <section className="qe-diff-wrap" aria-label={t('dsEditor.changes')}>
+          <h2 className="qe-h2">{t('dsEditor.changes')}</h2>
+          {diff === null ? (
+            <p className="muted small">{t('dsEditor.tooLong')}</p>
+          ) : (
+            <pre className="qe-diff">
+              {diff.map((line, i) => (
+                <span key={i} className={line.kind}>
+                  {line.kind === 'added' ? '+ ' : line.kind === 'removed' ? '- ' : '  '}
+                  {line.text}
+                </span>
+              ))}
+            </pre>
+          )}
+        </section>
+      )}
+
+      {canEdit && (
+        <section className="qe-preview" aria-label={t('dsEditor.preview')} aria-busy={running}>
+          <h2 className="qe-h2">{t('dsEditor.preview')}</h2>
+          {failure ? (
+            <ErrorText
+              action={
+                <Link href={ask} className="btn btn-small">
+                  <Icon icon={Sparkles} />
+                  {t('dsEditor.askAssistant')}
+                </Link>
+              }
+            >
+              {failure}
+            </ErrorText>
+          ) : !preview ? (
+            <p className="muted small">{t('dsEditor.previewEmpty')}</p>
+          ) : (
+            <>
+              <p className="muted small">
+                {plural(preview.row_count, 'dsEditor.rows.one', 'dsEditor.rows.other')} · {t('dsEditor.took', { ms: preview.elapsed_ms })}
+                {preview.truncated ? ` · ${t('dsEditor.truncated')}` : ''}
+              </p>
+              {preview.row_count === 0 ? (
+                <p className="muted small">{t('dsEditor.noRows')}</p>
+              ) : (
+                <div className="chat-table-wrap qe-preview-table">
+                  <table className="chat-table">
+                    <thead>
+                      <tr>
+                        {preview.columns.map((c) => (
+                          <th key={c.name} title={c.type}>
+                            {c.name}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.rows.map((row, i) => (
+                        <tr key={i}>
+                          {row.map((v, j) => (
+                            <td key={j} className={typeof v === 'number' ? 'num' : undefined}>
+                              {cellText(v)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+    </section>
+  );
+}
+
+/** One parameter's boxes, in the grid of parameters. */
+function ParamFields({ row, index, disabled, onChange, onRemove }: { row: ParamRow; index: number; disabled: boolean; onChange: (patch: Partial<ParamRow>) => void; onRemove: () => void }) {
+  const label = (what: string) => `${what} ${index + 1}`;
+  return (
+    <>
+      <input className="qe-mono" aria-label={label(t('dsEditor.param.name'))} value={row.name} disabled={disabled} spellCheck={false} maxLength={63} onChange={(e) => onChange({ name: e.target.value })} />
+      <select aria-label={label(t('dsEditor.param.type'))} value={row.type} disabled={disabled} onChange={(e) => onChange({ type: e.target.value as ParamType })}>
+        {PARAM_TYPES.map((type) => (
+          <option key={type} value={type}>
+            {type}
+          </option>
+        ))}
+      </select>
+      <input aria-label={label(t('dsEditor.param.default'))} value={row.value} disabled={disabled} placeholder={EXAMPLES[row.type]} spellCheck={false} onChange={(e) => onChange({ value: e.target.value })} />
+      <input aria-label={label(t('dsEditor.param.description'))} value={row.description} disabled={disabled} maxLength={500} onChange={(e) => onChange({ description: e.target.value })} />
+      {disabled ? (
+        <span />
+      ) : (
+        <button type="button" className="btn btn-small btn-ghost" aria-label={t('dsEditor.param.remove', { name: row.name || String(index + 1) })} onClick={onRemove}>
+          <Icon icon={Trash2} />
+        </button>
+      )}
+    </>
+  );
+}

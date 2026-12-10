@@ -1,0 +1,140 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { DatasetDetail, TeamData } from '../../web/src/api';
+import { t } from '../../web/src/i18n';
+import { DatasetEditor } from '../../web/src/pages/DatasetEditor';
+import { Fail, fakeServer } from './fake-server';
+
+/** A dataset written and fixed by hand: run to see its first rows, compared with what was saved, saved as a new version. */
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const team = (over: Partial<TeamData> = {}): TeamData => ({
+  connections: [
+    { name: 'replica', kind: 'clickhouse', databases: ['sales'] },
+    { name: 'files', kind: 'files', databases: [] },
+  ],
+  datasets: [],
+  can_manage: false,
+  can_edit: true,
+  team: 'demo/spain',
+  ...over,
+});
+
+const SQL = 'SELECT campaign, count() AS sales\nFROM orders\nWHERE day >= {from:Date}\nGROUP BY campaign';
+
+const detail = (over: Partial<DatasetDetail> = {}): DatasetDetail => ({
+  name: 'sales_by_campaign',
+  certified: true,
+  certified_by: 'Ana',
+  certified_at: '2026-12-01T10:00:00Z',
+  description: 'Sales per campaign since a date.',
+  connection: 'replica',
+  parameters: [{ name: 'from', type: 'date', default: '2026-11-01' }],
+  columns: [
+    { name: 'campaign', type: 'String' },
+    { name: 'sales', type: 'UInt64' },
+  ],
+  sql: SQL,
+  version: 3,
+  updated_at: '2026-12-09T10:00:00Z',
+  used_by: [{ name: 'sales', title: 'Sales' }],
+  can_edit: true,
+  ...over,
+});
+
+describe('the dataset editor', () => {
+  it('runs a changed query with its parameters, shows what changed, and saves a new version', async () => {
+    const server = fakeServer({
+      'GET /api/data': () => team(),
+      'GET /api/datasets/sales_by_campaign': () => detail(),
+      'POST /api/datasets/preview': () => ({ columns: [{ name: 'campaign', type: 'String' }, { name: 'sales', type: 'UInt64' }], rows: [['Home', 12], ['Mobile', 7]], row_count: 2, truncated: false, elapsed_ms: 41 }),
+      'PUT /api/datasets/sales_by_campaign': () => ({ name: 'sales_by_campaign', status: 'updated', version: 4, certified: false, connection: 'replica', columns: [], preview_rows: [], note: 'Changing its query removed the certification.' }),
+    });
+    render(<DatasetEditor name="sales_by_campaign" />);
+    const sql = await screen.findByRole('textbox', { name: t('dsEditor.sql') });
+    expect(screen.getByText('Sales')).toBeTruthy();
+    // Nothing changed yet: nothing to save.
+    expect((screen.getByRole('button', { name: t('dsEditor.save.version') }) as HTMLButtonElement).disabled).toBe(true);
+
+    const user = userEvent.setup();
+    await user.clear(sql);
+    await user.type(sql, 'SELECT campaign, sum(amount) AS sales{enter}FROM orders{enter}GROUP BY campaign');
+    // A certified dataset loses its certification with a new query: it says so before saving.
+    expect(screen.getByText(t('dsEditor.warnCertified'))).toBeTruthy();
+    const changes = screen.getByRole('region', { name: t('dsEditor.changes') });
+    expect(within(changes).getByText('+ SELECT campaign, sum(amount) AS sales')).toBeTruthy();
+    expect(within(changes).getByText('- WHERE day >= {from:Date}')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: t('dsEditor.run') }));
+    expect(await screen.findByText('Mobile')).toBeTruthy();
+    const preview = server.requests.find((r) => r.path === '/api/datasets/preview')!;
+    expect(preview.body).toMatchObject({ connection: 'replica', params: { from: '2026-11-01' }, max_rows: 100 });
+
+    await user.click(screen.getByRole('button', { name: t('dsEditor.save.version') }));
+    expect(await screen.findByText(`${t('dsEditor.saved.updated', { n: 4 })} Changing its query removed the certification.`)).toBeTruthy();
+    const saved = server.requests.find((r) => r.method === 'PUT')!;
+    expect(saved.body).toEqual({
+      description: 'Sales per campaign since a date.',
+      sql: 'SELECT campaign, sum(amount) AS sales\nFROM orders\nGROUP BY campaign',
+      parameters: [{ name: 'from', type: 'date', default: '2026-11-01' }],
+      connection: 'replica',
+    });
+  });
+
+  it('shows the error of a query as it came, with a way to ask the assistant to fix it', async () => {
+    fakeServer({
+      'GET /api/data': () => team(),
+      'GET /api/datasets/sales_by_campaign': () => detail({ certified: false }),
+      'POST /api/datasets/preview': () => new Fail(400, 'Unknown column amount in orders.'),
+    });
+    render(<DatasetEditor name="sales_by_campaign" />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: t('dsEditor.run') }));
+    expect(await screen.findByText('Unknown column amount in orders.')).toBeTruthy();
+    const ask = screen.getByRole('link', { name: t('dsEditor.askAssistant') });
+    const q = new URL(ask.getAttribute('href')!, 'http://localhost').searchParams.get('q')!;
+    expect(q).toContain('sales_by_campaign');
+    expect(q).toContain('Unknown column amount in orders.');
+    expect(q).toContain('GROUP BY campaign');
+  });
+
+  it('writes a new dataset with typed parameters', async () => {
+    const server = fakeServer({
+      'GET /api/data': () => team(),
+      'PUT /api/datasets/top_campaigns': () => ({ name: 'top_campaigns', status: 'created', version: 1, certified: false, connection: 'replica', columns: [], preview_rows: [] }),
+    });
+    render(<DatasetEditor name={null} />);
+    const user = userEvent.setup();
+    const save = await screen.findByRole('button', { name: t('dsEditor.save.new') });
+    await user.type(screen.getByRole('textbox', { name: t('dsEditor.name') }), 'Top-Campaigns');
+    await user.type(screen.getByRole('textbox', { name: t('dsEditor.sql') }), 'SELECT 1 LIMIT {{top:UInt32}');
+    // Not a dataset's name yet.
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await user.clear(screen.getByRole('textbox', { name: t('dsEditor.name') }));
+    await user.type(screen.getByRole('textbox', { name: t('dsEditor.name') }), 'top_campaigns');
+    await user.click(screen.getByRole('button', { name: t('dsEditor.param.add') }));
+    await user.type(screen.getByRole('textbox', { name: `${t('dsEditor.param.name')} 1` }), 'top');
+    await user.selectOptions(screen.getByRole('combobox', { name: `${t('dsEditor.param.type')} 1` }), 'int');
+    await user.type(screen.getByRole('textbox', { name: `${t('dsEditor.param.default')} 1` }), '10');
+    await user.click(save);
+    await waitFor(() => expect(server.requests.some((r) => r.method === 'PUT')).toBe(true));
+    expect(server.requests.find((r) => r.method === 'PUT')!.body).toMatchObject({ connection: 'replica', parameters: [{ name: 'top', type: 'int', default: 10 }] });
+  });
+
+  it('lets a viewer read a dataset, without trying or saving it', async () => {
+    fakeServer({
+      'GET /api/data': () => team({ can_edit: false }),
+      'GET /api/datasets/sales_by_campaign': () => detail({ can_edit: false }),
+    });
+    render(<DatasetEditor name="sales_by_campaign" />);
+    expect(await screen.findByText(t('dsEditor.readOnly'))).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: t('dsEditor.sql') }) as HTMLTextAreaElement).readOnly).toBe(true);
+    expect(screen.queryByRole('button', { name: t('dsEditor.run') })).toBeNull();
+    expect(screen.queryByRole('button', { name: t('dsEditor.save.version') })).toBeNull();
+  });
+});

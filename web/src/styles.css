@@ -2391,3 +2391,29 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
   input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid Highlight; }
   .btn:disabled { color: GrayText; border-color: GrayText; }
 }
+
+/* The dataset editor: a query, its parameters, its first rows and what changed since it was saved. */
+.query-editor .page-head h1 { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.qe-form { display: grid; gap: var(--space-4); max-width: 1100px; margin-bottom: var(--space-5); }
+.qe-row { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: flex-end; }
+.qe-sql textarea { font-family: var(--mono); font-size: 13px; line-height: 1.5; min-height: 260px; resize: vertical; white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 2; color: var(--ink); }
+.qe-params { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3); margin: 0; display: grid; gap: var(--space-2); justify-items: start; }
+.qe-params legend { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 var(--space-1); }
+.qe-param-grid { display: grid; grid-template-columns: minmax(120px, 1fr) 120px minmax(120px, 1fr) minmax(160px, 2fr) 32px; gap: var(--space-2); align-items: center; width: 100%; }
+.qe-param-head { font-size: 12px; font-weight: 500; color: var(--muted); }
+.qe-param-grid input, .qe-param-grid select { min-height: 32px; font-size: 13px; min-width: 0; }
+.qe-mono { font-family: var(--mono); }
+.qe-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.qe-h2 { font-size: 14px; font-weight: 600; margin: 0 0 var(--space-2); }
+.qe-diff-wrap, .qe-preview { max-width: 1100px; margin-bottom: var(--space-5); }
+.qe-diff { margin: 0; max-height: 320px; overflow: auto; padding: 8px 10px; font-family: var(--mono); font-size: 12px; line-height: 1.5; background: var(--sunken); border-radius: var(--radius-md); white-space: pre; }
+.qe-diff > span { display: block; }
+.qe-diff .same { color: var(--muted); }
+.qe-diff .added { background: var(--good-soft); }
+.qe-diff .removed { background: var(--bad-soft); }
+.qe-preview-table { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 0 var(--space-2); }
+.qe-preview-table th { position: sticky; top: 0; background: var(--surface); }
+@media (max-width: 720px) {
+  .qe-param-grid { grid-template-columns: 1fr 1fr; }
+  .qe-param-head { display: none; }
+}

@@ -248,6 +248,8 @@ export interface TeamData {
   datasets: { name: string; certified: boolean; description: string; connection: string; parameters: string[]; built_on?: string[] }[];
   /** A lead: changes them in the team's settings. */
   can_manage: boolean;
+  /** An editor or a lead: writes and fixes datasets by hand. */
+  can_edit: boolean;
   team: string;
 }
 

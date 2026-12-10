@@ -71,7 +71,7 @@ export function moduleOf(path: string): ModuleLook {
   if (path === '/analysis') return { icon: ScanSearch, hue: 'var(--hue-analysis)' };
   if (path === '/files') return { icon: FileSpreadsheet, hue: 'var(--hue-files)' };
   if (path === '/connect') return { icon: Plug, hue: 'var(--hue-connect)' };
-  if (path === '/data') return { icon: Database, hue: 'var(--hue-data)' };
+  if (path === '/data' || path.startsWith('/data/')) return { icon: Database, hue: 'var(--hue-data)' };
   if (path === '/security') return { icon: ShieldCheck, hue: 'var(--hue-settings)' };
   if (path.startsWith('/admin')) return { icon: Settings, hue: 'var(--hue-settings)' };
   if (path !== '/') return { icon: CircleHelp, hue: 'var(--hue-settings)' };
@@ -379,7 +379,7 @@ export function Shell(props: {
   const known = new Set(library.map((d) => d.name));
   const recentShown = recent.filter((r) => library.length === 0 || known.has(r.name)).slice(0, 5);
   const onHome = path === '/';
-  const section = path.startsWith('/admin') ? 'admin' : path.startsWith('/analysis') ? 'analysis' : path === '/new' || path === '/assistant' ? 'new' : path === '/connect' ? 'connect' : path === '/files' || path === '/data' ? 'data' : 'home';
+  const section = path.startsWith('/admin') ? 'admin' : path.startsWith('/analysis') ? 'analysis' : path === '/new' || path === '/assistant' ? 'new' : path === '/connect' ? 'connect' : path === '/files' || path === '/data' || path.startsWith('/data/') ? 'data' : 'home';
 
   const nav = (
     <nav className="sidebar" id="app-menu" aria-label={t('nav.main')} ref={menuRef} inert={!shown} {...(over ? { role: 'dialog', 'aria-modal': true } : {})}>

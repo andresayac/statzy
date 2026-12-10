@@ -104,6 +104,8 @@ export function tabKey(url: string): string {
   if (path.startsWith('/d/')) return `d:${safeDecode(path.slice(3))}`;
   if (path.startsWith('/from/')) return `from:${safeDecode(path.slice(6))}`;
   if (path.startsWith('/admin')) return 'admin';
+  // A dataset opened from the data page opens in its tab.
+  if (path.startsWith('/data/')) return 'data';
   if (path === '/new' || path === '/assistant' || path === '/analysis' || path === '/files' || path === '/data' || path === '/connect' || path === '/security') return path.slice(1);
   if (path === '/') return 'home';
   // Any other address has a tab of its own: a broken link never takes over the library's tab.

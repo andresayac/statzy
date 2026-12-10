@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { UserError } from './errors.js';
 import { findNameParameters, findPlaceholders, type SqlDialect } from './sql-guard.js';
 
-export const PARAM_TYPES = ['string', 'int', 'float', 'date', 'datetime', 'bool', 'string[]', 'int[]', 'float[]'] as const;
-export type ParamType = (typeof PARAM_TYPES)[number];
+import { PARAM_TYPES, type ParamType } from './shared/params.js';
+
+export { PARAM_TYPES, type ParamType };
 
 export const ParamValue = z.union([
   z.string(),

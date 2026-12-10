@@ -202,24 +202,6 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     return wizard;
   };
 
-  /**
-   * Where the team's data comes from, for everyone in the team to read: the
-   * connections they may query and the datasets, certified first. Changing them
-   * stays in the team's settings, for its leads.
-   */
-  app.get('/api/data', async (c) => {
-    const ctx = memberOf(c);
-    const ws = new Workspace(services, ctx.who);
-    const info = await ws.info();
-    const { datasets } = await ws.listDatasets();
-    return c.json({
-      connections: info.connections.map((x) => ({ name: x.name, kind: x.kind, databases: x.databases })),
-      datasets,
-      can_manage: ctx.who.role === 'lead',
-      team: info.team.id,
-    });
-  });
-
   /** What the creation wizard offers this person: the team's connections and the layouts to start from. */
   app.get('/api/create/options', async (c) => {
     const ctx = memberOf(c);

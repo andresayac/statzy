@@ -1287,6 +1287,38 @@ test('Data shows where the team’s numbers come from: datasets, connections and
   await expect(page).toHaveURL(/\/admin\/t\/.*tab=datasets/);
 });
 
+test('a dataset is written by hand: a mistake shows its error, the fixed query its rows, and a change is saved as a new version', async () => {
+  await page.goto('/data');
+  await page.getByRole('link', { name: 'New dataset' }).click();
+  await expect(page).toHaveURL(/\/data\/dataset$/);
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('orders_by_channel');
+  const sql = page.getByRole('textbox', { name: 'Query' });
+  await sql.fill('SELECT channel, count(*) AS orders FROM sample_order GROUP BY channel');
+  await page.getByRole('button', { name: 'Run' }).click();
+  const preview = page.getByRole('region', { name: 'First rows' });
+  // The error as it came, and a way to hand it to the assistant.
+  await expect(preview.getByRole('alert')).toContainText('sample_order');
+  await expect(preview.getByRole('link', { name: 'Ask the assistant to fix it' })).toHaveAttribute('href', /^\/assistant\?q=/);
+  await sql.fill('SELECT channel, count(*) AS orders FROM sample_orders GROUP BY channel');
+  // Ctrl+Enter runs it too.
+  await sql.press('Control+Enter');
+  await expect(preview.locator('tbody tr').first()).toBeVisible();
+  await expect(preview.locator('th', { hasText: 'orders' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Create dataset' }).click();
+  await expect(page).toHaveURL(/\/data\/dataset\/orders_by_channel\?created/);
+  await expect(page.getByText('Dataset orders_by_channel created.')).toBeVisible();
+  await expect(page.getByText('Version 1', { exact: false })).toBeVisible();
+
+  await sql.fill('SELECT channel, count(*) AS orders FROM sample_orders GROUP BY channel ORDER BY orders DESC');
+  await expect(page.getByRole('region', { name: 'Changes to the query' })).toContainText('ORDER BY orders DESC');
+  await page.getByRole('button', { name: 'Save as a new version' }).click();
+  await expect(page.getByText('Saved as version 2.')).toBeVisible();
+  // It is in the team's list, for the assistant and the dashboards too.
+  await page.getByRole('link', { name: 'Datasets' }).click();
+  await expect(page.locator('.list-table code', { hasText: 'orders_by_channel' })).toBeVisible();
+});
+
 test('over the page on a tablet, a side panel keeps the focus, closes with Escape and gives the focus back', async () => {
   const size = page.viewportSize()!;
   try {

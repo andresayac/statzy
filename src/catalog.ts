@@ -47,6 +47,11 @@ async function usage(db: Db, teamId: string): Promise<Map<string, { name: string
   return out;
 }
 
+/** The dashboards that read one dataset, by title: what a change to it reaches. */
+export async function datasetUsage(db: Db, teamId: string, name: string): Promise<{ name: string; title: string }[]> {
+  return ((await usage(db, teamId)).get(name) ?? []).sort((a, b) => a.title.localeCompare(b.title));
+}
+
 /**
  * The dataset versions the team's published dashboards were published with,
  * with their query and connection: what deleting a connection or an imported

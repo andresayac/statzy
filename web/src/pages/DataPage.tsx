@@ -1,4 +1,4 @@
-import { BadgeCheck, Database, FileSpreadsheet, Plug } from 'lucide-react';
+import { BadgeCheck, Database, FileSpreadsheet, Plug, Plus } from 'lucide-react';
 import { api } from '../api';
 import { CONNECTION_KIND_NAMES, type ConnectionKind } from '../../../src/shared/connection-kind';
 import { plural, t, type MessageKey } from '../i18n';
@@ -14,8 +14,8 @@ const ICONS = { datasets: Database, connections: Plug, files: FileSpreadsheet } 
 /**
  * Where the team's data comes from, in one place for everyone in it: its
  * datasets (certified first), the connections they read, and the files the team
- * imported. Changing connections and datasets stays in the team's settings,
- * for its leads, who get a link to each. The lists are tables as wide as the
+ * imported. Editors and leads write and fix datasets by hand from here;
+ * changing connections stays in the team's settings, for its leads. The lists are tables as wide as the
  * page, as in settings.
  */
 export function DataPage() {
@@ -59,7 +59,19 @@ export function DataPage() {
           wide
           title={plural(data.datasets.length, 'team.datasets.total.one', 'team.datasets.total.other')}
           description={t('data.datasets.intro')}
-          action={manage('datasets')}
+          action={
+            data.can_edit || data.can_manage ? (
+              <>
+                {data.can_edit && (
+                  <Link href="/data/dataset" className="btn btn-small btn-primary">
+                    <Icon icon={Plus} />
+                    {t('data.datasets.new')}
+                  </Link>
+                )}
+                {manage('datasets')}
+              </>
+            ) : undefined
+          }
         >
           {data.datasets.length === 0 ? (
             <div className="set-row">
@@ -94,6 +106,18 @@ export function DataPage() {
                 { key: 'connection', kind: 'text', width: 'minmax(0, 0.6fr)', title: t('data.col.connection'), cell: (d) => d.connection },
                 { key: 'filters', kind: 'text', width: 'minmax(0, 1fr)', title: t('data.col.filters'), cell: (d) => d.parameters.join(', ') || null },
                 { key: 'builtOn', kind: 'text', width: 'minmax(0, 0.8fr)', title: t('data.col.builtOn'), cell: (d) => d.built_on?.join(', ') || null },
+                {
+                  key: 'open',
+                  kind: 'controls',
+                  width: 'max-content',
+                  title: t('common.actions'),
+                  quietTitle: true,
+                  cell: (d) => (
+                    <Link href={`/data/dataset/${encodeURIComponent(d.name)}`} className="btn btn-small btn-ghost" aria-label={`${t(data.can_edit ? 'data.datasets.edit' : 'data.datasets.view')} ${d.name}`}>
+                      {t(data.can_edit ? 'data.datasets.edit' : 'data.datasets.view')}
+                    </Link>
+                  ),
+                },
               ]}
             />
           )}

@@ -550,6 +550,8 @@ export class Workspace {
   async runQuery(
     input: { connection?: string; sql: string; params?: Record<string, unknown>; max_rows?: number },
     signal?: AbortSignal,
+    /** Who ran it, in the query log: the assistant's tool, or a person trying a query in the web app. */
+    source: 'run_query' | 'web' = 'run_query',
   ): Promise<QueryOutput> {
     const conn = await this.#connection(input.connection ?? (await this.#baseConnection(input.sql)));
     // A saved dataset it selects from ({{dataset:name}}) runs inside it, its parameters at their defaults unless params name them.
@@ -561,7 +563,7 @@ export class Workspace {
     const maxRows = clampRows(input.max_rows, conn.settings.maxRows);
     const connector = await this.#connector(conn);
     const result = await this.#logged(
-      { connectionId: conn.id, source: 'run_query', sql, ...(params ? { params } : {}) },
+      { connectionId: conn.id, source, sql, ...(params ? { params } : {}) },
       () =>
         connector.query(sql, {
           maxRows,
@@ -637,6 +639,8 @@ export class Workspace {
   async saveDataset(
     input: { name: string; description?: string; connection?: string; sql: string; parameters?: ParamDef[] },
     signal?: AbortSignal,
+    /** Who saved it, in the query log: the assistant's tool, or a person in the web app. */
+    source: 'save_dataset' | 'web' = 'save_dataset',
   ) {
     if (this.who.role === 'viewer') {
       throw new UserError(
@@ -713,7 +717,7 @@ export class Workspace {
     const old = before[0];
     const trialConnector = await this.#connector(conn);
     const trial = await this.#logged(
-      { connectionId: conn.id, source: 'save_dataset', sql: runSql, params: values },
+      { connectionId: conn.id, source, sql: runSql, params: values },
       () =>
         trialConnector.query(runSql, {
           params: values,

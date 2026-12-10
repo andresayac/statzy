@@ -324,7 +324,17 @@ export function AnalysisPage({
 }
 
 /** A page to start a new dashboard by talking with the assistant. */
-export function AssistantPage({ conversation, assistantSetup }: { conversation: string | null; /** Where an organization admin turns the assistant on. */ assistantSetup?: string | null }) {
+export function AssistantPage({
+  conversation,
+  initial,
+  assistantSetup,
+}: {
+  conversation: string | null;
+  /** A request written elsewhere (fix this dataset's query), put in the box for the person to read and send. */
+  initial?: string | null;
+  /** Where an organization admin turns the assistant on. */
+  assistantSetup?: string | null;
+}) {
   const [usage, setUsage] = useState<AiUsage | null>(null);
   useEffect(() => {
     chat.status().then(setUsage, () => setUsage(null));
@@ -338,7 +348,7 @@ export function AssistantPage({ conversation, assistantSetup }: { conversation: 
       <Breadcrumbs items={[{ label: t('wizard.title'), href: '/new' }, { label: t('wizard.freeChat') }]} />
       {/* The page's heading, for those who move by headings. */}
       <h1 className="sr-only">{t('chat.title')}</h1>
-      <ChatPanel usage={usage} conversation={conversation} context={() => ({})} />
+      <ChatPanel usage={usage} conversation={conversation} context={() => ({})} draft={initial ? { seq: 1, text: initial } : null} />
     </section>
   );
 }
