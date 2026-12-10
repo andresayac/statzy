@@ -79,7 +79,9 @@ export async function sweepRetention(db: Db): Promise<{ conversations: number; q
     audit_log: await count(
       `DELETE FROM audit_log a USING organizations o
         WHERE o.id = a.organization_id AND o.keep_activity_days IS NOT NULL
-          AND a.created_at < now() - make_interval(days => o.keep_activity_days)`,
+          AND a.created_at < now() - make_interval(days => o.keep_activity_days)
+          -- What the organization's receiver has not taken yet stays until it does (audit-sink.ts).
+          AND NOT EXISTS (SELECT 1 FROM organization_audit_sinks s WHERE s.organization_id = a.organization_id AND a.id > s.last_sent_id)`,
     ),
     // Who read what goes with the activity log.
     dashboard_opens: await count(

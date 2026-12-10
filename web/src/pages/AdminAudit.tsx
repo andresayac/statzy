@@ -1,25 +1,46 @@
-import { useCallback, useEffect, useState } from 'react';
-import { errorText, type AuditEntry, type AuditPage } from '../api';
-import { currentLanguage, hasMessage, relativeTime, t } from '../i18n';
-import { ErrorText, ListTable, SettingsSection } from '../ui';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { Download } from 'lucide-react';
+import { downloadFile, errorText, type AuditEntry, type AuditFilters, type AuditPage } from '../api';
+import { currentLanguage, hasMessage, relativeTime, t, type MessageKey } from '../i18n';
+import { ErrorText, Icon, ListTable, SettingsSection } from '../ui';
 
 /**
  * The audit log: who shared or published what, who changed people,
  * permissions, connections, guides or certifications, and what was asked of
- * the AI. Newest first, a page at a time.
+ * the AI. Newest first, a page at a time; narrowed by kind of action, person
+ * and days, and downloaded as CSV with the same filters.
  */
-export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>; showTeam: boolean }) {
+
+/** Kinds of action a reader picks from: each a list of families (prefixes) of the actions recorded. */
+const KINDS: Record<string, string> = {
+  people: 'member.,invitation.,area.,team.,org_admin.',
+  security: 'auth.,two_factor.,password.,session.,sso.,scim.,token.,domain.',
+  dashboards: 'dashboard.,share.,schedule.,channel.,component.,design.',
+  data: 'connection.,dataset.,file.,agent.,extract.',
+  assistant: 'ai.,analysis.,investigation.,guide.,app.',
+  organization: 'org.,organization.,plugin.,audit.',
+};
+
+export function AuditLog(props: { load: (before?: number, filters?: AuditFilters) => Promise<AuditPage>; csv?: (filters: AuditFilters) => string; showTeam: boolean }) {
+  const uid = useId();
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** What the form holds, and what the list shows (applied). */
+  const [kind, setKind] = useState('');
+  const [person, setPerson] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [applied, setApplied] = useState<AuditFilters>({});
+  const filtered = Object.keys(applied).length > 0;
 
   const { load } = props;
   const fetchPage = useCallback(async (before?: number) => {
     setBusy(true);
     setError('');
     try {
-      const page = await load(before);
+      const page = await load(before, applied);
       setEntries((cur) => (before && cur ? [...cur, ...page.entries] : page.entries));
       setMore(page.more);
     } catch (err) {
@@ -27,19 +48,85 @@ export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>;
     } finally {
       setBusy(false);
     }
-  }, [load]);
+  }, [load, applied]);
 
   useEffect(() => {
     void fetchPage();
   }, [fetchPage]);
 
+  const apply = (e?: FormEvent) => {
+    e?.preventDefault();
+    setApplied({
+      ...(kind ? { action: KINDS[kind] } : {}),
+      ...(person.trim() ? { actor: person.trim() } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+    });
+  };
+  const clear = () => {
+    setKind('');
+    setPerson('');
+    setFrom('');
+    setTo('');
+    setApplied({});
+  };
+  const { csv } = props;
+
   return (
-    <SettingsSection wide title={t('sec.audit.recent')} description={t('sec.audit.desc')} info={t('audit.intro')}>
+    <SettingsSection
+      wide
+      title={t('sec.audit.recent')}
+      description={t('sec.audit.desc')}
+      info={t('audit.intro')}
+      action={
+        csv && (
+          <button type="button" className="btn btn-small" onClick={() => void downloadFile(csv(applied), 'activity.csv')}>
+            <Icon icon={Download} />
+            {t('audit.download')}
+          </button>
+        )
+      }
+    >
+      <form className="set-row audit-filters" onSubmit={apply}>
+        <div className="row">
+          <label className="field inline">
+            <span>{t('audit.filter.kind')}</span>
+            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="">{t('audit.kind.all')}</option>
+              {Object.keys(KINDS).map((k) => (
+                <option key={k} value={k}>
+                  {t(`audit.kind.${k}` as MessageKey)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field inline">
+            <span>{t('audit.filter.person')}</span>
+            <input type="email" value={person} placeholder="name@example.com" onChange={(e) => setPerson(e.target.value)} />
+          </label>
+          <label className="field inline" htmlFor={`${uid}-from`}>
+            <span>{t('audit.filter.from')}</span>
+            <input id={`${uid}-from`} type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </label>
+          <label className="field inline" htmlFor={`${uid}-to`}>
+            <span>{t('audit.filter.to')}</span>
+            <input id={`${uid}-to`} type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          </label>
+          <button type="submit" className="btn btn-small">
+            {t('audit.filter.apply')}
+          </button>
+          {filtered && (
+            <button type="button" className="btn btn-small btn-ghost" onClick={clear}>
+              {t('audit.filter.clear')}
+            </button>
+          )}
+        </div>
+      </form>
       {(error || !entries || entries.length === 0) && (
         <div className="set-row">
           <ErrorText>{error}</ErrorText>
           {!entries && !error && <p className="muted">{t('app.loading')}</p>}
-          {entries?.length === 0 && <p className="muted">{t('audit.empty')}</p>}
+          {entries?.length === 0 && <p className="muted">{filtered ? t('audit.noneFiltered') : t('audit.empty')}</p>}
         </div>
       )}
       {entries && entries.length > 0 && (

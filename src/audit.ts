@@ -89,34 +89,74 @@ export interface AuditRow {
 }
 
 /** The newest entries first; before is an entry id, to page back. */
-export async function listAudit(
-  db: Db,
-  input: { organizationId: string; teamId?: string | undefined; before?: number | undefined; limit?: number | undefined },
-): Promise<{ entries: AuditRow[]; more: boolean }> {
-  const limit = Math.min(Math.max(input.limit ?? 100, 1), 200);
+/**
+ * What a reader of the log narrows it to: actions (each exactly, or a family by its prefix with a dot: "member.";
+ * several separated by commas), the person who did it (by email), and days (from and to, inclusive, as YYYY-MM-DD
+ * in UTC).
+ */
+export interface AuditFilters {
+  action?: string | undefined;
+  actor?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The filters as read from a request's query: anything malformed is left out. */
+export function auditFilters(query: (name: string) => string | undefined): AuditFilters {
+  const action = query('action')?.trim().slice(0, 400);
+  const actor = query('actor')?.trim().toLowerCase().slice(0, 200);
+  const from = query('from');
+  const to = query('to');
+  return {
+    ...(action ? { action } : {}),
+    ...(actor ? { actor } : {}),
+    ...(from && DAY.test(from) ? { from } : {}),
+    ...(to && DAY.test(to) ? { to } : {}),
+  };
+}
+
+/** The WHERE of a reading of the log, and its parameters. */
+function auditWhere(input: { organizationId: string; teamId?: string | undefined } & AuditFilters): { where: string; params: unknown[] } {
   const params: unknown[] = [input.organizationId];
   let where = 'a.organization_id = $1';
-  if (input.teamId) {
-    params.push(input.teamId);
-    where += ` AND a.team_id = $${params.length}`;
+  const add = (sql: (n: number) => string, value: unknown) => {
+    params.push(value);
+    where += ` AND ${sql(params.length)}`;
+  };
+  if (input.teamId) add((n) => `a.team_id = $${n}`, input.teamId);
+  if (input.action) {
+    const wanted = input.action
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+    params.push(
+      wanted.filter((x) => !x.endsWith('.')),
+      wanted.filter((x) => x.endsWith('.')),
+    );
+    where += ` AND (a.action = ANY($${params.length - 1}::text[]) OR EXISTS (SELECT 1 FROM unnest($${params.length}::text[]) AS f(prefix) WHERE starts_with(a.action, f.prefix)))`;
   }
+  if (input.actor) add((n) => `lower(u.email) = $${n}`, input.actor);
+  if (input.from) add((n) => `a.created_at >= $${n}::date`, input.from);
+  if (input.to) add((n) => `a.created_at < $${n}::date + 1`, input.to);
+  return { where, params };
+}
+
+export async function listAudit(
+  db: Db,
+  input: { organizationId: string; teamId?: string | undefined; before?: number | undefined; limit?: number | undefined } & AuditFilters,
+): Promise<{ entries: AuditRow[]; more: boolean }> {
+  const limit = Math.min(Math.max(input.limit ?? 100, 1), 200);
+  const { where: filtered, params } = auditWhere(input);
+  let where = filtered;
   if (input.before) {
     params.push(input.before);
     where += ` AND a.id < $${params.length}`;
   }
   params.push(limit + 1);
-  const rows = await db.query<{
-    id: number | string;
-    created_at: Date | string;
-    action: string;
-    target: string;
-    details: Record<string, unknown>;
-    actor_name: string | null;
-    actor_email: string | null;
-    team_slug: string | null;
-    team_name: string | null;
-    org_slug: string;
-  }>(
+  const rows = await db.query<AuditDbRow>(
     `SELECT a.id, a.created_at, a.action, a.target, a.details, u.name AS actor_name, u.email AS actor_email,
             t.slug AS team_slug, t.name AS team_name, o.slug AS org_slug
        FROM audit_log a
@@ -128,7 +168,24 @@ export async function listAudit(
       LIMIT $${params.length}`,
     params,
   );
-  const entries = rows.slice(0, limit).map((r) => ({
+  return { entries: rows.slice(0, limit).map(auditRow), more: rows.length > limit };
+}
+
+interface AuditDbRow {
+  id: number | string;
+  created_at: Date | string;
+  action: string;
+  target: string;
+  details: Record<string, unknown>;
+  actor_name: string | null;
+  actor_email: string | null;
+  team_slug: string | null;
+  team_name: string | null;
+  org_slug: string;
+}
+
+function auditRow(r: AuditDbRow): AuditRow {
+  return {
     id: Number(r.id),
     at: new Date(r.created_at).toISOString(),
     action: r.action,
@@ -136,6 +193,47 @@ export async function listAudit(
     details: r.details ?? {},
     actor: r.actor_name !== null ? { name: r.actor_name, email: r.actor_email ?? '' } : null,
     team: r.team_slug ? { id: `${r.org_slug}/${r.team_slug}`, name: r.team_name ?? r.team_slug } : null,
-  }));
-  return { entries, more: rows.length > limit };
+  };
+}
+
+/** Entries of an export at most: past it, the file says there are more (narrow the dates). */
+export const AUDIT_EXPORT_MAX = 100_000;
+const EXPORT_BATCH = 2_000;
+
+/**
+ * The log as it is read for an export, oldest first, a batch at a time (no more than AUDIT_EXPORT_MAX entries):
+ * an organization's whole history never sits in memory at once.
+ */
+export async function* auditBatches(db: Db, input: { organizationId: string; teamId?: string | undefined } & AuditFilters): AsyncGenerator<AuditRow[]> {
+  let after = 0;
+  let sent = 0;
+  while (sent < AUDIT_EXPORT_MAX) {
+    const { where, params } = auditWhere(input);
+    params.push(after, Math.min(EXPORT_BATCH, AUDIT_EXPORT_MAX - sent));
+    const rows = await db.query<AuditDbRow>(
+      `SELECT a.id, a.created_at, a.action, a.target, a.details, u.name AS actor_name, u.email AS actor_email,
+              t.slug AS team_slug, t.name AS team_name, o.slug AS org_slug
+         FROM audit_log a
+         JOIN organizations o ON o.id = a.organization_id
+         LEFT JOIN users u ON u.id = a.actor_id
+         LEFT JOIN teams t ON t.id = a.team_id
+        WHERE ${where} AND a.id > $${params.length - 1}
+        ORDER BY a.id
+        LIMIT $${params.length}`,
+      params,
+    );
+    if (!rows.length) return;
+    sent += rows.length;
+    after = Number(rows.at(-1)!.id);
+    yield rows.map(auditRow);
+    if (rows.length < EXPORT_BATCH) return;
+  }
+}
+
+/** Whether more entries match than an export holds: known before the file starts, so its headers can say so. */
+export async function auditExceeds(db: Db, input: { organizationId: string; teamId?: string | undefined } & AuditFilters): Promise<boolean> {
+  const { where, params } = auditWhere(input);
+  params.push(AUDIT_EXPORT_MAX);
+  const rows = await db.query(`SELECT 1 FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id WHERE ${where} ORDER BY a.id OFFSET $${params.length} LIMIT 1`, params);
+  return rows.length > 0;
 }

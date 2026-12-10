@@ -12,12 +12,12 @@ import { type DesignChoices, type DesignSuggestion, type DesignSystem } from './
 import { type Delivery } from './schedules';
 import { type PendingPage } from './sharing';
 import type { Role, SsoProtocol, SsoRule, ServiceProvider, Retention } from '../../../src/shared/api/access';
-import type { AiProvider, ChannelKind, TeamChannel, ExtractMode } from '../../../src/shared/api/admin';
+import type { AiProvider, AuditSinkStatus, ChannelKind, TeamChannel, ExtractMode } from '../../../src/shared/api/admin';
 import type { PluginConnectionKind } from '../../../src/shared/api/session';
 import type { Readership } from '../../../src/shared/api/readership';
 export type { DashboardReadership, Readership } from '../../../src/shared/api/readership';
 export type { PluginConnectionKind } from '../../../src/shared/api/session';
-export type { AiProvider, ChannelKind, TeamChannel, ExtractMode } from '../../../src/shared/api/admin';
+export type { AiProvider, AuditSinkStatus, ChannelKind, TeamChannel, ExtractMode } from '../../../src/shared/api/admin';
 export type { Role, SsoProtocol, SsoRule, ServiceProvider, Retention } from '../../../src/shared/api/access';
 
 export interface Invitation {
@@ -201,6 +201,23 @@ export interface AuditEntry {
 export interface AuditPage {
   entries: AuditEntry[];
   more: boolean;
+}
+
+/** What the activity log is narrowed to: kinds of action (comma-separated, a family ends with a dot), a person's email, days. */
+export interface AuditFilters {
+  action?: string;
+  actor?: string;
+  from?: string;
+  to?: string;
+}
+
+/** The query of a reading of the log: its page and its filters. */
+export function auditQuery(before?: number, filters: AuditFilters = {}): string {
+  const q = new URLSearchParams();
+  if (before) q.set('before', String(before));
+  for (const [k, v] of Object.entries(filters)) if (v) q.set(k, v);
+  const s = q.toString();
+  return s ? `?${s}` : '';
 }
 
 /** A dataset as the team's leads review it. */
@@ -800,9 +817,15 @@ export const admin = {
   /** The lines of one guide (its instructions and files) that hold every word of q. */
   searchGuide: (team: string, name: string, q: string, signal?: AbortSignal) =>
     request<GuideSearch>('GET', `${teamPath(team)}/guides/${enc(name)}/search?q=${enc(q)}`, undefined, { signal }),
-  organizationAudit: (org: string, before?: number) =>
-    request<AuditPage>('GET', `/api/admin/orgs/${enc(org)}/audit${before ? `?before=${before}` : ''}`),
-  teamAudit: (team: string, before?: number) => request<AuditPage>('GET', `${teamPath(team)}/audit${before ? `?before=${before}` : ''}`),
+  organizationAudit: (org: string, before?: number, filters?: AuditFilters) => request<AuditPage>('GET', `/api/admin/orgs/${enc(org)}/audit${auditQuery(before, filters)}`),
+  teamAudit: (team: string, before?: number, filters?: AuditFilters) => request<AuditPage>('GET', `${teamPath(team)}/audit${auditQuery(before, filters)}`),
+  /** Where the log is downloaded as CSV, with the same filters. */
+  organizationAuditCsv: (org: string, filters?: AuditFilters) => `/api/admin/orgs/${enc(org)}/audit.csv${auditQuery(undefined, filters)}`,
+  teamAuditCsv: (team: string, filters?: AuditFilters) => `${teamPath(team)}/audit.csv${auditQuery(undefined, filters)}`,
+  /** Where the organization sends its log as it grows, and how far the receiver got. */
+  auditSink: (org: string) => request<{ sink: AuditSinkStatus | null }>('GET', `/api/admin/orgs/${enc(org)}/audit-sink`),
+  setAuditSink: (org: string, url: string) => request<{ host: string; signing_key: string }>('PUT', `/api/admin/orgs/${enc(org)}/audit-sink`, { url }),
+  removeAuditSink: (org: string) => request<{ ok: true }>('DELETE', `/api/admin/orgs/${enc(org)}/audit-sink`),
   organizationAi: (org: string) => request<OrganizationAi>('GET', `/api/admin/orgs/${enc(org)}/ai`),
   saveOrganizationAi: (
     org: string,

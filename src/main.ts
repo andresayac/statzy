@@ -12,6 +12,7 @@ import { startInvestigations } from './investigations/service.js';
 import { startExtracts } from './extracts.js';
 import { releaseProcessTurns } from './turns.js';
 import { setOutboundPolicy } from './outbound.js';
+import { startAuditSinks } from './audit-sink.js';
 
 loadDotEnv();
 const config = loadConfig();
@@ -106,6 +107,8 @@ const investigations = mailer ? startInvestigations(services, mailer) : undefine
 const budgets = mailer ? startBudgetAlerts(services, mailer) : undefined;
 // Scheduled extracts whose time came save their dataset's rows, checked every minute.
 const extracts = startExtracts(services);
+// Organizations that send their activity log elsewhere get what it gained, every minute.
+const auditSinks = startAuditSinks(services);
 
 let stopping = false;
 async function shutdown() {
@@ -116,6 +119,7 @@ async function shutdown() {
   if (investigations) clearInterval(investigations);
   if (budgets) clearInterval(budgets);
   clearInterval(extracts);
+  clearInterval(auditSinks);
   // Whatever happens below, the process ends within 20 seconds.
   setTimeout(() => {
     console.error('Shutdown took too long; stopping now.');

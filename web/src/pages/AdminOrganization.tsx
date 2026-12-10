@@ -1,5 +1,5 @@
 import { useCallback, useState, type FormEvent, useId } from 'react';
-import { admin, RETENTION_CHOICES, SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES, type Delivery, type Invitation, type OrganizationAdmin, type Retention, type SessionLimits } from '../api';
+import { admin, RETENTION_CHOICES, SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES, type Delivery, type Invitation, type OrganizationAdmin, type Retention, type SessionLimits, type AuditFilters } from '../api';
 import { plural, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
@@ -8,6 +8,7 @@ import { Archive, History, Palette, ShieldCheck, Sparkles, Users, type LucideIco
 import { InvitationActions, InvitationName } from './TeamPeople';
 import { AssistantSettings } from './AdminAssistant';
 import { AuditLog } from './AdminAudit';
+import { AuditSinkSetting } from './AdminAuditSink';
 import { DesignSystemsSetting } from './AdminDesignSystems';
 import { SsoSetting } from './AdminSso';
 import { DomainsSetting } from './AdminDomains';
@@ -323,7 +324,8 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
   const tab: OrgTab = ORG_TABS.some((x) => x.tab === asked) ? (asked as OrgTab) : 'general';
   const { data, error, reload } = useLoad(() => admin.organization(org), [org]);
   useTabTitle(data ? `${data.name} · ${t(`org.tab.${tab}` as MessageKey)}` : null);
-  const orgAudit = useCallback((before?: number) => admin.organizationAudit(org, before), [org]);
+  const orgAudit = useCallback((before?: number, filters?: AuditFilters) => admin.organizationAudit(org, before, filters), [org]);
+  const orgAuditCsv = useCallback((filters: AuditFilters) => admin.organizationAuditCsv(org, filters), [org]);
   const [email, setEmail] = useState('');
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [teamName, setTeamName] = useState('');
@@ -583,7 +585,12 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
         </>
       )}
       {tab === 'appearance' && <DesignSystemsSetting org={org} systems={data.design_systems} themes={data.plugin_themes ?? []} reload={reload} />}
-      {tab === 'activity' && <AuditLog load={orgAudit} showTeam />}
+      {tab === 'activity' && (
+        <>
+          <AuditLog load={orgAudit} csv={orgAuditCsv} showTeam />
+          <AuditSinkSetting org={org} />
+        </>
+      )}
         </div>
       </div>
       </div>

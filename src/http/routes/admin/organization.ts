@@ -16,6 +16,7 @@ import { retentionOf, setRetention } from '../../../retention.js';
 import { designFromImage } from '../../../design-from-image.js';
 import type { AdminContext } from './context.js';
 import { readerNames } from '../../../readership.js';
+import { auditSinkStatus, removeAuditSink, setAuditSink } from '../../../audit-sink.js';
 
 /** Administration of an organization: its teams, administrators, invitations, sign-in rules, the assistant's providers and models, spending and the activity log. */
 export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
@@ -246,6 +247,33 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
       const allowed = (await body(c))['allowed'] === true;
       await db.query('UPDATE organizations SET channels_allowed = $2 WHERE id = $1', [org.id, allowed]);
       return c.json({ allowed });
+    }),
+  );
+
+  // The activity log sent elsewhere as it grows: where, how far it got, and the key that signs each post.
+  app.get(
+    '/api/admin/orgs/:org/audit-sink',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json({ sink: await auditSinkStatus(services, org.id) });
+    }),
+  );
+  app.put(
+    '/api/admin/orgs/:org/audit-sink',
+    // Its host only: the address may hold a secret, and the signing key is never kept in the log.
+    audited('org.audit_sink', (r) => ({ details: { host: r['host'] } })),
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json(await setAuditSink(services, org.id, (await body(c))['url'], s.userId));
+    }),
+  );
+  app.delete(
+    '/api/admin/orgs/:org/audit-sink',
+    audited('org.audit_sink_removed'),
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await removeAuditSink(services, org.id);
+      return c.json({ ok: true });
     }),
   );
 

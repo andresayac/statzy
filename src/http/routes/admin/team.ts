@@ -9,7 +9,8 @@ import { datasetRuns, deleteDataset, renameDataset, setCertified, setDatasetCach
 import { setTeamDesignSystem, teamDesignChoices } from '../../../design-systems.js';
 import { TeamComponents } from '../../../team-components.js';
 import { approveBundle, pageAddress, pageToken, pendingPages } from '../../../pages.js';
-import { listAudit } from '../../../audit.js';
+import { audit, auditBatches, auditExceeds, auditFilters, listAudit, type AuditFilters } from '../../../audit.js';
+import { csvFileName, toCsv } from '../../../shared/csv.js';
 import { body, str, type ApiApp, type Ctx } from '../../kit.js';
 import { canonicalLocale, DEFAULT_CURRENCY, isCurrency, isTimeZone } from '../../../shared/template.js';
 import { toolsWaiting } from '../../../apps/apps.js';
@@ -179,7 +180,67 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
       const teamParam = c.req.query('team');
       const team = teamParam ? await findTeam(db, `${org.slug}/${teamParam}`).catch(() => null) : null;
       if (teamParam && !team) throw new UserError(NOT_FOUND, 'not_found');
-      return c.json(await listAudit(db, { organizationId: org.id, teamId: team?.id, before: auditQuery(c) }));
+      return c.json(await listAudit(db, { organizationId: org.id, teamId: team?.id, before: auditQuery(c), ...auditFilters((n) => c.req.query(n)) }));
+    }),
+  );
+
+  /**
+   * The log as a CSV file, oldest first, with the same filters as the page, read a batch at a time (up to
+   * AUDIT_EXPORT_MAX entries: x-more says there are more, narrow the dates). Taking it out is in the log too.
+   */
+  const auditCsv = async (c: Ctx, userId: string, scope: { organizationId: string; teamId?: string | undefined; name: string[] }) => {
+    const filters: AuditFilters = auditFilters((n) => c.req.query(n));
+    const input = { organizationId: scope.organizationId, teamId: scope.teamId, ...filters };
+    const more = await auditExceeds(db, input);
+    await audit(db, { organizationId: scope.organizationId, teamId: scope.teamId ?? null, actorId: userId, action: 'audit.export', details: { ...filters } });
+    const columns = ['id', 'at', 'action', 'target', 'person', 'email', 'team', 'details'].map((name) => ({ name }));
+    const locale = options.locale;
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        try {
+          let first = true;
+          for await (const batch of auditBatches(db, input)) {
+            const text = toCsv(
+              columns,
+              batch.map((e) => [e.id, e.at, e.action, e.target, e.actor?.name ?? '', e.actor?.email ?? '', e.team?.id ?? '', e.details]),
+              locale,
+            );
+            // The header (and the byte order mark) once, at the top.
+            controller.enqueue(encoder.encode(first ? text : text.slice(text.indexOf('\r\n') + 2)));
+            first = false;
+          }
+          if (first) controller.enqueue(encoder.encode(toCsv(columns, [], locale)));
+          controller.close();
+        } catch (err) {
+          controller.error(err);
+        }
+      },
+    });
+    return c.body(stream, 200, {
+      'content-type': 'text/csv; charset=utf-8',
+      'content-disposition': `attachment; filename="${csvFileName('activity', ...scope.name, new Date().toISOString().slice(0, 10))}"`,
+      'cache-control': 'no-store',
+      ...(more ? { 'x-more': '1' } : {}),
+    });
+  };
+
+  app.get(
+    '/api/admin/orgs/:org/audit.csv',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const teamParam = c.req.query('team');
+      const team = teamParam ? await findTeam(db, `${org.slug}/${teamParam}`).catch(() => null) : null;
+      if (teamParam && !team) throw new UserError(NOT_FOUND, 'not_found');
+      return auditCsv(c, s.userId, { organizationId: org.id, teamId: team?.id, name: [org.slug, ...(team ? [team.slug] : [])] });
+    }),
+  );
+
+  app.get(
+    '/api/admin/teams/:org/:team/audit.csv',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return auditCsv(c, s.userId, { organizationId: team.organizationId, teamId: team.id, name: [team.organizationSlug, team.slug] });
     }),
   );
 
@@ -187,7 +248,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
     '/api/admin/teams/:org/:team/audit',
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
-      return c.json(await listAudit(db, { organizationId: team.organizationId, teamId: team.id, before: auditQuery(c) }));
+      return c.json(await listAudit(db, { organizationId: team.organizationId, teamId: team.id, before: auditQuery(c), ...auditFilters((n) => c.req.query(n)) }));
     }),
   );
 

@@ -49,3 +49,13 @@ export interface ImportWarning {
   code: string;
   params: Record<string, string | number>;
 }
+
+/** Where an organization sends its activity log, and how far the receiver got. */
+export interface AuditSinkStatus {
+  host: string;
+  created_at: string;
+  last_ok_at: string | null;
+  last_error: string | null;
+  /** Entries the receiver has not taken yet. */
+  waiting: number;
+}

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useId, useState, type FormEvent } from 'react';
 import { AppWindow, Blocks, BookOpen, CalendarClock, Database, Eye, FileCode2, FlaskConical, History, Network, Plug, Plus, Puzzle, Settings2, Shapes, Trash2, Users, type LucideIcon, Send } from 'lucide-react';
 import { AgentChoice, DatabasePicker, LimitFields, NewConnection } from './NewConnection';
-import { admin, errorText, installationExtras, type DatabaseAgent, type Me, type TeamAdmin } from '../api';
+import { admin, errorText, installationExtras, type DatabaseAgent, type Me, type TeamAdmin, type AuditFilters } from '../api';
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
@@ -231,7 +231,8 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
   const { data, error, reload } = useLoad(() => admin.team(team), [team]);
   // The tab and the window say which team and which part of its settings, not just "Settings".
   useTabTitle(data ? `${data.name} · ${t(`team.tab.${tab}` as MessageKey)}` : null);
-  const teamAudit = useCallback((before?: number) => admin.teamAudit(team, before), [team]);
+  const teamAudit = useCallback((before?: number, filters?: AuditFilters) => admin.teamAudit(team, before, filters), [team]);
+  const teamAuditCsv = useCallback((filters: AuditFilters) => admin.teamAuditCsv(team, filters), [team]);
 
   if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <PageLoading />;
 
@@ -356,7 +357,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
             {tab === 'pages' && <AdminPages team={team} reload={reload} />}
             {tab === 'guides' && <Guides team={team} data={data} reload={reload} />}
             {tab === 'evals' && <TeamEvals team={team} />}
-            {tab === 'activity' && <AuditLog load={teamAudit} showTeam={false} />}
+            {tab === 'activity' && <AuditLog load={teamAudit} csv={teamAuditCsv} showTeam={false} />}
           </Suspense>
         </div>
       </div>
