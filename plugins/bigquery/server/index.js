@@ -21,6 +21,9 @@
 import { randomUUID } from 'node:crypto';
 import { importPKCS8, SignJWT } from 'jose';
 
+/** About how much a value weighs in the platform's answer: its JSON (a bigint as its digits). */
+const weightOf = (value) => JSON.stringify(value, (_key, v) => (typeof v === 'bigint' ? String(v) : v)).length;
+
 const API = 'https://bigquery.googleapis.com';
 const SCOPE = 'https://www.googleapis.com/auth/bigquery.readonly';
 const TOKEN_URI = 'https://oauth2.googleapis.com/token';
@@ -323,7 +326,7 @@ function connect(settings, password) {
    * pages until it has maxRows rows, and cancels the job when it runs out of
    * time or the platform gives up.
    */
-  async function run(sql, parameters, { maxRows, timeoutMs, signal }) {
+  async function run(sql, parameters, { maxRows, maxBytes, timeoutMs, signal }) {
     const deadline = Date.now() + timeoutMs;
     const format = { 'formatOptions.useInt64Timestamp': true };
     let job = null;
@@ -364,13 +367,17 @@ function connect(settings, password) {
     }
     const fields = res.schema?.fields ?? [];
     const rows = rowsOf(res.rows, fields);
-    while (rows.length < maxRows && res.pageToken && job) {
+    // What the platform keeps of the answer, about: no page is read past it.
+    let bytes = maxBytes ? weightOf(rows) : 0;
+    while (rows.length < maxRows && res.pageToken && job && !(maxBytes && bytes > maxBytes)) {
       if (signal?.aborted) throw stopped();
       res = await api('GET', `/queries/${encodeURIComponent(job.jobId)}`, {
         query: { location: job.location ?? where.location, pageToken: res.pageToken, maxResults: Math.min(maxRows - rows.length, PAGE_ROWS), ...format },
         signal,
       });
-      rows.push(...rowsOf(res.rows, fields));
+      const page = rowsOf(res.rows, fields);
+      if (maxBytes) bytes += weightOf(page);
+      rows.push(...page);
     }
     return { columns: fields.map((f) => ({ name: f.name, type: columnType(f) })), rows: rows.slice(0, maxRows) };
   }

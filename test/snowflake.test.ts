@@ -56,6 +56,8 @@ const ORDERS = [
 async function startSnowflake() {
   const asked: { statement: string; bindings: Record<string, { type: string; value: string | null }>; database: string; warehouse?: string; auth: string }[] = [];
   const cancelled: string[] = [];
+  /** The further partitions read, by statement. */
+  const pages: string[] = [];
   const publicKey = await importSPKI(PUBLIC_PEM, 'RS256');
   const read = (req: IncomingMessage) => new Promise<string>((done) => {
     let raw = '';
@@ -88,7 +90,10 @@ async function startSnowflake() {
       }
       if (handle && req.method === 'GET') {
         if (handle[1] === 'slow') return send(202, { code: '333334', statementHandle: 'slow' });
-        if (handle[1] === 'many' && url.searchParams.get('partition') === '1') return send(200, { data: [['3']] });
+        if (handle[1] === 'many' && url.searchParams.get('partition') === '1') {
+          pages.push('many');
+          return send(200, { data: [['3']] });
+        }
         return send(404, { message: 'no such statement' });
       }
       if (url.pathname !== '/api/v2/statements' || req.method !== 'POST') return send(404, { message: 'not found' });
@@ -130,6 +135,7 @@ async function startSnowflake() {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     asked,
     cancelled,
+    pages,
     close: () => new Promise<void>((done) => server.close(() => done())),
   };
 }
@@ -179,8 +185,14 @@ describe('Snowflake connector, against its SQL API', () => {
   let world: World;
   let ana: Principal;
   let url = '';
-  const ask = (sql: string, params: Record<string, unknown> = {}, more: { maxRows?: number; timeoutMs?: number; signal?: AbortSignal } = {}) =>
-    conn.query(checkSnowflakeSql(sql, ['SALES']), { params, maxRows: more.maxRows ?? 1000, timeoutMs: more.timeoutMs ?? 5_000, ...(more.signal ? { signal: more.signal } : {}) });
+  const ask = (sql: string, params: Record<string, unknown> = {}, more: { maxRows?: number; maxBytes?: number; timeoutMs?: number; signal?: AbortSignal } = {}) =>
+    conn.query(checkSnowflakeSql(sql, ['SALES']), {
+      params,
+      maxRows: more.maxRows ?? 1000,
+      timeoutMs: more.timeoutMs ?? 5_000,
+      ...(more.maxBytes ? { maxBytes: more.maxBytes } : {}),
+      ...(more.signal ? { signal: more.signal } : {}),
+    });
 
   beforeAll(async () => {
     api = await startSnowflake();
@@ -234,6 +246,10 @@ describe('Snowflake connector, against its SQL API', () => {
   it('reads further partitions only up to the rows kept, and stops a statement still running', async () => {
     expect((await ask('SELECT MANY FROM sales.orders')).rows).toEqual([[1], [2], [3]]);
     expect(await ask('SELECT MANY FROM sales.orders', {}, { maxRows: 1 })).toMatchObject({ rows: [[1]], truncated: true });
+    // Past the bytes kept, no further partition is read at all.
+    const read = api.pages.length;
+    expect(await ask('SELECT MANY FROM sales.orders', {}, { maxBytes: 5 })).toMatchObject({ rows: [[1]], truncated: true });
+    expect(api.pages.length).toBe(read);
     await expect(ask('SELECT SLOW FROM sales.orders', {}, { timeoutMs: 1_000 })).rejects.toThrow(/took longer than/);
     // Snowflake is told to stop it, without waiting for its answer.
     await vi.waitFor(() => expect(api.cancelled).toContain('slow'));

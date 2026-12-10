@@ -9,6 +9,7 @@ import { connectionKind, connectionUrl, createConnection, createToken, setPlugin
 import { authenticate, type Principal } from '../src/auth.js';
 import { setPluginKinds, type PluginConnectorKind } from '../src/connectors/kinds.js';
 import { ConnectorPool } from '../src/connectors/pool.js';
+import type { QuerySlots } from '../src/connectors/slots.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import type { MailMessage } from '../src/mail.js';
 import { PluginRegistry } from '../src/plugins.js';
@@ -163,7 +164,7 @@ describe('a plugin’s connector', () => {
     credentials: true,
     plugin: 'fake',
   };
-  const seen: { sql: string; values: unknown; maxRows: number; types?: unknown }[] = [];
+  const seen: { sql: string; values: unknown; maxRows: number; types?: unknown; maxBytes?: number }[] = [];
   let aborted = false;
   const code: PluginConnectorCode = {
     connect: () => ({
@@ -171,7 +172,7 @@ describe('a plugin’s connector', () => {
       tables: () => [{ database: 'main', name: 't' }],
       columns: () => [{ name: 'n', type: 'INTEGER' }],
       async query(sql, values, options) {
-        seen.push({ sql, values, maxRows: options.maxRows, types: options.types });
+        seen.push({ sql, values, maxRows: options.maxRows, types: options.types, maxBytes: options.maxBytes });
         if (sql.includes('slow')) {
           options.signal.addEventListener('abort', () => (aborted = true));
           await new Promise((r) => setTimeout(r, 5_000));
@@ -186,7 +187,7 @@ describe('a plugin’s connector', () => {
   it('is held to the connection’s rows and bytes, with values the platform can keep', async () => {
     const r = await conn.query('SELECT n FROM t WHERE n > {min:UInt32}', { params: { min: 1 }, maxRows: 100, timeoutMs: 1_000 });
     // Asked for one row past the limit, to tell a cut answer.
-    expect(seen.at(-1)).toEqual({ sql: 'SELECT n FROM t WHERE n > ?', values: [1], maxRows: 6, types: ['UInt32'] });
+    expect(seen.at(-1)).toEqual({ sql: 'SELECT n FROM t WHERE n > ?', values: [1], maxRows: 6, types: ['UInt32'], maxBytes: 20 * 1024 * 1024 });
     expect(r).toMatchObject({ truncated: true, columns: [{ name: 'n', type: 'INTEGER' }, { name: 'raw', type: 'BLOB' }] });
     expect(r.rows).toHaveLength(5);
     expect(r.rows[0]).toEqual([0, '0x01ff']);
@@ -200,6 +201,24 @@ describe('a plugin’s connector', () => {
     await tsql.sampleRows('dbo', 'odd]name', 3);
     expect(seen.at(-1)!.sql).toBe('SELECT TOP (3) * FROM [dbo].[odd]]name]');
     expect(await conn.listTables(['main'])).toEqual([{ database: 'main', name: 't', engine: '', rows: null, comment: '' }]);
+  });
+
+  it('is told the bytes kept, to stop reading there, and takes a place among the connection’s queries in every process', async () => {
+    const taken: { id: string; size: number }[] = [];
+    const slots = {
+      run: async <T>(id: string, request: { size: number }, fn: () => Promise<T>) => {
+        taken.push({ id, size: request.size });
+        return fn();
+      },
+    } as unknown as QuerySlots;
+    const shared = pluginConnector(kind, code, { url: 'fake:x', username: 'u', timeoutMs: 1_000, maxRows: 5, maxConcurrent: 2, databases: ['main'] }, 'pw', { connectionId: 'c1', slots });
+    await shared.query('SELECT n FROM t', { maxRows: 3, maxBytes: 1234, timeoutMs: 1_000 });
+    expect(seen.at(-1)).toMatchObject({ maxBytes: 1234 });
+    await shared.listDatabases();
+    expect(taken).toEqual([
+      { id: 'c1', size: 2 },
+      { id: 'c1', size: 2 },
+    ]);
   });
 
   it('stops waiting at the time limit, and says what went wrong in words', async () => {
@@ -272,7 +291,26 @@ describe('the plugins that ship with the platform, at work', () => {
     await expect(ws.runQuery({ connection: 'shop', sql: 'SELECT * FROM nowhere' })).rejects.toThrow(/SQLite: no such table: nowhere/);
   });
 
-  it('a page’s data downloads as Excel, and the web app hears what plugins add', async () => {
+  it('a plugin’s connector made by the pool takes a place among its connection’s queries, as the built-ins do', async () => {
+    const registry = PluginRegistry.load(resolve('plugins'), () => undefined);
+    const server = await ServerPlugins.load(registry, ['sqlite'], () => undefined);
+    const taken: string[] = [];
+    const slots = {
+      run: async <T>(id: string, _request: unknown, fn: () => Promise<T>) => {
+        taken.push(id);
+        return fn();
+      },
+    } as unknown as QuerySlots;
+    const c = server.factories()['sqlite']!({ url: 'sqlite:shop.db', username: '', timeoutMs: 5_000, maxRows: 10, maxConcurrent: 1, databases: ['main'] }, '', { connectionId: 'shop', slots });
+    try {
+      expect((await c.query('SELECT count(*) AS n FROM sales', { maxRows: 10, timeoutMs: 5_000 })).rows).toEqual([[3]]);
+    } finally {
+      await c.close();
+    }
+    expect(taken).toEqual(['shop']);
+  });
+
+    it('a page’s data downloads as Excel, and the web app hears what plugins add', async () => {
     const cookie = async () => {
       const res = await app.request('http://localhost/api/auth/login', {
         method: 'POST',

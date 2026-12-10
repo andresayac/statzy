@@ -18,6 +18,9 @@
 import { createHash, createPrivateKey, createPublicKey, randomUUID } from 'node:crypto';
 import { importPKCS8, SignJWT } from 'jose';
 
+/** About how much a value weighs in the platform's answer: its JSON (a bigint as its digits). */
+const weightOf = (value) => JSON.stringify(value, (_key, v) => (typeof v === 'bigint' ? String(v) : v)).length;
+
 const OPTIONS = new Set(['warehouse', 'role', 'endpoint']);
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 /** Names Snowflake reads in capitals when written without quotes. */
@@ -254,7 +257,7 @@ function connect(settings, secret) {
    * cancelled when the platform gives up. Partitions of the result are read
    * until there are maxRows rows.
    */
-  async function run(statement, bindings, { maxRows, timeoutMs, signal }) {
+  async function run(statement, bindings, { maxRows, maxBytes, timeoutMs, signal }) {
     const deadline = Date.now() + timeoutMs;
     let handle = null;
     signal?.addEventListener('abort', () => cancel(handle), { once: true });
@@ -286,10 +289,14 @@ function connect(settings, secret) {
     const decode = (rows) => (rows ?? []).map((r) => types.map((c, i) => valueOf(r[i], c)));
     const rows = decode(json.data);
     const partitions = meta.partitionInfo?.length ?? 1;
-    for (let p = 1; p < partitions && rows.length < maxRows; p++) {
+    // What the platform keeps of the answer, about: no partition is read past it.
+    let bytes = maxBytes ? weightOf(rows) : 0;
+    for (let p = 1; p < partitions && rows.length < maxRows && !(maxBytes && bytes > maxBytes); p++) {
       if (signal?.aborted) throw new Error('the query was cancelled');
       const page = await api('GET', `/${encodeURIComponent(handle)}`, { query: { partition: p }, signal });
-      rows.push(...decode(page.json.data));
+      const more = decode(page.json.data);
+      if (maxBytes) bytes += weightOf(more);
+      rows.push(...more);
     }
     return { columns: types.map((c) => ({ name: c.name, type: columnType(c) })), rows: rows.slice(0, maxRows) };
   }

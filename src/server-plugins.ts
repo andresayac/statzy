@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { UserError } from './errors.js';
 import { Gate } from './connectors/pool.js';
 import { setPluginKinds, type PluginConnectorKind } from './connectors/kinds.js';
-import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type ConnectorFactory, type QueryResult, type SqlDialect, type TableInfo } from './connectors/types.js';
+import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type ConnectorContext, type ConnectorFactory, type QueryResult, type SqlDialect, type TableInfo } from './connectors/types.js';
 import { replacePlaceholders } from './sql-guard.js';
 import { partTexts, type ConnectorSpec, type FormatSpec, type PluginRegistry, type Translation } from './plugins.js';
 
@@ -42,12 +42,15 @@ export interface PluginConnection {
    * Runs read-only SQL with the values in its placeholders. At most maxRows
    * rows are kept. `types` says each value's type as its {name:Type} did
    * (String, Int64, Float64, Decimal(18,2), Date, DateTime, Bool, UUID),
-   * without Nullable or Array, in the shape of `values`.
+   * without Nullable or Array, in the shape of `values`. maxBytes is about
+   * what the platform keeps of the answer (its rows as JSON): a connector that
+   * reads rows as they come can stop once it has read that much, instead of
+   * holding every row first. One that does not is still held to it.
    */
   query(
     sql: string,
     values: unknown[] | Record<string, unknown>,
-    options: { maxRows: number; timeoutMs: number; signal: AbortSignal; types: string[] | Record<string, string> },
+    options: { maxRows: number; maxBytes: number; timeoutMs: number; signal: AbortSignal; types: string[] | Record<string, string> },
   ): Promise<{ columns: ColumnInfo[]; rows: unknown[][] }> | { columns: ColumnInfo[]; rows: unknown[][] };
   /**
    * The first rows of a table, when the database gives them without a query
@@ -204,8 +207,11 @@ async function within<T>(work: (signal: AbortSignal) => Promise<T> | T, limitMs:
   }
 }
 
-/** A plugin's connection as a connector of the platform: the same limits as the platform's own. */
-export function pluginConnector(kind: PluginConnectorKind, code: PluginConnectorCode, settings: ConnectionSettings, password: string): Connector {
+/**
+ * A plugin's connection as a connector of the platform: the same limits as the platform's own, the queries a
+ * connection runs at once counted across every server process (context.slots) as the built-ins' are.
+ */
+export function pluginConnector(kind: PluginConnectorKind, code: PluginConnectorCode, settings: ConnectionSettings, password: string, context: ConnectorContext = {}): Connector {
   const databases = settings.databases ?? [];
   const given: PluginConnectionSettings = {
     url: settings.url,
@@ -228,16 +234,22 @@ export function pluginConnector(kind: PluginConnectorKind, code: PluginConnector
   const gate = new Gate(settings.maxConcurrent);
   const late = () =>
     new UserError(`The query took longer than the connection's limit of ${Math.round(settings.timeoutMs / 1000)} s: filter by date, aggregate more or read fewer columns.`);
+  /** A place among the connection's queries in every server process, while it runs. */
+  const slotted = <T>(fn: () => Promise<T>, outer?: AbortSignal): Promise<T> =>
+    context.slots && context.connectionId
+      ? context.slots.run(context.connectionId, { size: settings.maxConcurrent, holdMs: settings.timeoutMs + GRACE_MS, waitMs: settings.timeoutMs, signal: outer }, fn)
+      : fn();
   const call = <T>(fn: (c: PluginConnection, signal: AbortSignal) => Promise<T> | T, outer?: AbortSignal): Promise<T> =>
     gate.run(
-      async () => {
-        const c = await connection();
-        try {
-          return await within((signal) => fn(c, signal), settings.timeoutMs + GRACE_MS, outer, late);
-        } catch (err) {
-          throw pluginError(kind.title, err);
-        }
-      },
+      () =>
+        slotted(async () => {
+          const c = await connection();
+          try {
+            return await within((signal) => fn(c, signal), settings.timeoutMs + GRACE_MS, outer, late);
+          } catch (err) {
+            throw pluginError(kind.title, err);
+          }
+        }, outer),
       outer,
       settings.timeoutMs,
     );
@@ -247,7 +259,7 @@ export function pluginConnector(kind: PluginConnectorKind, code: PluginConnector
     const { text, values, types } = bindValues(sql, kind.sql, kind.placeholder, options.params);
     const limit = Math.min(options.maxRows, settings.maxRows);
     const answer = await call(
-      (c, signal) => c.query(text, values, { maxRows: limit + 1, timeoutMs: Math.min(options.timeoutMs, settings.timeoutMs), signal, types }),
+      (c, signal) => c.query(text, values, { maxRows: limit + 1, maxBytes: options.maxBytes ?? RESULT_BYTES.dashboard, timeoutMs: Math.min(options.timeoutMs, settings.timeoutMs), signal, types }),
       options.signal,
     );
     return held(answer, limit, options.maxBytes, started);
@@ -382,7 +394,10 @@ export class ServerPlugins {
   /** Connector factories by kind, for the connector pool. */
   factories(): Record<string, ConnectorFactory> {
     return Object.fromEntries(
-      this.kinds.map((k) => [k.kind, ((settings: ConnectionSettings, password: string) => pluginConnector(k, this.#connectors.get(k.kind)!, settings, password)) satisfies ConnectorFactory]),
+      this.kinds.map((k) => [
+        k.kind,
+        ((settings: ConnectionSettings, password: string, context?: ConnectorContext) => pluginConnector(k, this.#connectors.get(k.kind)!, settings, password, context)) satisfies ConnectorFactory,
+      ]),
     );
   }
 

@@ -83,7 +83,7 @@ export const connectors = {
         databases() {},                                          // ['main']: what the credential can read
         tables(databases) {},                                    // [{ database, name, rows?, comment?, engine? }]
         columns(database, table) {},                             // [{ name, type, comment? }]
-        query(sql, values, { maxRows, timeoutMs, signal, types }) {},   // { columns: [{ name, type }], rows: [[…]] }
+        query(sql, values, { maxRows, maxBytes, timeoutMs, signal, types }) {},   // { columns: [{ name, type }], rows: [[…]] }
         sample(database, table, rows, { timeoutMs, signal }) {},    // optional: the first rows without a query
         close() {},
       };
@@ -96,7 +96,7 @@ Each of them may return a promise. The platform keeps the rest:
 
 - the SQL has passed the read-only checks of the dialect in `sql` (one statement that only reads, tables of the team's databases);
 - its `{name:Type}` placeholders are written as the connector's `placeholder`, with the values in `values`. A list (`Array(…)`) is one value per item; an empty one is NULL. `types` gives each value's type as its placeholder said it, without `Nullable` or `Array` (`String`, `Int64`, `Float64`, `Decimal(18,2)`, `Date`, `DateTime`, `Bool`, `UUID`), in the shape of `values`;
-- the answer is held to the connection's limits: queries at once, its time limit (past it the query is refused and `signal` aborts), rows and bytes (the rest is cut and marked);
+- the answer is held to the connection's limits: queries at once (counted across every server process, as for the built-in connectors), its time limit (past it the query is refused and `signal` aborts), rows and bytes (the rest is cut and marked). `maxBytes` is about what the platform keeps of the answer, its rows as JSON: a connector that reads rows or pages as they come can stop keeping them there, instead of holding every row first, as `sqlserver`, `bigquery` and `snowflake` do;
 - values become what the rest of the platform keeps: big integers as numbers when exact, dates as text, binary as hex;
 - an error becomes a message in its own words, the plugin's title first. Write messages that say what to do.
 

@@ -17,6 +17,9 @@
  */
 import tedious from 'tedious';
 
+/** About how much a value weighs in the platform's answer: its JSON (a bigint as its digits). */
+const weightOf = (value) => JSON.stringify(value, (_key, v) => (typeof v === 'bigint' ? String(v) : v)).length;
+
 const { Connection, Request, TYPES } = tedious;
 
 /** Options an address may carry, in lower case. */
@@ -325,7 +328,7 @@ function connect(settings, password) {
    * platform gives up, the server is told to stop and the connection is closed
    * (with it, anything the batch left open).
    */
-  async function run(sql, params, { maxRows, timeoutMs, signal }) {
+  async function run(sql, params, { maxRows, maxBytes, timeoutMs, signal }) {
     if (signal?.aborted) throw new Error('the query was cancelled');
     const conn = await take();
     let stop = null;
@@ -335,6 +338,10 @@ function connect(settings, password) {
         let types = [];
         let sets = 0;
         const rows = [];
+        // What the platform keeps of the answer, about: past it, the rows still coming are not kept (the read goes on to
+        // its end, bounded by ROWCOUNT and the time limit, so the batch closes its transaction as it always does).
+        let bytes = 0;
+        let full = false;
         const halt = (why) => {
           if (stop) return;
           stop = why;
@@ -360,8 +367,14 @@ function connect(settings, password) {
           columns = metadata.map((m, i) => ({ name: m.colName || `column${i + 1}`, type: types[i] }));
         });
         request.on('row', (cells) => {
-          if (stop || rows.length >= maxRows) return;
-          rows.push(cells.map((c, i) => cellValue(c.value, types[i])));
+          if (stop || full || rows.length >= maxRows) return;
+          const row = cells.map((c, i) => cellValue(c.value, types[i]));
+          rows.push(row);
+          if (maxBytes) {
+            bytes += weightOf(row);
+            // The row past the bound stays: the platform sees the answer was cut.
+            full = bytes > maxBytes;
+          }
         });
         signal?.addEventListener('abort', onAbort, { once: true });
         conn.execSql(request);
