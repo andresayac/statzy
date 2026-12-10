@@ -7,6 +7,40 @@ import { ErrorText, Icon } from '../ui';
 /** An argument's value as the person reads it. */
 const shown = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
 
+/** Schedules the assistant proposes (src/ai/platform-actions.ts), kept under this application's name. */
+const PLATFORM_APP = 'statzy';
+
+/** When a proposed schedule runs, in words. */
+function whenOf(args: Record<string, unknown>): string {
+  const frequency = String(args['frequency'] ?? '');
+  const at = `${String(args['hour'] ?? 0).padStart(2, '0')}:00`;
+  const weekday = Number(args['weekday'] ?? 1);
+  // 5 January 2026 was a Monday.
+  const day = frequency === 'weekly' ? new Date(2026, 0, 4 + weekday).toLocaleDateString(currentLanguage(), { weekday: 'long' }) : String(args['month_day'] ?? '');
+  return ['hourly', 'daily', 'weekdays', 'weekly', 'monthly'].includes(frequency) ? t(`schedule.when.${frequency}` as MessageKey, { at, day }) : frequency;
+}
+
+/** A proposed schedule's values, as label and text. */
+function platformRows(action: AppAction): [string, string][] {
+  const a = action.args;
+  const to = Array.isArray(a['recipients']) && a['recipients'].length ? (a['recipients'] as string[]).join(', ') : t('action.arg.toYou');
+  if (action.tool === 'propose_scheduled_question') {
+    return [
+      [t('action.arg.question'), String(a['question'] ?? '')],
+      [t('action.arg.when'), whenOf(a)],
+      ...(a['alert_when'] ? ([[t('action.arg.alertWhen'), String(a['alert_when'])]] as [string, string][]) : []),
+      [t('action.arg.recipients'), to],
+    ];
+  }
+  return [
+    [t('action.arg.dashboard'), String(a['dashboard'] ?? '')],
+    [t('action.arg.when'), whenOf(a)],
+    [t('action.arg.recipients'), to],
+    ...(a['attach_pdf'] ? ([[t('action.arg.pdf'), '✓']] as [string, string][]) : []),
+    ...(a['filters'] && Object.keys(a['filters'] as object).length ? ([[t('action.arg.filters'), shown(a['filters'])]] as [string, string][]) : []),
+  ];
+}
+
 /**
  * An action in one of the team's applications that the assistant proposed:
  * it has not run. The person sees exactly what would be sent and confirms it
@@ -33,20 +67,24 @@ export function ActionCard(props: { conversation: string | null; action: AppActi
       },
     );
   };
-  const args = Object.entries(action.args);
+  const platform = action.app === PLATFORM_APP;
+  const args: [string, string][] = platform ? platformRows(action) : Object.entries(action.args).map(([k, v]) => [k, shown(v)]);
+  const headline = platform
+    ? t(`action.platform.${pending ? 'asks.' : ''}${action.tool === 'propose_delivery' ? 'delivery' : 'question'}` as MessageKey)
+    : t(pending ? 'action.asks' : 'action.title', { app: action.app, tool: action.title ?? action.tool });
   return (
     <section className={`chat-action status-${action.status}`} aria-label={t('action.title', { app: action.app, tool: action.tool })}>
       <div className="row chat-action-head">
         {pending && <Icon icon={TriangleAlert} />}
-        <strong>{t(pending ? 'action.asks' : 'action.title', { app: action.app, tool: action.title ?? action.tool })}</strong>
+        <strong>{headline}</strong>
       </div>
-      {pending && <p className="small">{t('action.notRun')}</p>}
+      {pending && <p className="small">{t(platform ? 'action.platform.notYet' : 'action.notRun')}</p>}
       {args.length > 0 ? (
         <dl className="chat-action-args small">
           {args.map(([k, v]) => (
             <div key={k}>
               <dt>{k}</dt>
-              <dd>{shown(v)}</dd>
+              <dd>{v}</dd>
             </div>
           ))}
         </dl>

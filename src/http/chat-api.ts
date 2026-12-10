@@ -22,6 +22,11 @@ import { cleanLook, DATE_PRESETS, isIsoDate, todayIn } from '../shared/template.
 import { teamRegion, Workspace } from '../workspace.js';
 import { claimTurn, isTurnRunning, requestStop, type RunningTurn } from '../turns.js';
 import { attachRun, runKnown, startRun, stopRun } from '../ai/runs.js';
+import { PROPOSE_DELIVERY, PROPOSE_QUESTION } from '../ai/platform-actions.js';
+import { Investigations } from '../investigations/service.js';
+import { Schedules } from '../schedules/service.js';
+import { chosenLanguages, type Mailer } from '../mail.js';
+import type { PageRenderer } from '../render.js';
 import { decideAction } from '../apps/actions.js';
 import { MAX_FILES_PER_CONVERSATION } from '../shared/limits.js';
 
@@ -38,6 +43,9 @@ export interface ChatApiOptions {
   keepAliveMs?: number | undefined;
   /** How long an answer runs with nobody following it; tests pass a short one. */
   orphanMs?: number | undefined;
+  /** What sets up the schedules the assistant proposes and the person confirms. */
+  mailer?: Mailer | undefined;
+  pdf?: PageRenderer | undefined;
 }
 
 /**
@@ -578,7 +586,23 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
       const conv = await new Conversations(db, ctx.who).get(c.req.param('id'));
       const decision = (await body(c))['decision'];
       if (decision !== 'confirm' && decision !== 'reject') throw new UserError('decision must be "confirm" or "reject".', 'invalid', 'app.bad_decision');
-      const action = await decideAction(services, ctx.who, { conversationId: conv.id, actionId: c.req.param('action'), confirm: decision === 'confirm' });
+      // A schedule the assistant proposed is set up as the person, as the form would, with their permissions.
+      const platform = async (tool: string, args: Record<string, unknown>): Promise<string> => {
+        const when = { frequency: args['frequency'], weekday: args['weekday'], month_day: args['month_day'], hour: args['hour'] };
+        if (tool === PROPOSE_QUESTION) {
+          const recipients = Array.isArray(args['recipients']) && args['recipients'].length ? args['recipients'] : [ctx.who.email];
+          const language = (await chosenLanguages(db, [ctx.who.email])).get(ctx.who.email.toLowerCase()) ?? 'en';
+          await new Investigations(services, ctx.who, options.mailer).create({ question: args['question'], alert_when: args['alert_when'] ?? null, ...when, recipients, language });
+          return `the question is asked ${String(args['frequency'])} at ${String(args['hour'])}:00 and its answer goes to ${(recipients as string[]).join(', ')}. The person can change it in Analysis, under Scheduled.`;
+        }
+        if (tool === PROPOSE_DELIVERY) {
+          const name = String(args['dashboard']);
+          await new Schedules(services, ctx.who, options.mailer, options.pdf).create(name, { ...when, recipients: args['recipients'], attach_pdf: args['attach_pdf'] ?? false, filters: args['filters'] });
+          return `"${name}" is emailed ${String(args['frequency'])} at ${String(args['hour'])}:00 to ${(args['recipients'] as string[]).join(', ')}. The person can change it in the dashboard's Share menu.`;
+        }
+        throw new UserError(`Unknown proposal ${tool}.`);
+      };
+      const action = await decideAction(services, ctx.who, { conversationId: conv.id, actionId: c.req.param('action'), confirm: decision === 'confirm' }, platform);
       return c.json({ action });
     } catch (err) {
       return fail(c, err);

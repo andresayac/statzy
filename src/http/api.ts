@@ -2104,6 +2104,6 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     checkOpenAiKey: options.ai?.checkOpenAiKey,
     model: options.ai?.model,
   });
-  chatRoutes(app, services, options.ai);
+  chatRoutes(app, services, { ...options.ai, mailer: options.mailer, pdf: options.pdf });
   filesRoutes(app, services);
 }

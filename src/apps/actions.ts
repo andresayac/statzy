@@ -8,6 +8,7 @@ import { endpointFor } from './accounts.js';
 import { actionView, asData, callsToday, logCall, outcomeOf, readResult, silenceOf, type ActionRow, type ActionView } from './calls.js';
 import { appFailure, openApp } from './client.js';
 import { exposedName } from './toolbox.js';
+import { PLATFORM_APP } from '../ai/platform-actions.js';
 
 /**
  * Action tools of the team's applications (MCP-9): the assistant proposes a
@@ -39,6 +40,8 @@ export async function decideAction(
   services: { db: Db; pool: { box: SecretBox }; publicUrl?: string | undefined },
   who: Principal,
   input: { conversationId: string; actionId: string; confirm: boolean },
+  /** Sets up a platform action (platform-actions.ts) as the person and says what it set up; it throws what is wrong. */
+  platform?: (tool: string, args: Record<string, unknown>) => Promise<string>,
 ): Promise<ActionView> {
   const { db } = services;
   if (who.role === 'viewer') throw new UserError('Viewers do not run actions in other applications.', 'forbidden', 'app.action_viewer');
@@ -80,6 +83,18 @@ export async function decideAction(
     return actionView(rows[0]!);
   };
   const notRun = (why: string) => finish('failed', why, `- The person confirmed your call of ${exposed}, but it did not run: ${why}`);
+
+  // A schedule the assistant proposed: set up as the person, with their permissions, as the form would.
+  if (action.app === PLATFORM_APP) {
+    if (!platform) return notRun('it cannot be set up from here.');
+    try {
+      const done = await platform(action.tool, action.args);
+      return await finish('done', done, `- The person confirmed your proposal (${action.tool}) and it is set up: ${done}`);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      return await finish('failed', why, `- The person confirmed your proposal (${action.tool}), but it could not be set up: ${why}`);
+    }
+  }
 
   // Still the tool a lead enabled, in the version proposed.
   const [app] = action.app_id

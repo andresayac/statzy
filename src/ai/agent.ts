@@ -56,6 +56,7 @@ import {
   type ModelPrice,
 } from './settings.js';
 import { resolveModel } from './registry.js';
+import { MAX_PROPOSALS_PER_TURN, parseProposal, PLATFORM_ACTIONS, proposeAction } from './platform-actions.js';
 import type { AiRole } from '../shared/ai.js';
 import {
   planProblems,
@@ -677,7 +678,11 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
   // Many application tools are searched for, not all sent (MCP-8); the platform's own stay loaded.
   let appPlan = toolSearchOn ? appToolsFor(apps, { capabilities, history }) : { tools: apps.tools, note: null };
   // A question asked on a schedule does without compute for now: nobody is there to look at how a figure was derived.
-  const toolsWith = (appTools: ModelTool[]): ModelTool[] => profile.tools(box.tools, appTools).filter((t) => !(input.unattended && t.name === COMPUTE));
+  // Nor proposals to set something up, nor in a conversation shared with the team.
+  const toolsWith = (appTools: ModelTool[]): ModelTool[] =>
+    profile
+      .tools(box.tools, appTools)
+      .filter((t) => !(input.unattended && t.name === COMPUTE) && !((input.unattended || conv.shared_at !== null) && PLATFORM_ACTIONS.has(t.name)));
   const basePrompt = profile.prompt;
   let tools = toolsWith(appPlan.tools);
   let systemPrompt = appPlan.note ? `${basePrompt}\n\n${appPlan.note}` : basePrompt;
@@ -716,8 +721,9 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
   const setAside = new Set<string>();
   /** The person was told in this turn that the conversation is long. */
   let toldLong = false;
-  /** Visuals shown in this turn (show_visual). */
+  /** Visuals shown in this turn (show_visual), and schedules proposed. */
   let shownVisuals = 0;
+  let proposals = 0;
   let retries = 0;
 
   try {
@@ -976,6 +982,7 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
     if (use.name === SUBMIT_ANALYSIS) return submit(use.input);
     if (use.name === SHOW_VISUAL) return showVisual(use.input);
     if (use.name === COMPUTE && !input.unattended) return compute(use.input);
+    if (PLATFORM_ACTIONS.has(use.name)) return propose(use);
     if (apps.has(use.name)) {
       try {
         return await apps.call(use.name, use.input, signal, use.id);
@@ -1077,6 +1084,22 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
     } catch (err) {
       return { text: err instanceof Error ? err.message : String(err), isError: true };
     }
+  }
+
+  /** A schedule the assistant proposes: kept as an action the person confirms or rejects on a card. */
+  async function propose(use: BetaToolUseBlock): Promise<ToolOutput> {
+    if (input.unattended || conv.shared_at !== null) return { text: `${use.name} is not available in this conversation.`, isError: true };
+    if (who.role === 'viewer') return { text: 'Viewers do not set up schedules: tell the person to ask an editor or a lead of the team.', isError: true };
+    if (proposals >= MAX_PROPOSALS_PER_TURN) return { text: `At most ${MAX_PROPOSALS_PER_TURN} proposals per answer.`, isError: true };
+    const parsed = parseProposal(use.name, use.input);
+    if ('error' in parsed) return { text: parsed.error, isError: true };
+    proposals += 1;
+    const action = await proposeAction(services.db, { conversationId: conv.id, turn, toolUseId: use.id, teamId: who.teamId, tool: use.name, args: parsed.args });
+    return {
+      text: 'Proposed: the person sees it on a card and confirms or rejects it; you learn which with their next message. Do not say it is set up.',
+      isError: false,
+      action,
+    };
   }
 
   /** Checks a visual against the conversation's evidence and shows it under the answer. */
