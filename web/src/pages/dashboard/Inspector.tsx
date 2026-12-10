@@ -1,9 +1,9 @@
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, MousePointerClick, PanelRightClose, Sparkles, Trash2, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, MousePointerClick, PanelRightClose, Sparkles, Trash2, X } from 'lucide-react';
 import { useMedia } from '../../shell';
 import type { TouchEdit } from '../../api';
 import { t, type MessageKey } from '../../i18n';
-import { Icon, useDialogFocus } from '../../ui';
+import { Icon, Popover, useDialogFocus } from '../../ui';
 import { WIDTHS, type OutlineBlock } from './outline';
 import { DescriptionField } from './ReadingPanel';
 import { MEDIA } from '../../breakpoints';
@@ -103,23 +103,7 @@ export function Inspector(props: {
           {...(covers ? { role: 'dialog', 'aria-modal': true } : {})}
         >
           <div className="inspector-head">
-            <div className="tabs inspector-tabs" role="tablist" aria-label={t('insp.label')} onKeyDown={onTabsKey}>
-              {props.panels.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="tab"
-                  id={`insp-tab-${p.id}`}
-                  aria-selected={shown === p.id}
-                  aria-controls={`insp-${p.id}`}
-                  tabIndex={shown === p.id ? 0 : -1}
-                  onClick={() => onShow(p.id)}
-                >
-                  {p.label}
-                  {p.count ? <span className="count">{p.count}</span> : null}
-                </button>
-              ))}
-            </div>
+            <InspectorTabs panels={props.panels} shown={shown} onShow={onShow} onKeyDown={onTabsKey} />
             <button type="button" className="btn btn-icon btn-ghost" onClick={() => onShow(null)} aria-label={t('insp.close')} title={t('insp.close')}>
               <Icon icon={sheet ? X : PanelRightClose} />
             </button>
@@ -137,6 +121,130 @@ export function Inspector(props: {
         </aside>
       )}
     </>
+  );
+}
+
+/**
+ * The panels' tabs, in one row. Those that do not fit go into a «More» menu at its end, so none is past an edge
+ * without a sign: the open one always stays in the row, and one chosen from the menu comes into it. The widths come
+ * from a hidden copy of every tab, so the row is worked out before it is drawn, and again when its room changes.
+ */
+function InspectorTabs(props: {
+  panels: PanelTab[];
+  shown: Panel | null;
+  onShow: (panel: Panel) => void;
+  onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
+}) {
+  const { panels, shown, onShow } = props;
+  const row = useRef<HTMLDivElement>(null);
+  const measure = useRef<HTMLDivElement>(null);
+  // The panels in the row; null: all of them.
+  const [inRow, setInRow] = useState<Panel[] | null>(null);
+  const key = panels.map((p) => `${p.id}:${p.label}:${p.count ?? ''}`).join('|');
+
+  useLayoutEffect(() => {
+    const room = row.current;
+    const copies = measure.current;
+    if (!room || !copies) return;
+    const place = () => {
+      const widths = Array.from(copies.children, (c) => (c as HTMLElement).offsetWidth);
+      const more = widths.pop() ?? 0;
+      const gap = parseFloat(getComputedStyle(copies).columnGap) || 0;
+      const width = room.clientWidth;
+      if (widths.reduce((a, b) => a + b, 0) + gap * (widths.length - 1) <= width) return setInRow(null);
+      // The open one first, then the others in their order, while they fit beside «More».
+      const open = panels.findIndex((p) => p.id === shown);
+      const all = panels.map((_, i) => i);
+      const order = open > 0 ? [open, ...all.filter((i) => i !== open)] : all;
+      const keep = new Set<number>();
+      let used = more;
+      for (const i of order) {
+        const w = widths[i]! + gap;
+        if (keep.size && used + w > width) break;
+        keep.add(i);
+        used += w;
+      }
+      const next = panels.filter((_, i) => keep.has(i)).map((p) => p.id);
+      setInRow((was) => (was && was.join() === next.join() ? was : next));
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    watch.observe(room);
+    watch.observe(copies);
+    return () => watch.disconnect();
+    // key stands for panels: their ids, names and counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, shown]);
+
+  const visible = inRow ? panels.filter((p) => inRow.includes(p.id)) : panels;
+  const hidden = inRow ? panels.filter((p) => !inRow.includes(p.id)) : [];
+  const hiddenCount = hidden.reduce((n, p) => n + (p.count ?? 0), 0);
+  const label = (p: PanelTab) => (
+    <>
+      {p.label}
+      {p.count ? <span className="count">{p.count}</span> : null}
+    </>
+  );
+  const moreLabel = (
+    <>
+      {t('insp.more')}
+      {hiddenCount ? <span className="count">{hiddenCount}</span> : null}
+      <Icon icon={ChevronDown} />
+    </>
+  );
+
+  return (
+    <div className="insp-tabs" ref={row}>
+      <div className="tabs inspector-tabs" role="tablist" aria-label={t('insp.label')} onKeyDown={props.onKeyDown}>
+        {visible.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="tab"
+            id={`insp-tab-${p.id}`}
+            aria-selected={shown === p.id}
+            aria-controls={`insp-${p.id}`}
+            tabIndex={shown === p.id ? 0 : -1}
+            onClick={() => onShow(p.id)}
+          >
+            {label(p)}
+          </button>
+        ))}
+      </div>
+      {hidden.length > 0 && (
+        <Popover className="insp-more" title={t('insp.moreLabel')} ariaLabel={t('insp.moreLabel')} align="end" label={moreLabel}>
+          {(close) =>
+            hidden.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  close();
+                  onShow(p.id);
+                  requestAnimationFrame(() => document.getElementById(`insp-tab-${p.id}`)?.focus());
+                }}
+              >
+                <span>{p.label}</span>
+                {p.count ? <span className="count menu-hint">{p.count}</span> : null}
+              </button>
+            ))
+          }
+        </Popover>
+      )}
+      {/* Every tab and «More» as they would be drawn, out of sight: their widths say what fits. */}
+      <div className="tabs inspector-tabs insp-measure" ref={measure} aria-hidden="true" inert>
+        {panels.map((p) => (
+          <button key={p.id} type="button" tabIndex={-1}>
+            {label(p)}
+          </button>
+        ))}
+        <button type="button" tabIndex={-1} className="insp-more">
+          {moreLabel}
+        </button>
+      </div>
+    </div>
   );
 }
 

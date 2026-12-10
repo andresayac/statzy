@@ -2128,6 +2128,8 @@ export const fr: Record<MessageKey, string> = {
   'insp.label': 'Panneau latéral',
   'insp.assumptions': 'Hypothèses',
   'insp.close': 'Fermer le panneau',
+  'insp.more': 'Plus',
+  'insp.moreLabel': 'Autres panneaux',
   'sel.empty': 'Sélectionnez n’importe quelle partie du tableau de bord (un bloc, un chiffre, une barre ou une cellule) pour voir d’où viennent ses données et poser une question à son sujet.',
   'sel.start': 'Sélectionner une partie',
   'sel.cancel': 'Annuler',

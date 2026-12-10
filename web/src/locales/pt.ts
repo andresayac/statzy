@@ -2128,6 +2128,8 @@ export const pt: Record<MessageKey, string> = {
   'insp.label': 'Painel lateral',
   'insp.assumptions': 'Suposições',
   'insp.close': 'Fechar o painel',
+  'insp.more': 'Mais',
+  'insp.moreLabel': 'Mais painéis',
   'sel.empty': 'Selecione qualquer parte do painel (um bloco, um número, uma barra ou uma célula) para ver de onde vêm os dados dela e perguntar sobre ela.',
   'sel.start': 'Selecionar uma parte',
   'sel.cancel': 'Cancelar',

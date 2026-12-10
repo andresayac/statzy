@@ -1555,8 +1555,16 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .inspector { position: sticky; top: 0; height: var(--sheet-h); display: flex; flex-direction: column; min-width: 0; background: var(--surface); border-left: 1px solid var(--line); }
 .inspector-head { flex: none; display: flex; align-items: stretch; gap: 4px; height: var(--topbar-height); padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
 .inspector-head > .btn { align-self: center; }
-.inspector-tabs { flex: 1; min-width: 0; border-bottom: 0; gap: var(--space-4); }
+/* The panels' tabs in one row, and «More» with those that do not fit (InspectorTabs); its copy measures them. */
+.insp-tabs { position: relative; flex: 1; min-width: 0; display: flex; align-items: stretch; gap: var(--space-4); }
+.inspector-tabs { flex: 0 1 auto; min-width: 0; border-bottom: 0; gap: var(--space-4); }
 .inspector-tabs button { padding: 0; margin-bottom: -1px; }
+.insp-tabs > .pop { display: flex; flex: none; }
+.insp-more { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.insp-more:hover, .insp-more[aria-expanded='true'] { color: var(--ink); }
+.insp-more:focus-visible { outline-offset: -2px; }
+.insp-more svg.lucide { width: 14px; height: 14px; margin-left: -2px; }
+.insp-measure { position: absolute; top: 0; left: 0; width: max-content; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 .inspector-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
 .inspector-body.chat-body { padding: 0; overflow: hidden; }
 .inspector .chat { position: static; height: 100%; min-height: 0; border: 0; border-radius: 0; background: transparent; }

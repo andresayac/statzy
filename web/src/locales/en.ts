@@ -2174,6 +2174,8 @@ export const en = {
   'insp.label': 'Side panel',
   'insp.assumptions': 'Assumptions',
   'insp.close': 'Close the panel',
+  'insp.more': 'More',
+  'insp.moreLabel': 'More panels',
   'sel.empty': 'Select any part of the dashboard (a block, a figure, a bar or a cell) to see where its data comes from and ask about it.',
   'sel.start': 'Select a part',
   'sel.cancel': 'Cancel',

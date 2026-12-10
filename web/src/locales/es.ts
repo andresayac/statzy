@@ -2176,6 +2176,8 @@ export const es: Record<MessageKey, string> = {
   'insp.label': 'Panel lateral',
   'insp.assumptions': 'Supuestos',
   'insp.close': 'Cerrar el panel',
+  'insp.more': 'Más',
+  'insp.moreLabel': 'Más paneles',
   'sel.empty': 'Selecciona cualquier parte del tablero (un bloque, una cifra, una barra o una celda) para ver de dónde salen sus datos y preguntar sobre ella.',
   'sel.start': 'Seleccionar una parte',
   'sel.cancel': 'Cancelar',
