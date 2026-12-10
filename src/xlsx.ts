@@ -149,19 +149,20 @@ function textAfter(xml: Buffer, tag: Tag): string {
 
 // ---------------------------------------------------------------- numbers and dates
 
-/** Built-in number formats that are dates (14-17, 22, 27-36, 50-58) or times (18-21, 45-47). */
+/** Built-in number formats that are dates (14-17, 22, 27-36, 50-58), times (18-21, 45, 47) or a duration (46, [h]:mm:ss). */
 const BUILTIN_DATE = new Set([14, 15, 16, 17, 22, 27, 28, 29, 30, 31, 34, 35, 36, 50, 51, 52, 53, 54, 57, 58]);
-const BUILTIN_TIME = new Set([18, 19, 20, 21, 32, 33, 45, 46, 47, 55, 56]);
+const BUILTIN_TIME = new Set([18, 19, 20, 21, 32, 33, 45, 47, 55, 56]);
+const BUILTIN_DURATION = 46;
 
-type CellFormat = 'date' | 'datetime' | 'time' | undefined;
+/** duration: elapsed time ([h]:mm:ss), whose hours go past 24. */
+type CellFormat = 'date' | 'datetime' | 'time' | 'duration' | undefined;
 
-/** Whether a custom number format shows a date, a date and time, or a time. */
+/** Whether a custom number format shows a date, a date and time, a time, or a duration. */
 function formatKind(code: string): CellFormat {
-  const bare = code
-    .replace(/"[^"]*"/g, '')
-    .replace(/\\./g, '')
-    .replace(/\[[^\]]*\]/g, '')
-    .toLowerCase();
+  const unquoted = code.replace(/"[^"]*"/g, '').replace(/\\./g, '');
+  // [h], [mm] or [ss]: hours, minutes or seconds counted past the day, not a time of day.
+  if (/\[(h+|m+|s+)\]/i.test(unquoted)) return 'duration';
+  const bare = unquoted.replace(/\[[^\]]*\]/g, '').toLowerCase();
   const date = /[yd]/.test(bare) || /(^|[^h:])m{3,}/.test(bare);
   const time = /[hs]/.test(bare);
   if (date) return time ? 'datetime' : 'date';
@@ -181,7 +182,7 @@ function cellFormats(xml: Buffer | undefined): CellFormat[] {
     } else if (tag.name === 'cellXfs') inXfs = !tag.closing && !tag.empty;
     else if (inXfs && tag.name === 'xf' && !tag.closing) {
       const id = Number(attribute(tag, 'numFmtId') ?? 0);
-      out.push(custom.has(id) ? custom.get(id) : BUILTIN_DATE.has(id) ? (id === 22 ? 'datetime' : 'date') : BUILTIN_TIME.has(id) ? 'time' : undefined);
+      out.push(custom.has(id) ? custom.get(id) : BUILTIN_DATE.has(id) ? (id === 22 ? 'datetime' : 'date') : BUILTIN_TIME.has(id) ? 'time' : id === BUILTIN_DURATION ? 'duration' : undefined);
     }
   }
   return out;
@@ -192,6 +193,11 @@ const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 /** An Excel date serial as ISO text. Days count from 1899-12-30 (1900 system, with its 29 February 1900) or 1904-01-01. */
 export function excelDate(serial: number, kind: Exclude<CellFormat, undefined>, date1904 = false): string | undefined {
   if (!Number.isFinite(serial) || serial < 0 || serial > 2_958_465) return undefined;
+  if (kind === 'duration') {
+    // 1.25 is 30 hours: written 30:00:00, every hour kept.
+    const seconds = Math.round(serial * 86_400);
+    return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`;
+  }
   if (kind === 'time') {
     const seconds = Math.round((serial % 1) * 86_400) % 86_400;
     return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`;

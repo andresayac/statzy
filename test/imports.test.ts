@@ -56,9 +56,19 @@ describe('reading files to import', () => {
     expect(excelDate(0, 'date', true)).toBe('1904-01-01');
     expect(excelDate(1, 'date')).toBe('1900-01-01');
     expect(excelDate(61, 'date')).toBe('1900-03-01');
+    expect(excelDate(1.25, 'duration')).toBe('30:00:00');
     expect(plainNumber('1.5E+22')).toBe('15000000000000000000000');
     expect(plainNumber('-2.5e-7')).toBe('-0.00000025');
     expect(plainNumber('12.5')).toBe('12.5');
+  });
+
+  it('keeps every hour of an elapsed time, as [h]:mm:ss and its kin show it', () => {
+    const styles = `<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="[h]:mm"/><numFmt numFmtId="165" formatCode="[mm]:ss"/></numFmts>
+      <cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="46"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>`;
+    const sheet = `<row r="1"><c r="A1" t="inlineStr"><is><t>talk</t></is></c><c r="B1" t="inlineStr"><is><t>shift</t></is></c><c r="C1" t="inlineStr"><is><t>wait</t></is></c></row>
+      <row r="2"><c r="A2" s="1"><v>1.25</v></c><c r="B2" s="2"><v>2.5</v></c><c r="C2" s="3"><v>0.0625</v></c></row>`;
+    // 30 hours, 60 hours and an hour and a half: no day dropped, and [h]:mm no longer reads as a fraction of a day.
+    expect(readTable('hours.xlsx', workbook(sheet, { 'xl/styles.xml': styles })).rows).toEqual([['30:00:00', '60:00:00', '01:30:00']]);
   });
 
   it('works out the formulas a workbook holds no result for, and counts the ones it cannot', () => {

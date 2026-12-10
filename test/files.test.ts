@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { translatePlaceholders } from '../src/connectors/files.js';
 import { checkFileSql } from '../src/sql-guard.js';
+import { readTableApart } from '../src/file-reader.js';
 import { columnKind, columnNames, parseCsv, readTable, sampleTables } from '../src/imports.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, PASSWORD, type World, zip } from './helpers.js';
@@ -89,6 +90,23 @@ describe('reading files', () => {
     expect(columnKind(['11/30/2026', '12/01/2026'], false)).toBe('DATE_MDY');
     expect(columnKind(['true', 'FALSE'], false)).toBe('BOOLEAN');
     expect(columnKind(['', ''], false)).toBe('VARCHAR');
+  });
+
+  it('reads a file in a worker thread, with the answers and errors of reading it here', async () => {
+    const bytes = new TextEncoder().encode('a;b\n1,5;2\n');
+    expect(await readTableApart('x.csv', bytes.slice())).toEqual(readTable('x.csv', bytes));
+    await expect(readTableApart('x.bin', new Uint8Array([0, 1, 2]))).rejects.toMatchObject({ code: 'import.not_text' });
+  });
+
+  it('reads decimal commas in files separated by ";", and in tab or pipe files only when their numbers have them', () => {
+    const read = (name: string, text: string) => readTable(name, new TextEncoder().encode(text)).commaDecimals;
+    expect(read('x.csv', 'a;b\n1,5;2\n')).toBe(true);
+    expect(read('x.csv', 'a,b\n1.5,2\n')).toBe(false);
+    // 1.085 is a decimal in these, not a thousand and more.
+    expect(read('x.tsv', 'rate\tqty\n1.085\t3\n12.500\t4\n')).toBe(false);
+    expect(read('x.txt', 'rate|qty\n1.085|3\n2|4\n')).toBe(false);
+    expect(read('x.tsv', 'rate\tqty\n1,5\t3\n1.234,50\t4\n')).toBe(true);
+    expect(read('x.tsv', 'name\tqty\nNorth\t3\n')).toBe(false);
   });
 
   it('reads JSON lists and Excel workbooks, and explains files it cannot use', () => {

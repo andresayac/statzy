@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db.js';
 import { enqueue, jobRuns, requeueStale, runDueJobs, trimJobs, type JobHandler } from '../src/jobs.js';
 import { openWorldDb } from './helpers.js';
@@ -63,6 +63,27 @@ describe('background jobs', () => {
     const once = (await enqueue(db, { kind: 'flaky-once' }))!;
     await runDueJobs(db, null, [{ ...flaky, kind: 'flaky-once', maxAttempts: 1 }]);
     expect(await state(once)).toMatchObject({ state: 'failed', attempt: 1 });
+  });
+
+  it('take the next job as soon as one ends: a slow one holds only its place', async () => {
+    let release!: () => void;
+    const order: string[] = [];
+    const h = handler(
+      async (_s, job) => {
+        const name = (job.payload as { name: string }).name;
+        order.push(`start ${name}`);
+        if (name === 'slow') await new Promise<void>((r) => (release = r));
+        order.push(`end ${name}`);
+      },
+      { kind: 'places' },
+    );
+    for (const name of ['slow', 'a', 'b', 'c']) await enqueue(db, { kind: 'places', payload: { name } });
+    const ran = runDueJobs(db, null, [h]);
+    // a, b and c all run while the slow one is still running, on the other place.
+    await vi.waitFor(() => expect(order).toContain('end c'));
+    expect(order).not.toContain('end slow');
+    release();
+    expect(await ran).toBe(4);
   });
 
   it('are stopped at their time limit', async () => {

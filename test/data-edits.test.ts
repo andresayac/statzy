@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
+import { addAreaMember, createArea, getConnection, removeAreaMember } from '../src/admin.js';
 import { createApp } from '../src/app.js';
 import { listAudit } from '../src/audit.js';
 import { authenticate, type Principal } from '../src/auth.js';
+import { clearAreaAccess, setAreaAccess } from '../src/connection-access.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import { editDashboardData } from '../src/data-edits.js';
 import { importTable, readTable } from '../src/imports.js';
@@ -114,6 +116,21 @@ describe('changing data from a dashboard', () => {
     await expect(editDashboardData(world.services, anaColombia, { dashboard: 'schedules', edit: 'schedules', key: { ext: 1001 }, values: { starts: '06:00' } })).rejects.toMatchObject({
       code: 'data_edit.viewer',
     });
+  });
+
+  it('refuses someone whose area has no access to the imported files', async () => {
+    await createArea(world.db, { team: 'demo/spain', name: 'Field', slug: 'field' });
+    await addAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'ana@demo.com' });
+    const files = await getConnection(world.db, 'demo/spain', 'files');
+    await setAreaAccess(world.db, world.services.pool.box, { teamId: ana.teamId, conn: files, area: 'field', access: 'none', by: ana.userId });
+    try {
+      await expect(editDashboardData(world.services, ana, { dashboard: 'schedules', edit: 'schedules', key: { ext: 1001 }, values: { starts: '06:00' } })).rejects.toMatchObject({
+        code: 'connection.no_access',
+      });
+    } finally {
+      await clearAreaAccess(world.db, { teamId: ana.teamId, conn: files, area: 'field' });
+      await removeAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'ana@demo.com' });
+    }
   });
 
   it('fills in a table that starts empty: a file with only its column names', async () => {

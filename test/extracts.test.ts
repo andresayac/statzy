@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Hono } from 'hono';
 import { removeMember, setMember } from '../src/admin.js';
 import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
-import { createExtract, listExtracts, runDueExtracts, runExtract, updateExtract, type ExtractServices } from '../src/extracts.js';
+import { createExtract, deleteExtract, listExtracts, queueExtractRun, runDueExtracts, runExtract, updateExtract, type ExtractServices } from '../src/extracts.js';
+import { enqueue } from '../src/jobs.js';
 import { importTable } from '../src/imports.js';
 import { MemoryResults } from '../src/results.js';
 import { ConnectorPool } from '../src/connectors/pool.js';
@@ -85,6 +86,14 @@ describe('an extract that adds its rows', () => {
   it('is read like any imported table', async () => {
     await ws.saveDataset({ name: 'sales_over_time', connection: 'files', sql: 'SELECT extracted_at, sum(sales) AS sales FROM sales_history GROUP BY extracted_at ORDER BY extracted_at' });
     expect((await ws.runDataset({ name: 'sales_over_time' })).rows).toHaveLength(2);
+  });
+
+  it('keeps its table while a dataset reads it, as an imported file does', async () => {
+    const [e] = await world.db.query<{ id: string }>("SELECT id FROM dataset_extracts WHERE table_name = 'sales_history'");
+    await expect(deleteExtract(world.db, world.files, ana.teamId, e!.id, true)).rejects.toMatchObject({ code: 'import.in_use' });
+    // Nothing went: neither the extract nor its table.
+    expect(await world.db.query('SELECT 1 FROM dataset_extracts WHERE id = $1', [e!.id])).toHaveLength(1);
+    expect(await rowsOf('sales_history')).toEqual([14, 2]);
   });
 
   it('is refused, and says so, when the dataset’s columns change', async () => {
@@ -191,11 +200,38 @@ describe('setting one up', () => {
     const anaCookie = await session('ana@demo.com');
     const made = await call(anaCookie, 'POST', '/api/admin/teams/demo/spain/extracts', { dataset: 'sales_by_campaign', table: 'sales_daily', mode: 'append', every_minutes: 1440, keep_days: 365 });
     const extract = ((await made.json()) as { extract: { id: string } }).extract;
-    const ran = (await (await call(anaCookie, 'POST', `/api/admin/teams/demo/spain/extracts/${extract.id}/run`)).json()) as { extract: { last_status: string } };
-    expect(ran.extract.last_status).toBe('ok');
+    // Run now answers at once: the run goes on in the background, and the list shows it until it ends.
+    const ran = (await (await call(anaCookie, 'POST', `/api/admin/teams/demo/spain/extracts/${extract.id}/run`)).json()) as { extract: { run_state: string | null } };
+    expect(['queued', 'running']).toContain(ran.extract.run_state);
+    await vi.waitFor(
+      async () => expect((await listExtracts(world.db, ana.teamId)).find((x) => x.id === extract.id)).toMatchObject({ run_state: null, last_status: 'ok' }),
+      { timeout: 10_000, interval: 50 },
+    );
     expect((await call(anaCookie, 'DELETE', `/api/admin/teams/demo/spain/extracts/${extract.id}?table=drop`)).status).toBe(200);
     expect((await world.db.query("SELECT 1 FROM file_tables WHERE name = 'sales_daily'")).length).toBe(0);
     const actions = (await world.db.query<{ action: string }>("SELECT action FROM audit_log WHERE action LIKE 'extract.%' ORDER BY id")).map((r) => r.action);
     expect(actions).toEqual(['extract.create', 'extract.run', 'extract.delete']);
+  });
+});
+
+describe('running one now', () => {
+  it('runs in the background, once however often it is asked, and starts its schedule again', async () => {
+    const e = await createExtract(world.db, ana, { dataset: 'sales_by_campaign', table: 'sales_now', mode: 'append', every_minutes: 60, keep_days: 7 });
+    const jobs = async () => (await world.db.query("SELECT 1 FROM jobs WHERE kind = 'extract' AND subject_id = $1", [e.id])).length;
+    // A run already waits (its time an hour away, so no place takes it here): asking again adds none.
+    await enqueue(world.db, { kind: 'extract', subjectId: e.id, teamId: ana.teamId, runAfter: new Date(Date.now() + 3_600_000) });
+    expect((await queueExtractRun(services, e.id, ana.teamId)).run_state).toBe('queued');
+    expect(await jobs()).toBe(1);
+    await world.db.query("DELETE FROM jobs WHERE subject_id = $1", [e.id]);
+
+    const asked = await queueExtractRun(services, e.id, ana.teamId);
+    expect(['queued', 'running']).toContain(asked.run_state);
+    expect(new Date(asked.next_run_at!).getTime()).toBeGreaterThan(Date.now() + 59 * 60_000);
+    await vi.waitFor(
+      async () => expect((await listExtracts(world.db, ana.teamId)).find((x) => x.id === e.id)).toMatchObject({ run_state: null, last_status: 'ok', last_rows: 7 }),
+      { timeout: 10_000, interval: 50 },
+    );
+    expect(await rowsOf('sales_now')).toEqual([7, 1]);
+    await expect(queueExtractRun(services, '00000000-0000-0000-0000-000000000000', ana.teamId)).rejects.toMatchObject({ code: 'extract.not_found' });
   });
 });

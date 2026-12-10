@@ -37,6 +37,12 @@ someone else wrote.
 - A new password or user applies to the next query.
 - Imported files have no database users: an area reads them all, or has no
   access.
+- An extract copies the rows its dataset gives the lead who set it (with their
+  area's user or the team's) into a table of imported files, which everyone
+  with access to the imported files reads, whatever their area may read on the
+  source connection. Extract only rows all of them may see, or give the areas
+  that must not see them no access to the imported files. Changing data from a
+  page needs access to the imported files too.
 - Every change is in the activity log, without the password. The password is
   kept encrypted with the server's key, like the team's.
 

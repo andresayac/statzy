@@ -5,9 +5,10 @@ import { asText, duckType, STAGING_PREFIX, type FileStore } from './connectors/f
 import type { ColumnInfo } from './connectors/types.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
+import { checkTableUnused } from './catalog.js';
 import { filesConnection, MAX_TABLES_PER_TEAM, TABLE_NAME } from './imports.js';
 import { metrics } from './metrics.js';
-import { enqueue, runDueJobs, type JobHandler } from './jobs.js';
+import { enqueue, requeueStale, runDueJobs, runNextJob, type JobHandler } from './jobs.js';
 import { COMBINE_ROW_LIMIT, teamRegion, Workspace, type Services } from './workspace.js';
 
 /**
@@ -76,8 +77,19 @@ export type ExtractView = ReturnType<typeof view>;
 /** Runs of an extract kept in the list: the latest, newest first. */
 const RECENT_RUNS = 8;
 
-export async function listExtracts(db: Db, teamId: string): Promise<(ExtractView & { recent: { ok: boolean; at: string | null }[] })[]> {
+/** A run of an extract that waits for a place or goes on now, null when none does. */
+export type ExtractRunState = 'queued' | 'running' | null;
+
+export async function listExtracts(
+  db: Db,
+  teamId: string,
+): Promise<(ExtractView & { recent: { ok: boolean; at: string | null }[]; run_state: ExtractRunState })[]> {
   const list = (await db.query<ExtractRow>(`${SELECT} WHERE e.team_id = $1 ORDER BY d.name, e.table_name`, [teamId])).map(view);
+  // Runs not over yet: the page shows them and asks again until they end.
+  const pending = await db.query<{ subject_id: string; state: 'queued' | 'running' }>(
+    "SELECT subject_id, state FROM jobs WHERE kind = 'extract' AND team_id = $1 AND state IN ('queued', 'running')",
+    [teamId],
+  );
   // How the last runs on a schedule went (src/jobs.ts), to see at a glance whether one fails now and then.
   const runs = await db.query<{ subject_id: string; state: string; finished_at: string | Date | null }>(
     `SELECT subject_id, state, finished_at FROM jobs WHERE kind = 'extract' AND team_id = $1 AND state IN ('done', 'failed', 'dead') ORDER BY created_at DESC LIMIT 500`,
@@ -85,6 +97,11 @@ export async function listExtracts(db: Db, teamId: string): Promise<(ExtractView
   );
   return list.map((e) => ({
     ...e,
+    run_state: pending.find((p) => p.subject_id === e.id && p.state === 'running')
+      ? ('running' as const)
+      : pending.some((p) => p.subject_id === e.id)
+        ? ('queued' as const)
+        : null,
     recent: runs
       .filter((r) => r.subject_id === e.id)
       .slice(0, RECENT_RUNS)
@@ -169,6 +186,8 @@ export async function updateExtract(db: Db, teamId: string, id: string, input: {
 /** Deletes an extract; its table stays (it is the history) unless asked to go too. */
 export async function deleteExtract(db: Db, store: FileStore, teamId: string, id: string, dropTable: boolean): Promise<void> {
   const e = await findExtract(db, teamId, id);
+  // Its table goes too only when no dataset reads it, as for an imported file.
+  if (dropTable) await checkTableUnused(db, teamId, e.table_name);
   await db.query('DELETE FROM dataset_extracts WHERE id = $1', [e.id]);
   if (dropTable) {
     await store.use(teamId, (conn) => conn.run(`DROP TABLE IF EXISTS ${quote(e.table_name)}`));
@@ -339,7 +358,6 @@ function tooLong(): UserError {
   });
 }
 
-/** Runs the extracts whose time came; each claimed first, so two server processes never run the same one. */
 /** An extract run on its schedule, as a background job: once (a second run could append its rows twice), within its time limit. */
 export const extractJob: JobHandler<ExtractServices> = {
   kind: 'extract',
@@ -354,12 +372,17 @@ export const extractJob: JobHandler<ExtractServices> = {
   },
 };
 
-export async function runDueExtracts(services: ExtractServices, now = new Date(), runLimitMs = RUN_LIMIT_MS): Promise<number> {
+/** Extracts claimed in one go: claiming only queues their runs, so it is quick. */
+const CLAIM_LIMIT = 50;
+
+/** Queues a run of each extract whose time came; each claimed first, so two server processes never queue the same one. */
+export async function claimDueExtracts(services: ExtractServices, now = new Date()): Promise<number> {
   const { db } = services;
   const due = await db.query<{ id: string; team_id: string; every_minutes: number }>(
-    'SELECT id, team_id, every_minutes FROM dataset_extracts WHERE NOT paused AND next_run_at <= $1 ORDER BY next_run_at LIMIT 5',
+    `SELECT id, team_id, every_minutes FROM dataset_extracts WHERE NOT paused AND next_run_at <= $1 ORDER BY next_run_at LIMIT ${CLAIM_LIMIT}`,
     [now],
   );
+  let queued = 0;
   for (const e of due) {
     // Claimed by moving its next run past now: another process that read it as due finds it is not any more.
     const claimed = await db.query('UPDATE dataset_extracts SET next_run_at = $2 WHERE id = $1 AND next_run_at <= $3 AND NOT paused RETURNING id', [
@@ -370,24 +393,82 @@ export async function runDueExtracts(services: ExtractServices, now = new Date()
     if (!claimed.length) continue;
     // One job per extract and time it was due: a second process that claimed it too adds nothing.
     await enqueue(db, { kind: 'extract', subjectId: e.id, teamId: e.team_id, dedupeKey: `extract:${e.id}:${now.toISOString()}` });
+    queued += 1;
   }
-  // Past its limit a run is cancelled, not only left behind: it would go on writing while the next one runs.
-  return runDueJobs(db, services, [{ ...extractJob, timeoutMs: runLimitMs }]);
+  return queued;
 }
 
-/** Checks for extracts whose time came every so often (a minute by default). The timer never keeps the process alive. */
+/** Places of this process that take queued extract runs, and whether a run was queued since one last found none. */
+let places = 0;
+let woken = false;
+
+/**
+ * Tops up this process's places that run queued extracts, up to their number. Each takes the next run as soon as its
+ * own ends, so one slow extract holds only its place, and stops when none is left.
+ */
+export function wakeExtractRuns(services: ExtractServices): void {
+  woken = true;
+  while (places < extractJob.concurrency) {
+    places += 1;
+    void (async () => {
+      try {
+        for (;;) {
+          if (await runNextJob(services.db, services, extractJob)) continue;
+          // A run queued while this place found none is taken now, not at the next check.
+          if (!woken) break;
+          woken = false;
+        }
+      } catch (err) {
+        console.error('[extracts]', err instanceof Error ? err.message : err);
+      } finally {
+        places -= 1;
+      }
+    })();
+  }
+}
+
+/**
+ * Runs an extract now (Run now, and the first run of a new one) in the background: the request ends at once and the
+ * list shows the run until it ends. Its schedule starts again from now. A run already waiting or going on is not
+ * added to: a second click runs it once.
+ */
+export async function queueExtractRun(services: ExtractServices, id: string, teamId: string): Promise<ExtractView & { run_state: ExtractRunState }> {
+  const { db } = services;
+  const e = await findExtract(db, teamId, id);
+  await db.query('UPDATE dataset_extracts SET next_run_at = now() + make_interval(mins => every_minutes) WHERE id = $1', [e.id]);
+  const pending = await db.query("SELECT 1 FROM jobs WHERE kind = 'extract' AND subject_id = $1 AND state IN ('queued', 'running') LIMIT 1", [e.id]);
+  // The key holds off two clicks at the same moment, which both found none waiting.
+  if (!pending.length) await enqueue(db, { kind: 'extract', subjectId: e.id, teamId, dedupeKey: `extract:${e.id}:now:${Math.floor(Date.now() / 10_000)}` });
+  wakeExtractRuns(services);
+  return (await listExtracts(db, teamId)).find((x) => x.id === e.id)!;
+}
+
+/** Queues the extracts whose time came and runs the queued ones until none is left. */
+export async function runDueExtracts(services: ExtractServices, now = new Date(), runLimitMs = RUN_LIMIT_MS): Promise<number> {
+  await claimDueExtracts(services, now);
+  // Past its limit a run is cancelled, not only left behind: it would go on writing while the next one runs.
+  return runDueJobs(services.db, services, [{ ...extractJob, timeoutMs: runLimitMs }]);
+}
+
+/**
+ * Checks for extracts whose time came every so often (a minute by default). Every check queues their runs, whatever
+ * is running, and tops up the places that run them: each takes the next run as soon as its own ends, so one slow
+ * extract holds only its place. The timer never keeps the process alive.
+ */
 export function startExtracts(services: ExtractServices, everyMs = 60_000): NodeJS.Timeout {
-  let running = false;
+  let checking = false;
   const once = async () => {
-    if (running) return;
-    running = true;
+    if (checking) return;
+    checking = true;
     try {
-      await runDueExtracts(services);
+      await requeueStale(services.db, () => extractJob.maxAttempts);
+      await claimDueExtracts(services);
     } catch (err) {
       console.error('[extracts]', err instanceof Error ? err.message : err);
     } finally {
-      running = false;
+      checking = false;
     }
+    wakeExtractRuns(services);
   };
   void once();
   const timer = setInterval(() => void once(), everyMs);

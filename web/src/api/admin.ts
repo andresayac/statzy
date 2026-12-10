@@ -285,6 +285,8 @@ export interface DatasetExtract {
   /** How its latest runs on a schedule went, newest first. */
   recent?: { ok: boolean; at: string | null }[];
   paused: boolean;
+  /** A run that waits for a place or goes on now (they run in the background); null when none does. */
+  run_state?: 'queued' | 'running' | null;
 }
 
 /** How a dataset's runs went: the last day, and its latest runs. */

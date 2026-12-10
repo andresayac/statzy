@@ -21,7 +21,7 @@ function typeName(declared) {
 /** The type of a worked-out column (it has none declared), from its first value. */
 function typeOfValues(rows, i) {
   const first = rows.find((r) => r[i] !== null && r[i] !== undefined)?.[i];
-  if (typeof first === 'number' || typeof first === 'bigint') return rows.every((r) => r[i] === null || Number.isInteger(r[i])) ? 'INTEGER' : 'REAL';
+  if (typeof first === 'number' || typeof first === 'bigint') return rows.every((r) => r[i] === null || typeof r[i] === 'bigint' || Number.isInteger(r[i])) ? 'INTEGER' : 'REAL';
   if (typeof first === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(first)) return 'DATE';
   if (typeof first === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(first)) return 'TIMESTAMP';
   return 'TEXT';
@@ -42,6 +42,9 @@ function answer(message) {
   }
   const statement = db.prepare(message.sql);
   statement.setReturnArrays(true);
+  // Integers as bigints: one past 2^53 (a 64-bit id) would otherwise fail the whole query. The platform turns them
+  // into numbers, or text when a number cannot hold them exactly.
+  statement.setReadBigInts(true);
   const rows = [];
   for (const row of statement.iterate(...message.values)) {
     rows.push(row);

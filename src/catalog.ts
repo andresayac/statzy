@@ -77,6 +77,30 @@ export async function pinnedVersions(db: Db, teamId: string) {
   );
 }
 
+/**
+ * Refuses to drop a table of the team's imported files that datasets read: they would stop working, and so would
+ * published dashboards whose earlier versions read it. Before an imported table or an extract's table goes.
+ */
+export async function checkTableUnused(db: Db, teamId: string, table: string): Promise<void> {
+  const word = new RegExp(`(^|[^A-Za-z0-9_])"?${table.replace(/[^a-z0-9_]/g, '')}"?($|[^A-Za-z0-9_])`, 'i');
+  const files = await db.query<{ id: string }>("SELECT id FROM connections WHERE team_id = $1 AND kind = 'files'", [teamId]);
+  const current = await db.query<{ name: string; sql: string }>(
+    "SELECT d.name, d.sql FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE d.team_id = $1 AND c.kind = 'files' ORDER BY d.name",
+    [teamId],
+  );
+  const pinned = (await pinnedVersions(db, teamId)).filter((p) => files.some((f) => f.id === p.connection_id));
+  const users = [...new Set([...current, ...pinned].filter((d) => word.test(d.sql)).map((d) => d.name))].sort();
+  if (users.length) {
+    const names = users.slice(0, 5).join(', ') + (users.length > 5 ? '…' : '');
+    throw new UserError(
+      `${users.length} dataset(s) read this table (${names}). Delete or change them first, or replace the table with a new file (a published dashboard can still read an earlier version of a dataset: publishing it again moves it to the latest).`,
+      'invalid',
+      'import.in_use',
+      { p1: users.length, p2: names },
+    );
+  }
+}
+
 export async function teamDatasets(db: Db, teamId: string) {
   const rows = await db.query<{
     name: string;

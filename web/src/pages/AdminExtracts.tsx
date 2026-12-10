@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarClock, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, EXTRACT_EVERY, EXTRACT_KEEP, type DatasetExtract, type ExtractMode } from '../api';
 import { currentLanguage, plural, relativeTime, t } from '../i18n';
@@ -12,6 +12,9 @@ import { useForm } from '../forms';
  * copy of a slow source). The table is read like any imported one.
  */
 
+/** How often the list is asked again while a run waits or goes on. */
+const POLL_MS = 2_000;
+
 /** How often, in words. */
 function everyText(minutes: number): string {
   if (minutes < 60) return t('ext.every.minutes', { n: minutes });
@@ -23,6 +26,13 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
   const { data, error, reload } = useLoad(() => admin.extracts(team), [team]);
   const [adding, setAdding] = useState(false);
   const action = useAction();
+  // Runs go on in the background: while one waits or runs, the list is asked again until it ends.
+  const pending = data?.extracts.some((e) => e.run_state) ?? false;
+  useEffect(() => {
+    if (!pending) return;
+    const again = setTimeout(() => void reload(), POLL_MS);
+    return () => clearTimeout(again);
+  }, [pending, data, reload]);
   if (!data) return error ? <LoadFailed error={error} retry={reload} /> : null;
   const lang = currentLanguage();
   const act = (work: () => Promise<unknown>) =>
@@ -101,7 +111,11 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
                         ))}
                       </span>
                     )}
-                    {e.last_status === null ? (
+                    {e.run_state ? (
+                      <span className="tag" role="status">
+                        {t(e.run_state === 'running' ? 'ext.running' : 'ext.queued')}
+                      </span>
+                    ) : e.last_status === null ? (
                       <span className="muted">{t('ext.never')}</span>
                     ) : e.last_status === 'ok' ? (
                       <span>
@@ -118,7 +132,7 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
                     )}
                   </td>
                   <td className="actions">
-                    <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => act(() => admin.runExtract(team, e.id))}>
+                    <button type="button" className="btn btn-small" disabled={action.busy || !!e.run_state} onClick={() => act(() => admin.runExtract(team, e.id))}>
                       <Icon icon={RefreshCw} />
                       {t('ext.run')}
                       <span className="sr-only"> {e.table}</span>
@@ -191,7 +205,7 @@ function NewExtract(props: { team: string; datasets: string[]; onDone: () => Pro
             ...(form.mode === 'append' ? { keep_days: form.keep } : {}),
           });
           reset(form);
-          // Its first run at once, to see that it works.
+          // Its first run at once, to see that it works: it goes on in the background and the list shows it.
           await admin.runExtract(props.team, made.extract.id);
           await props.onDone();
         });

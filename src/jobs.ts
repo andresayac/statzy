@@ -126,20 +126,27 @@ async function runOne<S>(db: Db, services: S, handler: JobHandler<S>, row: Row, 
   }
 }
 
-/** Runs the due jobs of the given handlers once, each kind up to its concurrency at a time, and waits for them. */
+/** Claims one due job of the handler's kind and runs it; false when none was due. */
+export async function runNextJob<S>(db: Db, services: S, handler: JobHandler<S>, stopping?: AbortSignal): Promise<boolean> {
+  const [row] = await claim(db, handler.kind, 1);
+  if (!row) return false;
+  await runOne(db, services, handler, row, stopping);
+  return true;
+}
+
+/**
+ * Runs the due jobs of the given handlers until none is left, each kind up to its concurrency at a time, and waits
+ * for them. Each place takes the next job as soon as its own ends: a slow one holds only its place.
+ */
 export async function runDueJobs<S>(db: Db, services: S, handlers: JobHandler<S>[], stopping?: AbortSignal): Promise<number> {
   await requeueStale(db, (kind) => handlers.find((h) => h.kind === kind)?.maxAttempts ?? 1);
   let ran = 0;
   await Promise.all(
-    handlers.map(async (h) => {
-      for (;;) {
-        if (stopping?.aborted) return;
-        const rows = await claim(db, h.kind, h.concurrency);
-        if (!rows.length) return;
-        await Promise.all(rows.map((r) => runOne(db, services, h, r, stopping)));
-        ran += rows.length;
-      }
-    }),
+    handlers.flatMap((h) =>
+      Array.from({ length: Math.max(1, h.concurrency) }, async () => {
+        while (!stopping?.aborted && (await runNextJob(db, services, h, stopping))) ran += 1;
+      }),
+    ),
   );
   return ran;
 }

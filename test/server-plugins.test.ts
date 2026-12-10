@@ -289,6 +289,11 @@ describe('the plugins that ship with the platform, at work', () => {
     // Only reads: the platform refuses the rest before the file is touched, and the file is open read-only anyway.
     await expect(ws.runQuery({ connection: 'shop', sql: 'DELETE FROM sales' })).rejects.toThrow(/SELECT/);
     await expect(ws.runQuery({ connection: 'shop', sql: 'SELECT * FROM nowhere' })).rejects.toThrow(/SQLite: no such table: nowhere/);
+    // A 64-bit integer past what a number holds exactly comes as text; the rest stay numbers.
+    expect(await ws.runQuery({ connection: 'shop', sql: 'SELECT 9007199254740993 AS big, 7 AS small' })).toMatchObject({
+      columns: [{ name: 'big', type: 'INTEGER' }, { name: 'small', type: 'INTEGER' }],
+      rows: [['9007199254740993', 7]],
+    });
   });
 
   it('a SQLite connection moves to another file without a password to type', async () => {

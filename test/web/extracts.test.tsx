@@ -9,6 +9,7 @@ import { fakeServer } from './fake-server';
 /** Scheduled extracts in the team's datasets: how each went, and setting a new one that runs at once. */
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -52,6 +53,27 @@ describe('scheduled extracts', () => {
     await waitFor(() => expect(server.to(`POST ${BASE}/e1/run`)).toHaveLength(1));
     await user.click(within(second!).getByRole('button', { name: new RegExp(`${t('ext.pause')}\\s*sales_copy`) }));
     await waitFor(() => expect(server.to(`PATCH ${BASE}/e2`)[0]?.body).toEqual({ paused: true }));
+  });
+
+  it('show a run that goes on in the background, and ask again until it ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asked = 0;
+    fakeServer({
+      [`GET ${BASE}`]: () => {
+        asked += 1;
+        return { extracts: [extract(asked === 1 ? { run_state: 'running' } : { run_state: null, last_rows: 20 })] };
+      },
+    });
+    render(<Extracts team="demo/spain" datasets={['queues_now']} />);
+    const table = await screen.findByRole('table', { name: t('ext.title') });
+    expect(within(table).getByRole('status').textContent).toBe(t('ext.running'));
+    expect((within(table).getByRole('button', { name: new RegExp(`${t('ext.run')}\\s*queues_history`) }) as HTMLButtonElement).disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await waitFor(() => expect(within(table).getByText(new RegExp(t('ext.rows.other', { n: '20' })))).toBeTruthy());
+    expect(within(table).queryByRole('status')).toBeNull();
+    // Nothing goes on any more: the list is not asked again.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked).toBe(2);
   });
 
   it('sets a new one, as a history kept some days, and runs it at once', async () => {

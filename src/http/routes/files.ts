@@ -1,5 +1,5 @@
 import { audit } from '../../audit.js';
-import { pinnedVersions } from '../../catalog.js';
+import { checkTableUnused } from '../../catalog.js';
 import { UserError } from '../../errors.js';
 import {
   columnNames,
@@ -10,10 +10,10 @@ import {
   MAX_IMPORT_COLUMNS,
   MAX_IMPORT_ROWS,
   MAX_TABLES_PER_TEAM,
-  readTable,
 } from '../../imports.js';
 import type { McpServices } from '../../mcp.js';
 import { loadSample } from '../../sample.js';
+import { readTableApart } from '../../file-reader.js';
 import { languageOf } from '../../shared/languages.js';
 import { memberOf, type ApiApp } from '../kit.js';
 
@@ -48,7 +48,8 @@ export function filesRoutes(app: ApiApp, services: McpServices) {
     if (who.role === 'viewer') throw new UserError('Viewers cannot import files. Ask an editor or a team lead.', 'forbidden', 'import.viewer');
     const fileName = (c.req.query('name') ?? 'file').split(/[\\/]/).pop()!.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 200) || 'file';
     const table = (c.req.query('table') ?? '').trim() || columnNames([fileName.replace(/\.[^.]+$/, '')])[0]!;
-    const read = readTable(fileName, new Uint8Array(await c.req.arrayBuffer()));
+    // Read in a worker thread: a large file or workbook never holds the server's other requests.
+    const read = await readTableApart(fileName, new Uint8Array(await c.req.arrayBuffer()), c.req.raw.signal);
     const saved = await importTable(db, store(), services.pool, who, {
       table,
       fileName,
@@ -83,25 +84,7 @@ export function filesRoutes(app: ApiApp, services: McpServices) {
     const table = c.req.param('table');
     if (who.role === 'viewer') throw new UserError('Viewers cannot delete imported files.', 'forbidden', 'import.viewer');
     // Datasets that read the table would stop working: they go first.
-    const word = new RegExp(`(^|[^A-Za-z0-9_])"?${table.replace(/[^a-z0-9_]/g, '')}"?($|[^A-Za-z0-9_])`, 'i');
-    // So do older versions that published dashboards were published with.
-    const files = await db.query<{ id: string }>("SELECT id FROM connections WHERE team_id = $1 AND kind = 'files'", [who.teamId]);
-    const current = await db.query<{ name: string; sql: string }>(
-      "SELECT d.name, d.sql FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE d.team_id = $1 AND c.kind = 'files' ORDER BY d.name",
-      [who.teamId],
-    );
-    const pinned = (await pinnedVersions(db, who.teamId)).filter((p) => files.some((f) => f.id === p.connection_id));
-    const readers = new Set([...current, ...pinned].filter((d) => word.test(d.sql)).map((d) => d.name));
-    const users = [...readers].sort().map((name) => ({ name }));
-    if (users.length) {
-      const names = users.slice(0, 5).map((d) => d.name).join(', ') + (users.length > 5 ? '…' : '');
-      throw new UserError(
-        `${users.length} dataset(s) read this table (${names}). Delete or change them first, or replace the table with a new file (a published dashboard can still read an earlier version of a dataset: publishing it again moves it to the latest).`,
-        'invalid',
-        'import.in_use',
-        { p1: users.length, p2: names },
-      );
-    }
+    await checkTableUnused(db, who.teamId, table);
     await deleteImport(db, store(), who, table);
     await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'file.delete', target: table });
     return c.json({ ok: true });

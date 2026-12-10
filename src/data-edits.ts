@@ -1,5 +1,6 @@
 import type { Principal } from './auth.js';
 import { audit } from './audit.js';
+import { accessOf } from './connection-access.js';
 import { Dashboards, type PlatformServices, type VersionRef } from './dashboards/service.js';
 import { UserError } from './errors.js';
 
@@ -71,6 +72,9 @@ export async function editDashboardData(
 
   const known = await services.db.query('SELECT 1 FROM file_tables WHERE team_id = $1 AND name = $2', [who.teamId, def.table]);
   if (!known.length) throw new UserError(`The team has no imported table "${def.table}".`, 'not_found', 'data_edit.no_table', { p1: def.table });
+  // Whoever cannot read the imported files (an area with no access to them) does not change them either.
+  const [files] = await services.db.query<{ id: string; name: string }>("SELECT id, name FROM connections WHERE team_id = $1 AND kind = 'files'", [who.teamId]);
+  if (files) await accessOf(services.db, files, who.userId);
 
   const result = await store.use(who.teamId, async (conn) => {
     const described = await conn.runAndReadAll(

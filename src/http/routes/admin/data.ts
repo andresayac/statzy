@@ -5,7 +5,7 @@ import { createAgent, deleteAgent, findAgent, rotateAgentToken } from '../../../
 import { agentReaches } from '../../../agents/protocol.js';
 import { body, str, type ApiApp } from '../../kit.js';
 import { clearAreaAccess, setAreaAccess } from '../../../connection-access.js';
-import { createExtract, deleteExtract, listExtracts, runExtract, RUN_LIMIT_MS, updateExtract } from '../../../extracts.js';
+import { createExtract, deleteExtract, listExtracts, queueExtractRun, updateExtract } from '../../../extracts.js';
 import { principalFor } from '../../../auth.js';
 import { list, int, type AdminContext } from './context.js';
 
@@ -364,13 +364,9 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
     audited('extract.run'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
-      const id = c.req.param('id') ?? '';
-      // Run now, and the next run a whole interval from now: the schedule does not run it again at once.
-      if (/^[0-9a-f-]{36}$/i.test(id)) {
-        await db.query("UPDATE dataset_extracts SET next_run_at = now() + make_interval(mins => every_minutes) WHERE team_id = $1 AND id = $2", [team.id, id]);
-      }
-      // The same limit as a scheduled run: past it, the run is stopped rather than left writing.
-      return c.json({ extract: await runExtract({ ...services, files: filesOf() }, id, team.id, AbortSignal.timeout(RUN_LIMIT_MS)) });
+      // Run now in the background, and the next run a whole interval from now: the page shows it running and asks
+      // again until it ends, rather than one request held for as long as the run takes.
+      return c.json({ extract: await queueExtractRun({ ...services, files: filesOf() }, c.req.param('id') ?? '', team.id) });
     }),
   );
 }
