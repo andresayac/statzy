@@ -31,6 +31,9 @@ const Env = z.object({
   OUTBOUND_PRIVATE_NETWORKS: z.string().optional(),
 });
 
+/** Every setting the server reads from its environment (the install test checks Docker Compose passes each one). */
+export const ENV_NAMES = Object.keys(Env.shape) as (keyof z.infer<typeof Env>)[];
+
 /** More reverse proxies than this in front of one server is a mistake in the setting. */
 export const MAX_TRUST_PROXY = 10;
 
@@ -203,9 +206,13 @@ function galleryOf(value: string | undefined): string | null {
 /** Plugins that ship with the platform and have server code: allowed unless SERVER_PLUGINS says otherwise. */
 export const SHIPPED_SERVER_PLUGINS = ['bigquery', 'excel', 'snowflake', 'sqlite', 'sqlserver'];
 
-/** SERVER_PLUGINS: names separated by commas; "none" or empty for none; unset for the ones that ship with the platform. */
+/**
+ * SERVER_PLUGINS: names separated by commas; "none" for none; unset or empty
+ * for the ones that ship with the platform (Docker Compose passes an empty
+ * value for a setting that deploy/.env leaves out).
+ */
 export function serverPluginsOf(value: string | undefined): string[] {
-  if (value === undefined) return [...SHIPPED_SERVER_PLUGINS];
+  if (value === undefined || value.trim() === '') return [...SHIPPED_SERVER_PLUGINS];
   const names = value
     .split(',')
     .map((n) => n.trim().toLowerCase())

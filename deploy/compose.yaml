@@ -25,6 +25,10 @@ services:
     build: ..
     image: statzy:local
     restart: unless-stopped
+    # The server drains requests for up to 15 s and stops by 20 s; Docker's default 10 s would cut it.
+    stop_grace_period: 25s
+    # Reaps the processes of the browser that prints PDFs.
+    init: true
     depends_on:
       db:
         condition: service_healthy
@@ -47,9 +51,19 @@ services:
       CURRENCY: ${CURRENCY:-USD}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
+      # The rest are optional (deploy/.env.example says what each does); empty means unset.
+      SECRET_KEY_PREVIOUS: ${SECRET_KEY_PREVIOUS:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      OUTBOUND_PRIVATE_NETWORKS: ${OUTBOUND_PRIVATE_NETWORKS:-}
+      SERVER_PLUGINS: ${SERVER_PLUGINS:-}
+      PLUGIN_GALLERY: ${PLUGIN_GALLERY:-}
+      PDF_BROWSER: ${PDF_BROWSER:-/usr/bin/chromium}
+      SQLITE_DIR: ${SQLITE_DIR:-}
     volumes:
       # Files the teams import as tables (one DuckDB file per team).
       - app-data:/app/data
+      # SQLite files the sqlite plugin reads (with SQLITE_DIR=/app/sqlite):
+      # - ./sqlite:/app/sqlite:ro
 
 volumes:
   db-data:

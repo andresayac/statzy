@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { loadConfig } from '../src/config.js';
+import { readFileSync } from 'node:fs';
+import { ENV_NAMES, loadConfig, SHIPPED_SERVER_PLUGINS } from '../src/config.js';
 import { ensureInstallationAdmin } from '../src/bootstrap.js';
 import { readPasswordReset } from '../src/access.js';
 import { invitationMail, resetMail } from '../src/mail.js';
@@ -34,6 +35,34 @@ describe('configuration', () => {
 
   it('refuses production without an encryption key', () => {
     expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/SECRET_KEY is missing/);
+  });
+
+  it('reads an empty SERVER_PLUGINS from Docker Compose as unset, and only "none" as none', () => {
+    expect(loadConfig({ SECRET_KEY: KEY, SERVER_PLUGINS: '' }).serverPlugins).toEqual([...SHIPPED_SERVER_PLUGINS]);
+    expect(loadConfig({ SECRET_KEY: KEY, SERVER_PLUGINS: 'none' }).serverPlugins).toEqual([]);
+  });
+});
+
+describe('the Docker Compose install', () => {
+  const compose = readFileSync(new URL('../deploy/compose.yaml', import.meta.url), 'utf8');
+  const example = readFileSync(new URL('../deploy/.env.example', import.meta.url), 'utf8');
+  /** Set by the image or by compose.yaml itself, not by whoever installs. */
+  const FIXED = ['HOST', 'PORT', 'DATA_DIR', 'PLUGINS_DIR', 'NODE_ENV', 'DATABASE_URL'];
+  /** Read by a plugin that ships with the platform, not by the server's own configuration. */
+  const PLUGIN_SETTINGS = ['SQLITE_DIR'];
+
+  it('passes every setting of the server to the app, and deploy/.env.example names each one', () => {
+    const names = [...ENV_NAMES, ...PLUGIN_SETTINGS].filter((n) => !FIXED.includes(n));
+    expect(names.length).toBeGreaterThan(15);
+    const notPassed = names.filter((n) => !new RegExp(`^\\s+${n}: \\$\\{${n}[:?-]`, 'm').test(compose));
+    const notNamed = names.filter((n) => !new RegExp(`^(# )?${n}=`, 'm').test(example));
+    expect(notPassed).toEqual([]);
+    expect(notNamed).toEqual([]);
+  });
+
+  it('gives the server time to drain before Docker stops it', () => {
+    expect(compose).toMatch(/stop_grace_period: (2[1-9]|[3-9]\d)s/);
+    expect(compose).toMatch(/init: true/);
   });
 });
 

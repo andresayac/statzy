@@ -85,6 +85,7 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - A connection's limits can be changed after it is added (**Change limits** in **Administration › Team › Connections**, or `connection limits` on the command line), and one more is there: how many of its queries run at once (4 unless set, up to 32). A page with many sources on a distant database loads sooner with more: a report of 11 sources waited in turns of 4.
 
 ### Fixes
+- **Docker Compose** passes every setting to the platform: `SECRET_KEY_PREVIOUS`, `METRICS_TOKEN`, `OUTBOUND_PRIVATE_NETWORKS`, `SERVER_PLUGINS`, `PLUGIN_GALLERY`, `PDF_BROWSER` and `SQLITE_DIR` never reached it from `deploy/.env`, so replacing `SECRET_KEY` as the guide says started the server without the old key, and `/metrics` could not be turned on. `deploy/.env.example` names them all, a test keeps the two in step, and the app gets 25 seconds to drain its requests before Docker stops it (10 cut it short). An empty `SERVER_PLUGINS` now means unset, as for the other settings; `none` turns them off.
 - **Style from a picture** works with the Claude models the platform offers. It forced the model to answer with its tool, which current Claude models refuse, so every picture failed with a message that blamed the picture. The model is now asked in words, with room for its thinking, and asked once more if it answers without the tool. When the model’s API refuses the request, the message says so and points to the organization’s settings.
 
 ## 0.2.1 — 2026-12-07
