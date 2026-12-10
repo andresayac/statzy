@@ -835,14 +835,15 @@ test('an application of personal accounts: the lead signs in to it as themselves
 
 test('an installation admin installs a plugin from the gallery, and is told it loads at the next start', async () => {
   await page.goto('/admin');
-  const panel = page.locator('.panel').filter({ has: page.getByRole('heading', { name: 'Plugins', level: 2 }) });
+  const installed = page.getByRole('region', { name: 'Plugins', exact: true });
+  const gallery = page.getByRole('region', { name: 'Gallery', exact: true });
   // The platform's own plugins, and the gallery's (the repository's, read from disk here).
-  await expect(panel.getByRole('listitem').filter({ hasText: 'Excel' })).toContainText('Comes with the platform');
-  const gauge = panel.getByRole('listitem').filter({ hasText: 'A figure on a half-circle dial' });
+  await expect(installed.locator('.set-row').filter({ hasText: 'Excel' })).toContainText('Comes with the platform');
+  const gauge = gallery.locator('.set-row').filter({ hasText: 'A figure on a half-circle dial' });
   await expect(gauge).toContainText('Adds components.');
   await gauge.getByRole('button', { name: 'Install' }).click();
-  await expect(panel.getByText('Gauge is installed. Start the server again to load it.')).toBeVisible();
-  await expect(panel.getByText('gauge 1.0.0, installed')).toBeVisible();
+  await expect(installed.getByText('Gauge is installed. Start the server again to load it.')).toBeVisible();
+  await expect(installed.getByText('gauge 1.0.0, installed')).toBeVisible();
   await expect(gauge).toContainText('Installed');
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   expect(result.violations.map((v) => `${v.id} at ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
@@ -1053,7 +1054,8 @@ test('a team lead adds a database agent, starts it in the database’s network, 
   try {
     // Database agents are a section of their own in the team's settings.
     await page.goto(`/admin/t/${team}?tab=agents`);
-    const agents = page.getByRole('region', { name: 'Database agents' });
+    // The section is named by how many there are: «0 agents», then «1 agent».
+    const agents = page.getByRole('region', { name: /^\d+ agents?$/ });
     await agents.getByRole('button', { name: 'Add an agent' }).click();
     await agents.getByLabel('Name of the agent').fill('office');
     await agents.getByRole('button', { name: 'Create and show its token' }).click();

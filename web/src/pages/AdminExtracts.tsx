@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { CalendarClock, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, EXTRACT_EVERY, EXTRACT_KEEP, type DatasetExtract, type ExtractMode } from '../api';
 import { currentLanguage, plural, relativeTime, t } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, SectionIntro, EmptyState } from '../ui';
+import { confirmAction, ErrorText, Icon, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
 
 /**
  * Scheduled extracts (FUE-13): a team lead has a dataset saved on a schedule
@@ -31,14 +31,28 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
       await reload();
     });
   return (
-    <div className="panel">
-      <h2>{t('ext.title')}</h2>
-      <SectionIntro text={t('ext.intro')} />
-      <ErrorText>{action.error}</ErrorText>
+    <SettingsSection
+      title={plural(data.extracts.length, 'sec.ext.one', 'sec.ext.other')}
+      description={t('sec.ext.desc')}
+      info={t('ext.intro')}
+      action={
+        !adding && datasets.length > 0 ? (
+          <button type="button" className="btn btn-small btn-primary" onClick={() => setAdding(true)}>
+            <Icon icon={CalendarClock} />
+            {t('ext.new')}
+          </button>
+        ) : undefined
+      }
+    >
+      {action.error && (
+        <div className="set-row">
+          <ErrorText>{action.error}</ErrorText>
+        </div>
+      )}
       {data.extracts.length === 0 && !adding && (
-        <EmptyState compact icon={CalendarClock} title={t('ext.none')}>
-          <p>{t('ext.noneBody')}</p>
-        </EmptyState>
+        <div className="set-row">
+          <p className="muted">{t('ext.none')}</p>
+        </div>
       )}
       {data.extracts.length > 0 && (
         <div className="table-wrap">
@@ -125,26 +139,22 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
           </table>
         </div>
       )}
-      {adding ? (
-        <NewExtract
-          team={team}
-          datasets={datasets}
-          onDone={async () => {
-            setAdding(false);
-            await reload();
-          }}
-          onCancel={() => setAdding(false)}
-        />
-      ) : (
-        datasets.length > 0 && (
-          <div>
-            <button type="button" className="btn" onClick={() => setAdding(true)}>
-              {t('ext.new')}
-            </button>
+      {adding && (
+        <div className="set-row">
+          <div className="set-extra">
+            <NewExtract
+              team={team}
+              datasets={datasets}
+              onDone={async () => {
+                setAdding(false);
+                await reload();
+              }}
+              onCancel={() => setAdding(false)}
+            />
           </div>
-        )
+        </div>
       )}
-    </div>
+    </SettingsSection>
   );
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { admin, type Me } from '../api';
 import { t } from '../i18n';
 import { Link, useNavigate } from '../router';
-import { CopyButton, ErrorText, formatDate, Notice, useAction, useLoad, WarnTag } from '../ui';
+import { CopyButton, ErrorText, formatDate, Notice, SettingRow, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
 import { PluginsSetting } from './AdminPlugins';
 
 /** Everything a person administers: the installation, organizations and teams. */
@@ -21,41 +21,37 @@ export function AdminHome({ me }: { me: Me }) {
   }
 
   return (
-    <section className="page">
+    <section className="page settings-page">
       <div className="page-head">
         <div>
           <h1>{t('admin.title')}</h1>
-          <p className="muted">{t('admin.subtitle')}</p>
         </div>
       </div>
-      {/* The teams first: where most visits go. The installation's organizations, people and plugins after. */}
-      {scope.teams.length > 0 && (
-        <div className="panel">
-          <h2>{t('admin.teams')}</h2>
-          <ul className="link-list">
+      <div className="settings-body">
+        {/* The teams first: where most visits go. The installation's organizations, people and plugins after. */}
+        {scope.teams.length > 0 && (
+          <SettingsSection title={t('admin.teams')}>
             {scope.teams.map((team) => (
-              <li key={team.id}>
-                <Link href={`/admin/t/${team.id}`}>{team.name}</Link>
-                <span className="muted small">{team.organization}</span>
-              </li>
+              <SettingRow
+                key={team.id}
+                id={`home-team-${team.id}`}
+                plain
+                label={<Link href={`/admin/t/${team.id}`}>{team.name}</Link>}
+                description={team.organization}
+              />
             ))}
-          </ul>
-        </div>
-      )}
-      {scope.installation && <Installation />}
-      {scope.installation && <PluginsSetting />}
-      {!scope.installation && scope.organizations.length > 0 && (
-        <div className="panel">
-          <h2>{t('admin.organizations')}</h2>
-          <ul className="link-list">
+          </SettingsSection>
+        )}
+        {scope.installation && <Installation />}
+        {scope.installation && <PluginsSetting />}
+        {!scope.installation && scope.organizations.length > 0 && (
+          <SettingsSection title={t('admin.organizations')}>
             {scope.organizations.map((o) => (
-              <li key={o.id}>
-                <Link href={`/admin/o/${o.id}`}>{o.name}</Link>
-              </li>
+              <SettingRow key={o.id} id={`home-org-${o.id}`} plain label={<Link href={`/admin/o/${o.id}`}>{o.name}</Link>} />
             ))}
-          </ul>
-        </div>
-      )}
+          </SettingsSection>
+        )}
+      </div>
     </section>
   );
 }
@@ -87,114 +83,99 @@ function Installation() {
 
   return (
     <>
-      {!data.mail && (
-        <Notice live={false}>
-          <p>{t('admin.mailOff')}</p>
-        </Notice>
-      )}
-      <div className="panel">
-        <div className="section-head">
-          <h2>{t('admin.organizations')}</h2>
-          {!creating && (
-            <button type="button" className="btn btn-small" onClick={() => setCreating(true)}>
+      <SettingsSection
+        title={t('admin.organizations')}
+        action={
+          creating ? undefined : (
+            <button type="button" className="btn btn-small btn-primary" onClick={() => setCreating(true)}>
               {t('admin.newOrg')}
             </button>
-          )}
-        </div>
-        <ul className="link-list">
-          {data.organizations.map((o) => (
-            <li key={o.id}>
-              <Link href={`/admin/o/${o.id}`}>{o.name}</Link>
-              <span className="muted small">
-                {t('admin.orgMeta', { teams: o.teams, admins: o.admins.join(', ') || t('admin.noAdmins') })}
-              </span>
-            </li>
-          ))}
-        </ul>
+          )
+        }
+      >
+        {data.organizations.map((o) => (
+          <SettingRow
+            key={o.id}
+            id={`home-org-${o.id}`}
+            plain
+            label={<Link href={`/admin/o/${o.id}`}>{o.name}</Link>}
+            description={t('admin.orgMeta', { teams: o.teams, admins: o.admins.join(', ') || t('admin.noAdmins') })}
+          />
+        ))}
         {creating && (
-          <form className="row" onSubmit={add}>
-            <label className="field grow">
-              <span>{t('admin.newOrg')}</span>
-              {/* Opened by the person's own click: the name is where they type. */}
-              <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-            </label>
-            <label className="field">
-              <span>{t('admin.optionalId')}</span>
-              <input maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={id} onChange={(e) => setId(e.target.value)} />
-            </label>
-            <button type="submit" className="btn btn-primary field-button" disabled={create.busy}>
-              {create.busy ? t('common.creating') : t('common.create')}
-            </button>
-            <button type="button" className="btn btn-ghost field-button" onClick={() => setCreating(false)} disabled={create.busy}>
-              {t('common.cancel')}
-            </button>
-          </form>
+          <div className="set-row">
+            <form className="set-extra row" onSubmit={add}>
+              <label className="field grow">
+                <span>{t('admin.newOrg')}</span>
+                {/* Opened by the person's own click: the name is where they type. */}
+                <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+              </label>
+              <label className="field">
+                <span>{t('admin.optionalId')}</span>
+                <input maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={id} onChange={(e) => setId(e.target.value)} />
+              </label>
+              <button type="submit" className="btn btn-primary field-button" disabled={create.busy}>
+                {create.busy ? t('common.creating') : t('common.create')}
+              </button>
+              <button type="button" className="btn btn-ghost field-button" onClick={() => setCreating(false)} disabled={create.busy}>
+                {t('common.cancel')}
+              </button>
+            </form>
+          </div>
         )}
-        <ErrorText>{create.error}</ErrorText>
-      </div>
+        {create.error && (
+          <div className="set-row">
+            <ErrorText>{create.error}</ErrorText>
+          </div>
+        )}
+      </SettingsSection>
 
-      <div className="panel">
-        <h2>{t('admin.people')}</h2>
-        {link && (
-          <Notice>
-            <p>{t('admin.resetLink.done', { email: link.email, date: formatDate(link.expires_at) })}</p>
-            <div className="code-row">
-              <code>{link.url}</code>
-              <CopyButton text={link.url} />
-            </div>
-          </Notice>
+      <SettingsSection title={t('admin.people')} description={data.mail ? undefined : t('admin.mailOff')}>
+        {(link || reset.error) && (
+          <div className="set-row">
+            {link && (
+              <Notice>
+                <p>{t('admin.resetLink.done', { email: link.email, date: formatDate(link.expires_at) })}</p>
+                <div className="code-row">
+                  <code>{link.url}</code>
+                  <CopyButton text={link.url} />
+                </div>
+              </Notice>
+            )}
+            <ErrorText>{reset.error}</ErrorText>
+          </div>
         )}
-        <ErrorText>{reset.error}</ErrorText>
-        <div className="table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>{t('admin.people.person')}</th>
-                <th>{t('admin.people.access')}</th>
-                <th aria-label={t('common.actions')} />
-              </tr>
-            </thead>
-            <tbody>
-              {data.people.map((p) => (
-                <tr key={p.email}>
-                  <td>
-                    <div className="stack-tight">
-                      <strong>{p.name}</strong>
-                      <span className="muted small">{p.email}</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div className="chips">
-                      {p.installation_admin && <span className="tag accent">{t('admin.people.installationAdmin')}</span>}
-                      {p.admin_of.map((o) => (
-                        <span key={o} className="tag">
-                          {t('admin.people.adminOf', { org: o })}
-                        </span>
-                      ))}
-                      {p.teams.map((team) => (
-                        <span key={team} className="tag">
-                          {team}
-                        </span>
-                      ))}
-                      {p.deactivated ? <WarnTag>{t('admin.people.deactivated')}</WarnTag> : !p.active && <WarnTag>{t('admin.people.noPassword')}</WarnTag>}
-                    </div>
-                  </td>
-                  <td className="actions">
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      disabled={reset.busy}
-                      onClick={() => void reset.run(async () => setLink(await admin.resetLink(p.email)))}
-                    >
-                      {t('admin.resetLink')}
-                    </button>
-                  </td>
-                </tr>
+        {data.people.map((p) => (
+          <SettingRow
+            key={p.email}
+            id={`person-${p.email}`}
+            plain
+            label={p.name}
+            description={p.email}
+            control={
+              <button type="button" className="btn btn-small" disabled={reset.busy} onClick={() => void reset.run(async () => setLink(await admin.resetLink(p.email)))}>
+                {t('admin.resetLink')}
+              </button>
+            }
+          >
+            {/* What each one may do: under the name, so on a narrow screen nothing covers it. */}
+            <div className="chips">
+              {p.installation_admin && <span className="tag accent">{t('admin.people.installationAdmin')}</span>}
+              {p.admin_of.map((o) => (
+                <span key={o} className="tag">
+                  {t('admin.people.adminOf', { org: o })}
+                </span>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              {p.teams.map((team) => (
+                <span key={team} className="tag">
+                  {team}
+                </span>
+              ))}
+              {p.deactivated ? <WarnTag>{t('admin.people.deactivated')}</WarnTag> : !p.active && <WarnTag>{t('admin.people.noPassword')}</WarnTag>}
+            </div>
+          </SettingRow>
+        ))}
+      </SettingsSection>
     </>
   );
 }

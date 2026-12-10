@@ -217,9 +217,12 @@ describe('the list of guides', () => {
 
   it('says what a guide is while the team has none, with both ways to add one and where the format is described', () => {
     setup([]);
-    expect(screen.getByText(t('team.guides.empty.title'))).toBeTruthy();
-    expect(screen.getByText(t('team.guides.empty.body'))).toBeTruthy();
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([t('team.guides.importFolder'), t('team.guides.new')]);
+    expect(screen.getByRole('heading', { name: t('sec.guides.title') })).toBeTruthy();
+    // What a guide is, behind the section's ⓘ: one line in the page, not a paragraph.
+    expect(screen.getByText(t('sec.guides.none'), { exact: false })).toBeTruthy();
+    expect(screen.queryByText(t('team.guides.empty.body'))).toBeNull();
+    expect(screen.getByRole('button', { name: t('common.moreAbout', { name: t('sec.guides.title') }) })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /./ }).filter((b) => !b.classList.contains('info-tip')).map((b) => b.textContent)).toEqual([t('team.guides.importFolder'), t('team.guides.new')]);
     const format = screen.getByRole('link', { name: t('team.guides.empty.formatLink') });
     expect(format.getAttribute('href')).toBe('https://agentskills.io');
     expect(format.getAttribute('rel')).toContain('noopener');

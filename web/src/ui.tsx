@@ -427,7 +427,15 @@ export function SectionIntro({ text }: { text: string }) {
  * A settings section: a title, one line at most under it, an action on its right, and its settings below in one
  * box, a row each (SettingRow). What takes longer to say goes behind an ⓘ (info), not in the page.
  */
-export function SettingsSection(props: { title: string; description?: string; info?: string; action?: ReactNode; children: ReactNode }) {
+export function SettingsSection(props: {
+  title: string;
+  description?: string;
+  info?: string;
+  action?: ReactNode;
+  /** Its children are cards of their own (a connection, a guide): one under another, not rows of one box. */
+  cards?: boolean;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
     <section className="set-section" aria-labelledby={id}>
@@ -442,7 +450,7 @@ export function SettingsSection(props: { title: string; description?: string; in
         </div>
         {props.action}
       </div>
-      <div className="set-box">{props.children}</div>
+      <div className={props.cards ? 'set-cards' : 'set-box'}>{props.children}</div>
     </section>
   );
 }

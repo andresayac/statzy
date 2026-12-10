@@ -3,7 +3,7 @@ import { admin, CACHE_CHOICES, type DatasetRuns, type TeamAdmin, type TeamDatase
 import { currentLanguage, keptFor, plural, relativeTime, t } from '../i18n';
 import { Link } from '../router';
 import { Trash2, TriangleAlert } from 'lucide-react';
-import { confirmAction, ErrorText, Icon, SavedMark, useAction, useSavedMark, SectionIntro } from '../ui';
+import { confirmAction, ErrorText, Icon, SavedMark, SettingRow, SettingsSection, useAction, useSavedMark } from '../ui';
 
 /** The platform's own time: offered once, as the default, unless a lead chose it outright. */
 const DEFAULT_SECONDS = 300;
@@ -167,80 +167,39 @@ export function Datasets({ team, data, reload }: { team: string; data: TeamAdmin
 
   const certified = data.datasets.filter((d) => d.certified).length;
   return (
-    <div className="panel">
-      <h2>{t('team.tab.datasets')}</h2>
-      <SectionIntro text={t('team.datasets.intro')} />
-      {data.datasets.length > 0 && (
-        <p className="small">
-          {t('team.datasets.count', {
-            datasets: plural(data.datasets.length, 'team.datasets.total.one', 'team.datasets.total.other'),
-            certified: plural(certified, 'team.datasets.certifiedCount.one', 'team.datasets.certifiedCount.other'),
-          })}
-        </p>
+    <SettingsSection
+      title={`${plural(data.datasets.length, 'team.datasets.total.one', 'team.datasets.total.other')} · ${plural(certified, 'team.datasets.certifiedCount.one', 'team.datasets.certifiedCount.other')}`}
+      description={t('sec.datasets.desc')}
+      info={t('team.datasets.intro')}
+    >
+      {action.error && (
+        <div className="set-row">
+          <ErrorText>{action.error}</ErrorText>
+        </div>
       )}
-      <ErrorText>{action.error}</ErrorText>
-      {data.datasets.length === 0 && <p className="muted">{t('team.datasets.empty')}</p>}
-      <ul className="link-list">
-        {data.datasets.map((d) => (
-          <li key={d.name} className="dataset-item">
-            <div className="stack-tight grow">
-              <span className="row">
-                <strong>
-                  <code>{d.name}</code>
-                </strong>
-                {d.certified && (
-                  <span className="tag good" title={t('team.datasets.certifiedBy', { who: d.certified_by ?? '–', when: d.certified_at ? relativeTime(d.certified_at) : '' })}>
-                    {t('team.datasets.certified')}
-                  </span>
-                )}
-              </span>
-              {d.description && <span className="small">{d.description}</span>}
-              <span className="muted small">
-                {t('team.datasets.meta', {
-                  connection: d.connection,
-                  params: plural(d.parameters, 'count.parameters.one', 'count.parameters.other'),
-                  columns: plural(d.columns, 'count.columns.one', 'count.columns.other'),
-                  who: d.updated_by ?? '–',
-                  when: relativeTime(d.updated_at),
-                })}
-              </span>
-              {(d.based_on.length > 0 || d.base_of.length > 0) && (
-                <span className="muted small">
-                  {d.based_on.length > 0 && t('team.datasets.basedOn', { names: d.based_on.join(', ') })}
-                  {d.based_on.length > 0 && d.base_of.length > 0 && ' · '}
-                  {d.base_of.length > 0 && t('team.datasets.baseOf', { names: d.base_of.join(', ') })}
+      {data.datasets.length === 0 && (
+        <div className="set-row">
+          <p className="muted">{t('team.datasets.empty')}</p>
+        </div>
+      )}
+      {data.datasets.map((d) => (
+        <SettingRow
+          key={d.name}
+          id={`dataset-${d.name}`}
+          plain
+          label={
+            <>
+              <code>{d.name}</code>
+              {d.certified && (
+                <span className="tag good" title={t('team.datasets.certifiedBy', { who: d.certified_by ?? '–', when: d.certified_at ? relativeTime(d.certified_at) : '' })}>
+                  {t('team.datasets.certified')}
                 </span>
               )}
-              <span className="muted small">
-                {d.used_by.length === 0
-                  ? t('team.datasets.unused')
-                  : plural(d.used_by.length, 'team.datasets.usedBy.one', 'team.datasets.usedBy.other')}{' '}
-                {d.used_by.map((b, i) => (
-                  <span key={b.name}>
-                    {i > 0 ? ', ' : ''}
-                    <Link href={`/d/${encodeURIComponent(b.name)}`}>{b.title}</Link>
-                  </span>
-                ))}
-              </span>
-              <label className="field inline dataset-cache">
-                <span className="muted small">{t('team.datasets.keep')}</span>
-                <select
-                  aria-label={t('team.datasets.keepOf', { name: d.name })}
-                  value={d.cache_seconds === null ? '' : String(d.cache_seconds)}
-                  disabled={action.busy}
-                  onChange={(e) => keep(d.name, e.target.value === '' ? null : Number(e.target.value))}
-                >
-                  <option value="">{t(d.reads_apps ? 'team.datasets.keep.defaultApps' : 'team.datasets.keep.default')}</option>
-                  {CACHE_CHOICES.filter((s) => s !== DEFAULT_SECONDS || d.cache_seconds === s).map((s) => (
-                    <option key={s} value={s}>
-                      {keptFor(s)}
-                    </option>
-                  ))}
-                </select>
-                <SavedMark show={saved.saved === d.name} />
-              </label>
-            </div>
-            <span className="row">
+            </>
+          }
+          description={d.description || undefined}
+          control={
+            <>
               <button type="button" className="btn btn-small btn-ghost" aria-expanded={open === d.name} onClick={() => toggle(d.name)}>
                 {open === d.name ? t('team.datasets.hide') : t('team.datasets.review')}
               </button>
@@ -254,55 +213,94 @@ export function Datasets({ team, data, reload }: { team: string; data: TeamAdmin
                   </button>
                   <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove(d.name)} aria-label={`${t('team.datasets.delete')} ${d.name}`}>
                     <Icon icon={Trash2} />
-                    {t('team.datasets.delete')}
                   </button>
                 </>
               )}
+            </>
+          }
+        >
+          <div className="dataset-line">
+            <span className="muted small">
+              {t('team.datasets.meta', {
+                connection: d.connection,
+                params: plural(d.parameters, 'count.parameters.one', 'count.parameters.other'),
+                columns: plural(d.columns, 'count.columns.one', 'count.columns.other'),
+                who: d.updated_by ?? '–',
+                when: relativeTime(d.updated_at),
+              })}
             </span>
-            {renaming?.name === d.name && (
-              <form className="row dataset-detail" onSubmit={rename}>
-                <label className="field grow">
-                  <span>{t('team.datasets.renameLabel', { name: d.name })}</span>
-                  <input
-                    autoFocus
-                    required
-                    pattern="[a-z][a-z0-9_]*"
-                    value={renaming.next}
-                    onChange={(e) => setRenaming({ name: d.name, next: e.target.value })}
-                    onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)}
-                  />
-                </label>
-                <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
-                  {t('team.datasets.rename')}
-                </button>
-                <button type="button" className="btn btn-ghost field-button" onClick={() => setRenaming(null)}>
-                  {t('common.cancel')}
-                </button>
-              </form>
-            )}
-            {open === d.name && (
-              <div className="dataset-detail">
-                {detail?.name !== d.name && !action.error && <p className="muted small">{t('app.loading')}</p>}
-                {detail?.name === d.name && (
-                  <>
-                    {detail.parameters.length > 0 && (
-                      <p className="small">
-                        <strong>{t('team.datasets.parameters')}</strong>{' '}
-                        {detail.parameters.map((p) => `${p.name} (${p.type})${p.description ? `: ${p.description}` : ''}`).join(' · ')}
-                      </p>
-                    )}
+            {d.based_on.length > 0 && <span className="muted small">{t('team.datasets.basedOn', { names: d.based_on.join(', ') })}</span>}
+            {d.base_of.length > 0 && <span className="muted small">{t('team.datasets.baseOf', { names: d.base_of.join(', ') })}</span>}
+            <span className="muted small">
+              {d.used_by.length === 0 ? t('team.datasets.unused') : plural(d.used_by.length, 'team.datasets.usedBy.one', 'team.datasets.usedBy.other')}{' '}
+              {d.used_by.map((b, i) => (
+                <span key={b.name}>
+                  {i > 0 ? ', ' : ''}
+                  <Link href={`/d/${encodeURIComponent(b.name)}`}>{b.title}</Link>
+                </span>
+              ))}
+            </span>
+            <label className="field inline dataset-cache">
+              <span className="muted small">{t('team.datasets.keep')}</span>
+              <select
+                aria-label={t('team.datasets.keepOf', { name: d.name })}
+                value={d.cache_seconds === null ? '' : String(d.cache_seconds)}
+                disabled={action.busy}
+                onChange={(e) => keep(d.name, e.target.value === '' ? null : Number(e.target.value))}
+              >
+                <option value="">{t(d.reads_apps ? 'team.datasets.keep.defaultApps' : 'team.datasets.keep.default')}</option>
+                {CACHE_CHOICES.filter((s) => s !== DEFAULT_SECONDS || d.cache_seconds === s).map((s) => (
+                  <option key={s} value={s}>
+                    {keptFor(s)}
+                  </option>
+                ))}
+              </select>
+              <SavedMark show={saved.saved === d.name} />
+            </label>
+          </div>
+          {renaming?.name === d.name && (
+            <form className="row dataset-detail" onSubmit={rename}>
+              <label className="field grow">
+                <span>{t('team.datasets.renameLabel', { name: d.name })}</span>
+                <input
+                  autoFocus
+                  required
+                  pattern="[a-z][a-z0-9_]*"
+                  value={renaming.next}
+                  onChange={(e) => setRenaming({ name: d.name, next: e.target.value })}
+                  onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)}
+                />
+              </label>
+              <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
+                {t('team.datasets.rename')}
+              </button>
+              <button type="button" className="btn btn-ghost field-button" onClick={() => setRenaming(null)}>
+                {t('common.cancel')}
+              </button>
+            </form>
+          )}
+          {open === d.name && (
+            <div className="dataset-detail">
+              {detail?.name !== d.name && !action.error && <p className="muted small">{t('app.loading')}</p>}
+              {detail?.name === d.name && (
+                <>
+                  {detail.parameters.length > 0 && (
                     <p className="small">
-                      <strong>{t('team.datasets.columns')}</strong> {detail.columns.map((c) => c.name).join(', ')}
+                      <strong>{t('team.datasets.parameters')}</strong>{' '}
+                      {detail.parameters.map((p) => `${p.name} (${p.type})${p.description ? `: ${p.description}` : ''}`).join(' · ')}
                     </p>
-                    <pre className="sel-sql">{detail.sql}</pre>
-                    {runs && <RunHistory runs={runs} />}
-                  </>
-                )}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
+                  )}
+                  <p className="small">
+                    <strong>{t('team.datasets.columns')}</strong> {detail.columns.map((c) => c.name).join(', ')}
+                  </p>
+                  <pre className="sel-sql">{detail.sql}</pre>
+                  {runs && <RunHistory runs={runs} />}
+                </>
+              )}
+            </div>
+          )}
+        </SettingRow>
+      ))}
+    </SettingsSection>
   );
 }

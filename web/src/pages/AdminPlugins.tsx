@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { admin, type PluginAdds, type PluginsAdmin } from '../api';
 import { localized, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, Notice, useAction, useLoad, WarnTag } from '../ui';
+import { confirmAction, ErrorText, Icon, Notice, SettingRow, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
 
 const ADDS: Record<PluginAdds, MessageKey> = {
   components: 'plugins.adds.components',
@@ -50,93 +50,96 @@ export function PluginsSetting() {
     });
   };
 
+  const name = (p: { name: string; version: string; title: string; texts?: unknown }) => (
+    <>
+      {localized(p as Parameters<typeof localized>[0], 'title')}
+      <span className="muted small">
+        {p.name} {p.version}
+      </span>
+    </>
+  );
+
   return (
-    <div className="panel">
-      <h2>{t('plugins.title')}</h2>
-      <p className="muted">{t('plugins.intro')}</p>
-      {done && (
-        <Notice tone="good">
-          <p>{done}</p>
-        </Notice>
-      )}
-      {restart.length > 0 && (
-        <Notice tone="info">
-          <p>{t('plugins.restart')}</p>
-          <ul className="small">
-            {restart.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </Notice>
-      )}
-      <ErrorText>{action.error}</ErrorText>
-
-      <h3 className="small">{t('plugins.here')}</h3>
-      <ul className="link-list">
-        {data.installed.map((p) => (
-          <li key={p.name}>
-            <div className="stack-tight grow">
-              <strong>
-                {localized(p, 'title')} <span className="muted small">{p.name} {p.version}</span>
-              </strong>
-              <span className="muted small">{t('plugins.adds', { list: adds(p.adds) })}</span>
-              {p.server && !p.server_runs && (
-                <span>
-                  <WarnTag>{t('plugins.serverOff')}</WarnTag>
-                </span>
-              )}
-            </div>
-            <span className="tag">{t(p.source === 'installed' ? 'plugins.fromGallery' : 'plugins.shipped')}</span>
-            {p.source === 'installed' && !p.removed && (
-              <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} aria-label={t('plugins.removeNamed', { name: p.title })} onClick={() => void remove(p)}>
-                <Icon icon={Trash2} />
-              </button>
+    <>
+      <SettingsSection title={t('plugins.title')} description={t('plugins.here')} info={t('plugins.intro')}>
+        {(done || restart.length > 0 || action.error) && (
+          <div className="set-row">
+            {done && (
+              <Notice tone="good">
+                <p>{done}</p>
+              </Notice>
             )}
-          </li>
-        ))}
-      </ul>
-
-      <h3 className="small">{t('plugins.gallery')}</h3>
-      {!data.gallery ? (
-        <p className="muted small">{t('plugins.noGallery')}</p>
-      ) : (
-        <>
-          <p className="muted small">{t('plugins.galleryFrom', { url: data.gallery.url })}</p>
-          {data.gallery.error && <ErrorText>{data.gallery.error}</ErrorText>}
-          {data.gallery.problems.length > 0 && <p className="muted small">{t('plugins.galleryProblems', { n: data.gallery.problems.length })}</p>}
-          {!data.gallery.error && data.gallery.plugins.length === 0 && <p className="muted small">{t('plugins.galleryEmpty')}</p>}
-          <ul className="link-list">
-            {data.gallery.plugins.map((p) => (
-              <li key={p.name}>
-                <div className="stack-tight grow">
-                  <strong>
-                    {localized(p, 'title')} <span className="muted small">{p.name} {p.version}</span>
-                  </strong>
-                  <span className="muted small">{p.description}</span>
-                  <span className="muted small">
-                    {t('plugins.adds', { list: adds(p.adds) })}
-                    {p.author ? ` · ${p.author}` : ''}
-                    {p.license ? ` · ${p.license}` : ''}
-                  </span>
-                  {p.server && (
-                    <span>
-                      <WarnTag>{t('plugins.hasServer')}</WarnTag>
-                    </span>
-                  )}
-                </div>
-                {p.status === 'available' || p.status === 'update' ? (
-                  <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void install(p)}>
-                    <Icon icon={Download} />
-                    {p.status === 'update' ? t('plugins.updateTo', { version: p.version }) : t('plugins.install')}
+            {restart.length > 0 && (
+              <Notice tone="info">
+                <p>{t('plugins.restart')}</p>
+                <ul className="small">
+                  {restart.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </Notice>
+            )}
+            <ErrorText>{action.error}</ErrorText>
+          </div>
+        )}
+        {data.installed.map((p) => (
+          <SettingRow
+            key={p.name}
+            id={`installed-${p.name}`}
+            plain
+            label={name(p)}
+            description={t('plugins.adds', { list: adds(p.adds) })}
+            control={
+              <>
+                <span className="tag">{t(p.source === 'installed' ? 'plugins.fromGallery' : 'plugins.shipped')}</span>
+                {p.source === 'installed' && !p.removed && (
+                  <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} aria-label={t('plugins.removeNamed', { name: p.title })} onClick={() => void remove(p)}>
+                    <Icon icon={Trash2} />
                   </button>
-                ) : (
-                  <span className="tag">{t(p.status === 'shipped' ? 'plugins.shipped' : 'plugins.isInstalled')}</span>
                 )}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </div>
+              </>
+            }
+          >
+            {p.server && !p.server_runs && <WarnTag>{t('plugins.serverOff')}</WarnTag>}
+          </SettingRow>
+        ))}
+      </SettingsSection>
+
+      <SettingsSection title={t('plugins.gallery')} description={data.gallery ? t('plugins.galleryFrom', { url: data.gallery.url }) : t('plugins.noGallery')}>
+        {data.gallery && (data.gallery.error || data.gallery.problems.length > 0 || data.gallery.plugins.length === 0) && (
+          <div className="set-row">
+            {data.gallery.error && <ErrorText>{data.gallery.error}</ErrorText>}
+            {data.gallery.problems.length > 0 && <p className="muted small">{t('plugins.galleryProblems', { n: data.gallery.problems.length })}</p>}
+            {!data.gallery.error && data.gallery.plugins.length === 0 && <p className="muted">{t('plugins.galleryEmpty')}</p>}
+          </div>
+        )}
+        {data.gallery?.plugins.map((p) => (
+          <SettingRow
+            key={p.name}
+            id={`gallery-${p.name}`}
+            plain
+            label={name(p)}
+            description={p.description}
+            control={
+              p.status === 'available' || p.status === 'update' ? (
+                <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void install(p)}>
+                  <Icon icon={Download} />
+                  {p.status === 'update' ? t('plugins.updateTo', { version: p.version }) : t('plugins.install')}
+                </button>
+              ) : (
+                <span className="tag">{t(p.status === 'shipped' ? 'plugins.shipped' : 'plugins.isInstalled')}</span>
+              )
+            }
+          >
+            <span className="muted small">
+              {t('plugins.adds', { list: adds(p.adds) })}
+              {p.author ? ` · ${p.author}` : ''}
+              {p.license ? ` · ${p.license}` : ''}
+            </span>
+            {p.server && <WarnTag>{t('plugins.hasServer')}</WarnTag>}
+          </SettingRow>
+        ))}
+      </SettingsSection>
+    </>
   );
 }

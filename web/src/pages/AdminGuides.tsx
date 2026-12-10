@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import {
   BookOpen,
   ChevronDown,
@@ -23,7 +23,7 @@ import { admin, downloadFile, type GuideImport, type TeamAdmin, type TeamGuideSu
 import { compactSize, guideUrl, tokensOf } from '../guideReader';
 import { currentLanguage, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link } from '../router';
-import { confirmAction, ErrorText, formatDate, Icon, Notice, Popover, useAction } from '../ui';
+import { confirmAction, ErrorText, formatDate, Icon, Notice, Popover, SettingsSection, useAction } from '../ui';
 import {
   cleanGuidePath,
   findSkillFile,
@@ -125,7 +125,6 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
   const action = useAction();
   const importing = useAction();
   const folder = useRef<HTMLInputElement>(null);
-  const titleId = useId();
   // The guide a picked folder must replace, when it was picked from that guide's menu.
   const replacing = useRef<string | null>(null);
 
@@ -186,13 +185,13 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
   const full = guides.length >= GUIDE_LIMITS.perTeam;
   const actions = (
     <div className="guides-actions">
-      <button type="button" className="btn" disabled={importing.busy} onClick={() => pickFolder(null)}>
+      <button type="button" className="btn btn-small" disabled={importing.busy} onClick={() => pickFolder(null)}>
         <Icon icon={FolderInput} />
         {importing.busy ? t('team.guides.importing') : t('team.guides.importFolder')}
       </button>
       <button
         type="button"
-        className="btn btn-primary"
+        className="btn btn-small btn-primary"
         onClick={() => setEditing('')}
         disabled={full}
         title={full ? t('team.guides.full', { max: GUIDE_LIMITS.perTeam }) : undefined}
@@ -204,7 +203,13 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
   );
 
   return (
-    <section className="guides" aria-labelledby={titleId}>
+    <SettingsSection
+      cards
+      title={guides.length ? t('team.guides.summary.guides', { n: number(guides.length), max: number(GUIDE_LIMITS.perTeam) }) : t('sec.guides.title')}
+      description={t('team.guides.lead')}
+      info={`${t('team.guides.empty.body')} ${t('team.guides.empty.format')}`}
+      action={actions}
+    >
       <input
         ref={folder}
         type="file"
@@ -218,18 +223,11 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
           if (picked.length) importFolder(picked, replacing.current);
         }}
       />
-      <header className="guides-head">
-        <div className="guides-title">
-          <h2 id={titleId}>{t('team.tab.guides')}</h2>
-          <p className="muted">{t('team.guides.lead')}</p>
-        </div>
-        {guides.length > 0 && actions}
-      </header>
       <ErrorText>{importing.error}</ErrorText>
       {imported && <ImportSummary team={team} result={imported} onClose={() => setImported(null)} />}
       <ErrorText>{action.error}</ErrorText>
       {guides.length === 0 ? (
-        <GuidesEmpty actions={actions} />
+        <GuidesEmpty />
       ) : (
         <>
           <GuidesSummary guides={guides} />
@@ -249,7 +247,7 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
           </ul>
         </>
       )}
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -454,23 +452,16 @@ function GuideRow(props: {
 }
 
 /** No guides yet: what one is, the two ways to add one, and where the format they use is described. */
-function GuidesEmpty({ actions }: { actions: ReactNode }) {
+function GuidesEmpty() {
+  // One line: the section says what a guide is (its ⓘ), and its buttons are at its top.
   return (
-    <div className="guides-empty">
-      <span className="guides-empty-ico">
-        <Icon icon={BookOpen} />
-      </span>
-      <h3 className="guides-empty-title">{t('team.guides.empty.title')}</h3>
-      <p className="guides-empty-text">{t('team.guides.empty.body')}</p>
-      {actions}
-      <p className="muted small">
-        {t('team.guides.empty.format')}{' '}
-        <a className="guides-empty-link" href={AGENT_SKILLS_URL} target="_blank" rel="noopener noreferrer">
-          {t('team.guides.empty.formatLink')}
-          <Icon icon={ExternalLink} />
-        </a>
-      </p>
-    </div>
+    <p className="set-empty">
+      {t('sec.guides.none')}{' '}
+      <a className="guides-empty-link" href={AGENT_SKILLS_URL} target="_blank" rel="noopener noreferrer">
+        {t('team.guides.empty.formatLink')}
+        <Icon icon={ExternalLink} />
+      </a>
+    </p>
   );
 }
 

@@ -1086,6 +1086,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 /* The team's datasets */
 .dataset-item { align-items: flex-start; }
 .dataset-detail { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* What a dataset reads, who uses it and how long its results are kept, under its name. */
+.dataset-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; }
 .dataset-detail .sel-sql { max-height: 360px; overflow: auto; }
 .dataset-runs { margin-top: var(--space-2); }
 .dataset-runs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -1894,22 +1896,27 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .set-head h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
 .set-head p { margin: 2px 0 0; max-width: 65ch; color: var(--muted); font-size: 13px; line-height: 18px; }
 .set-box { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.set-cards { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+/* A line in place of a list with nothing yet. */
+.set-empty { margin: 0; padding: var(--space-4); border: 1px dashed var(--line-button); border-radius: var(--radius-lg); color: var(--muted); font-size: 14px; }
 .set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3) var(--space-6); padding: var(--space-4); }
 .set-row + .set-row { border-top: 1px solid var(--line); }
 .set-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 60ch; }
 .set-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ink); }
 .set-name label { cursor: default; }
 /* A name with a mark beside it (colors, a status) keeps them apart. */
-.set-name > span:first-child { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.set-name > span:first-child, .set-name > label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 .set-label p { margin: 0; color: var(--muted); font-size: 13px; line-height: 18px; }
-.set-control { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
+/* Controls stay on one line beside the name (a select widens after it is drawn); on a narrow box they wrap under it. */
+.set-control { display: flex; align-items: center; justify-content: flex-end; flex-wrap: nowrap; gap: var(--space-2); }
 .set-control select, .set-control .set-input { min-height: 32px; font-size: 13px; }
 .set-control .set-input { width: min(260px, 100%); }
 .set-control .set-input.wide { width: min(340px, 100%); }
 .set-control .set-input.narrow { width: 112px; }
 /* A section that is a form saves at its foot: what saving did on the left, the buttons on the right. */
 .set-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: color-mix(in srgb, var(--sunken) 45%, var(--surface)); }
-.set-foot > .set-foot-note, .set-foot > .form-error { margin: 0 auto 0 0; font-size: 13px; }
+.set-foot-start { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-right: auto; min-width: 0; font-size: 13px; }
+.set-foot-start .form-error { margin: 0; }
 .set-foot-note { color: var(--good); }
 /* A log as a section's box. */
 .set-box > .audit-list { padding: 0 var(--space-4); }
@@ -1918,12 +1925,16 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .set-box > .table-wrap { margin: 0; border: 0; }
 .set-box > .table-wrap .admin-table th:first-child, .set-box > .table-wrap .admin-table td:first-child { padding-left: var(--space-4); }
 .set-box > .table-wrap .admin-table th:last-child, .set-box > .table-wrap .admin-table td:last-child { padding-right: var(--space-4); }
-.set-control > form.row { flex-wrap: nowrap; gap: var(--space-2); }
+/* A small form (a field and its button) stays on one line: a select's width is set after it is drawn. */
+.set-control > form.row, .chips > form.row { flex-wrap: nowrap; gap: var(--space-2); }
 .set-extra { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .set-extra:empty { display: none; }
 @container settings (max-width: 680px) {
   .set-row { grid-template-columns: minmax(0, 1fr); }
-  .set-control { justify-content: flex-start; }
+  .set-control { justify-content: flex-start; flex-wrap: wrap; }
+  /* A small form under its name: the field takes the row, its select and button go under it. */
+  .set-control > form.row { flex-wrap: wrap; width: 100%; }
+  .set-control > form.row .set-input { flex: 1 1 100%; width: auto; }
   /* A switch is small: it stays on the right of its name, as phones' settings have it. */
   .set-row:has(> .set-control > .switch-btn:only-child) { grid-template-columns: minmax(0, 1fr) auto; }
 }

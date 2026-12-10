@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { AppWindow, RefreshCw, Trash2 } from 'lucide-react';
+import { RefreshCw, Trash2 } from 'lucide-react';
 import { admin, api, type AppCall, type AppInput, type AppSignIn, type AppTool, type AppToolChanges, type AppToolClass, type TeamApp } from '../api';
-import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, Notice, useAction, useLoad, WarnTag, PageLoading, SectionIntro, EmptyState } from '../ui';
+import { currentLanguage, plural, relativeTime, t, type MessageKey } from '../i18n';
+import { confirmAction, ErrorText, Icon, Notice, SettingsSection, useAction, useLoad, WarnTag, PageLoading } from '../ui';
 
 /**
  * The team's other applications (a CRM, a ticketing tool), through their MCP
@@ -25,38 +25,42 @@ export function Apps({ team, reload }: { team: string; reload: () => Promise<voi
   };
   return (
     <>
-      <SectionIntro text={t('apps.intro')} />
-      {notice && (
-        <Notice tone={notice.warn ? 'warn' : 'good'} onClose={() => setNotice(null)}>
-          <p>{notice.text}</p>
-        </Notice>
-      )}
-      {data.apps.length === 0 && !adding && (
-        <EmptyState compact icon={AppWindow} title={t('apps.emptyTitle')}>
-          <p>{t('apps.empty')}</p>
-        </EmptyState>
-      )}
-      {data.apps.map((a) => (
-        <AppCard key={a.name} team={team} app={a} reload={refresh} setNotice={setNotice} />
-      ))}
-      {adding ? (
-        <NewApp
-          team={team}
-          onDone={async (tools, needsAccount) => {
-            setAdding(false);
-            setNotice({ text: needsAccount ? t('apps.addedNeedsAccount') : t('apps.added', { n: tools }), warn: false });
-            await refresh();
-          }}
-          onCancel={() => setAdding(false)}
-        />
-      ) : (
-        <div>
-          <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
-            {t('apps.new')}
-          </button>
-        </div>
-      )}
-      <Calls calls={data.calls} />
+      <SettingsSection
+        cards
+        title={plural(data.apps.length, 'sec.apps.one', 'sec.apps.other')}
+        description={t('sec.apps.desc')}
+        info={t('apps.intro')}
+        action={
+          adding ? undefined : (
+            <button type="button" className="btn btn-small btn-primary" onClick={() => setAdding(true)}>
+              {t('apps.new')}
+            </button>
+          )
+        }
+      >
+        {notice && (
+          <Notice tone={notice.warn ? 'warn' : 'good'} onClose={() => setNotice(null)}>
+            <p>{notice.text}</p>
+          </Notice>
+        )}
+        {adding && (
+          <NewApp
+            team={team}
+            onDone={async (tools, needsAccount) => {
+              setAdding(false);
+              setNotice({ text: needsAccount ? t('apps.addedNeedsAccount') : t('apps.added', { n: tools }), warn: false });
+              await refresh();
+            }}
+            onCancel={() => setAdding(false)}
+          />
+        )}
+        {data.apps.length === 0 && !adding && <p className="set-empty">{t('apps.emptyTitle')}</p>}
+        {data.apps.map((a) => (
+          <AppCard key={a.name} team={team} app={a} reload={refresh} setNotice={setNotice} />
+        ))}
+      </SettingsSection>
+      {/* What the assistant called: only once it has called something. */}
+      {data.calls.length > 0 && <Calls calls={data.calls} />}
     </>
   );
 }
@@ -478,10 +482,11 @@ function EditApp({ team, app, onDone, onCancel }: { team: string; app: TeamApp; 
 function Calls({ calls }: { calls: AppCall[] }) {
   const lang = currentLanguage();
   return (
-    <div className="panel">
-      <h2>{t('apps.calls')}</h2>
+    <SettingsSection title={t('apps.calls')}>
       {calls.length === 0 ? (
-        <p className="muted small">{t('apps.callsNone')}</p>
+        <div className="set-row">
+          <p className="muted">{t('apps.callsNone')}</p>
+        </div>
       ) : (
         <div className="table-wrap">
           <table className="admin-table">
@@ -520,6 +525,6 @@ function Calls({ calls }: { calls: AppCall[] }) {
           </table>
         </div>
       )}
-    </div>
+    </SettingsSection>
   );
 }

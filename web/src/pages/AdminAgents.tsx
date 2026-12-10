@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { KeyRound, Network, RefreshCw, Trash2 } from 'lucide-react';
+import { KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, type DatabaseAgent } from '../api';
-import { relativeTime, t } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, Icon, useAction, WarnTag, SectionIntro } from '../ui';
+import { plural, relativeTime, t } from '../i18n';
+import { confirmAction, CopyButton, ErrorText, Icon, SettingRow, SettingsSection, useAction, WarnTag } from '../ui';
 
 /**
  * How to start the agent with a token: by its environment, which no process
@@ -54,29 +54,37 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
   };
 
   return (
-    <section className="panel stack" aria-labelledby="agents-title">
-      <h2 className="row" id="agents-title">
-        <Icon icon={Network} />
-        {t('agents.title')}
-      </h2>
-      <SectionIntro text={t('agents.intro')} />
-      {agents.length > 0 && (
-        <ul className="link-list">
-          {agents.map((a) => (
-            <li key={a.name}>
-              <div className="stack-tight grow">
-                <span className="row">
-                  <strong>{a.name}</strong>
-                  {a.online ? <span className="tag good">{t('agents.online')}</span> : <WarnTag>{t('agents.offline')}</WarnTag>}
-                </span>
-                <span className="muted small">
-                  {a.last_seen_at ? t('agents.seen', { when: relativeTime(a.last_seen_at) }) : t('agents.neverSeen')}
-                  {a.host ? ` · ${t('agents.on', { host: a.host })}` : ''}
-                  {a.version ? ` · ${a.version}` : ''}
-                </span>
-                {a.allow.length > 0 && <span className="muted small">{t('agents.reaches', { list: a.allow.join(', ') })}</span>}
-                <span className="muted small">{a.connections.length ? t('agents.used', { list: a.connections.join(', ') }) : t('agents.unused')}</span>
-              </div>
+    <SettingsSection
+      title={plural(agents.length, 'sec.agents.one', 'sec.agents.other')}
+      description={t('sec.agents.desc')}
+      info={t('agents.intro')}
+      action={
+        adding ? undefined : (
+          <button type="button" className="btn btn-small btn-primary" onClick={() => setAdding(true)}>
+            {t('agents.add')}
+          </button>
+        )
+      }
+    >
+      {agents.length === 0 && !adding && !shown && (
+        <div className="set-row">
+          <p className="muted">{t('sec.agents.none')}</p>
+        </div>
+      )}
+      {agents.map((a) => (
+        <SettingRow
+          key={a.name}
+          id={`agent-${a.name}`}
+          plain
+          label={
+            <>
+              {a.name}
+              {a.online ? <span className="tag good">{t('agents.online')}</span> : <WarnTag>{t('agents.offline')}</WarnTag>}
+            </>
+          }
+          description={`${a.last_seen_at ? t('agents.seen', { when: relativeTime(a.last_seen_at) }) : t('agents.neverSeen')}${a.host ? ` · ${t('agents.on', { host: a.host })}` : ''}${a.version ? ` · ${a.version}` : ''}`}
+          control={
+            <>
               <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void rotate(a)}>
                 <Icon icon={RefreshCw} />
                 {t('agents.rotate')}
@@ -89,55 +97,60 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
                   <Icon icon={Trash2} />
                 </button>
               )}
-            </li>
-          ))}
-        </ul>
-      )}
+            </>
+          }
+        >
+          {a.allow.length > 0 && <span className="muted small">{t('agents.reaches', { list: a.allow.join(', ') })}</span>}
+          <span className="muted small">{a.connections.length ? t('agents.used', { list: a.connections.join(', ') }) : t('agents.unused')}</span>
+        </SettingRow>
+      ))}
       {shown && (
-        <div className="stack-tight">
-          <label className="field">
-            <span>{t('agents.token', { name: shown.name })}</span>
-            <input readOnly value={shown.token} onFocus={(e) => e.target.select()} aria-describedby="agent-once" />
-          </label>
-          <div className="row">
-            <CopyButton text={shown.token} />
-            <button type="button" className="btn btn-small btn-ghost" onClick={() => setShown(null)}>
-              {t('share.createdDone')}
-            </button>
+        <div className="set-row">
+          <div className="set-extra">
+            <label className="field">
+              <span>{t('agents.token', { name: shown.name })}</span>
+              <input readOnly value={shown.token} onFocus={(e) => e.target.select()} aria-describedby="agent-once" />
+            </label>
+            <div className="row">
+              <CopyButton text={shown.token} />
+              <button type="button" className="btn btn-small btn-ghost" onClick={() => setShown(null)}>
+                {t('share.createdDone')}
+              </button>
+            </div>
+            <span className="muted small" id="agent-once">
+              {t('share.once')}
+            </span>
+            <p className="small">{t('agents.howToRun')}</p>
+            <pre className="agent-command">{agentCommand(shown.token, shown.allow)}</pre>
+            <p className="muted small">{t('agents.howToRunHint')}</p>
           </div>
-          <span className="muted small" id="agent-once">
-            {t('share.once')}
-          </span>
-          <p className="small">{t('agents.howToRun')}</p>
-          <pre className="agent-command">{agentCommand(shown.token, shown.allow)}</pre>
-          <p className="muted small">{t('agents.howToRunHint')}</p>
         </div>
       )}
-      {adding ? (
-        <form className="row" onSubmit={add}>
-          <label className="field">
-            <span>{t('agents.name')}</span>
-            <input required autoFocus pattern="[a-z0-9][a-z0-9_\-]{0,47}" placeholder="office" value={name} onChange={(e) => setName(e.target.value)} aria-describedby="agent-name-hint" />
-          </label>
-          <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
-            <Icon icon={KeyRound} />
-            {t('agents.create')}
-          </button>
-          <button type="button" className="btn btn-ghost field-button" onClick={() => setAdding(false)}>
-            {t('common.cancel')}
-          </button>
-          <p id="agent-name-hint" className="muted small">
-            {t('agents.nameHint')}
-          </p>
-        </form>
-      ) : (
-        <div>
-          <button type="button" className="btn btn-small" onClick={() => setAdding(true)}>
-            {t('agents.add')}
-          </button>
+      {adding && (
+        <div className="set-row">
+          <form className="set-extra row" onSubmit={add}>
+            <label className="field">
+              <span>{t('agents.name')}</span>
+              <input required autoFocus pattern="[a-z0-9][a-z0-9_\-]{0,47}" placeholder="office" value={name} onChange={(e) => setName(e.target.value)} aria-describedby="agent-name-hint" />
+            </label>
+            <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
+              <Icon icon={KeyRound} />
+              {t('agents.create')}
+            </button>
+            <button type="button" className="btn btn-ghost field-button" onClick={() => setAdding(false)}>
+              {t('common.cancel')}
+            </button>
+            <p id="agent-name-hint" className="muted small full">
+              {t('agents.nameHint')}
+            </p>
+          </form>
         </div>
       )}
-      <ErrorText>{action.error}</ErrorText>
-    </section>
+      {action.error && (
+        <div className="set-row">
+          <ErrorText>{action.error}</ErrorText>
+        </div>
+      )}
+    </SettingsSection>
   );
 }

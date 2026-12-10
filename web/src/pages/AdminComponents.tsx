@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Blocks, Check, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
 import { admin, type OwnComponentVersion, type TeamAdmin } from '../api';
 import { answerScriptRequest } from '../frameScripts';
 import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, SectionIntro, EmptyState } from '../ui';
+import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, SettingRow, SettingsSection } from '../ui';
 import { frameAddress } from './dashboard/frame';
 import { useLocation, useNavigate } from '../router';
 
@@ -23,34 +23,34 @@ export function OwnComponents({ team, data, reload }: { team: string; data: Team
   const locale = data.region.locale ?? data.region_defaults.locale;
   if (open) return <OwnComponentReview team={team} tag={open} locale={locale} onBack={() => setOpen(null)} reload={reload} />;
   return (
-    <div className="panel">
-      <h2>{t('own.title')}</h2>
-      <SectionIntro text={t('own.intro')} />
-      {data.own_components.length === 0 ? (
-        <EmptyState compact icon={Blocks} title={t('own.noneTitle')}>
-          <p>{t('own.none')}</p>
-        </EmptyState>
-      ) : (
-        <ul className="own-list">
-          {data.own_components.map((c) => (
-            <li key={c.tag}>
-              <div className="own-list-text">
-                <strong>{c.title}</strong>
-                <code className="muted small">{`<${c.tag}>`}</code>
-                <div className="row">
-                  {c.pending && <WarnTag>{t('own.waiting', { n: c.pending.version })}</WarnTag>}
-                  {c.approved && <span className="tag good">{t('own.approved', { n: c.approved.version })}</span>}
-                  {c.rejected && <span className="tag">{t('own.rejected', { n: c.rejected.version })}</span>}
-                </div>
-              </div>
-              <button type="button" className={`btn btn-small${c.pending ? ' btn-primary' : ''}`} onClick={() => setOpen(c.tag)}>
-                {c.pending ? t('own.review') : t('own.open')}
-              </button>
-            </li>
-          ))}
-        </ul>
+    <SettingsSection title={t('sec.own.title')} description={t('sec.own.desc')} info={t('own.intro')}>
+      {data.own_components.length === 0 && (
+        <div className="set-row">
+          <p className="muted">{t('own.noneTitle')}</p>
+        </div>
       )}
-    </div>
+      {data.own_components.map((c) => (
+        <SettingRow
+          key={c.tag}
+          id={`own-${c.tag}`}
+          plain
+          label={
+            <>
+              {c.title}
+              {c.pending && <WarnTag>{t('own.waiting', { n: c.pending.version })}</WarnTag>}
+              {c.approved && <span className="tag good">{t('own.approved', { n: c.approved.version })}</span>}
+              {c.rejected && <span className="tag">{t('own.rejected', { n: c.rejected.version })}</span>}
+            </>
+          }
+          description={<code>{`<${c.tag}>`}</code>}
+          control={
+            <button type="button" className={`btn btn-small${c.pending ? ' btn-primary' : ''}`} onClick={() => setOpen(c.tag)}>
+              {c.pending ? t('own.review') : t('own.open')}
+            </button>
+          }
+        />
+      ))}
+    </SettingsSection>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { admin, type AiProvider, type AiUsage } from '../api';
+import { admin, type AiProvider } from '../api';
 import { t } from '../i18n';
 import { confirmAction, ErrorText, formatDate, formatUsd, Notice, SettingRow, SettingsSection, useAction, useLoad } from '../ui';
 
@@ -277,8 +277,10 @@ export function AssistantSettings({ org }: { org: string }) {
             }
           />
           <div className="set-foot">
-            {notice && <span className="set-foot-note">{notice}</span>}
-            <ErrorText>{action.error}</ErrorText>
+            <div className="set-foot-start">
+              {notice && <span className="set-foot-note">{notice}</span>}
+              <ErrorText>{action.error}</ErrorText>
+            </div>
             {data.configured && (replacing || switched) && (
               <button type="button" className="btn" onClick={reset}>
                 {t('common.cancel')}
@@ -339,16 +341,5 @@ export function AssistantSettings({ org }: { org: string }) {
         </SettingsSection>
       )}
     </>
-  );
-}
-
-/** What a team spent on the assistant this month, for its leads. */
-export function AssistantUsage({ usage }: { usage: AiUsage }) {
-  return (
-    <p className="muted small">
-      {usage.enabled
-        ? t('ai.teamUsage', { used: formatUsd(usage.used_usd), limit: formatUsd(usage.limit_usd) })
-        : t('ai.teamOff')}
-    </p>
   );
 }
