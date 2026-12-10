@@ -26,6 +26,8 @@ import {
 
 /** A statement still running this long after its time limit is killed from here. */
 const STOP_AFTER_MS = 2_000;
+/** How long the connection that sends a kill may take to open. */
+const KILL_CONNECT_MS = 5_000;
 
 /**
  * The SQL with each {name:Type} written as ?, and the values in order. A list
@@ -76,13 +78,10 @@ const SAFE_SQL_MODE = `SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(REPLACE
 export function createMysqlConnector(settings: ConnectionSettings, password: string, context: ConnectorContext = {}): Connector {
   const where = target(settings.url);
   const databases = settings.databases ?? [];
+  const server = { host: where.host, port: where.port, user: settings.username, password, ...(where.ssl ? { ssl: where.ssl } : {}) };
   const pool = mysql.createPool({
-    host: where.host,
-    port: where.port,
-    user: settings.username,
-    password,
+    ...server,
     ...(settings.defaultDatabase || databases[0] || where.database ? { database: settings.defaultDatabase || databases[0] || where.database } : {}),
-    ...(where.ssl ? { ssl: where.ssl } : {}),
     connectionLimit: Math.max(1, settings.maxConcurrent),
     connectTimeout: 10_000,
     dateStrings: true,
@@ -103,17 +102,21 @@ export function createMysqlConnector(settings: ConnectionSettings, password: str
     return flavour;
   };
 
-  /** Stops one statement, from a connection of the pool. */
-  const kill = async (threadId: number) => {
+  /**
+   * Stops one statement, from a connection of its own: when people give up on a slow page every
+   * connection of the pool is busy, and a kill waiting for one of them would run only after some
+   * query ended. `over` says the statement has ended, so a late kill never stops the next query
+   * the same connection runs.
+   */
+  const kill = async (threadId: number, over: () => boolean) => {
+    let other: mysql.Connection | undefined;
     try {
-      const other = await pool.getConnection();
-      try {
-        await other.query(`KILL QUERY ${Math.floor(threadId)}`);
-      } finally {
-        other.release();
-      }
+      other = await mysql.createConnection({ ...server, connectTimeout: KILL_CONNECT_MS });
+      if (!over()) await other.query(`KILL QUERY ${Math.floor(threadId)}`);
     } catch {
       // The statement's own time limit stops it anyway.
+    } finally {
+      other?.destroy();
     }
   };
 
@@ -123,14 +126,16 @@ export function createMysqlConnector(settings: ConnectionSettings, password: str
     let broken = false;
     let timedOut = false;
     let cancelled = false;
+    let over = false;
+    const ended = () => over;
     const stop = () => {
       cancelled = true;
-      void kill(conn.threadId);
+      void kill(conn.threadId, ended);
     };
     const timer = setTimeout(() => {
       timedOut = true;
       broken = true;
-      void kill(conn.threadId);
+      void kill(conn.threadId, ended);
     }, options.timeoutMs + STOP_AFTER_MS);
     options.signal?.addEventListener('abort', stop, { once: true });
     const started = performance.now();
@@ -196,6 +201,7 @@ export function createMysqlConnector(settings: ConnectionSettings, password: str
       if (timedOut) throw new UserError(`The query took longer than ${Math.round(options.timeoutMs / 1000)} s. Filter by date, aggregate more or read fewer columns.`);
       throw mysqlError(err);
     } finally {
+      over = true;
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', stop);
       if (broken) conn.destroy();

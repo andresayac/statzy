@@ -247,5 +247,24 @@ for (const [label, adminUrl] of MYSQL_SERVERS) {
       expect(Date.now() - started).toBeLessThan(3_000);
       expect((await ask('SELECT COUNT(*) AS n FROM sales.orders')).rows).toEqual([[200]]);
     });
+
+    it('stops a cancelled query at once even when every connection of the pool is busy with it', async () => {
+      // One query at a time: the kill cannot wait for a connection of the pool, which the slow query holds.
+      const u = new URL(adminUrl!);
+      const single = createMysqlConnector({ ...settings(`mysql://${u.host}${tls ? '?ssl=true' : ''}`, ['sales']), maxConcurrent: 1 }, 'reader');
+      try {
+        const abort = new AbortController();
+        setTimeout(() => abort.abort(), 200);
+        const started = Date.now();
+        await expect(
+          single.query(checkMysqlSql("SELECT BENCHMARK(100000000000, MD5('a'))", ['sales']), { maxRows: 10, timeoutMs: 10_000, signal: abort.signal }),
+        ).rejects.toThrow(/cancelled/);
+        expect(Date.now() - started).toBeLessThan(3_000);
+        // The same connection serves the next query, which a late kill does not reach.
+        expect((await single.query(checkMysqlSql('SELECT COUNT(*) AS n FROM sales.orders', ['sales']), { maxRows: 10, timeoutMs: 10_000 })).rows).toEqual([[200]]);
+      } finally {
+        await single.close();
+      }
+    });
   });
 }
