@@ -118,6 +118,10 @@ describe('validateDashboard', () => {
       `The cards "Sales", "Leads" (block "Figures") sit next to <pt-leaderboard> (block "Ranking"), which already writes each row's place, value, change and share. Remove the cards that repeat it, so the page says each figure once and never two ways of working one out; keep those that say something it does not.`,
       `<pt-table data="sales"> (block "Detail") lists the same data source as <pt-leaderboard> (block "Ranking"), which already writes each row's place, value, change and share. Remove the table, or keep it only for columns the other does not show.`,
     ]);
+    // Cards of another data source: in the same block they warn, in the next one they are another part of the page.
+    const other = (label: string) => `<pt-kpi label="${label}" data="other" value="n"></pt-kpi>`;
+    expect(warningsOf(`<section data-block="Ranking">${other('People')}${leaderboard}</section>`)).toHaveLength(1);
+    expect(warningsOf(`<section data-block="Staff">${other('People')}</section><section data-block="Ranking">${leaderboard}</section>`)).toEqual([]);
     // Two blocks away, or on another tab, it is another part of the page.
     expect(warningsOf(`<section data-block="Figures">${kpi('Sales')}</section><section data-block="Chart"><pt-bar-chart data="sales" x="campaign" y="sales"></pt-bar-chart></section><section data-block="Ranking">${leaderboard}</section>`)).toEqual([]);
     expect(

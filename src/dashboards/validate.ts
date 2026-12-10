@@ -825,8 +825,9 @@ const CARDS = new Set(['pt-kpi', 'pt-sparkline']);
 
 /**
  * Figures a page may say twice: cards in the same block as a component that writes its own figures, or in
- * the block just before or after it; and a table of the same data source beside a breakdown, ranking or
- * list of changes. Warnings, not errors: a card next to such a component may say something it does not.
+ * the block just before or after it reading the same data source; and a table of the same data source beside
+ * a breakdown, ranking or list of changes. Warnings, not errors: a card next to such a component may say
+ * something it does not. Cards of another source in the next block are another part of the page.
  */
 export function repeatedFigures(placed: Placed[]): string[] {
   const out: string[] = [];
@@ -834,7 +835,7 @@ export function repeatedFigures(placed: Placed[]): string[] {
     const writes = Object.hasOwn(WRITES_ITS_OWN, own.tag) ? WRITES_ITS_OWN[own.tag] : undefined;
     if (!writes) continue;
     const near = placed.filter((p) => p !== own && p.tab === own.tab && Math.abs(p.index - own.index) <= 1);
-    const cards = near.filter((p) => CARDS.has(p.tag));
+    const cards = near.filter((p) => CARDS.has(p.tag) && (p.index === own.index || (p.data !== undefined && p.data === own.data)));
     if (cards.length) {
       const names = cards.map((p) => `"${q(p.label ?? p.tag)}"`).join(', ');
       const blocks = [...new Set(cards.map((p) => `"${q(p.block)}"`))].join(', ');
