@@ -160,9 +160,15 @@ class SharedRun<T> {
     return this.#controller.signal;
   }
 
+  /** True once every viewer left and the run was cancelled: a new viewer starts another. */
+  get abandoned(): boolean {
+    return this.#controller.signal.aborted;
+  }
+
   join(signal?: AbortSignal): Promise<T> {
-    this.#promise ??= this.run();
+    // A viewer who already left starts nothing.
     if (signal?.aborted) return Promise.reject(new UserError('The query was cancelled.'));
+    this.#promise ??= this.run();
     this.#waiting += 1;
     const leave = () => {
       this.#waiting -= 1;
@@ -1125,32 +1131,43 @@ export class Workspace {
     const key = `${this.who.teamId}|${credential}|${ds.id}|${ds.version}|${bases}|${at(ds.connection_at)}|${limit}|${ttlMs}|${JSON.stringify(params)}`;
     const results = this.#s.results ?? processResults;
     if (!options.fresh) {
+      // Many people opening the same dashboard at once share one query, also of a dataset that keeps nothing:
+      // rows still being fetched are not old ones. Looked at first: a query leaves this list only once its
+      // result is kept, so whoever misses it here finds the result below.
+      const running = inFlight.get(key);
+      if (running && !running.abandoned) {
+        metrics.resultCache.inc({ result: 'shared' });
+        return { ...(await running.join(signal)), keepSeconds: ttlMs / 1000 };
+      }
       const hit = ttlMs > 0 ? await results.get(key) : undefined;
       if (hit) {
         metrics.resultCache.inc({ result: 'hit' });
         return { ...hit, keepSeconds: ttlMs / 1000 };
       }
-      // Many people opening the same dashboard at once share one query, also of a dataset that keeps nothing:
-      // rows still being fetched are not old ones.
-      const running = inFlight.get(key);
-      if (running) {
+      // A query may have started while the cache was asked.
+      const started = inFlight.get(key);
+      if (started && !started.abandoned) {
         metrics.resultCache.inc({ result: 'shared' });
-        return { ...(await running.join(signal)), keepSeconds: ttlMs / 1000 };
+        return { ...(await started.join(signal)), keepSeconds: ttlMs / 1000 };
       }
     }
+    if (signal?.aborted) throw new UserError('The query was cancelled.');
     metrics.resultCache.inc({ result: 'miss' });
     // The result is kept as soon as it arrives, also when the person who started the query has gone.
     const shared: SharedRun<CachedResult> = new SharedRun(async () => {
-      const { result } = await this.#run(prepared, params, (max) => Math.min(limit, max), 'dashboard', shared.signal);
-      // A dataset that keeps nothing: the rows go to whoever asked, and every view runs its query.
-      return ttlMs > 0 ? results.set(key, this.who.teamId, result, ttlMs) : cached(result, new Date());
+      try {
+        const { result } = await this.#run(prepared, params, (max) => Math.min(limit, max), 'dashboard', shared.signal);
+        // A dataset that keeps nothing: the rows go to whoever asked, and every view runs its query.
+        // Awaited here, so the query leaves the list below only once its result can be found.
+        return ttlMs > 0 ? await results.set(key, this.who.teamId, result, ttlMs) : cached(result, new Date());
+      } finally {
+        // Offered to newcomers until the query ends, not until the viewer who started it leaves:
+        // others may still be waiting for it, and a newcomer would otherwise run it a second time.
+        if (inFlight.get(key) === shared) inFlight.delete(key);
+      }
     });
     inFlight.set(key, shared);
-    try {
-      return { ...(await shared.join(signal)), keepSeconds: ttlMs / 1000 };
-    } finally {
-      if (inFlight.get(key) === shared) inFlight.delete(key);
-    }
+    return { ...(await shared.join(signal)), keepSeconds: ttlMs / 1000 };
   }
 
   /** Columns and parameters of every dataset, for validating dashboards. */

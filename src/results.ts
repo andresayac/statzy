@@ -19,6 +19,12 @@ export const RESULT_TTL_MS = 5 * 60_000;
 /** Results a process keeps in memory; the least recently used go first. */
 export const RESULTS_IN_MEMORY = 300;
 /**
+ * What those results may take in memory together, about: a dashboard's result
+ * may be 20 MB, so 300 of them could otherwise hold gigabytes. Past it, the
+ * least recently used go; a single result larger than this is not kept.
+ */
+export const RESULTS_MEMORY_BYTES = 256 * 1024 * 1024;
+/**
  * The largest result shared through the database, compressed (5,000 rows of
  * six columns take about 70 KB). A larger one stays in the memory of the
  * process that fetched it, as with the embedded database: a few of them would
@@ -46,29 +52,63 @@ export interface ResultCache {
   set(key: string, teamId: string, result: QueryResult, ttlMs?: number): Promise<CachedResult>;
 }
 
-/** A map that keeps its most recently used entries, up to a number of them. */
-class Recent<V> {
-  readonly #entries = new Map<string, V>();
+/** About how much memory a result holds, from its cells: enough to bound a cache, not exact. */
+export function weightOf(result: QueryResult): number {
+  let bytes = 64 * (result.columns.length + 1);
+  for (const row of result.rows) {
+    bytes += 16 + 8 * row.length;
+    for (const cell of row) {
+      if (typeof cell === 'string') bytes += 2 * cell.length;
+      else if (cell !== null && typeof cell === 'object') bytes += 2 * (JSON.stringify(cell)?.length ?? 0);
+    }
+  }
+  return bytes;
+}
 
-  constructor(readonly size: number) {}
+/** A map that keeps its most recently used entries, up to a number of them and, when weighed, a total weight. */
+export class Recent<V> {
+  readonly #entries = new Map<string, { value: V; weight: number }>();
+  #weight = 0;
+
+  constructor(
+    readonly size: number,
+    readonly maxWeight = Number.POSITIVE_INFINITY,
+    readonly weigh: (value: V) => number = () => 0,
+  ) {}
+
+  /** The total weight of what is kept. */
+  get weight(): number {
+    return this.#weight;
+  }
+
+  get count(): number {
+    return this.#entries.size;
+  }
 
   get(key: string): V | undefined {
-    const value = this.#entries.get(key);
-    if (value === undefined) return undefined;
+    const entry = this.#entries.get(key);
+    if (entry === undefined) return undefined;
     // Used entries move to the end, so the oldest unused ones go first.
     this.#entries.delete(key);
-    this.#entries.set(key, value);
-    return value;
+    this.#entries.set(key, entry);
+    return entry.value;
   }
 
   set(key: string, value: V): void {
-    this.#entries.delete(key);
-    this.#entries.set(key, value);
-    while (this.#entries.size > this.size) this.#entries.delete(this.#entries.keys().next().value!);
+    this.delete(key);
+    const weight = this.weigh(value);
+    // Something larger than everything may hold together is not kept at all.
+    if (weight > this.maxWeight) return;
+    this.#entries.set(key, { value, weight });
+    this.#weight += weight;
+    while (this.#entries.size > this.size || this.#weight > this.maxWeight) this.delete(this.#entries.keys().next().value!);
   }
 
   delete(key: string): void {
+    const entry = this.#entries.get(key);
+    if (!entry) return;
     this.#entries.delete(key);
+    this.#weight -= entry.weight;
   }
 }
 
@@ -82,7 +122,16 @@ export const cached = (result: QueryResult, fetchedAt: Date): CachedResult => ({
 
 /** Results kept in this process's memory only. */
 export class MemoryResults implements ResultCache {
-  readonly #entries = new Recent<{ value: CachedResult; expires: number }>(RESULTS_IN_MEMORY);
+  readonly #entries: Recent<{ value: CachedResult; expires: number }>;
+
+  constructor(options: { maxBytes?: number } = {}) {
+    this.#entries = new Recent(RESULTS_IN_MEMORY, options.maxBytes ?? RESULTS_MEMORY_BYTES, (e) => weightOf(e.value));
+  }
+
+  /** What is kept: how many results, and about how many bytes. */
+  get held(): { count: number; bytes: number } {
+    return { count: this.#entries.count, bytes: this.#entries.weight };
+  }
 
   async get(key: string): Promise<CachedResult | undefined> {
     const hit = this.#entries.get(key);
@@ -121,15 +170,16 @@ async function decode(payload: Uint8Array): Promise<QueryResult> {
  */
 export class SharedResults implements ResultCache {
   /** By key hash. `localUntil`: a result too large to share, served from here until then. */
-  readonly #local = new Recent<{ value: CachedResult; localUntil?: number }>(RESULTS_IN_MEMORY);
+  readonly #local: Recent<{ value: CachedResult; localUntil?: number }>;
   readonly #maxBytes: number;
   #trimmedAt = 0;
 
   constructor(
     readonly db: Db,
-    options: { maxBytes?: number } = {},
+    options: { maxBytes?: number; memoryBytes?: number } = {},
   ) {
     this.#maxBytes = options.maxBytes ?? MAX_SHARED_RESULT_BYTES;
+    this.#local = new Recent(RESULTS_IN_MEMORY, options.memoryBytes ?? RESULTS_MEMORY_BYTES, (e) => weightOf(e.value));
   }
 
   async get(key: string): Promise<CachedResult | undefined> {

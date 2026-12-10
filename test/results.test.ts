@@ -9,7 +9,8 @@ import type { ConnectorFactory } from '../src/connectors/types.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import type { Db } from '../src/db.js';
 import { sweep } from '../src/housekeeping.js';
-import { SharedResults, trimResults } from '../src/results.js';
+import { metrics } from '../src/metrics.js';
+import { MemoryResults, SharedResults, trimResults, weightOf } from '../src/results.js';
 import { defaultSharing, openRuntime, sharedState } from '../src/runtime.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, fakeFactory, sampleDashboard, type World } from './helpers.js';
@@ -93,6 +94,44 @@ describe('dashboard results on a shared database', () => {
     const all = await Promise.all(Array.from({ length: 5 }, () => a.ws.datasetRows('sales_by_campaign', { from: '2026-09-15' })));
     expect(runs).toBe(before + 1);
     expect(new Set(all.map((r) => r.fetchedAt.getTime())).size).toBe(1);
+  });
+
+  it('come from one query when the viewer who started it leaves while others wait, and a newcomer arrives', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let slowRuns = 0;
+    const slow: ConnectorFactory = (settings, password) => ({
+      ...fakeFactory([])(settings, password),
+      async query() {
+        slowRuns += 1;
+        await held;
+        return { columns: [{ name: 'run', type: 'UInt32' }], rows: [[slowRuns]], truncated: false, elapsedMs: 1 };
+      },
+    });
+    const services = { ...world.services, pool: new ConnectorPool({ clickhouse: slow }, world.services.pool.box), results: new SharedResults(world.db) };
+    const ws = new Workspace(services, ana);
+    const params = { from: '2026-07-07' };
+    const leaving = new AbortController();
+    const first = ws.datasetRows('sales_by_campaign', params, leaving.signal);
+    await vi.waitFor(() => expect(slowRuns).toBe(1));
+    const joined = metrics.resultCache.value({ result: 'shared' });
+    const second = ws.datasetRows('sales_by_campaign', params);
+    // The second viewer is waiting for the same query before the first one leaves.
+    await vi.waitFor(() => expect(metrics.resultCache.value({ result: 'shared' })).toBe(joined + 1));
+    leaving.abort();
+    await expect(first).rejects.toThrow(/cancelled/);
+    const third = ws.datasetRows('sales_by_campaign', params);
+    release();
+    const [b, c] = await Promise.all([second, third]);
+    expect(slowRuns).toBe(1);
+    expect(b.rows).toEqual(c.rows);
+  });
+
+  it('start nothing for a viewer who has already left', async () => {
+    const before = runs;
+    const gone = AbortSignal.abort();
+    await expect(processOn().ws.datasetRows('sales_by_campaign', { from: '2026-07-08' }, gone)).rejects.toThrow(/cancelled/);
+    expect(runs).toBe(before);
   });
 
   it('are replaced for every process by a refresh on one', async () => {
@@ -214,5 +253,50 @@ describe('dashboard results with the embedded database', () => {
     } finally {
       await runtime.close();
     }
+  });
+});
+
+describe('results kept in a process’s memory', () => {
+  const rows = (n: number, width: number) => ({
+    columns: [{ name: 'text', type: 'String' }],
+    rows: Array.from({ length: n }, (_, i) => [String(i).padEnd(width, 'x')]),
+    truncated: false,
+    elapsedMs: 1,
+  });
+
+  it('weigh about what their cells hold', () => {
+    expect(weightOf(rows(1_000, 100))).toBeGreaterThan(200_000);
+    expect(weightOf(rows(1_000, 100))).toBeLessThan(400_000);
+    expect(weightOf(rows(10, 100))).toBeLessThan(weightOf(rows(1_000, 100)) / 50);
+  });
+
+  it('stay within a total size: the least recently used go first, and one too large is not kept', async () => {
+    const one = weightOf(rows(1_000, 100));
+    const cache = new MemoryResults({ maxBytes: one * 2.5 });
+    await cache.set('a', 't', rows(1_000, 100));
+    await cache.set('b', 't', rows(1_000, 100));
+    // Reading a keeps it: b is now the least recently used.
+    expect(await cache.get('a')).toBeDefined();
+    await cache.set('c', 't', rows(1_000, 100));
+    expect(await cache.get('b')).toBeUndefined();
+    expect(await cache.get('a')).toBeDefined();
+    expect(await cache.get('c')).toBeDefined();
+    expect(cache.held.count).toBe(2);
+    expect(cache.held.bytes).toBeLessThanOrEqual(one * 2.5);
+    // A result larger than the whole budget is returned to whoever asked, never kept.
+    const big = await cache.set('big', 't', rows(5_000, 100));
+    expect(big.rows).toHaveLength(5_000);
+    expect(await cache.get('big')).toBeUndefined();
+    expect(cache.held.count).toBe(2);
+  });
+
+  it('are bounded by size on a shared database too', async () => {
+    const one = weightOf(rows(1_000, 100));
+    const shared = new SharedResults(world.db, { maxBytes: 1, memoryBytes: one * 1.5 });
+    // Too large to share (maxBytes 1): kept only in this process's memory, which holds one.
+    await shared.set('m1', ana.teamId, rows(1_000, 100));
+    await shared.set('m2', ana.teamId, rows(1_000, 100));
+    expect(await shared.get('m1')).toBeUndefined();
+    expect(await shared.get('m2')).toBeDefined();
   });
 });
