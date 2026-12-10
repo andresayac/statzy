@@ -357,6 +357,19 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'light.warn': 'Watch',
     'light.bad': 'Off target',
     'attr.lights': 'lights: "{item}" is not valid. Write column:better:good:warn, with better up or down and two numbers, e.g. margin:up:0.3:0.15.',
+    'chart.breakdown': 'Parts of a whole',
+    'breakdown.total': 'Total',
+    'breakdown.negative': 'Parts of a whole need values of zero or more; {column} has negative ones. Draw it as a bar chart instead.',
+    'leader.all': 'Show all {n}',
+    'leader.less': 'Show fewer',
+    'leader.up': 'Up {n} {n|place|places}',
+    'leader.down': 'Down {n} {n|place|places}',
+    'leader.same': 'Same place as before',
+    'leader.new': 'New',
+    'dumbbell.from': 'Before',
+    'dumbbell.to': 'After',
+    'waterfall.total': 'Total',
+    'waterfall.running': 'running total {total}',
     'short.label': 'Animated summary',
     'short.play': 'Play',
     'short.pause': 'Pause',
@@ -494,6 +507,19 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'light.warn': 'Vigilar',
     'light.bad': 'Fuera de objetivo',
     'attr.lights': 'lights: «{item}» no es válido. Escribe columna:mejor:bueno:aviso, con mejor up o down y dos números, p. ej. margin:up:0.3:0.15.',
+    'chart.breakdown': 'Partes de un todo',
+    'breakdown.total': 'Total',
+    'breakdown.negative': 'Las partes de un todo necesitan valores de cero o más; {column} tiene negativos. Dibújalo como gráfico de barras.',
+    'leader.all': 'Ver todos ({n})',
+    'leader.less': 'Ver menos',
+    'leader.up': 'Sube {n} {n|puesto|puestos}',
+    'leader.down': 'Baja {n} {n|puesto|puestos}',
+    'leader.same': 'Mismo puesto que antes',
+    'leader.new': 'Nuevo',
+    'dumbbell.from': 'Antes',
+    'dumbbell.to': 'Después',
+    'waterfall.total': 'Total',
+    'waterfall.running': 'acumulado {total}',
     'short.label': 'Resumen animado',
     'short.play': 'Reproducir',
     'short.pause': 'Pausar',
@@ -631,6 +657,19 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'light.warn': 'Atenção',
     'light.bad': 'Fora da meta',
     'attr.lights': 'lights: «{item}» não é válido. Escreva coluna:melhor:bom:aviso, com melhor up ou down e dois números, ex.: margin:up:0.3:0.15.',
+    'chart.breakdown': 'Partes de um todo',
+    'breakdown.total': 'Total',
+    'breakdown.negative': 'As partes de um todo precisam de valores de zero ou mais; {column} tem negativos. Desenhe como gráfico de barras.',
+    'leader.all': 'Ver todos ({n})',
+    'leader.less': 'Ver menos',
+    'leader.up': 'Sobe {n} {n|posição|posições}',
+    'leader.down': 'Desce {n} {n|posição|posições}',
+    'leader.same': 'Mesma posição de antes',
+    'leader.new': 'Novo',
+    'dumbbell.from': 'Antes',
+    'dumbbell.to': 'Depois',
+    'waterfall.total': 'Total',
+    'waterfall.running': 'acumulado {total}',
     'short.label': 'Resumo animado',
     'short.play': 'Reproduzir',
     'short.pause': 'Pausar',
@@ -768,6 +807,19 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'light.warn': 'À surveiller',
     'light.bad': 'Hors objectif',
     'attr.lights': 'lights : « {item} » n’est pas valide. Écrivez colonne:meilleur:bon:alerte, avec meilleur up ou down et deux nombres, par ex. margin:up:0.3:0.15.',
+    'chart.breakdown': 'Parties d’un tout',
+    'breakdown.total': 'Total',
+    'breakdown.negative': 'Les parties d’un tout demandent des valeurs de zéro ou plus ; {column} en a de négatives. Dessinez-le en barres.',
+    'leader.all': 'Tout afficher ({n})',
+    'leader.less': 'Afficher moins',
+    'leader.up': 'Monte de {n} {n|place|places}',
+    'leader.down': 'Descend de {n} {n|place|places}',
+    'leader.same': 'Même place qu’avant',
+    'leader.new': 'Nouveau',
+    'dumbbell.from': 'Avant',
+    'dumbbell.to': 'Après',
+    'waterfall.total': 'Total',
+    'waterfall.running': 'cumul {total}',
     'short.label': 'Résumé animé',
     'short.play': 'Lecture',
     'short.pause': 'Pause',
@@ -1462,6 +1514,9 @@ const SKELETON_HEIGHTS: Record<string, number> = {
   'pt-timeline': 200,
 };
 
+/** Components drawn as rows (tables and lists): while their data is on the way, a few rows of grey. */
+const SKELETON_ROWS = new Set(['pt-table', 'pt-tree', 'pt-pivot', 'pt-profile', 'pt-leaderboard', 'pt-breakdown', 'pt-dumbbell', 'pt-waterfall']);
+
 function drawSkeleton(el: HTMLElement) {
   const tag = el.tagName.toLowerCase();
   const piece = (kind: string, style?: string) => {
@@ -1492,7 +1547,7 @@ function drawSkeleton(el: HTMLElement) {
     h.textContent = title;
     el.appendChild(h);
   }
-  if (tag === 'pt-table' || tag === 'pt-tree' || tag === 'pt-pivot' || tag === 'pt-profile') {
+  if (SKELETON_ROWS.has(tag)) {
     const rows = box('pt-skel-table');
     for (const width of [100, 94, 97, 90, 95, 88]) rows.appendChild(piece('pt-skel-row', `width: ${width}%`));
     el.appendChild(rows);

@@ -588,5 +588,28 @@
       ["Lucía Vidal", "South", 55, 0.081],
       ["Jon Arana", "West", 49, 0.076]
     ]
+  },
+  "sales_by_agent": {
+    "columns": [{"name": "agent", "type": "String"}, {"name": "team", "type": "String"}, {"name": "sales", "type": "UInt32"}, {"name": "previous_sales", "type": "UInt32"}],
+    "rows": [
+      ["Ana Ruiz", "North", 84, 71],
+      ["Luis Gómez", "South", 77, 80],
+      ["Marta Díaz", "North", 69, 52],
+      ["Pedro Sanz", "West", 61, 64],
+      ["Lucía Vidal", "South", 55, 41],
+      ["Jon Arana", "West", 49, 58],
+      ["Irene Mora", "North", 44, 45],
+      ["Óscar Pla", "South", 38, 29]
+    ]
+  },
+  "revenue_bridge": {
+    "columns": [{"name": "step", "type": "String"}, {"name": "amount", "type": "Decimal(18, 2)"}],
+    "rows": [
+      ["Opening", 48200],
+      ["New customers", 6400],
+      ["Upgrades", 2100],
+      ["Downgrades", -900],
+      ["Cancelled", -3300]
+    ]
   }
 }

@@ -52,6 +52,10 @@ const KINDS: Record<string, MessageKey> = {
   'pt-calendar': 'sel.kind.calendar',
   'pt-timeline': 'sel.kind.timeline',
   'pt-profile': 'sel.kind.profile',
+  'pt-leaderboard': 'sel.kind.leaderboard',
+  'pt-breakdown': 'sel.kind.breakdown',
+  'pt-dumbbell': 'sel.kind.dumbbell',
+  'pt-waterfall': 'sel.kind.waterfall',
   'pt-map': 'sel.kind.map',
 };
 
