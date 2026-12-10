@@ -376,7 +376,24 @@ export function checkStyle(style: string): string[] {
 
 // ---- Date ranges --------------------------------------------------------------
 
-export const DATE_PRESETS = ['today', 'yesterday', 'last_7_days', 'last_30_days', 'this_month', 'last_month', 'this_year', 'custom'] as const;
+/** Periods a date filter offers, in the order people read them. Weeks start on Monday. */
+export const DATE_PRESETS = [
+  'today',
+  'yesterday',
+  'this_week',
+  'last_week',
+  'last_7_days',
+  'last_30_days',
+  'last_90_days',
+  'this_month',
+  'last_month',
+  'this_quarter',
+  'last_quarter',
+  'this_year',
+  'last_year',
+  'last_12_months',
+  'custom',
+] as const;
 export type DatePreset = (typeof DATE_PRESETS)[number];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -429,6 +446,17 @@ function shiftMonths(date: string, months: number): string {
   const month = (index % 12) + 1;
   const day = Math.min(d, daysInMonth(year, month));
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** Days since Monday (0 on a Monday, 6 on a Sunday). */
+function weekdayIndex(date: string): number {
+  return (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+}
+
+/** The first day of a date's quarter. */
+function quarterStart(date: string): string {
+  const [y, m] = date.split('-').map(Number) as [number, number];
+  return `${y}-${String(Math.floor((m - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
 }
 
 function isWholeMonth(from: string, to: string): boolean {
@@ -488,6 +516,25 @@ function baseRange(preset: DatePreset, today: string, custom?: { from?: string; 
     }
     case 'this_year':
       return { preset, from: `${y}-01-01`, to: today };
+    case 'last_year':
+      return { preset, from: `${Number(y) - 1}-01-01`, to: `${Number(y) - 1}-12-31` };
+    case 'last_90_days':
+      return { preset, from: shift(today, -89), to: today };
+    case 'last_12_months':
+      // A year to today: from the day after the same day a year ago.
+      return { preset, from: shift(shiftMonths(today, -12), 1), to: today };
+    case 'this_week':
+      return { preset, from: shift(today, -weekdayIndex(today)), to: today };
+    case 'last_week': {
+      const monday = shift(today, -weekdayIndex(today) - 7);
+      return { preset, from: monday, to: shift(monday, 6) };
+    }
+    case 'this_quarter':
+      return { preset, from: quarterStart(today), to: today };
+    case 'last_quarter': {
+      const start = shiftMonths(quarterStart(today), -3);
+      return { preset, from: start, to: shift(quarterStart(today), -1) };
+    }
     case 'custom': {
       const from = custom?.from;
       const to = custom?.to;

@@ -147,7 +147,7 @@ export interface DashboardVersions {
 
 export type DashboardFilter =
   | { name: string; type: 'date_range'; label?: string; default?: string; tabs?: string[] }
-  | { name: string; type: 'list'; label?: string; tabs?: string[]; options: { data: string; column: string; count?: string }; default?: string[] }
+  | { name: string; type: 'list'; label?: string; tabs?: string[]; options: { data: string; column: string; count?: string }; multiple?: boolean; default?: string[] }
   | { name: string; type: 'search'; label?: string; placeholder?: string; tabs?: string[] };
 
 export type FilterValues = Record<string, string | string[]>;

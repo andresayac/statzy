@@ -1476,7 +1476,8 @@ export class Dashboards {
         const v = own(f.name);
         // Not in the address: the page's default choices. In it but empty: all, chosen on purpose.
         const given = v === undefined ? (f.default ?? []) : Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : [];
-        out[f.name] = given.filter((x) => typeof x === 'string' && x !== '').slice(0, 200);
+        // One choice at a time: the first one asked for.
+        out[f.name] = given.filter((x) => typeof x === 'string' && x !== '').slice(0, f.multiple === false ? 1 : 200);
         continue;
       }
       if (f.type === 'search') {

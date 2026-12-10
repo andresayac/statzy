@@ -33,6 +33,25 @@ function list(values: FilterValues, data: DashboardData | null, filter: ListDef 
 }
 
 describe('ListFilter', () => {
+  it('of one choice (multiple: false), replaces the choice instead of adding to it', () => {
+    const single: ListDef = { ...brand, multiple: false };
+    const { onChange } = list({ brand: ['North'] }, brands([['North', 3], ['South', 2]]), single);
+    fireEvent.click(screen.getByRole('button', { name: /South/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ brand: ['South'] });
+    // The one chosen, clicked again: all again.
+    fireEvent.click(screen.getByRole('button', { name: /North/ }));
+    expect(onChange).toHaveBeenLastCalledWith({});
+  });
+
+  it('of one choice among many, closes its panel on the choice', () => {
+    const single: ListDef = { ...brand, multiple: false };
+    const { onChange } = list({}, brands(Array.from({ length: 19 }, (_, i) => [`Queue ${i + 1}`, 100 - i])), single);
+    fireEvent.click(screen.getByRole('button', { name: `Brand: ${t('filter.all')}` }));
+    fireEvent.click(screen.getByRole('button', { name: /Queue 7/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ brand: ['Queue 7'] });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('with many choices, is a button that says what is chosen and opens a panel to find and check them', () => {
     const many = brands(Array.from({ length: 19 }, (_, i) => [`Queue ${i + 1}`, 100 - i]));
     const { onChange, rerender } = list({}, many);

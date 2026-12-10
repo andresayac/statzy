@@ -61,6 +61,7 @@ export const DashboardDocSchema = z.object({
             column: z.string().max(200).describe('Column with the value of each choice.'),
             count: z.string().max(200).optional().describe('Column with a number shown next to each choice.'),
           }),
+          multiple: z.boolean().optional().describe('false: one choice at a time (a team, a month), picking another replaces it. Default: several at once.'),
           default: z
             .array(z.string().min(1).max(200))
             .max(50)
@@ -877,6 +878,9 @@ export function validateDashboard(input: unknown, ctx: ValidationContext): Valid
     if (!validName(f.name)) c.error('filters', `"${f.name}" is not a valid filter name (letters, digits, underscore).`);
     else if (isReservedQueryName(f.name))
       c.error('filters', `"${f.name}" is a name the page's address uses for itself (${RESERVED_QUERY_NAMES.join(', ')}): call the filter something else, such as ${f.name}_choice.`);
+    if (f.type === 'list' && f.multiple === false && (f.default?.length ?? 0) > 1) {
+      c.error(`filters.${f.name}`, 'A list of one choice (multiple: false) opens on one default choice at most.');
+    }
     else if (c.filters.has(f.name)) c.error('filters', `Filter "${f.name}" is declared twice.`);
     else c.filters.set(f.name, f.type);
     for (const tab of f.tabs ?? []) {

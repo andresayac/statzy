@@ -1,13 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../api';
-import { isReservedQueryName } from '../../../../src/shared/template';
+import { DATE_PRESETS, isReservedQueryName } from '../../../../src/shared/template';
 import { t, type MessageKey } from '../../i18n';
 import { Icon, Popover } from '../../ui';
 import { ExportMenu } from '../exportPage';
 import { own } from './payload';
 
-const PRESETS = ['today', 'yesterday', 'last_7_days', 'last_30_days', 'this_month', 'last_month', 'this_year', 'custom'] as const;
+const PRESETS = DATE_PRESETS;
 
 type DateFilter = Extract<DashboardFilter, { type: 'date_range' }>;
 type ListFilterDef = Extract<DashboardFilter, { type: 'list' }>;
@@ -171,7 +171,10 @@ export function ListFilter(props: {
   const fmt = new Intl.NumberFormat(locale);
   // Unique in the document: dashboards kept open in other tabs have filters of the same name.
   const labelId = useId();
-  const toggle = (value: string) => choose(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
+  /** One choice at a time (multiple: false): picking another replaces it; picking it again goes back to all. */
+  const single = filter.multiple === false;
+  const toggle = (value: string) =>
+    choose(selected.includes(value) ? selected.filter((v) => v !== value) : single ? [value] : [...selected, value]);
   if (choices.length > CHIPS_AT_MOST) {
     return (
       <div className="filter list-filter">
@@ -187,6 +190,7 @@ export function ListFilter(props: {
           format={(n) => fmt.format(n)}
           onToggle={toggle}
           onAll={() => choose([])}
+          single={single}
         />
       </div>
     );
@@ -237,6 +241,8 @@ function ListMenu(props: {
   format: (n: number) => string;
   onToggle: (value: string) => void;
   onAll: () => void;
+  /** One choice at a time: the panel closes on it. */
+  single?: boolean | undefined;
 }) {
   const { choices, selected } = props;
   const [find, setFind] = useState('');
@@ -259,7 +265,7 @@ function ListMenu(props: {
         </>
       }
     >
-      {() => (
+      {(close) => (
         <>
           <label className="search-field list-menu-find">
             <Icon icon={Search} />
@@ -281,7 +287,10 @@ function ListMenu(props: {
                   className={`list-menu-item${stale ? ' stale' : ''}`}
                   aria-pressed={on}
                   title={stale ? t('filter.stale') : undefined}
-                  onClick={() => props.onToggle(o.value)}
+                  onClick={() => {
+                    props.onToggle(o.value);
+                    if (props.single) close();
+                  }}
                 >
                   <span className="list-menu-check">{on && <Icon icon={Check} />}</span>
                   <span className="list-menu-value">{o.value}</span>

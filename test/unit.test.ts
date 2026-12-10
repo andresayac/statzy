@@ -238,6 +238,23 @@ describe('template language', () => {
       previous_to: '2026-10-26',
     });
     expect(resolveDateRange('this_year', today).from).toBe('2026-01-01');
+    // Weeks start on Monday; quarters and years are whole ones, the last 12 months a year to today.
+    const range = (p: Parameters<typeof resolveDateRange>[0], day = today) => {
+      const r = resolveDateRange(p, day);
+      return `${r.from} ${r.to}`;
+    };
+    expect(range('this_week')).toBe('2026-11-30 2026-12-03');
+    expect(range('last_week')).toBe('2026-11-23 2026-11-29');
+    expect(range('this_week', '2026-11-30')).toBe('2026-11-30 2026-11-30');
+    expect(range('last_week', '2026-12-06')).toBe('2026-11-23 2026-11-29');
+    expect(range('last_90_days')).toBe('2026-09-05 2026-12-03');
+    expect(range('this_quarter')).toBe('2026-10-01 2026-12-03');
+    expect(range('last_quarter')).toBe('2026-07-01 2026-09-30');
+    expect(range('last_quarter', '2026-02-10')).toBe('2025-10-01 2025-12-31');
+    expect(range('last_year')).toBe('2025-01-01 2025-12-31');
+    expect(range('last_12_months')).toBe('2025-12-04 2026-12-03');
+    // A whole week compares with the week before.
+    expect(resolveDateRange('last_week', today)).toMatchObject({ previous_from: '2026-11-16', previous_to: '2026-11-22' });
     expect(resolveDateRange('custom', today, { from: '2026-12-01', to: '2026-11-01' })).toMatchObject({
       preset: 'custom',
       from: '2026-11-01',
