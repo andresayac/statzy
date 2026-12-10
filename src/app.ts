@@ -15,6 +15,7 @@ import { MAX_PAGE_UPLOAD_BYTES } from './pages.js';
 import { pageFileRoutes } from './http/pages.js';
 import { authenticate, type Principal } from './auth.js';
 import { apiRoutes, type ApiOptions } from './http/api.js';
+import { v1Routes } from './http/v1.js';
 import { fail, type Ctx } from './http/kit.js';
 import { staticRoutes } from './http/static.js';
 import { embedSitesByPrefix, embedSitesOf } from './shares.js';
@@ -215,6 +216,8 @@ export function createApp(input: McpServices, options: AppOptions) {
     return mcp.fetch(c.req.raw, { authInfo });
   });
 
+  // The read API for scripts and spreadsheets: a token made for it, never a session.
+  v1Routes(app, services, { locale: options.locale });
   apiRoutes(app, services, { publicUrl: services.publicUrl, locale: options.locale, mailer: options.mailer, pdf: options.pdf, ai: options.ai, trustProxy: options.trustProxy });
   // Whatever a route of the web API throws gets its usual answer: a person's mistake its own message and
   // code, anything else an unexpected error with a reference; never Hono's plain-text page.

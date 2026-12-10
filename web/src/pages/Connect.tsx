@@ -69,8 +69,8 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
     });
   };
 
-  const revoke = async (prefix: string) => {
-    if (!(await confirmAction(t('connect.confirmRevoke', { prefix }), { danger: true, confirm: t('connect.revoke') }))) return;
+  const revoke = async (prefix: string, scope: 'mcp' | 'api' = 'mcp') => {
+    if (!(await confirmAction(t(scope === 'api' ? 'connect.confirmRevokeApi' : 'connect.confirmRevoke', { prefix }), { danger: true, confirm: t('connect.revoke') }))) return;
     setNotice('');
     void revoking.run(async () => {
       await api.revokeToken(prefix);
@@ -165,6 +165,8 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
         </li>
       </ol>
 
+      <ApiTokens choices={choices} days={days} onCreated={() => void tokens.reload()} />
+
       <div className="panel">
         <h2>{t('connect.tokens', { team: team.name })}</h2>
         {notice && (
@@ -192,13 +194,14 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
             {tokens.data.map((tk) => (
               <li key={tk.prefix}>
                 <span>
-                  <strong>{tk.name}</strong> <span className="muted small">{tk.prefix}…</span>
+                  <strong>{tk.name}</strong> <span className="muted small">{tk.prefix}…</span>{' '}
+                  <span className="tag">{t(tk.scope === 'api' ? 'connect.kind.api' : 'connect.kind.mcp')}</span>
                 </span>
                 <span className="muted small">
                   {tk.last_used_at ? t('connect.lastUsed', { when: relativeTime(tk.last_used_at) }) : t('connect.neverUsed')} ·{' '}
                   <span className={expiryText(tk.expires_at).ended ? 'warn-text' : undefined}>{expiryText(tk.expires_at).text}</span>
                 </span>
-                <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" onClick={() => void revoke(tk.prefix)} disabled={revoking.busy} aria-label={`${t('connect.revoke')} ${tk.name}`}>
+                <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" onClick={() => void revoke(tk.prefix, tk.scope)} disabled={revoking.busy} aria-label={`${t('connect.revoke')} ${tk.name}`}>
                   <Icon icon={Trash2} />
                   {t('connect.revoke')}
                 </button>
@@ -208,5 +211,72 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * A token for scripts, spreadsheets and automation tools: it opens the read API (/api/v1), never the assistant's
+ * endpoint, and shows once, with a call to try it.
+ */
+function ApiTokens(props: { choices: readonly number[]; days: number; onCreated: () => void }) {
+  const [name, setName] = useState('Spreadsheet');
+  const [picked, setDays] = useState(props.days);
+  // A length the organization does not allow (it said so after the page opened): the page's choice instead.
+  const days = props.choices.includes(picked) ? picked : props.days;
+  const [created, setCreated] = useState<{ token: string; url: string } | null>(null);
+  const creating = useAction();
+  const create = (e: FormEvent) => {
+    e.preventDefault();
+    void creating.run(async () => {
+      const r = await api.createToken(name, days, 'api');
+      setCreated({ token: r.token, url: r.api_url ?? `${location.origin}/api/v1` });
+      props.onCreated();
+    });
+  };
+  const example = `curl -H "Authorization: Bearer ${created?.token ?? '<token>'}" ${created?.url ?? `${location.origin}/api/v1`}/datasets`;
+  return (
+    <div className="panel stack">
+      <h2>{t('connect.api.title')}</h2>
+      <p className="muted">{t('connect.api.intro')}</p>
+      {!created ? (
+        <form className="row" onSubmit={create}>
+          <label className="field grow">
+            <span>{t('connect.tokenName')}</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
+          </label>
+          <label className="field">
+            <span>{t('connect.expiry')}</span>
+            <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+              {props.choices.map((d) => (
+                <option key={d} value={d}>
+                  {t(`connect.expiry.${d}` as MessageKey)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className="btn btn-primary field-button" disabled={creating.busy}>
+            {creating.busy ? t('connect.creating') : t('connect.api.create')}
+          </button>
+        </form>
+      ) : (
+        <>
+          <div className="code-row">
+            <code>{created.token}</code>
+            <CopyButton text={created.token} />
+          </div>
+          <p className="warn-text">
+            <Icon icon={TriangleAlert} />
+            {t('connect.copyNow')}
+          </p>
+        </>
+      )}
+      <ErrorText>{creating.error}</ErrorText>
+      <p className="muted small">{t('connect.api.try')}</p>
+      <div className={`code-row${created ? '' : ' code-placeholder'}`}>
+        <code>{example}</code>
+        {created && <CopyButton text={example} />}
+      </div>
+      <p className="muted small">{t('connect.api.more', { url: `${created?.url ?? `${location.origin}/api/v1`}/openapi.json` })}</p>
+    </div>
   );
 }

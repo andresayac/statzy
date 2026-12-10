@@ -405,12 +405,15 @@ export const api = {
     request<{ columns: Record<string, string[] | null>; check: AlertCheck | null }>('POST', `/api/dashboards/${encodeURIComponent(name)}/schedules/check`, input, { signal }),
   /** The person's tokens in the active team, and the most days a new one may last when the organization limits it. */
   tokens: () =>
-    request<{ max_days: number | null; tokens: { prefix: string; name: string; created_at: string; last_used_at: string | null; expires_at: string | null }[] }>(
+    request<{
+      max_days: number | null;
+      tokens: { prefix: string; name: string; created_at: string; last_used_at: string | null; expires_at: string | null; scope?: 'mcp' | 'api' }[];
+    }>(
       'GET',
       '/api/tokens',
     ),
-  /** A personal token that lasts expiresDays (30, 90 or 365), or until revoked (0). */
-  createToken: (name: string, expiresDays: number) =>
-    request<{ token: string; prefix: string; expires_at: string | null; mcp_url: string }>('POST', '/api/tokens', { name, expires_days: expiresDays }),
+  /** A personal token that lasts expiresDays (30, 90 or 365), or until revoked (0): for the assistant (mcp), or for scripts and spreadsheets (api). */
+  createToken: (name: string, expiresDays: number, scope: 'mcp' | 'api' = 'mcp') =>
+    request<{ token: string; prefix: string; expires_at: string | null; mcp_url: string; api_url?: string }>('POST', '/api/tokens', { name, expires_days: expiresDays, scope }),
   revokeToken: (prefix: string) => request<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(prefix)}`),
 };

@@ -38,6 +38,9 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   // Cross-site requests cannot change anything: state-changing calls must come from our own pages.
   // A SAML provider posts its answer from its own site: that answer only waits for the browser that started the sign-in.
   app.use('/api/*', async (c, next) => {
+    // The read API answers a token, never a session: a browser does not send a token by itself, so no other site
+    // can act with one (http/v1.ts).
+    if (c.req.path === '/api/v1' || c.req.path.startsWith('/api/v1/')) return next();
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.path !== SAML_ACS_PATH) {
       const origin = c.req.header('origin');
       const own = new URL(c.req.url).origin;

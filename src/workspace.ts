@@ -1111,7 +1111,7 @@ export class Workspace {
     name: string,
     params: Record<string, unknown>,
     signal?: AbortSignal,
-    options: { fresh?: boolean; limit?: number; pin?: DatasetPin | undefined; pins?: DatasetPins | null | undefined } = {},
+    options: { fresh?: boolean; limit?: number; pin?: DatasetPin | undefined; pins?: DatasetPins | null | undefined; source?: 'dashboard' | 'api' } = {},
   ): Promise<CachedResult> {
     // A dashboard reads up to RENDER_ROW_LIMIT rows; a dataset that combines this one may read more (COMBINE_ROW_LIMIT).
     const limit = Math.min(options.limit ?? RENDER_ROW_LIMIT, COMBINE_ROW_LIMIT);
@@ -1166,7 +1166,7 @@ export class Workspace {
     // The result is kept as soon as it arrives, also when the person who started the query has gone.
     const shared: SharedRun<CachedResult> = new SharedRun(async () => {
       try {
-        const { result } = await this.#run(prepared, params, (max) => Math.min(limit, max), 'dashboard', shared.signal);
+        const { result } = await this.#run(prepared, params, (max) => Math.min(limit, max), options.source ?? 'dashboard', shared.signal);
         // A dataset that keeps nothing: the rows go to whoever asked, and every view runs its query.
         // Awaited here, so the query leaves the list below only once its result can be found.
         return ttlMs > 0 ? await results.set(key, this.who.teamId, result, ttlMs) : cached(result, new Date());

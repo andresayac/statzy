@@ -90,6 +90,7 @@ What each version changed: [CHANGELOG.md](CHANGELOG.md). Every requirement and i
 | [Applications (MCP)](docs/apps-mcp.md) | Letting the assistant read other applications, such as a CRM |
 | [SAML](docs/saml.md), [SCIM](docs/scim.md) | Single sign-on with SAML, and directory sync |
 | [Embedding](docs/embedding.md) | Showing a dashboard inside another site |
+| [Read API](docs/api.md) | Reading datasets and dashboards from scripts and spreadsheets |
 | [Pages](docs/pages.md) | Publishing an HTML page made outside the platform |
 | [Plugins](docs/plugins.md) | Writing components, themes, connectors and formats |
 | [Development](docs/development.md) | Running from the source code, tests, where things are |

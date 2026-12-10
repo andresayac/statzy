@@ -12,6 +12,7 @@ import { MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from './limiter.js';
 import { kindOfUrl, pluginKinds, serverCodeRuns, usesCredentials } from './connectors/kinds.js';
 import { teamAccess } from './connection-access.js';
 import { listAgents } from './agents/service.js';
+import type { TokenScope } from './auth.js';
 
 /**
  * Administration of organizations, teams, areas, people, tokens, connections
@@ -319,7 +320,7 @@ export const TOKEN_EXPIRY_DAYS = [30, 90, 365, 0] as const;
  * with 0 it works until revoked. Without, it lasts as long as the
  * organization allows: until revoked, unless it sets a limit.
  */
-export async function issueToken(db: Db, input: { userId: string; teamId: string; name?: string | undefined; expiresDays?: number | undefined }) {
+export async function issueToken(db: Db, input: { userId: string; teamId: string; name?: string | undefined; expiresDays?: number | undefined; scope?: TokenScope | undefined }) {
   const max = await tokenMaxDays(db, input.teamId);
   const days = input.expiresDays ?? max ?? 0;
   if (!(TOKEN_EXPIRY_DAYS as readonly number[]).includes(days)) {
@@ -331,15 +332,15 @@ export async function issueToken(db: Db, input: { userId: string; teamId: string
   const { token, prefix, hash } = newToken();
   const expiresAt = days ? new Date(Date.now() + days * 86_400_000) : null;
   await db.query(
-    'INSERT INTO api_tokens (id, user_id, team_id, name, prefix, token_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-    [randomUUID(), input.userId, input.teamId, input.name?.trim().slice(0, 80) || 'Personal token', prefix, hash, expiresAt],
+    'INSERT INTO api_tokens (id, user_id, team_id, name, prefix, token_hash, expires_at, scope) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+    [randomUUID(), input.userId, input.teamId, input.name?.trim().slice(0, 80) || 'Personal token', prefix, hash, expiresAt, input.scope ?? 'mcp'],
   );
-  return { token, prefix, expires_at: expiresAt ? expiresAt.toISOString() : null };
+  return { token, prefix, expires_at: expiresAt ? expiresAt.toISOString() : null, scope: input.scope ?? 'mcp' };
 }
 
 export async function listTokens(db: Db, input: { userId: string; teamId: string }) {
-  return db.query<{ prefix: string; name: string; created_at: Date; last_used_at: Date | null; expires_at: Date | null }>(
-    `SELECT prefix, name, created_at, last_used_at, expires_at FROM api_tokens
+  return db.query<{ prefix: string; name: string; created_at: Date; last_used_at: Date | null; expires_at: Date | null; scope: TokenScope }>(
+    `SELECT prefix, name, created_at, last_used_at, expires_at, scope FROM api_tokens
       WHERE user_id = $1 AND team_id = $2 AND revoked_at IS NULL ORDER BY created_at DESC`,
     [input.userId, input.teamId],
   );

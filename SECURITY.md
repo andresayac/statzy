@@ -29,6 +29,7 @@ What follows is what an installation can rely on, and what it is left to set up.
 
 ### What people write
 
+- A personal token opens one thing: the assistant's connection (MCP) or the read API (`/api/v1`), never both. The read API takes no session cookie, so no other site can call it as someone; it answers as the token's person, with their permissions.
 - Dashboards are drawn in a sandboxed frame with an opaque origin: no cookies, no session, no network, and only the platform's scripts run, by hash. Their HTML is checked against a short list of tags. Images uploaded to a dashboard are recognised by their bytes (PNG, JPEG, WebP or GIF; never SVG, which can carry code) and reach the frame inside the page's message as data: addresses, which is all it accepts for them. A link in a page (https only, its site written in the page, never filled in from the data) is drawn without an address the frame could follow: the app shows where it leads and opens it in a new tab, without a referrer, only when the viewer agrees.
 - Pages made outside the platform are served in a sandbox of their own, from addresses that expire, and only reach other sites once a team lead allows it.
 - The app's own pages run scripts only from the files of the built app (`/assets/` and `theme.js`), not from anywhere on the platform's address: the code people write (pages made outside, a team's components, plugins) is served from that address too, always to run in a sandbox, and a page of the app never runs it, even if markup ever got into one.

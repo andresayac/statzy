@@ -249,6 +249,13 @@ export const en = {
   'connect.noExpiry': 'no expiry',
   'connect.revoke': 'Revoke',
   'connect.revoked': 'Token revoked.',
+  'connect.kind.mcp': 'Claude',
+  'connect.kind.api': 'API',
+  'connect.api.title': 'Scripts and spreadsheets',
+  'connect.api.intro': 'A token for the read API: a dataset’s rows, a dashboard’s data or PDF, from a script, a spreadsheet or an automation tool, with your permissions in this team. It never opens the assistant’s connection.',
+  'connect.api.create': 'Create API token',
+  'connect.api.try': 'Try it:',
+  'connect.api.more': 'Every call, its parameters and answers: {url}',
 
   'dash.back': 'Dashboards',
   'dash.version.published': 'Published',
@@ -1194,6 +1201,7 @@ export const en = {
   'dash.loadingTab': 'Loading «{tab}»…',
   'dash.waited': '{n} s',
   'connect.confirmRevoke': 'Revoke the token {prefix}? Claude stops working with it right away.',
+  'connect.confirmRevokeApi': 'Revoke the token {prefix}? What calls the API with it stops working right away.',
   'nav.menu': 'Menu',
   'nav.menuClose': 'Close',
 
