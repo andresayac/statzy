@@ -1,0 +1,160 @@
+import { randomUUID } from 'node:crypto';
+import type { Db } from './db.js';
+import { metrics } from './metrics.js';
+import { PROCESS_ID } from './turns.js';
+
+/**
+ * Work done in the background, in one table every server process shares: a
+ * job is claimed by one process (FOR UPDATE SKIP LOCKED), kept alive by a
+ * heartbeat while it runs, stopped at its time limit, retried after a wait
+ * when its kind allows, and given up ("dead") past its attempts. A job whose
+ * process stopped goes back to the queue once its heartbeat is old. Finished
+ * jobs stay 30 days as the history of what ran and how it went.
+ */
+
+export interface Job<P = Record<string, unknown>> {
+  id: string;
+  kind: string;
+  subjectId: string | null;
+  teamId: string | null;
+  payload: P;
+  attempt: number;
+}
+
+export interface JobHandler<S, P = Record<string, unknown>> {
+  kind: string;
+  /** Jobs of this kind one process runs at once. */
+  concurrency: number;
+  timeoutMs: number;
+  /** 1: never retried (work that spends or writes, where a second run would do it twice). */
+  maxAttempts: number;
+  /** The wait before the next attempt. */
+  backoffMs(attempt: number): number;
+  run(services: S, job: Job<P>, signal: AbortSignal): Promise<Record<string, unknown> | void>;
+}
+
+/** A running job whose heartbeat is older than this goes back to the queue: its process stopped. */
+export const STALE_MS = 2 * 60_000;
+const HEARTBEAT_MS = 20_000;
+/** Finished jobs are kept this long. */
+export const KEEP_DAYS = 30;
+
+interface Row {
+  id: string;
+  kind: string;
+  subject_id: string | null;
+  team_id: string | null;
+  payload: Record<string, unknown>;
+  attempt: number;
+  run_after: string | Date;
+}
+
+/** Puts a job in the queue; null when one with the same dedupe key is already there. */
+export async function enqueue(
+  db: Db,
+  input: { kind: string; subjectId?: string | null; teamId?: string | null; payload?: Record<string, unknown>; runAfter?: Date; dedupeKey?: string },
+): Promise<string | null> {
+  const rows = await db.query<{ id: string }>(
+    `INSERT INTO jobs (id, kind, subject_id, team_id, payload, run_after, dedupe_key) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+     ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
+    [randomUUID(), input.kind, input.subjectId ?? null, input.teamId ?? null, JSON.stringify(input.payload ?? {}), input.runAfter ?? new Date(), input.dedupeKey ?? null],
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** Takes up to `limit` due jobs of a kind for this process; another process taking at the same time gets others. */
+async function claim(db: Db, kind: string, limit: number): Promise<Row[]> {
+  if (limit <= 0) return [];
+  return db.query<Row>(
+    `UPDATE jobs SET state = 'running', locked_by = $3, heartbeat_at = now(), started_at = now(), attempt = attempt + 1
+      WHERE id IN (SELECT id FROM jobs WHERE state = 'queued' AND kind = $1 AND run_after <= now() ORDER BY run_after LIMIT $2 FOR UPDATE SKIP LOCKED)
+      RETURNING id, kind, subject_id, team_id, payload, attempt, run_after`,
+    [kind, limit, PROCESS_ID],
+  );
+}
+
+/** Jobs whose process stopped while running them: back to the queue, or given up past their attempts. */
+export async function requeueStale(db: Db, maxAttempts: (kind: string) => number): Promise<number> {
+  const stale = await db.query<{ id: string; kind: string; attempt: number }>(
+    `SELECT id, kind, attempt FROM jobs WHERE state = 'running' AND heartbeat_at < now() - interval '${STALE_MS} milliseconds'`,
+  );
+  for (const j of stale) {
+    const dead = j.attempt >= maxAttempts(j.kind);
+    await db.query(`UPDATE jobs SET state = $2, locked_by = NULL, error = 'Its server process stopped while it ran.', finished_at = CASE WHEN $2 = 'dead' THEN now() END WHERE id = $1 AND state = 'running'`, [
+      j.id,
+      dead ? 'dead' : 'queued',
+    ]);
+  }
+  return stale.length;
+}
+
+async function runOne<S>(db: Db, services: S, handler: JobHandler<S>, row: Row, stopping: AbortSignal | undefined): Promise<void> {
+  const started = Date.now();
+  metrics.jobLag.observe({ kind: handler.kind }, Math.max(0, (started - new Date(row.run_after).getTime()) / 1000));
+  const controller = new AbortController();
+  const limit = setTimeout(() => controller.abort(), handler.timeoutMs);
+  limit.unref();
+  const onStop = () => controller.abort();
+  stopping?.addEventListener('abort', onStop, { once: true });
+  const beat = setInterval(() => {
+    db.query('UPDATE jobs SET heartbeat_at = now() WHERE id = $1', [row.id]).catch(() => undefined);
+  }, HEARTBEAT_MS);
+  beat.unref();
+  try {
+    const outcome = await handler.run(services, { id: row.id, kind: row.kind, subjectId: row.subject_id, teamId: row.team_id, payload: row.payload, attempt: row.attempt }, controller.signal);
+    await db.query("UPDATE jobs SET state = 'done', finished_at = now(), outcome = $2::jsonb, locked_by = NULL WHERE id = $1", [row.id, JSON.stringify(outcome ?? {})]);
+    metrics.jobs.inc({ kind: handler.kind, outcome: 'done' });
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    // Stopped because the process is going away: back to the queue for another one, not a failure.
+    if (stopping?.aborted) {
+      await db.query("UPDATE jobs SET state = 'queued', locked_by = NULL, attempt = attempt - 1 WHERE id = $1", [row.id]);
+      return;
+    }
+    const retry = row.attempt < handler.maxAttempts;
+    await db.query("UPDATE jobs SET state = $2, error = $3, locked_by = NULL, run_after = $4, finished_at = CASE WHEN $2 = 'queued' THEN NULL ELSE now() END WHERE id = $1", [
+      row.id,
+      retry ? 'queued' : row.attempt > 1 ? 'dead' : 'failed',
+      why.slice(0, 2_000),
+      new Date(Date.now() + handler.backoffMs(row.attempt)),
+    ]);
+    metrics.jobs.inc({ kind: handler.kind, outcome: retry ? 'retry' : 'failed' });
+  } finally {
+    clearTimeout(limit);
+    clearInterval(beat);
+    stopping?.removeEventListener('abort', onStop);
+  }
+}
+
+/** Runs the due jobs of the given handlers once, each kind up to its concurrency at a time, and waits for them. */
+export async function runDueJobs<S>(db: Db, services: S, handlers: JobHandler<S>[], stopping?: AbortSignal): Promise<number> {
+  await requeueStale(db, (kind) => handlers.find((h) => h.kind === kind)?.maxAttempts ?? 1);
+  let ran = 0;
+  await Promise.all(
+    handlers.map(async (h) => {
+      for (;;) {
+        if (stopping?.aborted) return;
+        const rows = await claim(db, h.kind, h.concurrency);
+        if (!rows.length) return;
+        await Promise.all(rows.map((r) => runOne(db, services, h, r, stopping)));
+        ran += rows.length;
+      }
+    }),
+  );
+  return ran;
+}
+
+/** The latest runs of one subject (an extract, a delivery), newest first. */
+export async function jobRuns(db: Db, kind: string, subjectId: string, limit = 10) {
+  const rows = await db.query<{ state: string; attempt: number; started_at: string | Date | null; finished_at: string | Date | null; error: string | null; outcome: Record<string, unknown> | null }>(
+    'SELECT state, attempt, started_at, finished_at, error, outcome FROM jobs WHERE kind = $1 AND subject_id = $2 ORDER BY created_at DESC LIMIT $3',
+    [kind, subjectId, limit],
+  );
+  const iso = (d: string | Date | null) => (d ? new Date(d).toISOString() : null);
+  return rows.map((r) => ({ state: r.state, attempt: r.attempt, started_at: iso(r.started_at), finished_at: iso(r.finished_at), error: r.error, outcome: r.outcome }));
+}
+
+/** Finished jobs past KEEP_DAYS (housekeeping). */
+export async function trimJobs(db: Db): Promise<number> {
+  return (await db.query(`DELETE FROM jobs WHERE state IN ('done', 'failed', 'dead') AND finished_at < now() - make_interval(days => ${KEEP_DAYS}) RETURNING 1`)).length;
+}

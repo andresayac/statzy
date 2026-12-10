@@ -103,6 +103,8 @@ export const metrics = {
   extracts: new Counter('platform_extracts_total', 'Scheduled extracts run (a dataset saved into a table of imported files), by outcome.'),
   housekeeping: new Counter('platform_housekeeping_deleted_total', 'Rows the hourly housekeeping deleted, by table.'),
   renders: new Counter('platform_renders_total', "Pages the server's browser drew (pdf or picture), by outcome: ok, timeout, busy (no place in time) or error."),
+  jobs: new Counter('platform_jobs_total', 'Background jobs run, by kind and outcome: done, retry (it runs again later) or failed.'),
+  jobLag: new Histogram('platform_job_lag_seconds', 'Time a background job waited past its time before it started, by kind.', SECONDS),
   renderSeconds: new Histogram('platform_render_duration_seconds', "Time a drawing of the server's browser took, waiting for a place included, by kind.", SECONDS),
 };
 

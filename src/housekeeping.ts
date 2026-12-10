@@ -5,6 +5,7 @@ import { sweepRetention } from './retention.js';
 import { metrics } from './metrics.js';
 import { sweepStaleTurns } from './turns.js';
 import { sweepBundles } from './pages.js';
+import { trimJobs } from './jobs.js';
 import { SESSION_IDLE_DAYS } from './sessions.js';
 
 /**
@@ -38,6 +39,8 @@ export async function sweep(db: Db): Promise<Record<string, number>> {
     query_slots: await sweepQuerySlots(db),
     // Files of pages made outside the platform that no version of any dashboard draws any more.
     page_bundles: await sweepBundles(db),
+    // Background jobs finished more than KEEP_DAYS ago: their history.
+    jobs: await trimJobs(db),
     ...(await sweepRetention(db)),
   };
   for (const [table, n] of Object.entries(deleted)) if (n) metrics.housekeeping.inc({ table }, n);

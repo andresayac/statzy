@@ -1255,6 +1255,7 @@ export const en = {
   'ext.paused': 'Paused',
   'ext.next': 'Next: {when}',
   'ext.never': 'Not run yet',
+  'ext.recent': '{ok} of the last {n} runs went well',
   'ext.ok': 'Saved',
   'ext.failed': 'Failed',
   'ext.rows.one': '{n} row',

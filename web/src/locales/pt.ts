@@ -1237,6 +1237,7 @@ export const pt: Record<MessageKey, string> = {
   'ext.paused': 'Pausada',
   'ext.next': 'Próxima: {when}',
   'ext.never': 'Ainda não executada',
+  'ext.recent': '{ok} das últimas {n} execuções deram certo',
   'ext.ok': 'Salva',
   'ext.failed': 'Falhou',
   'ext.rows.one': '{n} linha',

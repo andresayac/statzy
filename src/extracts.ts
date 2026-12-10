@@ -7,6 +7,7 @@ import type { Db } from './db.js';
 import { UserError } from './errors.js';
 import { filesConnection, MAX_TABLES_PER_TEAM, TABLE_NAME } from './imports.js';
 import { metrics } from './metrics.js';
+import { enqueue, runDueJobs, type JobHandler } from './jobs.js';
 import { COMBINE_ROW_LIMIT, teamRegion, Workspace, type Services } from './workspace.js';
 
 /**
@@ -72,8 +73,23 @@ function view(r: ExtractRow) {
 }
 export type ExtractView = ReturnType<typeof view>;
 
-export async function listExtracts(db: Db, teamId: string): Promise<ExtractView[]> {
-  return (await db.query<ExtractRow>(`${SELECT} WHERE e.team_id = $1 ORDER BY d.name, e.table_name`, [teamId])).map(view);
+/** Runs of an extract kept in the list: the latest, newest first. */
+const RECENT_RUNS = 8;
+
+export async function listExtracts(db: Db, teamId: string): Promise<(ExtractView & { recent: { ok: boolean; at: string | null }[] })[]> {
+  const list = (await db.query<ExtractRow>(`${SELECT} WHERE e.team_id = $1 ORDER BY d.name, e.table_name`, [teamId])).map(view);
+  // How the last runs on a schedule went (src/jobs.ts), to see at a glance whether one fails now and then.
+  const runs = await db.query<{ subject_id: string; state: string; finished_at: string | Date | null }>(
+    `SELECT subject_id, state, finished_at FROM jobs WHERE kind = 'extract' AND team_id = $1 AND state IN ('done', 'failed', 'dead') ORDER BY created_at DESC LIMIT 500`,
+    [teamId],
+  );
+  return list.map((e) => ({
+    ...e,
+    recent: runs
+      .filter((r) => r.subject_id === e.id)
+      .slice(0, RECENT_RUNS)
+      .map((r) => ({ ok: r.state === 'done', at: r.finished_at ? new Date(r.finished_at).toISOString() : null })),
+  }));
 }
 
 function every(v: unknown): number {
@@ -322,13 +338,26 @@ function tooLong(): UserError {
 }
 
 /** Runs the extracts whose time came; each claimed first, so two server processes never run the same one. */
+/** An extract run on its schedule, as a background job: once (a second run could append its rows twice), within its time limit. */
+export const extractJob: JobHandler<ExtractServices> = {
+  kind: 'extract',
+  concurrency: 2,
+  timeoutMs: RUN_LIMIT_MS,
+  maxAttempts: 1,
+  backoffMs: () => 0,
+  async run(services, job, signal) {
+    const v = await runExtract(services, job.subjectId!, job.teamId!, signal);
+    if (v.last_status === 'failed') throw new Error(v.last_error ?? 'The extract failed.');
+    return { rows: v.last_rows };
+  },
+};
+
 export async function runDueExtracts(services: ExtractServices, now = new Date(), runLimitMs = RUN_LIMIT_MS): Promise<number> {
   const { db } = services;
   const due = await db.query<{ id: string; team_id: string; every_minutes: number }>(
     'SELECT id, team_id, every_minutes FROM dataset_extracts WHERE NOT paused AND next_run_at <= $1 ORDER BY next_run_at LIMIT 5',
     [now],
   );
-  let ran = 0;
   for (const e of due) {
     // Claimed by moving its next run past now: another process that read it as due finds it is not any more.
     const claimed = await db.query('UPDATE dataset_extracts SET next_run_at = $2 WHERE id = $1 AND next_run_at <= $3 AND NOT paused RETURNING id', [
@@ -337,18 +366,11 @@ export async function runDueExtracts(services: ExtractServices, now = new Date()
       now,
     ]);
     if (!claimed.length) continue;
-    // Past its limit the run is cancelled, not only left behind: it would go on writing while the next one runs.
-    const limit = new AbortController();
-    const timer = setTimeout(() => limit.abort(), runLimitMs);
-    timer.unref();
-    try {
-      await runExtract(services, e.id, e.team_id, limit.signal);
-    } finally {
-      clearTimeout(timer);
-    }
-    ran += 1;
+    // One job per extract and time it was due: a second process that claimed it too adds nothing.
+    await enqueue(db, { kind: 'extract', subjectId: e.id, teamId: e.team_id, dedupeKey: `extract:${e.id}:${now.toISOString()}` });
   }
-  return ran;
+  // Past its limit a run is cancelled, not only left behind: it would go on writing while the next one runs.
+  return runDueJobs(db, services, [{ ...extractJob, timeoutMs: runLimitMs }]);
 }
 
 /** Checks for extracts whose time came every so often (a minute by default). The timer never keeps the process alive. */

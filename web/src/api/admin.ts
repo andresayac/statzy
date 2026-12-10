@@ -238,6 +238,8 @@ export interface DatasetExtract {
   last_status: 'ok' | 'failed' | null;
   last_error: string | null;
   last_rows: number | null;
+  /** How its latest runs on a schedule went, newest first. */
+  recent?: { ok: boolean; at: string | null }[];
   paused: boolean;
 }
 

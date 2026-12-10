@@ -93,6 +93,13 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
                     ) : null}
                   </td>
                   <td className="small">
+                    {(e.recent?.length ?? 0) > 1 && (
+                      <span className="run-marks" role="img" aria-label={t('ext.recent', { ok: e.recent!.filter((r) => r.ok).length, n: e.recent!.length })} title={t('ext.recent', { ok: e.recent!.filter((r) => r.ok).length, n: e.recent!.length })}>
+                        {e.recent!.map((r, i) => (
+                          <i key={i} className={r.ok ? 'is-ok' : 'is-failed'} />
+                        ))}
+                      </span>
+                    )}
                     {e.last_status === null ? (
                       <span className="muted">{t('ext.never')}</span>
                     ) : e.last_status === 'ok' ? (
