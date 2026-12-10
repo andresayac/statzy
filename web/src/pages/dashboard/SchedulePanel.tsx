@@ -320,6 +320,7 @@ function ScheduleForm(props: {
   const [pdf, setPdf] = useState(schedule?.attach_pdf ?? false);
   /** The team's channels it is also posted to. */
   const [channels, setChannels] = useState<Set<string>>(() => new Set((schedule?.channels ?? []).map((c) => c.id)));
+  const [summary, setSummary] = useState(schedule?.summary ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -360,6 +361,7 @@ function ScheduleForm(props: {
         attach_pdf: pdf,
         condition,
         ...(page.channels.length || channels.size ? { channels: [...channels] } : {}),
+        ...(page.summaries || summary ? { summary } : {}),
       });
     } catch (err) {
       setError(errorText(err, t('app.error')));
@@ -505,6 +507,15 @@ function ScheduleForm(props: {
           </div>
           <span className="muted small">{t('schedule.form.channelsHint')}</span>
         </fieldset>
+      )}
+      {(page.summaries || summary) && (
+        <div className="stack-tight">
+          <label className="check">
+            <input type="checkbox" checked={summary} disabled={!page.summaries && !summary} onChange={(e) => setSummary(e.target.checked)} />
+            {t('schedule.form.summary')}
+          </label>
+          <span className="muted small hint">{t('schedule.form.summaryHint')}</span>
+        </div>
       )}
       <div className="stack-tight">
         {/* Where no PDF can be made, a delivery that has it can still drop it. */}

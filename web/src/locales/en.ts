@@ -597,6 +597,8 @@ export const en = {
   'org.channels.desc': 'Lets the teams’ leads post deliveries and alerts to Slack, Microsoft Teams or a signed webhook. Everyone in those channels reads what is posted.',
   'schedule.form.channels': 'Also post to',
   'schedule.form.channelsHint': 'The team’s channels get the key figures and a link, never the files. Posted to channels only, it needs nobody by email.',
+  'schedule.form.summary': 'Start with a short summary of what changed',
+  'schedule.form.summaryHint': 'Written by the assistant from the key figures of the email, at most four sentences in each reader’s language; a summary with a number that is not one of the figures is left out. It counts against the team’s assistant budget.',
   'schedule.error.channel_failed': 'A channel did not take it. See the team’s channels.',
   'audit.action.channel.create': 'Channel added',
   'audit.action.channel.delete': 'Channel deleted',

@@ -15,6 +15,10 @@ import { DATE_PRESETS, type DatePreset, type DateRange } from '../shared/templat
 import { investigationStopLink } from '../investigations/service.js';
 import { teamRegion } from '../workspace.js';
 import { recordRun, sendNotice } from '../scheduled.js';
+import { writeSummary } from './summary.js';
+import { resolveModel } from '../ai/registry.js';
+import type { ModelCall } from '../ai/agent.js';
+import { toLanguage, type Language } from '../shared/languages.js';
 import { channelsAllowed, listChannels, postToChannel, teamChannelIds, type ChannelNotice } from '../channels.js';
 import { alertEvent, checkCondition, conditionSources, figuresIn, pageFigures, parseCondition, type AlertCondition, type Check } from './alerts.js';
 import { figuresOf } from './figures.js';
@@ -61,6 +65,8 @@ interface ScheduleRow {
   id: string;
   /** Sent to the person who made it only ("Send it to me"). */
   personal: boolean;
+  /** It starts with what changed, in words (summary.ts). */
+  summary: boolean;
   dashboard_id: string;
   slug: string;
   team_id: string;
@@ -144,6 +150,8 @@ export interface ScheduleInput {
   condition?: unknown;
   /** The team's channels it is also posted to (Slack, Teams, a webhook), by id. */
   channels?: unknown;
+  /** Start with what changed, in words, written by the assistant from the figures. */
+  summary?: unknown;
 }
 
 /** The filters a delivery sets: a relative period for each date filter, values for list filters. */
@@ -232,7 +240,19 @@ async function compose(
   services: McpServices,
   runAs: Principal,
   read: Published,
-  input: { slug: string; filters: FilterValues; attachCsv: boolean; dataFormat?: string | null; attachPdf: boolean; when: When; scheduledBy: string; test: boolean; alert?: AlertMail },
+  input: {
+    slug: string;
+    filters: FilterValues;
+    attachCsv: boolean;
+    dataFormat?: string | null;
+    attachPdf: boolean;
+    when: When;
+    scheduledBy: string;
+    test: boolean;
+    alert?: AlertMail;
+    /** Start with what changed, in words (summary.ts); model replaces the organization's in tests. */
+    summary?: { model?: ((apiKey: string) => ModelCall) | undefined } | null;
+  },
   to: Addressee[],
   pdf: PageRenderer | undefined,
 ): Promise<{ messages: MailMessage[]; failedSources: number; pdfFailed: boolean; notice: ChannelNotice }> {
@@ -322,14 +342,39 @@ async function compose(
     alert: input.alert ?? null,
   };
   const languages = await chosenLanguages(services.db, to.map((r) => r.email));
-  const messages = to.map((r) =>
-    deliveryMail(
-      { ...content, to: r.email, outside: r.outside, stopUrl: r.stop ? `${base}/unsubscribe/${r.stop}` : null },
+  // The team's language: its channels', and a recipient's who chose none.
+  const teamLanguage = toLanguage(region.locale.slice(0, 2)) ?? 'en';
+  // What changed, in words: written once per language read, each checked against the figures.
+  const summaries = new Map<Language, string | null>();
+  if (input.summary) {
+    for (const language of new Set<Language>([teamLanguage, ...to.map((r) => languages.get(r.email.toLowerCase()) ?? teamLanguage)])) {
+      const facts = deliveryNotice(content, { locale: region.locale, timeZone: region.timeZone, language });
+      summaries.set(
+        language,
+        await writeSummary(services, {
+          organizationId: runAs.organizationId,
+          teamId: runAs.teamId,
+          userId: runAs.userId,
+          language,
+          input: { title: content.title, periods: facts.lines.slice(0, periods.length), figures: facts.figures, ...(input.alert ? { alert: facts.lines.slice(periods.length + 1) } : {}) },
+          model: input.summary.model,
+        }),
+      );
+    }
+  }
+  const messages = to.map((r) => {
+    const language = languages.get(r.email.toLowerCase()) ?? teamLanguage;
+    return deliveryMail(
+      { ...content, summary: summaries.get(language) ?? null, to: r.email, outside: r.outside, stopUrl: r.stop ? `${base}/unsubscribe/${r.stop}` : null },
       { locale: region.locale, timeZone: region.timeZone, language: languages.get(r.email.toLowerCase()) },
-    ),
-  );
+    );
+  });
   // What a channel gets: the same words, in the team's language, without the files.
-  const notice = { ...deliveryNotice(content, { locale: region.locale, timeZone: region.timeZone }), team: runAs.teamName, dashboard: input.slug };
+  const notice = {
+    ...deliveryNotice({ ...content, summary: summaries.get(teamLanguage) ?? null }, { locale: region.locale, timeZone: region.timeZone, language: teamLanguage }),
+    team: runAs.teamName,
+    dashboard: input.slug,
+  };
   return { messages, failedSources, pdfFailed, notice };
 }
 
@@ -405,6 +450,7 @@ export class Schedules {
       attach_csv: r.attach_csv,
       data_format: r.data_format ?? 'csv',
       attach_pdf: r.attach_pdf,
+      summary: r.summary,
       paused: r.paused,
       recipients: people.members,
       // The team's channels it is also posted to.
@@ -542,6 +588,8 @@ export class Schedules {
       sources: doc ? Object.entries(sourceNames(doc)).map(([n, label]) => ({ name: n, label })) : [],
       // Email domains outside the team a delivery may go to; none: members only.
       outside_domains: domains,
+      // Whether a delivery can start with a summary: the organization has a model for scheduled work.
+      summaries: Boolean(await resolveModel(this.#s.db, this.#s.pool.box, { organizationId: this.#who.organizationId, role: 'scheduled' })),
       // The team's channels a delivery may also go to, where its organization allows them.
       channels: (await channelsAllowed(this.#s.db, this.#who.teamId)) ? (await listChannels(this.#s.db, this.#who.teamId)).map(({ id, name, kind }) => ({ id, name, kind })) : [],
       schedules: rows.map((r) => this.#view(r, people.get(r.id)!, d.can_manage_all, domains)),
@@ -646,8 +694,8 @@ export class Schedules {
         throw new UserError(`"${name}" already has ${MAX_SCHEDULES_PER_DASHBOARD} deliveries; remove one first.`, 'invalid', 'schedule.too_many', { p1: name, p2: MAX_SCHEDULES_PER_DASHBOARD });
       }
       await tx.query(
-        `INSERT INTO dashboard_schedules (id, dashboard_id, created_by, frequency, weekday, month_day, hour, filters, attach_csv, attach_pdf, next_run_at, condition, data_format)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        `INSERT INTO dashboard_schedules (id, dashboard_id, created_by, frequency, weekday, month_day, hour, filters, attach_csv, attach_pdf, next_run_at, condition, data_format, summary)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [
           id,
           d.id,
@@ -662,6 +710,7 @@ export class Schedules {
           nextRun(when, region.timeZone, new Date()),
           condition ? JSON.stringify(condition) : null,
           this.#dataFormat(input.data_format, null),
+          input.summary === true,
         ],
       );
       await saveRecipients(tx, id, recipients);
@@ -741,7 +790,7 @@ export class Schedules {
     await this.#s.db.transaction(async (tx) => {
       await tx.query(
         `UPDATE dashboard_schedules SET frequency = $2, weekday = $3, month_day = $4, hour = $5, filters = $6, attach_csv = $7, paused = $8, next_run_at = $9, attach_pdf = $10,
-                last_error = CASE WHEN $8 THEN last_error ELSE NULL END, condition = $11, data_format = $13,
+                last_error = CASE WHEN $8 THEN last_error ELSE NULL END, condition = $11, data_format = $13, summary = $14,
                 alert_state = CASE WHEN $12 THEN NULL ELSE alert_state END, alert_since = CASE WHEN $12 THEN NULL ELSE alert_since END,
                 alert_check = CASE WHEN $12 THEN NULL ELSE alert_check END
           WHERE id = $1`,
@@ -759,6 +808,7 @@ export class Schedules {
           condition ? JSON.stringify(condition) : null,
           fresh,
           this.#dataFormat(input.data_format, r.data_format),
+          input.summary === undefined ? r.summary : input.summary === true,
         ],
       );
       if (recipients) await saveRecipients(tx, id, recipients);
@@ -794,7 +844,18 @@ export class Schedules {
       this.#s,
       this.#who,
       read,
-      { slug: r.slug, filters: r.filters, attachCsv: r.attach_csv, dataFormat: r.data_format, attachPdf: r.attach_pdf, when: whenOf(r), scheduledBy: r.created_by_name, test: true, ...(alert ? { alert } : {}) },
+      {
+        slug: r.slug,
+        filters: r.filters,
+        attachCsv: r.attach_csv,
+        dataFormat: r.data_format,
+        attachPdf: r.attach_pdf,
+        when: whenOf(r),
+        scheduledBy: r.created_by_name,
+        test: true,
+        ...(alert ? { alert } : {}),
+        summary: r.summary ? {} : null,
+      },
       // As a member gets it, without a link to stop it: the person asking is not on its list.
       [{ email: this.#who.email, stop: null, outside: false }],
       this.#pdf,
@@ -864,7 +925,14 @@ async function settle(services: McpServices, id: string, check: Check, sent: boo
  * skips it. A delivery missed while the server was off goes out once. An
  * alert is checked, and sent only when what it found calls for an email.
  */
-export async function runDueSchedules(services: McpServices, mailer: Mailer, now = new Date(), pdf?: PageRenderer): Promise<{ sent: number; failed: number }> {
+export async function runDueSchedules(
+  services: McpServices,
+  mailer: Mailer,
+  now = new Date(),
+  pdf?: PageRenderer,
+  /** The model that writes summaries; the organization's by default (tests pass their own). */
+  ai: { model?: ((apiKey: string) => ModelCall) | undefined } = {},
+): Promise<{ sent: number; failed: number }> {
   const due = await services.db.query<ScheduleRow>(`${SELECT} WHERE NOT s.paused AND s.next_run_at <= $1 ORDER BY s.next_run_at LIMIT 20`, [now]);
   let sent = 0;
   let failed = 0;
@@ -954,7 +1022,18 @@ export async function runDueSchedules(services: McpServices, mailer: Mailer, now
         services,
         who,
         read,
-        { slug: r.slug, filters: r.filters, attachCsv: r.attach_csv, dataFormat: r.data_format, attachPdf: r.attach_pdf, when: whenOf(r), scheduledBy: r.created_by_name, test: false, ...(alert ? { alert } : {}) },
+        {
+          slug: r.slug,
+          filters: r.filters,
+          attachCsv: r.attach_csv,
+          dataFormat: r.data_format,
+          attachPdf: r.attach_pdf,
+          when: whenOf(r),
+          scheduledBy: r.created_by_name,
+          test: false,
+          ...(alert ? { alert } : {}),
+          summary: r.summary ? { model: ai.model } : null,
+        },
         to,
         pdf,
       );

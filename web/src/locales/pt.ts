@@ -579,6 +579,8 @@ export const pt: Record<MessageKey, string> = {
   'org.channels.desc': 'Deixa os líderes das equipes publicarem envios e alertas no Slack, Microsoft Teams ou um webhook assinado. Todo o canal lê o que é publicado.',
   'schedule.form.channels': 'Publicar também em',
   'schedule.form.channelsHint': 'Os canais da equipe recebem os números principais e um link, nunca os arquivos. Publicado só em canais, não precisa de ninguém por e-mail.',
+  'schedule.form.summary': 'Começar com um resumo curto do que mudou',
+  'schedule.form.summaryHint': 'Escrito pelo assistente a partir dos números principais do e-mail, no máximo quatro frases no idioma de cada leitor; um resumo com um número que não seja um dos números fica de fora. Conta no orçamento do assistente da equipe.',
   'schedule.error.channel_failed': 'Um canal não aceitou. Veja os canais da equipe.',
   'audit.action.channel.create': 'Canal adicionado',
   'audit.action.channel.delete': 'Canal excluído',

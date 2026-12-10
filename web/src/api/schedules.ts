@@ -67,6 +67,8 @@ export interface Schedule {
   recipients: { email: string; name: string }[];
   /** The team's channels it is also posted to. */
   channels: { id: string; name: string; kind: string }[];
+  /** It starts with what changed, in words, written by the assistant from its figures. */
+  summary?: boolean;
   /** Addresses outside the team; one whose domain the organization no longer approves is skipped. */
   outside: { email: string; allowed: boolean }[];
   created_by: string;
@@ -116,6 +118,8 @@ export interface DashboardSchedules {
   schedules: Schedule[];
   /** The team's channels a delivery may also go to; none where the organization does not allow them. */
   channels: { id: string; name: string; kind: string }[];
+  /** A delivery can start with a summary: the organization has a model for scheduled work. */
+  summaries?: boolean;
 }
 
 export interface ScheduleInput {
@@ -131,6 +135,8 @@ export interface ScheduleInput {
   condition: AlertCondition | null;
   /** The team's channels it is also posted to, by id. */
   channels?: string[];
+  /** Start with what changed, in words, written by the assistant from the figures. */
+  summary?: boolean;
 }
 
 /** What inviting someone returns: the link only when no email was sent. */

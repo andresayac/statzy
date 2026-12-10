@@ -56,6 +56,8 @@ export interface Delivery {
   stopUrl?: string | null | undefined;
   /** It is an alert's. */
   alert?: AlertMail | null | undefined;
+  /** What changed, in words, written by the assistant from the figures (summary.ts); checked before it gets here. */
+  summary?: string | null | undefined;
 }
 
 type Lang = Language;
@@ -130,6 +132,7 @@ const PRESETS: Record<Lang, Partial<Record<DatePreset, string>>> = {
 const EN = {
   asOf: 'Data as of',
   open: 'Open the dashboard',
+  summaryBy: 'Written by the assistant from the figures below.',
   mixed: 'Mixed currencies',
   failed: 'Could not be read',
   previous: 'vs previous period',
@@ -179,6 +182,7 @@ const TEXT: Record<Lang, typeof EN> = {
   es: {
     asOf: 'Datos a',
     open: 'Abrir el tablero',
+    summaryBy: 'Escrito por el asistente a partir de las cifras de abajo.',
     mixed: 'Varias monedas',
     failed: 'No se pudo leer',
     previous: 'vs periodo anterior',
@@ -225,6 +229,7 @@ const TEXT: Record<Lang, typeof EN> = {
   pt: {
     asOf: 'Dados de',
     open: 'Abrir o painel',
+    summaryBy: 'Escrito pelo assistente a partir dos números abaixo.',
     mixed: 'Moedas diferentes',
     failed: 'Não foi possível ler',
     previous: 'vs período anterior',
@@ -272,6 +277,7 @@ const TEXT: Record<Lang, typeof EN> = {
   fr: {
     asOf: 'Données au',
     open: 'Ouvrir le tableau de bord',
+    summaryBy: 'Écrit par l’assistant à partir des chiffres ci-dessous.',
     mixed: 'Devises multiples',
     failed: 'Lecture impossible',
     previous: 'vs période précédente',
@@ -451,7 +457,7 @@ export function deliveryNotice(d: Omit<Delivery, 'to' | 'stopUrl' | 'outside'>, 
   return {
     event: d.test ? ('test' as const) : alert ? (alert.event === 'firing' || alert.event === 'resolved' ? (`alert.${alert.event}` as const) : ('alert' as const)) : ('delivery' as const),
     title: mail.subject,
-    lines: [...periods, `${T.asOf} ${moment(d.loadedAt, l, d.timeZone)}`, ...(alert ? [alertHeading(alert, l), ...alertLines(alert, l)] : [])],
+    lines: [...periods, `${T.asOf} ${moment(d.loadedAt, l, d.timeZone)}`, ...(alert ? [alertHeading(alert, l), ...alertLines(alert, l)] : []), ...(d.summary ? [`${d.summary} (${T.summaryBy})`] : [])],
     figures: d.figures.map((f) => ({ label: f.label, value: shown(f), ...(f.change ? { change: `${f.change.text} ${f.change.against === 'first' ? T.first : T.previous}` } : {}) })),
     url: d.url,
     open: T.open,
@@ -486,6 +492,7 @@ export function deliveryMail(d: Delivery, l: MailLocale): MailMessage {
     ...periods,
     asOf,
     ...(alert ? ['', heading, ...lines] : []),
+    ...(d.summary ? ['', d.summary, T.summaryBy] : []),
     '',
     // An alert's email is about its condition: without key figures it says nothing more.
     ...(d.figures.length ? d.figures.map((f) => `${f.label}: ${shown(f)}${f.change ? ` (${changeText(f)})` : ''}`) : alert ? [] : [noFigures]),
@@ -530,6 +537,14 @@ ${
 <div style="font-size:15px;font-weight:700;line-height:21px;">${esc(heading)}</div>
 ${lines.map((x) => `<div style="font-size:13px;margin-top:4px;">${esc(x)}</div>`).join('\n')}
 </div>
+</td></tr>`
+    : ''
+}
+${
+  d.summary
+    ? `<tr><td style="padding:12px 24px 0;">
+<p style="margin:0;font-size:15px;line-height:22px;color:#111827;">${esc(d.summary)}</p>
+<p style="margin:4px 0 0;font-size:12px;color:#6b7280;">${esc(T.summaryBy)}</p>
 </td></tr>`
     : ''
 }
