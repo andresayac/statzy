@@ -16,6 +16,8 @@ export interface DatasetDetail {
   columns: { name: string; type: string; note?: string }[];
   /** Notes the assistant suggested that nobody accepted yet, by column. */
   suggested_notes?: Record<string, string>;
+  /** How fresh its data should be, and what the last check found. */
+  freshness?: Freshness;
   sql: string;
   built_on?: string[];
   version: number;
@@ -23,6 +25,17 @@ export interface DatasetDetail {
   used_by: { name: string; title: string }[];
   /** An editor or a lead: may try and change its query. */
   can_edit: boolean;
+}
+
+/** How fresh a dataset's data must be (the column that dates its rows, within hours), and the last check's finding. */
+export interface Freshness {
+  column: string;
+  within_hours: number;
+  status: 'ok' | 'late' | 'empty' | 'failed' | 'checking' | null;
+  newest: string | null;
+  rows: number | null;
+  checked_at: string | null;
+  detail: string | null;
 }
 
 /** The first rows of a query tried, and how long it took. */
@@ -56,6 +69,10 @@ export const datasets = {
   /** Saves a dataset: the query runs once to check it; a changed query is a new version. */
   save: (name: string, input: { description: string; connection?: string; sql: string; parameters: ParamDeclaration[] }) =>
     request<SavedDataset>('PUT', `/api/datasets/${enc(name)}`, input),
+  /** How fresh its data must be; null stops checking. The answer is the first check's finding. */
+  freshness: (name: string, freshness: { column: string; within_hours: number } | null) =>
+    request<{ name: string; freshness: Freshness | null }>('PUT', `/api/datasets/${enc(name)}/freshness`, { freshness }),
+  checkFreshness: (name: string) => request<{ freshness: Freshness }>('POST', `/api/datasets/${enc(name)}/freshness/check`),
   /** What its columns mean: notes written or accepted (null takes one away), and suggestions dismissed. */
   notes: (name: string, input: { notes: Record<string, string | null>; dismiss?: string[] }) =>
     request<{ name: string; column_notes: Record<string, string>; suggested_notes: Record<string, string> }>('PUT', `/api/datasets/${enc(name)}/notes`, input),

@@ -25,6 +25,7 @@ import { SendToMe } from './dashboard/SendToMe';
 import { PresentBar, presentOptions, presentParams, usePresentation } from './dashboard/present';
 import { PresentDialog } from './dashboard/PresentDialog';
 import { DashboardFrame, openLink, type FrameDataEdit, type FrameRequest } from './dashboard/frame';
+import { LateNotice } from './dashboard/LateNotice';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { PagePanel } from './dashboard/PagePanel';
 import { AssumptionsBody, BlockProperties, Inspector, InspectorEmpty, inspectorPanels, type Panel } from './dashboard/Inspector';
@@ -794,6 +795,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
             </div>
           )}
 
+          <LateNotice data={data} />
           <FilterBar
             filters={filters}
             values={values}

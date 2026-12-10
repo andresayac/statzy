@@ -20,6 +20,8 @@ const PreviewSchema = z.object({
   max_rows: z.number().int().min(1).max(PREVIEW_ROWS).optional(),
 });
 
+const FreshnessSchema = z.object({ freshness: z.object({ column: z.string().max(200), within_hours: z.number().int() }).nullable() });
+
 /** Notes on a dataset's columns: by column name, a text or null to take it away; and suggestions to drop. */
 const NotesSchema = z.object({
   notes: z.record(z.string().max(200), z.string().max(MAX_COLUMN_NOTE).nullable()).refine((r) => Object.keys(r).length <= 500, 'At most 500 columns.'),
@@ -94,6 +96,19 @@ export function datasetRoutes(app: ApiApp, k: RouteContext) {
     const who = editor(c);
     const input = parsed(NotesSchema, await body(c));
     return c.json(await new Workspace(services, who).noteColumns(c.req.param('name'), { notes: input.notes, ...(input.dismiss ? { dismiss: input.dismiss } : {}) }));
+  });
+
+  /** How fresh its data must be: the column that dates its rows and within how many hours; null stops checking. */
+  app.put('/api/datasets/:name/freshness', async (c) => {
+    const who = editor(c);
+    const input = parsed(FreshnessSchema, await body(c));
+    return c.json(await new Workspace(services, who).setFreshness(c.req.param('name'), input.freshness, c.req.raw.signal));
+  });
+
+  /** Checks it now, as the hourly check does. */
+  app.post('/api/datasets/:name/freshness/check', async (c) => {
+    const who = editor(c);
+    return c.json({ freshness: await new Workspace(services, who).checkFreshness(c.req.param('name'), c.req.raw.signal) });
   });
 
   /** Tries a query as the assistant's run_query does: its first rows, how long it took, or the error as it came. */

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { DatasetDetail, TeamData } from '../../web/src/api';
 import { t } from '../../web/src/i18n';
 import { DatasetEditor } from '../../web/src/pages/DatasetEditor';
+import { formatDay } from '../../web/src/ui';
 import { Fail, fakeServer } from './fake-server';
 
 /** A dataset written and fixed by hand: run to see its first rows, compared with what was saved, saved as a new version. */
@@ -161,6 +162,36 @@ describe('the dataset editor', () => {
         dismiss: ['campaign'],
       }),
     );
+  });
+
+  it('checks how fresh its data is: a column of dates, within hours, and what the last check found', async () => {
+    const server = fakeServer({
+      'GET /api/data': () => team(),
+      'GET /api/datasets/sales_by_campaign': () =>
+        detail({
+          columns: [
+            { name: 'campaign', type: 'String' },
+            { name: 'day', type: 'Date' },
+            { name: 'sales', type: 'UInt64' },
+          ],
+        }),
+      'PUT /api/datasets/sales_by_campaign/freshness': () => ({
+        name: 'sales_by_campaign',
+        freshness: { column: 'day', within_hours: 48, status: 'late', newest: '2026-12-01', rows: 7, checked_at: new Date().toISOString(), detail: null },
+      }),
+    });
+    render(<DatasetEditor name="sales_by_campaign" />);
+    const section = await screen.findByRole('region', { name: t('fresh.title') });
+    expect(within(section).getByText(t('fresh.off'))).toBeTruthy();
+    // Only its columns of dates or times are offered.
+    const column = within(section).getByRole('combobox', { name: t('fresh.column') }) as HTMLSelectElement;
+    expect([...column.options].map((o) => o.value)).toEqual(['day']);
+    const user = userEvent.setup({ delay: null });
+    await user.selectOptions(within(section).getByRole('combobox', { name: t('fresh.within') }), '48');
+    await user.click(within(section).getByRole('button', { name: t('fresh.start') }));
+    await waitFor(() => expect(server.to('PUT /api/datasets/sales_by_campaign/freshness')[0]!.body).toEqual({ freshness: { column: 'day', within_hours: 48 } }));
+    await waitFor(() => expect(within(section).getByRole('status').textContent).toContain(t('fresh.late', { newest: formatDay('2026-12-01'), hours: 48 })));
+    expect(within(section).getByRole('button', { name: t('fresh.checkNow') })).toBeTruthy();
   });
 
   it('lets a viewer read a dataset, without trying or saving it', async () => {

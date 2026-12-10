@@ -5,7 +5,7 @@ import { plural, relativeTime, t } from '../i18n';
 import { lineDiff } from '../lib/line-diff';
 import { Link, useLocation, useNavigate } from '../router';
 import { useTabTitle, useUnsaved } from '../tabs';
-import { Breadcrumbs, ErrorText, Icon, LoadFailed, Notice, PageLoading, useAction, useLoad } from '../ui';
+import { Breadcrumbs, ErrorText, formatDay, Icon, LoadFailed, Notice, PageLoading, useAction, useLoad } from '../ui';
 
 /** A dataset's name: lowercase letters, digits and underscores, starting with a letter (as the server checks it). */
 const NAME = /^[a-z][a-z0-9_]{0,62}$/;
@@ -360,6 +360,7 @@ export function DatasetEditor({ name }: { name: string | null }) {
       )}
 
       {detail && <ColumnNotes key={`${detail.name}:${detail.version}`} detail={detail} canEdit={canEdit} onSaved={reload} />}
+      {detail && <FreshnessSection key={`${detail.name}:fresh`} detail={detail} canEdit={canEdit} />}
 
       {canEdit && (
         <section className="qe-preview" aria-label={t('dsEditor.preview')} aria-busy={running}>
@@ -508,6 +509,106 @@ function ColumnNotes({ detail, canEdit, onSaved }: { detail: DatasetDetail; canE
         )}
         <ErrorText>{save.error}</ErrorText>
       </form>
+    </section>
+  );
+}
+
+/** The hours a dataset's data may be expected within, as the server takes them. */
+const WITHIN_HOURS = [1, 2, 6, 12, 24, 48, 72, 168] as const;
+
+/** A newest value as people read it: a day as a day, a time as a day and time. */
+function newestText(value: string | null): string {
+  if (!value) return '–';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const at = new Date(day ? `${value}T00:00:00Z` : value.replace(' ', 'T'));
+  if (Number.isNaN(at.getTime())) return value;
+  return day ? formatDay(value) : at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/**
+ * How fresh the dataset's data must be: which column dates its rows and within how many hours its newest row should
+ * be. Checked every hour as whoever set it; a late one is said on the Data page, on its dashboards and to the assistant.
+ */
+function FreshnessSection({ detail, canEdit }: { detail: DatasetDetail; canEdit: boolean }) {
+  const uid = useId();
+  const times = detail.columns.filter((c) => /date|time/i.test(c.type));
+  const [fresh, setFresh] = useState(detail.freshness ?? null);
+  const [column, setColumn] = useState(detail.freshness?.column ?? times[0]?.name ?? '');
+  const [hours, setHours] = useState<number>(detail.freshness?.within_hours ?? 24);
+  const act = useAction();
+  const status = fresh?.status && fresh.status !== 'checking' ? fresh.status : null;
+  const said = !fresh
+    ? t('fresh.off')
+    : !status
+      ? t('fresh.notYet')
+      : status === 'failed'
+        ? t('fresh.failed', { detail: fresh.detail ?? '' })
+        : status === 'empty'
+          ? t('fresh.empty')
+          : t(status === 'late' ? 'fresh.late' : 'fresh.ok', { newest: newestText(fresh.newest), hours: fresh.within_hours });
+  return (
+    <section className="qe-notes" aria-labelledby={`${uid}-fresh`}>
+      <h2 className="qe-h2" id={`${uid}-fresh`}>
+        {t('fresh.title')}
+      </h2>
+      <p className="muted small">{t('fresh.intro')}</p>
+      <p className={`small${status === 'late' || status === 'failed' || status === 'empty' ? ' warn-text' : ''}`} role="status">
+        {(status === 'late' || status === 'failed' || status === 'empty') && <Icon icon={TriangleAlert} />}
+        {said}
+        {fresh?.checked_at && <span className="muted"> · {t('fresh.checked', { when: relativeTime(fresh.checked_at) })}</span>}
+      </p>
+      {canEdit &&
+        (times.length === 0 ? (
+          <p className="muted small">{t('fresh.noTimes')}</p>
+        ) : (
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act.run(async () => setFresh((await datasets.freshness(detail.name, { column, within_hours: hours })).freshness));
+            }}
+          >
+            <label className="field">
+              <span>{t('fresh.column')}</span>
+              <select value={column} onChange={(e) => setColumn(e.target.value)}>
+                {times.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>{t('fresh.within')}</span>
+              <select value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+                {WITHIN_HOURS.map((h) => (
+                  <option key={h} value={h}>
+                    {h < 24 ? t('fresh.hours', { n: h }) : t('fresh.days', { n: h / 24 })}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" className="btn btn-small btn-primary field-button" disabled={act.busy}>
+              {fresh ? t('fresh.save') : t('fresh.start')}
+            </button>
+            {fresh && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-small field-button"
+                  disabled={act.busy}
+                  onClick={() => void act.run(async () => setFresh((await datasets.checkFreshness(detail.name)).freshness))}
+                >
+                  {t('fresh.checkNow')}
+                </button>
+                <button type="button" className="btn btn-small btn-ghost field-button" disabled={act.busy} onClick={() => void act.run(async () => setFresh((await datasets.freshness(detail.name, null)).freshness))}>
+                  {t('fresh.stop')}
+                </button>
+              </>
+            )}
+          </form>
+        ))}
+      <ErrorText>{act.error}</ErrorText>
     </section>
   );
 }

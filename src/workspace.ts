@@ -5,6 +5,7 @@ import type { ConnectionRow } from './admin.js';
 import type { Principal } from './auth.js';
 import type { ConnectorPool } from './connectors/pool.js';
 import type { FileStore } from './connectors/files.js';
+import { recordHealth, statusOf, WITHIN_HOURS, type Expectation, type Freshness, type HealthStatus } from './dataset-health.js';
 import { RESULT_BYTES, type ExportSink, type QueryOptions, type QueryResult, type StreamResult } from './connectors/types.js';
 import { UserError } from './errors.js';
 import { listGuides } from './guides.js';
@@ -222,6 +223,12 @@ interface DatasetRow {
   bases: string[];
   column_notes: Record<string, string>;
   suggested_notes: Record<string, string>;
+  expect: Expectation | null;
+  health_status: HealthStatus | null;
+  health_newest: string | null;
+  health_rows: number | string | null;
+  health_checked_at: Date | string | null;
+  health_detail: string | null;
 }
 
 /** Longest note on a column: a sentence or two. */
@@ -561,8 +568,8 @@ export class Workspace {
   async runQuery(
     input: { connection?: string; sql: string; params?: Record<string, unknown>; max_rows?: number },
     signal?: AbortSignal,
-    /** Who ran it, in the query log: the assistant's tool, or a person trying a query in the web app. */
-    source: 'run_query' | 'web' = 'run_query',
+    /** Who ran it, in the query log: the assistant's tool, a person trying a query in the web app, or a freshness check. */
+    source: 'run_query' | 'web' | 'health' = 'run_query',
   ): Promise<QueryOutput> {
     const conn = await this.#connection(input.connection ?? (await this.#baseConnection(input.sql)));
     // A saved dataset it selects from ({{dataset:name}}) runs inside it, its parameters at their defaults unless params name them.
@@ -599,9 +606,10 @@ export class Workspace {
    */
   async listDatasets(input: { name?: string | undefined } = {}) {
     if (input.name) return { datasets: [await this.datasetDetail(input.name)] };
-    const rows = await this.#s.db.query<{ name: string; description: string; parameters: ParamDef[]; connection_name: string; certified: boolean; bases: string[] }>(
-      `SELECT d.name, d.description, d.parameters, c.name AS connection_name, d.certified_at IS NOT NULL AS certified, d.bases
-         FROM datasets d JOIN connections c ON c.id = d.connection_id
+    const rows = await this.#s.db.query<{ name: string; description: string; parameters: ParamDef[]; connection_name: string; certified: boolean; bases: string[]; health: HealthStatus | null }>(
+      `SELECT d.name, d.description, d.parameters, c.name AS connection_name, d.certified_at IS NOT NULL AS certified, d.bases,
+              CASE WHEN d.expect IS NULL THEN NULL ELSE h.status END AS health
+         FROM datasets d JOIN connections c ON c.id = d.connection_id LEFT JOIN dataset_health h ON h.dataset_id = d.id
         WHERE d.team_id = $1 ORDER BY (d.certified_at IS NULL), d.name`,
       [this.who.teamId],
     );
@@ -613,6 +621,8 @@ export class Workspace {
         connection: d.connection_name,
         parameters: d.parameters.map((p) => p.name),
         ...(d.bases.length ? { built_on: d.bases } : {}),
+        // Its data arrives later than expected, or the check could not read it: say so before explaining a change.
+        ...(d.health === 'late' || d.health === 'failed' || d.health === 'empty' ? { freshness: d.health } : {}),
       })),
       note: 'In short. Give a name to get one dataset in full: its description, parameters (types and defaults), output columns and SQL.',
     };
@@ -623,8 +633,10 @@ export class Workspace {
     const rows = await this.#s.db.query<DatasetRow>(
       `SELECT d.id, d.name, d.description, d.sql, d.parameters, d.columns, d.connection_id,
               c.name AS connection_name, d.version, d.updated_at, d.certified_at, u.name AS certified_by_name, d.bases,
-              d.column_notes, d.suggested_notes
+              d.column_notes, d.suggested_notes, d.expect, h.status AS health_status, h.newest AS health_newest,
+              h.row_count AS health_rows, h.checked_at AS health_checked_at, h.detail AS health_detail
          FROM datasets d JOIN connections c ON c.id = d.connection_id LEFT JOIN users u ON u.id = d.certified_by
+         LEFT JOIN dataset_health h ON h.dataset_id = d.id
         WHERE d.team_id = $1 AND d.name = $2`,
       [this.who.teamId, name],
     );
@@ -643,6 +655,20 @@ export class Workspace {
       columns: d.columns.map((col) => (Object.hasOwn(d.column_notes, col.name) ? { ...col, note: d.column_notes[col.name]! } : col)),
       // Notes the assistant suggested that nobody accepted yet: for the people who keep the dataset, not facts.
       ...(Object.keys(d.suggested_notes).length ? { suggested_notes: d.suggested_notes } : {}),
+      // How fresh its data should be, and what the last check found: a late dataset explains a drop that is not one.
+      ...(d.expect
+        ? {
+            freshness: {
+              column: d.expect.column,
+              within_hours: d.expect.within_hours,
+              status: d.health_status,
+              newest: d.health_newest,
+              rows: d.health_rows === null ? null : Number(d.health_rows),
+              checked_at: d.health_checked_at ? new Date(d.health_checked_at).toISOString() : null,
+              detail: d.health_detail,
+            } satisfies Freshness,
+          }
+        : {}),
       sql: d.sql,
       // The datasets its SQL selects from, as {{dataset:name}}: their latest versions run inside it.
       ...(d.bases.length ? { built_on: d.bases } : {}),
@@ -691,11 +717,62 @@ export class Workspace {
     };
   }
 
+  /**
+   * How fresh a dataset's data must be: the column that dates its rows (a date or a time) and within how many hours
+   * its newest row should be; null stops checking. Checked hourly as the person who asked; checked once now.
+   */
+  async setFreshness(name: string, input: { column: string; within_hours: number } | null, signal?: AbortSignal) {
+    const d = await this.#notesOf(name);
+    if (input === null) {
+      await this.#s.db.query('UPDATE datasets SET expect = NULL WHERE id = $1', [d.id]);
+      await this.#s.db.query('DELETE FROM dataset_health WHERE dataset_id = $1', [d.id]);
+      return { name, freshness: null };
+    }
+    this.#knownColumn(d, input.column);
+    const type = d.columns.find((c) => c.name === input.column)!.type ?? '';
+    if (!/date|time/i.test(type)) {
+      throw new UserError(`"${input.column}" is ${type}: choose a column of dates or times.`, 'invalid', 'dataset.not_a_time', { p1: input.column, p2: type });
+    }
+    if (!(WITHIN_HOURS as readonly number[]).includes(input.within_hours)) {
+      throw new UserError(`Expect the data within ${WITHIN_HOURS.join(', ')} hours.`, 'invalid', 'dataset.freshness_hours');
+    }
+    const expect: Expectation = { column: input.column, within_hours: input.within_hours, set_by: this.who.userId };
+    await this.#s.db.query('UPDATE datasets SET expect = $2 WHERE id = $1', [d.id, JSON.stringify(expect)]);
+    return { name, freshness: await this.checkFreshness(name, signal) };
+  }
+
+  /** Reads the newest value of the column that dates a dataset's rows, now, and records whether it is on time. */
+  async checkFreshness(name: string, signal?: AbortSignal): Promise<Freshness> {
+    const rows = await this.#s.db.query<{ id: string; expect: Expectation | null; connection: string; kind: string }>(
+      'SELECT d.id, d.expect, c.name AS connection, c.kind FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE d.team_id = $1 AND d.name = $2',
+      [this.who.teamId, name],
+    );
+    const d = rows[0];
+    if (!d) throw new UserError(`There is no dataset "${name}" in this team.`, 'not_found', 'dataset.not_found', { p1: name });
+    if (!d.expect) throw new UserError(`"${name}" has no freshness to check: say which column dates its rows first.`, 'invalid', 'dataset.no_freshness', { p1: name });
+    const dialect = dialectOf(d.kind);
+    // A plain name (letters, digits, underscore), quoted as the database writes names.
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(d.expect.column)) throw new UserError(`"${d.expect.column}" cannot be checked: its name is not a plain one.`, 'invalid', 'dataset.not_a_time', { p1: d.expect.column, p2: '' });
+    const column = dialect === 'mysql' || dialect === 'bigquery' ? `\`${d.expect.column}\`` : `"${d.expect.column}"`;
+    let found: { status: HealthStatus; newest?: string | null; rows?: number | null; detail?: string | null };
+    try {
+      const out = await this.runQuery({ connection: d.connection, sql: `SELECT max(q.${column}) AS newest, count(*) AS row_count FROM {{dataset:${name}}} AS q`, max_rows: 1 }, signal, 'health');
+      const [newest, count] = (out.rows[0] ?? [null, 0]) as [unknown, unknown];
+      const n = Number(count ?? 0);
+      const shown = newest === null || newest === undefined ? null : newest instanceof Date ? newest.toISOString() : String(newest);
+      found = { ...statusOf(newest, n, d.expect.within_hours), newest: shown, rows: n };
+    } catch (err) {
+      found = { status: 'failed', detail: err instanceof Error ? err.message : String(err) };
+    }
+    await recordHealth(this.#s.db, d.id, found);
+    return { column: d.expect.column, within_hours: d.expect.within_hours, status: found.status, newest: found.newest ?? null, rows: found.rows ?? null, checked_at: new Date().toISOString(), detail: found.detail ?? null };
+  }
+
   async #notesOf(name: string) {
     if (this.who.role === 'viewer') {
       throw new UserError('Your role in this team is viewer: you can read datasets but not change them. Ask your team lead for the editor role.', 'forbidden', 'dataset.viewer');
     }
-    const rows = await this.#s.db.query<{ id: string; columns: { name: string }[]; column_notes: Record<string, string>; suggested_notes: Record<string, string> }>(
+    const rows = await this.#s.db.query<{ id: string; columns: { name: string; type?: string }[]; column_notes: Record<string, string>; suggested_notes: Record<string, string> }>(
       'SELECT id, columns, column_notes, suggested_notes FROM datasets WHERE team_id = $1 AND name = $2',
       [this.who.teamId, name],
     );

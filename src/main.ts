@@ -10,6 +10,7 @@ import { startBudgetAlerts } from './ai/budget.js';
 import { startSchedules } from './schedules/service.js';
 import { startInvestigations } from './investigations/service.js';
 import { startExtracts } from './extracts.js';
+import { startDatasetHealth } from './dataset-health.js';
 import { releaseProcessTurns } from './turns.js';
 import { setOutboundPolicy } from './outbound.js';
 import { startAuditSinks } from './audit-sink.js';
@@ -109,6 +110,8 @@ const budgets = mailer ? startBudgetAlerts(services, mailer) : undefined;
 const extracts = startExtracts(services);
 // Organizations that send their activity log elsewhere get what it gained, every minute.
 const auditSinks = startAuditSinks(services);
+// Datasets with an expected freshness are checked every hour: the newest row of the column that dates them.
+const health = startDatasetHealth(services);
 
 let stopping = false;
 async function shutdown() {
@@ -119,6 +122,7 @@ async function shutdown() {
   if (investigations) clearInterval(investigations);
   if (budgets) clearInterval(budgets);
   clearInterval(extracts);
+  clearInterval(health);
   clearInterval(auditSinks);
   // Whatever happens below, the process ends within 20 seconds.
   setTimeout(() => {

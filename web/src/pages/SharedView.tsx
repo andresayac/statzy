@@ -10,6 +10,7 @@ import { Description } from './dashboard/DashboardHeader';
 import { DrillPanel } from './dashboard/DrillPanel';
 import { clickedFilters, dataValues, FilterBar, filterValuesFrom, parameterValues, toParams, updatedText } from './dashboard/filters';
 import { DashboardFrame, openLink, type FrameCommand, type FrameRequest } from './dashboard/frame';
+import { LateNotice } from './dashboard/LateNotice';
 import { PresentBar, presentOptions, presentParams, usePresentation } from './dashboard/present';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { frameWrapClass, own, useFramePayload, type PageData } from './dashboard/payload';
@@ -418,6 +419,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
             </div>
           )}
 
+          {!wall && <LateNotice data={data} />}
           {(!embed || embed.filters) && !wall && (
             <FilterBar
               filters={offered}

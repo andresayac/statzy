@@ -228,7 +228,7 @@ export interface ComponentAttribute {
 /** Where a team's data comes from, as anyone in it sees it. */
 export interface TeamData {
   connections: { name: string; kind: string; databases: string[] }[];
-  datasets: { name: string; certified: boolean; description: string; connection: string; parameters: string[]; built_on?: string[] }[];
+  datasets: { name: string; certified: boolean; description: string; connection: string; parameters: string[]; built_on?: string[]; freshness?: 'late' | 'failed' | 'empty' }[];
   /** A lead: changes them in the team's settings. */
   can_manage: boolean;
   /** An editor or a lead: writes and fixes datasets by hand. */
@@ -284,6 +284,8 @@ export interface DashboardData {
   loaded_at: string;
   /** Seconds after which the page reads its data again by itself (some of it is live); null or absent when none is. */
   refresh_seconds?: number | null;
+  /** Data sources whose dataset's data is later than expected: the page says so. */
+  late?: { source: string; label: string; newest: string | null; within_hours: number }[];
 }
 
 /** Who else has a draft open, and the newest version of it. */

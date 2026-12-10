@@ -1,4 +1,4 @@
-import { BadgeCheck, Database, FileSpreadsheet, Plug, Plus } from 'lucide-react';
+import { BadgeCheck, Clock, Database, FileSpreadsheet, Plug, Plus } from 'lucide-react';
 import { api } from '../api';
 import { CONNECTION_KIND_NAMES, type ConnectionKind } from '../../../src/shared/connection-kind';
 import { plural, t, type MessageKey } from '../i18n';
@@ -96,6 +96,12 @@ export function DataPage() {
                           <span className="tag good">
                             <Icon icon={BadgeCheck} />
                             {t('data.certified')}
+                          </span>
+                        )}
+                        {d.freshness && (
+                          <span className="tag warn" title={t(`fresh.tag.${d.freshness}.title` as MessageKey)}>
+                            <Icon icon={Clock} />
+                            {t(`fresh.tag.${d.freshness}` as MessageKey)}
                           </span>
                         )}
                       </span>

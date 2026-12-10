@@ -1617,6 +1617,15 @@ export class Dashboards {
         if (!(err instanceof UserError)) console.error('[dashboard data]', err);
       }
     });
+    // Data sources whose dataset's data is late (dataset-health.ts): the page says so, quietly, instead of a reader
+    // taking an old number for today's.
+    const late = entries.length
+      ? await this.#s.db.query<{ name: string; newest: string | null; within_hours: number }>(
+          `SELECT d.name, h.newest, (d.expect->>'within_hours')::int AS within_hours FROM datasets d JOIN dataset_health h ON h.dataset_id = d.id
+            WHERE d.team_id = $1 AND d.name = ANY($2) AND h.status = 'late'`,
+          [this.#who.teamId, [...new Set(entries.map(([, entry]) => entry.dataset))]],
+        )
+      : [];
     return {
       name,
       version: dashboard.version,
@@ -1625,6 +1634,14 @@ export class Dashboards {
       loaded_at: new Date(loadedAt).toISOString(),
       // Seconds after which the page reads its data again by itself; null when none of it is live.
       refresh_seconds: refresh,
+      ...(late.length
+        ? {
+            late: entries.flatMap(([source, entry]) => {
+              const l = late.find((x) => x.name === entry.dataset);
+              return l ? [{ source, label: entry.label ?? source, newest: l.newest, within_hours: l.within_hours }] : [];
+            }),
+          }
+        : {}),
     };
   }
 
