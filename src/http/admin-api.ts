@@ -44,7 +44,7 @@ import {
   revokeInvitation,
 } from '../access.js';
 import { checkApiKey, type ModelCall } from '../ai/agent.js';
-import { checkOpenAiKey } from '../ai/openai-compatible.js';
+import { checkOpenAiKey } from '../ai/providers/openai-compatible.js';
 import {
   aiCredentials,
   checkBaseUrl,

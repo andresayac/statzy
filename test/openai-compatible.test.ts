@@ -8,7 +8,7 @@ import { createApp } from '../src/app.js';
 import { addOrganizationAdmin } from '../src/access.js';
 import { authenticate } from '../src/auth.js';
 import { Workspace } from '../src/workspace.js';
-import { checkOpenAiKey, openAiCompatibleModel, toChatRequest } from '../src/ai/openai-compatible.js';
+import { checkOpenAiKey, openAiCompatibleModel, toChatRequest } from '../src/ai/providers/openai-compatible.js';
 import { aiCredentials, readAiSettings, saveAiSettings } from '../src/ai/settings.js';
 import { buildWorld, DATASET, PASSWORD, type World } from './helpers.js';
 

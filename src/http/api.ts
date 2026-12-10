@@ -40,7 +40,7 @@ import { addressKey, clientAddress, Limiter } from '../limiter.js';
 import { finishSaml, finishSso, keepSamlResponse, passwordAllowed, restartSaml, SSO_BROWSER_COOKIE, SSO_CALLBACK_PATH, SSO_STATE_MINUTES, ssoOption, startSso } from '../sso.js';
 import { MAX_RESPONSE_BYTES, SAML_ACS_PATH, SAML_FINISH_PATH, SAML_METADATA_PATH, serviceProviderMetadata } from '../saml.js';
 import type { checkApiKey } from '../ai/agent.js';
-import type { checkOpenAiKey } from '../ai/openai-compatible.js';
+import type { checkOpenAiKey } from '../ai/providers/openai-compatible.js';
 import type { McpServices } from '../mcp.js';
 import type { PageRenderer } from '../render.js';
 import { printDashboard } from '../dashboards/print.js';

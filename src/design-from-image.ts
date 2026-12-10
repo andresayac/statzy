@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { BetaMessage, BetaMessageParam, BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { replayable, type ModelCall } from './ai/agent.js';
 import { modelFor } from './ai/models.js';
+import { capabilitiesOf } from './ai/providers/capabilities.js';
 import { aiCredentials, costOf, recordUsage, teamUsage } from './ai/settings.js';
 import type { SecretBox } from './crypto.js';
 import type { Db } from './db.js';
@@ -198,7 +199,7 @@ export async function designFromImage(
             system: SYSTEM,
             tools: [TOOL],
             // Current Claude models refuse a forced tool (400): they are asked in words. Other providers take it.
-            ...(creds.provider === 'openai' ? { tool_choice: { type: 'tool', name: SUBMIT } } : {}),
+            ...(capabilitiesOf(creds.provider).forcedToolChoice ? { tool_choice: { type: 'tool', name: SUBMIT } } : {}),
             messages,
           },
           { onBlock: () => undefined, onText: () => undefined, onThinking: () => undefined },

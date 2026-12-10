@@ -4,7 +4,7 @@ import type {
   BetaTool,
   BetaToolSearchToolBm25_20251119,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
-import type { AiProvider } from '../ai/settings.js';
+import type { ModelCapabilities } from '../ai/providers/capabilities.js';
 import type { AppTools } from './toolbox.js';
 
 /**
@@ -87,9 +87,10 @@ export function catalogNote(catalog: readonly AppCatalogEntry[]): string {
  */
 export function appToolsFor(
   apps: Pick<AppTools, 'tools' | 'catalog'>,
-  { provider, history }: { provider: AiProvider | undefined; history: readonly BetaMessageParam[] },
+  { capabilities, history }: { capabilities: Pick<ModelCapabilities, 'toolSearch'>; history: readonly BetaMessageParam[] },
 ): { tools: ModelTool[]; note: string | null } {
-  if (provider === 'openai' || !apps.tools.length) return { tools: apps.tools, note: null };
+  // A model whose API has no tool search gets every tool as it is.
+  if (!capabilities.toolSearch || !apps.tools.length) return { tools: apps.tools, note: null };
   if (!worthDeferring(apps.tools) && !searchedBefore(history)) return { tools: apps.tools, note: null };
   return { tools: [TOOL_SEARCH, ...apps.tools.map((t) => ({ ...t, defer_loading: true }))], note: catalogNote(apps.catalog) };
 }

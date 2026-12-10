@@ -18,6 +18,7 @@ import { diffDashboards, type BlockChanges } from '../dashboards/diff.js';
 import { buildMcpServer, SERVER_INFO, type McpServices } from '../mcp.js';
 import { Conversations, titleFrom, type ConversationRow } from './conversations.js';
 import { CHAT_SYSTEM_PROMPT, CONTEXT_HEADER } from './prompt.js';
+import { capabilitiesOf } from './providers/capabilities.js';
 import {
   ANALYSIS_BUDGET,
   ANALYSIS_SYSTEM_PROMPT,
@@ -37,7 +38,6 @@ import {
 import {
   AI_MODELS,
   costOf,
-  DEFAULT_MODEL,
   offeredModel,
   organizationModel,
   recordUsage,
@@ -194,93 +194,8 @@ export interface StreamHandlers {
 /** One streamed model call. Replaced by a fake in tests. */
 export type ModelCall = (params: BetaMessageStreamParams, on: StreamHandlers, signal: AbortSignal) => Promise<BetaMessage>;
 
-/** Output tokens that many streamed characters stand for, roughly: about three characters a token. */
-export const streamedTokens = (chars: number) => Math.ceil(chars / 3);
-
-/**
- * The usage of a call that did not finish: what the API reported (its input
- * and cache counts are final from the start), with the output counted as the
- * larger of the reported count and an estimate from the characters streamed.
- * Hidden reasoning streams no text, so the estimate is a lower bound.
- */
-export function unfinishedUsage(reported: BetaUsage, streamedChars: number): BetaUsage {
-  return { ...reported, output_tokens: Math.max(reported.output_tokens ?? 0, streamedTokens(streamedChars)) };
-}
-
-/** The real model: Claude through the official SDK, with the organization's key. */
-export function anthropicModel(apiKey: string): ModelCall {
-  return streamingModel(new Anthropic({ apiKey, maxRetries: 2 }));
-}
-
-/** Streams each model call through this client: the web app gets every block as it starts, and the loop the usage as it grows. */
-export function streamingModel(client: Anthropic): ModelCall {
-  return async (params, on, signal) => {
-    const stream = client.beta.messages.stream(params, { signal });
-    let usage: BetaUsage | null = null;
-    /** Characters of text, progress notes and tool input received, for a call that does not finish. */
-    let streamed = 0;
-    stream.on('streamEvent', (event) => {
-      switch (event.type) {
-        case 'message_start':
-          usage = { ...event.message.usage };
-          on.onUsage?.(usage);
-          return;
-        case 'message_delta': {
-          if (!usage) return;
-          // Counts in message_delta are totals so far; missing ones keep their earlier value.
-          const delta = Object.fromEntries(Object.entries(event.usage).filter(([, v]) => v !== null && v !== undefined));
-          usage = { ...usage, ...delta } as BetaUsage;
-          on.onUsage?.(usage);
-          return;
-        }
-        case 'content_block_delta': {
-          const d = event.delta;
-          if (d.type === 'text_delta') streamed += d.text.length;
-          else if (d.type === 'thinking_delta') streamed += d.thinking.length;
-          else if (d.type === 'input_json_delta') streamed += d.partial_json.length;
-          return;
-        }
-        case 'content_block_start': {
-          const block = event.content_block;
-          if (block.type === 'text') on.onBlock('text', {});
-          else if (block.type === 'thinking') on.onBlock('progress', {});
-          else if (block.type === 'tool_use' || block.type === 'server_tool_use') on.onBlock('tool', { id: block.id, name: block.name });
-          else if (block.type === 'tool_search_tool_result') {
-            on.onBlock('tool_done', { id: block.tool_use_id, ok: block.content.type !== 'tool_search_tool_result_error' });
-          }
-          return;
-        }
-      }
-    });
-    stream.on('text', (delta) => on.onText(delta));
-    stream.on('thinking', (delta) => on.onThinking(delta));
-    try {
-      return await stream.finalMessage();
-    } catch (err) {
-      // Stopped or broken off: the output so far is estimated from what streamed, since its final count never came.
-      if (usage) on.onUsage?.(unfinishedUsage(usage, streamed));
-      throw err;
-    }
-  };
-}
-
-/**
- * Checks a key without spending: reading a model's description needs a valid
- * key. Any model the platform offers will do, so a model it no longer offers
- * is not what decides whether the key works.
- */
-export async function checkApiKey(apiKey: string, model: string): Promise<{ ok: true } | { ok: false; reason: 'rejected' | 'unreachable' | 'other'; message: string }> {
-  try {
-    await new Anthropic({ apiKey, maxRetries: 1, timeout: 15_000 }).models.retrieve(offeredModel(model) ?? DEFAULT_MODEL);
-    return { ok: true };
-  } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-      return { ok: false, reason: 'rejected', message: 'The API rejected this key.' };
-    }
-    if (err instanceof Anthropic.APIConnectionError) return { ok: false, reason: 'unreachable', message: 'The API could not be reached from this server.' };
-    return { ok: false, reason: 'other', message: err instanceof Error ? err.message : String(err) };
-  }
-}
+// The adapter of Anthropic's API lives in providers/anthropic.ts; these are kept here for the code that imports them from the loop.
+export { anthropicModel, checkApiKey, streamedTokens, streamingModel, unfinishedUsage } from './providers/anthropic.js';
 
 // ---------------------------------------------------------------- tools
 
@@ -616,6 +531,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
 
   // A conversation keeps the model it started with, while the platform offers it. With another
   // provider's model, it follows the organization's choice: the platform keeps no list of those.
+  /** What the organization's model can do: the loop asks this, not which provider it is. */
+  const capabilities = capabilitiesOf(deps.provider);
   const org = deps.provider === 'openai' ? await organizationModel(services.db, who.organizationId) : null;
   let offered: string | null = org?.provider === 'openai' ? (conv.model === org.chosen ? conv.model : null) : offeredModel(conv.model);
   if (!offered) {
@@ -705,7 +622,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   }
   const history = await conversations.messages(conv.id);
   // Many application tools are searched for, not all sent (MCP-8); the platform's own stay loaded.
-  let appPlan = toolSearchOn ? appToolsFor(apps, { provider: deps.provider, history }) : { tools: apps.tools, note: null };
+  let appPlan = toolSearchOn ? appToolsFor(apps, { capabilities, history }) : { tools: apps.tools, note: null };
   const toolsWith = (appTools: ModelTool[]): ModelTool[] =>
     analysis
       ? [...box.tools.filter((t) => ANALYSIS_TOOLS.has(t.name)), ...appTools, SUBMIT_ANALYSIS_TOOL]
@@ -844,14 +761,14 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
         }
         // The API refused the context-management options: the same call again without them, from now on.
         // Only Anthropic's API is sent these options: another provider's refusal says nothing about them.
-        if (deps.provider !== 'openai' && contextManagementOn && refusesContextManagement(err)) {
+        if (capabilities.contextEditing && contextManagementOn && refusesContextManagement(err)) {
           contextManagementOn = false;
           console.warn('[ai] the API refused the context-management options; long conversations are no longer trimmed by it.', err instanceof Error ? err.message : err);
           step -= 1;
           continue;
         }
         // The API refused the tool search: the same call again with every tool loaded, from now on.
-        if (deps.provider !== 'openai' && appPlan.note && refusesToolSearch(err)) {
+        if (capabilities.toolSearch && appPlan.note && refusesToolSearch(err)) {
           toolSearchOn = false;
           console.warn('[ai] the API refused the tool search; the applications’ tools are sent whole from now on.', err instanceof Error ? err.message : err);
           appPlan = { tools: apps.tools, note: null };

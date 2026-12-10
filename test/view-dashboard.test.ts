@@ -6,7 +6,7 @@ import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import { openToolBox, type ModelCall } from '../src/ai/agent.js';
-import { toChatRequest } from '../src/ai/openai-compatible.js';
+import { toChatRequest } from '../src/ai/providers/openai-compatible.js';
 import type { PageRenderer, Shot, ShotPage } from '../src/render.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';

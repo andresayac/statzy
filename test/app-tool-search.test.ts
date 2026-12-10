@@ -9,6 +9,7 @@ import { saveAiSettings } from '../src/ai/settings.js';
 import { appToolsFor, catalogNote, DEFER_FROM, fitToTools, TOOL_SEARCH, TOOL_SEARCH_NAME, worthDeferring } from '../src/apps/search.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 import { startFakeApp, type FakeAppState } from './support/fake-app.js';
+import { capabilitiesOf } from '../src/ai/providers/index.js';
 
 /**
  * The assistant loads only the application tools it needs (MCP-8): past a
@@ -232,9 +233,9 @@ describe('when deferring pays', () => {
 
   it('never for another provider’s model, which has no tool search', () => {
     const many = Array.from({ length: 30 }, (_, i) => tool(`app_crm__t${i}`));
-    const plan = appToolsFor({ tools: many, catalog: [{ app: 'crm', description: '', tools: many.map((t) => t.name) }] }, { provider: 'openai', history: [] });
+    const plan = appToolsFor({ tools: many, catalog: [{ app: 'crm', description: '', tools: many.map((t) => t.name) }] }, { capabilities: capabilitiesOf('openai'), history: [] });
     expect(plan).toEqual({ tools: many, note: null });
-    expect(appToolsFor({ tools: many, catalog: [] }, { provider: 'anthropic', history: [] }).tools[0]).toEqual(TOOL_SEARCH);
+    expect(appToolsFor({ tools: many, catalog: [] }, { capabilities: capabilitiesOf('anthropic'), history: [] }).tools[0]).toEqual(TOOL_SEARCH);
   });
 
   it('the list in the system prompt stays short', () => {

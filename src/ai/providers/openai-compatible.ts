@@ -7,8 +7,8 @@ import type {
   BetaMessageStreamParams,
   BetaUsage,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
-import type { ModelCall, StreamHandlers } from './agent.js';
-import { outboundFetch } from '../outbound.js';
+import type { ModelCall, StreamHandlers } from '../agent.js';
+import { outboundFetch } from '../../outbound.js';
 
 /**
  * Models served through the OpenAI chat completions API: OpenAI itself, and
