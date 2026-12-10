@@ -169,11 +169,11 @@ describe('copyText', () => {
 });
 
 describe('Popover', () => {
-  function Menu() {
+  function Menu({ role }: { role?: 'menu' }) {
     const [picked, setPicked] = useState('');
     return (
       <>
-        <Popover label="Actions" role="menu">
+        <Popover label="Actions" role={role}>
           {(close) =>
             ['One', 'Two', 'Three'].map((x) => (
               <button
@@ -196,8 +196,11 @@ describe('Popover', () => {
     );
   }
 
-  it('opens from its button, goes along with the arrows, and closes with Escape back on its button', async () => {
-    render(<Menu />);
+  it.each([
+    ['its role left out (a menu by default)', undefined],
+    ['role="menu" given', 'menu' as const],
+  ])('opens from its button, goes along with the arrows, and closes with Escape back on its button: %s', async (_, role) => {
+    render(<Menu role={role} />);
     const button = screen.getByRole('button', { name: 'Actions' });
     fireEvent.click(button);
     expect(button.getAttribute('aria-expanded')).toBe('true');

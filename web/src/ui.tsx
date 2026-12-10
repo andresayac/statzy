@@ -956,7 +956,7 @@ export function Popover(props: {
   }, [open, close, menu]);
 
   const onPanelKey = (e: ReactKeyboardEvent) => {
-    if (props.role !== 'menu' || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
     const items = Array.from(wrap.current?.querySelectorAll<HTMLElement>('.pop-panel [role^="menuitem"]') ?? []);
     const at = items.indexOf(document.activeElement as HTMLElement);
     const next = items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
