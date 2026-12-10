@@ -13,5 +13,7 @@
   },
   "include": ["src", "test", "scripts", "vitest.config.ts"],
   // The web app's tests run in a browser-like document and are checked with the web app (web/tsconfig.json).
-  "exclude": ["test/web"]
+  // The components' contract speaks of the page's elements: it is checked with the web app and the plugins, and
+  // the server, which never draws, does not import it.
+  "exclude": ["test/web", "src/shared/component-context.ts"]
 }

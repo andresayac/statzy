@@ -1,0 +1,17 @@
+{
+  // The core plugin is plain JavaScript run by the dashboard frame as it is: checked here against the
+  // components' contract (src/shared/component-context.ts) through its JSDoc, without being built.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["core/index.js", "core/globals.d.ts"]
+}

@@ -131,7 +131,11 @@
     'pt-month': ['date', 'text', 'end', 'status'],
   };
 
-  /** Registers a component whose column attributes are checked against its data before it draws. */
+  /**
+   * Registers a component whose column attributes are checked against its data before it draws.
+   * @param {string} tag
+   * @param {import('../../src/shared/component-context').ComponentImpl} impl
+   */
   function define(tag, impl) {
     var attributes = COLUMN_ATTRIBUTES[tag] || [];
     platform.defineComponent(tag, {
@@ -480,6 +484,7 @@
     if (!distinct.size) return null;
     withTime = withTime && kind === 'datetime';
     var monthly = !withTime && firsts && distinct.size > 1;
+    /** @type {Intl.DateTimeFormatOptions} */
     var options = monthly ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' };
     if (!monthly && max - min >= YEAR_MS) options.year = '2-digit';
     if (withTime) {
@@ -895,6 +900,7 @@
       var totals = percent
         ? rows.map(function (r) { return ys.reduce(function (acc, col) { return acc + (ctx.toNumber(r[col]) || 0); }, 0); })
         : null;
+      /** @type {any[]} ECharts series, each built here and some given a mark line after. */
       var series = ys.map(function (col, i) {
         var last = i === ys.length - 1;
         return {
@@ -1769,7 +1775,7 @@
             var noX = x === null || x === undefined || x === '';
             var noY = y === null || y === undefined || y === '';
             if (noX || noY) return noX === noY ? 0 : noX ? 1 : -1;
-            if (numeric[col]) return (x - y) * state.dir;
+            if (numeric[col]) return (/** @type {number} */ (x) - /** @type {number} */ (y)) * state.dir;
             return String(x).localeCompare(String(y), ctx.locale) * state.dir;
           });
         }
@@ -2507,7 +2513,7 @@
       svg.setAttribute('viewBox', '0 0 80 80');
       svg.setAttribute('aria-hidden', 'true');
       var around = 2 * Math.PI * 34;
-      [['pt-progress-ring-ground', around], ['pt-progress-ring-fill' + (overLimit ? ' bad' : ''), Math.max(0, Math.min(ratio, 1)) * around]].forEach(function (p) {
+      /** @type {[string, number][]} */ ([['pt-progress-ring-ground', around], ['pt-progress-ring-fill' + (overLimit ? ' bad' : ''), Math.max(0, Math.min(ratio, 1)) * around]]).forEach(function (p) {
         var circle = document.createElementNS(SVG, 'circle');
         circle.setAttribute('class', p[0]);
         circle.setAttribute('cx', '40');
@@ -3356,6 +3362,7 @@
       var position = function (v) { return max > min ? (v - start) / width - 0.5 : 0; };
       // marks="median, p95": lines at those points of the values.
       var sorted = values.slice().sort(function (a, b) { return a - b; });
+      /** @type {{ text: string, value: any, at: number, limit?: boolean, raised?: boolean }[]} */
       var marks = ctx.list('marks').map(function (item) {
         var m = /^p(\d{1,2}(?:\.\d+)?)$/i.exec(item);
         var value = item === 'median' ? quantile(sorted, 0.5)
@@ -3368,6 +3375,7 @@
       // limit="500": the ranges past it marked, and the share of rows past it said above the chart.
       var limit = ctx.number('limit', NaN);
       var under = ctx.attr('better') === 'up';
+      /** @type {(i: number) => boolean} */
       var pastRange = function () { return false; };
       if (Number.isFinite(limit)) {
         var past = values.filter(function (v) { return under ? v < limit : v > limit; }).length;
@@ -3781,7 +3789,7 @@
       // All in one day: the axis says the hours, the tooltip the day too.
       var oneDay = withTime && items.every(function (it) { return Math.floor(it.start / DAY_MS) === Math.floor(items[0].start / DAY_MS) && it.end - Math.floor(it.start / DAY_MS) * DAY_MS <= DAY_MS; });
       var axisWhen = oneDay ? new Intl.DateTimeFormat(ctx.locale, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : when;
-      var echarts = ctx.libs.echarts;
+      var echarts = /** @type {any} */ (ctx.libs.echarts);
       var chart = startChart(ctx);
       if (!chart) return;
       if (!ctx.attr('height')) {
@@ -4639,6 +4647,7 @@
       // Days are named with their year only when the list covers more than one.
       var years = new Set();
       shown.forEach(function (it) { if (it.at !== null) years.add(new Date(it.at).getUTCFullYear()); });
+      /** @type {Intl.DateTimeFormatOptions} */
       var dayOptions = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' };
       if (years.size > 1) dayOptions.year = 'numeric';
       var dayFormat = new Intl.DateTimeFormat(ctx.locale, dayOptions);
@@ -5817,7 +5826,8 @@
   /** The first day of the week where the page's language is spoken, as getUTCDay counts: 0 Sunday … 6 Saturday. */
   function weekStartOf(locale) {
     try {
-      var l = new Intl.Locale(locale);
+      // getWeekInfo (and weekInfo before it) is newer than the types this is checked with.
+      var l = /** @type {any} */ (new Intl.Locale(locale));
       var info = typeof l.getWeekInfo === 'function' ? l.getWeekInfo() : l.weekInfo;
       if (info && info.firstDay) return info.firstDay % 7;
     } catch (e) {
