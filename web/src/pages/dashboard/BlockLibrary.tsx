@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { LayoutGrid, Plus, Search, Sparkles } from 'lucide-react';
 import { api, datasets, errorText, type ComponentExample, type FrameComponents } from '../../api';
-import { answerScriptRequest } from '../../frameScripts';
 import { currentLanguage, t, type MessageKey } from '../../i18n';
 import { matches } from '../../lib/text';
 import { ErrorText, Icon, OnTop, useDialogFocus } from '../../ui';
 import { frameAddress } from './frame';
+import { useFrameHost } from './useFrameHost';
 import { blockContent, freeName, sourceName, widthFor } from './insert';
 
 /**
@@ -298,37 +298,22 @@ function LibraryEntry(props: {
 /** A component's example drawn with its sample data, in the dashboard's isolated frame. */
 function ExampleFrame({ spec, plugins, components, locale }: { spec: ComponentExample; plugins: string[]; components?: FrameComponents | null | undefined; locale: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
-  const [height, setHeight] = useState(220);
-
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (!ref.current || event.source !== ref.current.contentWindow) return;
-      const msg = event.data as { type?: string; height?: unknown } | null;
-      if (answerScriptRequest(msg, ref.current.contentWindow!)) return;
-      if (msg?.type === 'ready') setReady(true);
-      if (msg?.type === 'height' && typeof msg.height === 'number') setHeight(Math.min(Math.max(msg.height, 80), 520));
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, []);
-
-  useEffect(() => {
-    if (!ready || !spec.example) return;
-    ref.current?.contentWindow?.postMessage(
-      {
-        type: 'render',
-        html: `<section data-block="${spec.title.replace(/"/g, '&quot;')}">${spec.example}</section>`,
-        data: Object.fromEntries(Object.entries(spec.sample).map(([k, v]) => [k, { ...v, truncated: false }])),
-        filters: {},
-        theme: document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light',
-        locale,
-        language: currentLanguage(),
-        maxHeight: 520,
-      },
-      '*',
-    );
-  }, [ready, spec, locale]);
+  const message = useMemo(
+    () =>
+      spec.example
+        ? {
+            html: `<section data-block="${spec.title.replace(/"/g, '&quot;')}">${spec.example}</section>`,
+            data: Object.fromEntries(Object.entries(spec.sample).map(([k, v]) => [k, { ...v, truncated: false }])),
+            filters: {},
+            theme: document.documentElement.dataset['theme'] === 'dark' ? ('dark' as const) : ('light' as const),
+            locale,
+            language: currentLanguage(),
+            maxHeight: 520,
+          }
+        : null,
+    [spec, locale],
+  );
+  const { height } = useFrameHost(ref, { message, maxHeight: 520, initialHeight: 220 });
 
   if (!spec.example) return <p className="muted small">{t('lib.noExample')}</p>;
   return (

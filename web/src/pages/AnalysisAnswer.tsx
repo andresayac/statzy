@@ -1,12 +1,12 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, useMemo } from 'react';
 import { CircleAlert, CircleCheck, CircleHelp, ThumbsDown, ThumbsUp, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { useFrameHost } from './dashboard/useFrameHost';
 import { api, chat, errorText, type AnalysisAnswer as Answer, type ChatChange, type DashboardSummary, type Evidence, type RatingSummary } from '../api';
 import { useNavigate } from '../router';
 import { useTabActive } from '../tabs';
 import { currentLanguage, relativeTime, t, type Language, type MessageKey } from '../i18n';
 import { compare, parseCondition } from '../../../src/shared/template';
 import { CopyButton, Dialog, ErrorText, Icon } from '../ui';
-import { answerScriptRequest } from '../frameScripts';
 import { appToolOf } from './chat/steps';
 import { answerToMarkdown, downloadText, fileName, toCsv } from './chat/export';
 
@@ -84,8 +84,6 @@ function VisualFrame({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
-  const [height, setHeight] = useState(240);
   const [evidence, setEvidence] = useState<Evidence | null>(null);
   const [error, setError] = useState('');
 
@@ -100,20 +98,8 @@ function VisualFrame({
     };
   }, [conversation, visual.evidence]);
 
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (!ref.current || event.source !== ref.current.contentWindow) return;
-      const msg = event.data as { type?: string; height?: unknown } | null;
-      if (answerScriptRequest(msg, ref.current.contentWindow!)) return;
-      if (msg?.type === 'ready') setReady(true);
-      if (msg?.type === 'height' && typeof msg.height === 'number') setHeight(Math.min(Math.max(msg.height, 80), wide ? 4000 : 900));
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [wide]);
-
-  useEffect(() => {
-    if (!ready || !evidence) return;
+  const message = useMemo(() => {
+    if (!evidence) return null;
     const data = shape(evidence, visual);
     // Bars lie down so every category name can be read; their height follows how many there are.
     const component =
@@ -122,21 +108,18 @@ function VisualFrame({
         : visual.kind === 'bar'
           ? `<pt-bar-chart data="e" x="${attr(visual.x)}" y="${attr(visual.y.join(','))}" orientation="horizontal" height="${Math.min(640, 70 + 28 * data.rows.length * Math.max(1, visual.y.length * 0.7))}"></pt-bar-chart>`
           : `<pt-line-chart data="e" x="${attr(visual.x)}" y="${attr(visual.y.join(','))}" height="${wide ? 360 : 220}"></pt-line-chart>`;
-    ref.current?.contentWindow?.postMessage(
-      {
-        type: 'render',
-        html: `<section data-block="v">${component}</section>`,
-        data: { e: data },
-        filters: {},
-        theme: document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light',
-        locale: frameLocale(locale),
-        language: currentLanguage(),
-        // As tall as this view shows it; a longer table scrolls inside, its paging and Show more in reach.
-        maxHeight: wide ? 4000 : 900,
-      },
-      '*',
-    );
-  }, [ready, evidence, visual, locale, wide]);
+    return {
+      html: `<section data-block="v">${component}</section>`,
+      data: { e: data },
+      filters: {},
+      theme: document.documentElement.dataset['theme'] === 'dark' ? ('dark' as const) : ('light' as const),
+      locale: frameLocale(locale),
+      language: currentLanguage(),
+      // As tall as this view shows it; a longer table scrolls inside, its paging and Show more in reach.
+      maxHeight: wide ? 4000 : 900,
+    };
+  }, [evidence, visual, locale, wide]);
+  const { height } = useFrameHost(ref, { message, maxHeight: wide ? 4000 : 900 });
 
   if (error) return <ErrorText small>{error}</ErrorText>;
   // Far down a long conversation, a frame loads when it comes near the screen.

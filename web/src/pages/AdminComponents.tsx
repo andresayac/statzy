@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
 import { admin, type OwnComponentVersion, type TeamAdmin } from '../api';
-import { answerScriptRequest } from '../frameScripts';
 import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
 import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, ListTable, SettingsSection, LoadFailed, StaleNotice } from '../ui';
 import { frameAddress } from './dashboard/frame';
+import { useFrameHost } from './dashboard/useFrameHost';
 import { useLocation, useNavigate } from '../router';
 
 /**
@@ -202,38 +202,20 @@ function OwnComponentReview(props: { team: string; tag: string; locale: string; 
 /** The component's example drawn with its sample data, in the same isolated frame as a dashboard. */
 function Preview({ version, locale }: { version: OwnComponentVersion; locale: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
-  const [height, setHeight] = useState(240);
-
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (!ref.current || event.source !== ref.current.contentWindow) return;
-      const msg = event.data as { type?: string; height?: unknown } | null;
-      if (answerScriptRequest(msg, ref.current.contentWindow!)) return;
-      if (msg?.type === 'ready') setReady(true);
-      if (msg?.type === 'height' && typeof msg.height === 'number') setHeight(Math.min(Math.max(msg.height, 80), 1200));
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    ref.current?.contentWindow?.postMessage(
-      {
-        type: 'render',
-        html: `<section data-block="Preview">${version.spec.example}</section>`,
-        data: Object.fromEntries(Object.entries(version.spec.sample).map(([k, v]) => [k, { ...v, truncated: false }])),
-        filters: {},
-        theme: document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light',
-        locale,
-        language: currentLanguage(),
-        // The preview shows at most 1,200 px: past that the example scrolls inside.
-        maxHeight: 1200,
-      },
-      '*',
-    );
-  }, [ready, version, locale]);
+  const message = useMemo(
+    () => ({
+      html: `<section data-block="Preview">${version.spec.example}</section>`,
+      data: Object.fromEntries(Object.entries(version.spec.sample).map(([k, v]) => [k, { ...v, truncated: false }])),
+      filters: {},
+      theme: document.documentElement.dataset['theme'] === 'dark' ? ('dark' as const) : ('light' as const),
+      locale,
+      language: currentLanguage(),
+      // The preview shows at most 1,200 px: past that the example scrolls inside.
+      maxHeight: 1200,
+    }),
+    [version, locale],
+  );
+  const { height } = useFrameHost(ref, { message, maxHeight: 1200 });
 
   return (
     <iframe

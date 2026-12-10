@@ -1,32 +1,17 @@
 import { useMemo, useRef } from 'react';
 import type { DashboardData, DesignSystemInfo, DesignTokens, Look } from '../../api';
+import type { RenderMessage } from '../../../../src/shared/frame-protocol';
 import { currentLanguage } from '../../i18n';
 
-export interface FramePayload {
-  html: string;
+/** What the page sends the frame to draw: the shared render message (src/shared/frame-protocol.ts), with the web app's types for its data and look. */
+export type FramePayload = Omit<RenderMessage, 'type' | 'data' | 'filters' | 'look' | 'design'> & {
   data: DashboardData['data'];
   filters: DashboardData['filters'];
-  theme: 'light' | 'dark';
-  /** How numbers and dates are written: the team's (or the dashboard's) region. */
-  locale: string;
-  /** The words of the components' own controls and descriptions: the viewer's language. */
-  language?: string;
-  tab?: string;
-  /** Blocks to mark as just changed by the assistant. */
-  highlight?: string[];
   /** Format, accent and density of the page. */
   look?: Look;
   /** Tokens of the design system it is drawn with; left out: the platform's look. */
   design?: DesignTokens;
-  /** Currency of the money formats. */
-  currency?: string;
-  /** The data is on its way: the frame draws the blocks with placeholders. */
-  skeleton?: boolean;
-  /** The version drawn: the frame names it in every edit, so a text edit applies to the page it was typed on. */
-  rev?: number;
-  /** Tables of the team's files the person may change from the page: left out where they may not. */
-  edits?: Record<string, { key: string[]; columns: string[] }>;
-}
+};
 
 /** What a page needs to be drawn: a dashboard, or what a share link shows of one. */
 export interface FramePage {

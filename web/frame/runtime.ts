@@ -9,6 +9,7 @@
  * In edit mode it sends each change ({type:'edit', edit, rev}) with the rev of
  * the drawing it was made on. A drawing that throws is reported as {type:'error'}.
  */
+import { FRAME_MAX_HEIGHT, type EditableTable, type RenderMessage } from '../../src/shared/frame-protocol.js';
 import '@fontsource-variable/geist/index.css';
 import '@fontsource/space-grotesk/500.css';
 import '@fontsource/space-grotesk/600.css';
@@ -50,51 +51,7 @@ export type ColumnKind = 'number' | 'date' | 'datetime' | 'text';
 type SourcePayload = { columns: Column[]; rows: unknown[][]; truncated: boolean } | { error: string };
 type DateRange = { from: string; to: string; preset: string; previous_from: string; previous_to: string };
 
-interface RenderMessage {
-  type: 'render';
-  html: string;
-  data: Record<string, SourcePayload>;
-  filters: Record<string, DateRange>;
-  theme: 'light' | 'dark';
-  /** How numbers and dates are written (Intl). */
-  locale: string;
-  /** The viewer's language, for the components' own words; without it, the locale's. */
-  language?: string;
-  /** Active tab, when the page has tabs: only its blocks are drawn. */
-  tab?: string;
-  /** Blocks the assistant just changed: they are marked so people see what moved. */
-  highlight?: string[];
-  /** Format, accent and density of the page. */
-  look?: unknown;
-  /** Tokens of the design system it is drawn with: colors, type, corners, cards and tables. Left out: the platform's look. */
-  design?: unknown;
-  /** Currency of the money formats (ISO 4217). */
-  currency?: string;
-  /** The data is still on its way: draw the page's blocks with placeholders where the data goes. */
-  skeleton?: boolean;
-  /** The version of the dashboard being drawn; edits made on it carry it back. */
-  rev?: number;
-  /** Drawn for paper or a picture: a story or a summary shows everything at once, nothing moving. */
-  still?: boolean;
-  /** The most of the frame's height its host shows: past it, the page scrolls inside the frame, so nothing is cut off unseen. */
-  maxHeight?: number;
-  /**
-   * Tables of the team's files the person looking may change from this page (its "edits"), by name: the columns
-   * that name a row and those that change. Left out when they may not: a viewer, a shared link, paper.
-   */
-  edits?: Record<string, EditableTable>;
-  /**
-   * The host takes back 8 px around the frame (negative margins): the page keeps that room around its blocks, so
-   * the rings and tabs drawn around them (changed, picked) are not cut off at the frame's edges.
-   */
-  bleed?: boolean;
-}
 
-/** A table the page lets people change: the columns that name a row, and those that change. */
-export interface EditableTable {
-  key: string[];
-  columns: string[];
-}
 
 /** A data point inside a component: a table cell, a bar. */
 export interface SelectionPoint {
@@ -2718,7 +2675,8 @@ function render(msg: RenderMessage) {
   document.documentElement.classList.toggle('pt-bleed', msg.bleed === true);
   currency = isCurrency(msg.currency) ? msg.currency : DEFAULT_CURRENCY;
   edits = editsOf(msg.edits);
-  filters = msg.filters ?? {};
+  // Bindings read a date filter's fields; a list's choices or a search's text ride along under their names.
+  filters = (msg.filters ?? {}) as Record<string, DateRange>;
   tables = new Map(Object.entries(msg.data ?? {}).map(([k, v]) => [k, toTable(v)]));
   kinds = new WeakMap();
   codeCache = new WeakMap();
@@ -2958,7 +2916,7 @@ async function snapshot(copied: () => void = () => undefined): Promise<string> {
 }
 
 /** The parent never makes the frame taller than this; a longer page scrolls inside the frame. */
-const MAX_FRAME_HEIGHT = 30_000;
+const MAX_FRAME_HEIGHT = FRAME_MAX_HEIGHT;
 /** The height past which the page scrolls inside: the host's cap, when it shows less than the most. */
 let scrollPast = MAX_FRAME_HEIGHT;
 

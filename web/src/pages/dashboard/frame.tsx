@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FrameSelection, TouchEdit } from '../../api';
+import { FRAME_MAX_HEIGHT } from '../../../../src/shared/frame-protocol';
 import { answerScriptRequest } from '../../frameScripts';
 import { t } from '../../i18n';
 import type { FramePayload } from './payload';
@@ -274,7 +275,7 @@ export function DashboardFrame({
       const type = msg['type'];
       const mode = modes.current;
       if (type === 'ready') setReady(true);
-      else if (type === 'height' && typeof msg['height'] === 'number') setHeight(Math.min(Math.max(msg['height'], 120), 30_000));
+      else if (type === 'height' && typeof msg['height'] === 'number') setHeight(Math.min(Math.max(msg['height'], 120), FRAME_MAX_HEIGHT));
       else if (type === 'shortcut' && (msg['key'] === 'k' || msg['key'] === 'b' || msg['key'] === 'j')) {
         // A shortcut pressed with the focus in the frame: played here, where the app listens for it.
         window.dispatchEvent(new KeyboardEvent('keydown', { key: msg['key'], ctrlKey: true, bubbles: true }));
