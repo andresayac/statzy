@@ -67,7 +67,7 @@ describe('a schedule the assistant proposes', () => {
       { content: [{ type: 'text', text: 'Confirm it on the card.' }], stop_reason: 'end_turn' },
     );
     const events = await ana.say(c, 'Tell me every Monday if returns go above 5 %');
-    const proposed = events.find((e) => e.type === 'action');
+    const proposed = events.find((e) => e.type === 'action')!;
     expect(proposed.action).toMatchObject({ app: 'statzy', tool: 'propose_scheduled_question', status: 'pending', args: question });
     expect(await world.db.query('SELECT 1 FROM analysis_schedules')).toHaveLength(0);
 
@@ -92,7 +92,7 @@ describe('a schedule the assistant proposes', () => {
     const actions = events.filter((e) => e.type === 'action');
     // The weekly one without a weekday never became a card.
     expect(actions).toHaveLength(1);
-    const decided = await ana.req('POST', `/api/chat/${c}/actions/${actions[0].action.id}`, { decision: 'confirm' });
+    const decided = await ana.req('POST', `/api/chat/${c}/actions/${actions[0]!.action.id}`, { decision: 'confirm' });
     expect(decided.json.action.status).toBe('failed');
     expect(decided.json.action.result).toContain('Publish');
   });
