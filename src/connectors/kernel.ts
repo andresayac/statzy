@@ -335,6 +335,41 @@ export function guarded<S>(driver: Driver<S>, settings: ConnectionSettings, cont
     },
     // Never more rows than the connection allows, whatever was asked.
     query: (sql, options) => run(sql, { ...options, maxRows: Math.min(options.maxRows, settings.maxRows) }, true),
+    // An export: each row passed on as it comes, within the same turn, time limit, rows and bytes.
+    stream(sql, options, out) {
+      const statement = driver.bind(sql, options.params ?? {});
+      return guard({ ...options, maxRows: Math.min(options.maxRows, settings.maxRows) }, true, async (control) => {
+        let rows = 0;
+        let bytes = 0;
+        let width = 0;
+        let truncated = false;
+        const started = performance.now();
+        await driver.run(statement, control, {
+          columns(c) {
+            const columns = c.map((col) => ({ name: String(col.name), type: String(col.type ?? 'String') }));
+            width = columns.length;
+            out.columns(columns);
+          },
+          row(values, weight) {
+            if (truncated) return false;
+            if (rows >= control.maxRows) {
+              truncated = true;
+              return false;
+            }
+            const clean = values.slice(0, width || values.length).map(jsonSafe);
+            bytes += weight ?? JSON.stringify(clean).length;
+            if (bytes > control.maxBytes) {
+              truncated = true;
+              return false;
+            }
+            rows += 1;
+            out.row(clean);
+            return true;
+          },
+        });
+        return { rows, truncated, elapsedMs: Math.round(performance.now() - started) };
+      });
+    },
     close: () => driver.close(),
   };
 }

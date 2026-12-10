@@ -14,6 +14,17 @@ export function usesDecimalComma(locale: string): boolean {
  * a byte order mark so Excel reads UTF-8.
  */
 export function toCsv(columns: { name: string }[], rows: unknown[][], locale: string): string {
+  const line = csvLine(locale);
+  // Headers come from query aliases and page settings: they get the same formula guard as cells.
+  const lines = [line(columns.map((c) => c.name)), ...rows.map(line)];
+  return `${CSV_START}${lines.join('\r\n')}\r\n`;
+}
+
+/** What a CSV file starts with: a byte order mark, so Excel reads UTF-8. */
+export const CSV_START = '\uFEFF';
+
+/** One line of a CSV file, without its line end, as toCsv writes it: for a file written as its rows arrive. */
+export function csvLine(locale: string): (values: unknown[]) => string {
   const comma = usesDecimalComma(locale);
   const sep = comma ? ';' : ',';
   const quote = (s: string) => (/["\r\n]/.test(s) || s.includes(sep) ? `"${s.replace(/"/g, '""')}"` : s);
@@ -26,9 +37,7 @@ export function toCsv(columns: { name: string }[], rows: unknown[][], locale: st
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return quote(s);
   };
-  // Headers come from query aliases and page settings: they get the same formula guard as cells.
-  const lines = [columns.map((c) => cell(c.name)).join(sep), ...rows.map((r) => r.map(cell).join(sep))];
-  return `﻿${lines.join('\r\n')}\r\n`;
+  return (values) => values.map(cell).join(sep);
 }
 
 /** A safe file name: letters, digits, dots, hyphens and underscores. */

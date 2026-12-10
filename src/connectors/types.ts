@@ -62,6 +62,19 @@ export interface QueryResult {
 /** The SQL a connection speaks. Placeholders are always {name:Type}; each connector binds them its way. */
 export type SqlDialect = 'clickhouse' | 'duckdb' | 'postgres' | 'mysql' | 'tsql' | 'bigquery' | 'snowflake';
 
+/** Where a streamed query's answer goes, as it arrives: its columns once, then each row. */
+export interface ExportSink {
+  columns(columns: ColumnInfo[]): void;
+  row(values: unknown[]): void;
+}
+
+/** How a streamed query ended: the rows it passed on, and whether it stopped at the rows or bytes asked. */
+export interface StreamResult {
+  rows: number;
+  truncated: boolean;
+  elapsedMs: number;
+}
+
 export interface Connector {
   dialect?: SqlDialect;
   /** Databases the credential can reach (system databases excluded). */
@@ -71,6 +84,11 @@ export interface Connector {
   sampleRows(database: string, table: string, rows: number, options?: { maxBytes?: number; signal?: AbortSignal }): Promise<QueryResult>;
   /** Runs SQL that has already passed the read-only checks. */
   query(sql: string, options: QueryOptions): Promise<QueryResult>;
+  /**
+   * The same, each row passed on as it arrives instead of kept: a whole export. Connectors that cannot (imported
+   * files, plugins) leave it out, and their rows are read with query.
+   */
+  stream?(sql: string, options: QueryOptions, sink: ExportSink): Promise<StreamResult>;
   close(): Promise<void>;
 }
 

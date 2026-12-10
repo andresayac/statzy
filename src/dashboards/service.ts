@@ -63,6 +63,7 @@ import {
 } from './validate.js';
 import { recordOpen } from '../dashboard-opens.js';
 import { addAsset, assetIdsIn, assetUrls, copyAssets, listAssets, removeAsset, type AssetInfo } from './assets.js';
+import type { ExportSink } from '../connectors/types.js';
 import { dashboardReadership } from '../readership.js';
 
 /** What a template is good for, as its gallery card says it. */
@@ -1678,6 +1679,22 @@ export class Dashboards {
     const { filters } = await this.#filtersOf(dashboard.doc, pins, values, signal, false, fixed);
     const result = await this.#ws.datasetRows(entry.dataset, this.#bind(entry.params, filters), signal, { pin: pinOf(pins, entry.dataset), pins });
     return { label: entry.label ?? source, ...result };
+  }
+
+  /**
+   * A data source's every row, for a whole export: checked here (the person sees the dashboard, the source is its
+   * own, the filters are what they are), then read as it is written out (run), not from the cache.
+   */
+  async exportSource(name: string, kind: VersionRef | undefined, values: FilterValues, source: string, signal?: AbortSignal) {
+    const { dashboard, pins } = await this.#load(name, kind);
+    const entry = ownEntry(dashboard.doc.data, source);
+    if (!entry) throw new UserError(`This dashboard has no data source "${source}".`, 'not_found', 'dashboard.no_source', { p1: source });
+    const { filters } = await this.#filtersOf(dashboard.doc, pins, values, signal, false);
+    const params = this.#bind(entry.params, filters);
+    return {
+      label: entry.label ?? source,
+      run: (sink: ExportSink, stop?: AbortSignal) => this.#ws.streamDataset(entry.dataset, params, sink, stop, { pin: pinOf(pins, entry.dataset), pins }),
+    };
   }
 
   /**

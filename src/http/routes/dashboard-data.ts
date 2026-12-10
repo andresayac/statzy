@@ -2,11 +2,18 @@ import { Limiter } from '../../limiter.js';
 import { printDashboard } from '../../dashboards/print.js';
 import { editDashboardData } from '../../data-edits.js';
 import { body, type ApiApp } from '../kit.js';
-import { dataFileName } from '../../shared/csv.js';
+import { CSV_START, csvLine, dataFileName } from '../../shared/csv.js';
+import { audit } from '../../audit.js';
+import type { Ctx } from '../kit.js';
 import type { RouteContext } from './context.js';
 
 /** PDFs one person may print in ten minutes: each one opens a page in the server's browser. */
 const PDF_PRINTS = new Limiter('pdf-print', 10, 10 * 60_000);
+
+/** Whole exports one person may start in ten minutes, and how many this server writes at once: each holds a query and its rows. */
+const EXPORTS = new Limiter('data-export', 10, 10 * 60_000);
+const EXPORTS_AT_ONCE = 2;
+let exporting = 0;
 
 /** A dashboard's data: figures, downloads, the PDF, detail lists and edits to the data. */
 export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
@@ -18,15 +25,88 @@ export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
     return c.json(await ctx.dashboards.data(c.req.param('name'), q.kind, q.values, c.req.raw.signal, { fresh: q.fresh, tab: q.tab }));
   });
 
-  /** One data source as CSV, with the current filters. */
+  /**
+   * One data source as CSV, with the current filters: what the page read (up to 5,000 rows, from the cache), or with
+   * ?all=1 every row, written as it arrives (up to 1,000,000 and the connection's own limit), in the activity log.
+   */
   app.get('/api/dashboards/:name/csv/:source', async (c) => {
     const ctx = withTeam(c);
     const q = dataQuery(c);
     const name = c.req.param('name');
+    if (c.req.query('all') === '1') return exportAll(c, ctx, name, c.req.param('source'), q);
     const r = await ctx.dashboards.sourceRows(name, q.kind, q.values, c.req.param('source'), c.req.raw.signal);
     const { locale } = await ctx.dashboards.regionOf({});
     return await dataResponse(c, { name: [name, r.label], title: r.label, columns: r.columns, rows: r.rows, truncated: r.truncated, locale });
   });
+
+  /** A data source's every row as CSV, written as the rows arrive. */
+  async function exportAll(c: Ctx, ctx: ReturnType<typeof withTeam>, name: string, source: string, q: ReturnType<typeof dataQuery>): Promise<Response> {
+    const who = ctx.session.principal!;
+    const exp = await ctx.dashboards.exportSource(name, q.kind, q.values, source, c.req.raw.signal);
+    if (exporting >= EXPORTS_AT_ONCE) return c.json({ error: 'Other exports are being written now. Try again in a minute.', code: 'export.busy' }, 429);
+    if (!(await EXPORTS.take(db, who.userId))) return c.json({ error: 'Too many exports in a few minutes. Try again in a while.', code: 'export.too_many' }, 429);
+    const { locale } = await ctx.dashboards.regionOf({});
+    const line = csvLine(locale);
+    const encoder = new TextEncoder();
+    // The file stops when the person leaves (the download is cancelled) or the connection's limits stop it.
+    const stop = new AbortController();
+    c.req.raw.signal.addEventListener('abort', () => stop.abort(), { once: true });
+    let out!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        out = controller;
+      },
+      cancel: () => stop.abort(),
+    });
+    let headed = false;
+    const head = (names: string[]) => {
+      if (headed) return;
+      headed = true;
+      out.enqueue(encoder.encode(`${CSV_START}${line(names)}\r\n`));
+    };
+    let ready!: () => void;
+    const started = new Promise<void>((resolve) => (ready = resolve));
+    exporting += 1;
+    const finished = exp
+      .run(
+        {
+          columns: (columns) => {
+            head(columns.map((col) => col.name));
+            ready();
+          },
+          row: (values) => out.enqueue(encoder.encode(`${line(values)}\r\n`)),
+        },
+        stop.signal,
+      )
+      .then(
+        async (r) => {
+          head([]);
+          // Cut at the limit: the file says so on its last line, as a row of one cell.
+          if (r.truncated) out.enqueue(encoder.encode(`${line([`Only the first ${r.rows} rows: the data has more.`])}\r\n`));
+          out.close();
+          await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'dashboard.export', target: name, details: { source, rows: r.rows, truncated: r.truncated } });
+          return r;
+        },
+        (err: unknown) => {
+          if (headed) out.error(err);
+          throw err;
+        },
+      )
+      .finally(() => {
+        exporting -= 1;
+      });
+    finished.catch(() => undefined);
+    // A query that fails before its first row is answered as an error; once the file has started, it stops where it is.
+    await Promise.race([started, finished]);
+    const day = new Date().toISOString().slice(0, 10);
+    return new Response(body, {
+      headers: {
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="${dataFileName('csv', name, exp.label, 'all-rows', day)}"`,
+        'cache-control': 'no-store',
+      },
+    });
+  }
 
   /**
    * The dashboard as a PDF, as the person sees it (version, filters, tab), drawn

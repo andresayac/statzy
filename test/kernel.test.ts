@@ -56,6 +56,28 @@ describe('the connector kernel', () => {
     expect(await small.query('q', { maxRows: 20, timeoutMs: 200 })).toMatchObject({ rows: [[1], [2]], truncated: true });
   });
 
+  it('streams an export: columns first, each row as it comes, within the same rows, bytes and limits', async () => {
+    const conn = guarded(fake(rows(10)), settings);
+    const got: unknown[] = [];
+    const sink = { columns: (c: unknown) => got.push(['columns', c]), row: (v: unknown[]) => got.push(v) };
+    expect(await conn.stream!('q', { maxRows: 20, timeoutMs: 200 }, sink)).toMatchObject({ rows: 10, truncated: false });
+    expect(got[0]).toEqual(['columns', [{ name: 'n', type: 'INTEGER' }]]);
+    expect(got.slice(1)).toEqual(Array.from({ length: 10 }, (_, i) => [i + 1]));
+    got.length = 0;
+    expect(await conn.stream!('q', { maxRows: 3, timeoutMs: 200 }, sink)).toMatchObject({ rows: 3, truncated: true });
+    expect(got.slice(1)).toEqual([[1], [2], [3]]);
+    got.length = 0;
+    expect(await conn.stream!('q', { maxRows: 20, maxBytes: 9, timeoutMs: 200 }, sink)).toMatchObject({ rows: 3, truncated: true });
+    // Never past the connection's own limit of rows, whatever the export asks.
+    const small = guarded(fake(rows(10)), { ...settings, maxRows: 2 });
+    expect(await small.stream!('q', { maxRows: 1_000_000, timeoutMs: 200 }, { columns: () => undefined, row: () => undefined })).toMatchObject({ rows: 2, truncated: true });
+    // Stopped by the person leaving, like any query.
+    const stop = new AbortController();
+    const waiting = guarded(fake(hang(true)), settings).stream!('q', { maxRows: 5, timeoutMs: 200, signal: stop.signal }, { columns: () => undefined, row: () => undefined });
+    stop.abort();
+    await expect(waiting).rejects.toThrow('The query was cancelled.');
+  });
+
   it('makes values safe to keep: big integers, binary, dates', async () => {
     const conn = guarded(
       fake(async (control, sink) => {

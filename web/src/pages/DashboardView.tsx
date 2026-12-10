@@ -806,6 +806,13 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
             loading={loading}
             onRefresh={refresh}
             onCsv={download}
+            onAllRows={(source) => {
+              if (!own(dash.doc.data, source)) return;
+              // Every row, written as the server reads it: the browser saves it as it comes.
+              const params = dataParams();
+              params.set('all', '1');
+              void downloadFile(`/api/dashboards/${encodeURIComponent(name)}/csv/${encodeURIComponent(source)}?${params.toString()}`, exportName(source, 'csv'));
+            }}
             onPdf={() => void pdf()}
             pdfBusy={printing}
             onImage={

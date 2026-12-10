@@ -5,7 +5,7 @@ import type { ConnectionRow } from './admin.js';
 import type { Principal } from './auth.js';
 import type { ConnectorPool } from './connectors/pool.js';
 import type { FileStore } from './connectors/files.js';
-import { RESULT_BYTES, type QueryResult } from './connectors/types.js';
+import { RESULT_BYTES, type ExportSink, type QueryOptions, type QueryResult, type StreamResult } from './connectors/types.js';
 import { UserError } from './errors.js';
 import { listGuides } from './guides.js';
 import { checkParamDefs, resolveParams, type ParamDef } from './params.js';
@@ -268,6 +268,12 @@ interface BaseVersion {
 /** Rows a dataset of another connection gives at most to a dataset that combines it. */
 export const COMBINE_ROW_LIMIT = 50_000;
 
+/** Rows a whole export (a data source's CSV with all its rows) writes at most; the connection's own limit holds below it. */
+export const EXPORT_ROW_LIMIT = 1_000_000;
+
+/** Bytes of rows a whole export reads at most (as the database writes them): what it may hold while the file goes out. */
+export const EXPORT_BYTES = 200 * 1024 * 1024;
+
 /**
  * A dataset of another connection that a dataset on the connection of
  * imported files combines: it runs on its own connection, with its own
@@ -430,7 +436,7 @@ export class Workspace {
     throw new UserError(`Say which database: ${conn.databases.map((d) => `"${d}"`).join(', ')}.`);
   }
 
-  async #logged<T extends QueryResult>(
+  async #logged<T extends QueryResult | StreamResult>(
     entry: { connectionId: string; datasetId?: string; source: string; sql: string; params?: Record<string, unknown> },
     run: () => Promise<T>,
   ): Promise<T> {
@@ -459,7 +465,7 @@ export class Workspace {
             entry.source,
             entry.sql,
             entry.params ? JSON.stringify(entry.params) : null,
-            result ? result.rows.length : null,
+            result ? (typeof result.rows === 'number' ? result.rows : result.rows.length) : null,
             Math.round(performance.now() - started),
             error ? error.slice(0, 2000) : null,
           ],
@@ -1172,6 +1178,44 @@ export class Workspace {
     });
     inFlight.set(key, shared);
     return { ...(await shared.join(signal)), keepSeconds: ttlMs / 1000 };
+  }
+
+  /**
+   * A dataset's rows for a whole export, each passed on as it arrives: not from the cache, up to EXPORT_ROW_LIMIT
+   * (and never past the connection's own limit of rows), within EXPORT_BYTES, logged like any query. A connector
+   * that cannot stream (imported files, plugins, a database agent) reads them whole first, within the same limits.
+   */
+  async streamDataset(
+    name: string,
+    params: Record<string, unknown>,
+    sink: ExportSink,
+    signal?: AbortSignal,
+    options: { pin?: DatasetPin | undefined; pins?: DatasetPins | null | undefined } = {},
+  ): Promise<StreamResult> {
+    const prepared = await this.#prepare(await this.#datasetVersion(name, options.pin), options.pins);
+    const { ds, conn, access, built, pins } = prepared;
+    const sql = checkSqlFor(conn, built.sql);
+    const values = bindValues(ds.parameters, built.inherited, params);
+    const tables =
+      built.external.length || built.apps.length
+        ? [...(built.external.length ? await this.#combined(built.external, values, pins, signal) : []), ...(await this.#appTables(built.apps, values))]
+        : undefined;
+    const connector = this.#s.pool.get(conn, access);
+    const query: QueryOptions = {
+      params: values,
+      ...(tables ? { tables } : {}),
+      maxRows: EXPORT_ROW_LIMIT,
+      maxBytes: EXPORT_BYTES,
+      timeoutMs: conn.settings.timeoutMs,
+      ...(signal ? { signal } : {}),
+    };
+    return this.#logged({ connectionId: conn.id, datasetId: ds.id, source: 'export', sql, params: values }, async () => {
+      if (connector.stream && !tables) return connector.stream(sql, query, sink);
+      const r = await connector.query(sql, { ...query, maxRows: Math.min(EXPORT_ROW_LIMIT, conn.settings.maxRows) });
+      sink.columns(r.columns);
+      for (const row of r.rows) sink.row(row);
+      return { rows: r.rows.length, truncated: r.truncated, elapsedMs: r.elapsedMs };
+    });
   }
 
   /** Columns and parameters of every dataset, for validating dashboards. */

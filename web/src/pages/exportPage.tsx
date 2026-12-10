@@ -1,4 +1,4 @@
-import { Download, FileImage, FileSpreadsheet, FileText, LoaderCircle, Mail } from 'lucide-react';
+import { Download, FileDown, FileImage, FileSpreadsheet, FileText, LoaderCircle, Mail } from 'lucide-react';
 import { t } from '../i18n';
 import { toCsv } from '../../../src/shared/csv';
 import type { DownloadView } from './dashboard/frame';
@@ -97,6 +97,8 @@ export function ExportMenu(props: {
   /** The page's data sources; truncated: the page read only the first rows, and so does the download. */
   sources: { id: string; label: string; truncated?: boolean | undefined }[];
   onCsv: (source: string) => void;
+  /** Every row of a source the page read only part of, written as it arrives (the app's dashboard only). */
+  onAll?: ((source: string) => void) | undefined;
   /** The page as a PDF made by the server; left out, the browser prints the page. */
   onPdf?: (() => void) | undefined;
   pdfBusy?: boolean | undefined;
@@ -186,6 +188,24 @@ export function ExportMenu(props: {
                   {s.truncated && <span className="muted small">{t('dash.download.cut')}</span>}
                 </button>
               ))}
+              {props.onAll &&
+                props.sources
+                  .filter((s) => s.truncated)
+                  .map((s) => (
+                    <button
+                      key={`${s.id}-all`}
+                      type="button"
+                      role="menuitem"
+                      className="menu-item"
+                      onClick={() => {
+                        close();
+                        props.onAll?.(s.id);
+                      }}
+                    >
+                      <Icon icon={FileDown} />
+                      <span className="ellipsis">{t('dash.download.all', { name: s.label })}</span>
+                    </button>
+                  ))}
             </>
           )}
         </>

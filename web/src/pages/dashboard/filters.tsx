@@ -638,6 +638,8 @@ export function FilterBar(props: {
   /** Reads the data again, skipping the cache. Without it, no refresh button. */
   onRefresh?: (() => void) | undefined;
   onCsv: (source: string) => void;
+  /** Every row of a source the page read only part of (the app's dashboard only). */
+  onAllRows?: ((source: string) => void) | undefined;
   /** The page as a PDF from the server; left out, the browser prints it. */
   onPdf?: (() => void) | undefined;
   pdfBusy?: boolean | undefined;
@@ -726,6 +728,7 @@ export function FilterBar(props: {
             return { id: s, label: own(props.sources, s)?.label ?? s, truncated: Boolean(got && 'truncated' in got && got.truncated) };
           })}
           onCsv={props.onCsv}
+          onAll={props.onAllRows}
           onPdf={props.onPdf}
           pdfBusy={props.pdfBusy}
           onImage={props.onImage}
