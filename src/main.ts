@@ -6,6 +6,7 @@ import { countedMailer, createSmtpMailer } from './mail.js';
 import { createPageRenderer } from './render.js';
 import { ensureInstallationAdmin } from './bootstrap.js';
 import { startHousekeeping } from './housekeeping.js';
+import { startBudgetAlerts } from './ai/budget.js';
 import { startSchedules } from './schedules/service.js';
 import { startInvestigations } from './investigations/service.js';
 import { startExtracts } from './extracts.js';
@@ -101,6 +102,8 @@ const sweep = startHousekeeping(runtime.db);
 const deliveries = mailer ? startSchedules(services, mailer, pdf) : undefined;
 // Scheduled investigations whose time came are asked, checked every minute.
 const investigations = mailer ? startInvestigations(services, mailer) : undefined;
+// Teams that passed 80 % or all of the month's assistant budget: their admins and leads are told, checked every five minutes.
+const budgets = mailer ? startBudgetAlerts(services, mailer) : undefined;
 // Scheduled extracts whose time came save their dataset's rows, checked every minute.
 const extracts = startExtracts(services);
 
@@ -111,6 +114,7 @@ async function shutdown() {
   clearInterval(sweep);
   if (deliveries) clearInterval(deliveries);
   if (investigations) clearInterval(investigations);
+  if (budgets) clearInterval(budgets);
   clearInterval(extracts);
   // Whatever happens below, the process ends within 20 seconds.
   setTimeout(() => {
