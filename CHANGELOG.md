@@ -1,6 +1,6 @@
 # Changelog
 
-Statzy's versions, newest first. [docs/features.md](docs/features.md) describes what each part does; [docs/requirements.md](docs/requirements.md) lists every requirement and its status.
+Statzy's versions, newest first. Changes not released yet wait in [changes/](changes/README.md), one file each, besides the Unreleased section below. [docs/features.md](docs/features.md) describes what each part does; [docs/requirements.md](docs/requirements.md) lists every requirement and its status.
 
 ## Unreleased
 

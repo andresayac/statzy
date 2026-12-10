@@ -24,6 +24,8 @@ pnpm dev:web    # the web app with hot reload, in a second terminal
 - Comments explain why, in plain words. Keep functions small and follow the naming around them.
 - The web app and the frame run in browsers: of the server's code they import only `src/shared`, which imports nothing but itself. The lint refuses any other import across those lines.
 
+- A change people will notice adds a file to [changes/](changes/README.md) saying what changes for them; `CHANGELOG.md` is written from those files when a version is released (`pnpm run release <version>`).
+
 Describe in the pull request what changes for the people who use the platform, and how you checked it.
 
 ## Security

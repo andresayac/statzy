@@ -27,7 +27,8 @@
     "test:e2e:only": "playwright test",
     "cli": "tsx src/cli.ts",
     "mcp:try": "tsx scripts/try-mcp.ts",
-    "hooks": "node scripts/hooks.mjs"
+    "hooks": "node scripts/hooks.mjs",
+    "release": "tsx scripts/release.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.11.0",
