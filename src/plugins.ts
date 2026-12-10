@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { PLATFORM_CONTRACT } from './shared/contract.js';
 import { DESIGN_SLUG, readTokens, type DesignTokens } from './shared/design.js';
@@ -327,6 +327,8 @@ export class PluginRegistry {
         const full = resolve(root, file);
         if (!full.startsWith(root + sep)) problems.push(`${what} file ${file} must be inside the plugin's folder`);
         else if (!existsSync(full)) problems.push(`${what} file ${file} not found`);
+        // Browsers never get the server module's folder; beside the manifest, the files it imports would be sent to them.
+        else if (what === 'server' && dirname(full) === root) problems.push(`server file ${file} must be in a folder of its own, such as server/index.js`);
       }
       for (const c of parsed.components) if (tags.has(c.tag)) problems.push(`component ${c.tag} already defined by another plugin`);
       for (const c of parsed.connectors) {

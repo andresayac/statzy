@@ -63,6 +63,8 @@ describe('a plugin’s manifest', () => {
     writePlugin(root, { name: 'twin-b', server: 'server/index.js', connectors: [connector('geese', ['duck'])] }, { 'server/index.js': '' });
     writePlugin(root, { name: 'lost', themes: [{ id: 'calm', name: 'Calm', tokens: theme() }], translations: { es: { themes: { stormy: { name: 'Tormenta' } } } } });
     writePlugin(root, { name: 'tongue', themes: [{ id: 'calm', name: 'Calm', tokens: theme() }], translations: { spanish: { title: 'Temas' } } });
+    // Server code beside the manifest: what it imports from there would be sent to browsers.
+    writePlugin(root, { name: 'flat', server: 'index.js', formats: [format('tsv')] }, { 'index.js': '' });
     const log: string[] = [];
     const registry = PluginRegistry.load(root, (m) => log.push(m));
     expect(registry.list().map((p) => p.name)).toEqual(['looks', 'twin-a']);
@@ -73,6 +75,7 @@ describe('a plugin’s manifest', () => {
     expect(why('grabby')).toMatch(/connector postgres: the platform has that kind itself/);
     expect(why('again')).toMatch(/format csv: the platform has that format itself/);
     expect(why('empty')).toMatch(/it adds nothing/);
+    expect(why('flat')).toMatch(/server file index.js must be in a folder of its own, such as server\/index.js/);
     expect(why('twin-b')).toMatch(/the scheme duck is already another plugin's/);
     // Translations name parts the plugin has, by language code.
     expect(why('lost')).toMatch(/translations\.es\.themes: it has no theme stormy/);
