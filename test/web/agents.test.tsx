@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { DatabaseAgent } from '../../web/src/api';
 import { t } from '../../web/src/i18n';
 import { agentCommand, AgentsPanel } from '../../web/src/pages/AdminAgents';
-import { NewConnection } from '../../web/src/pages/AdminTeam';
+import { NewConnection } from '../../web/src/pages/NewConnection';
 import { fakeServer } from './fake-server';
 
 /** Database agents in the team's connections: adding one, its token once, and connections through it. */

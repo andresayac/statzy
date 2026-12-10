@@ -4,7 +4,7 @@ import { t, type MessageKey } from '../i18n';
 import { Link, navigate } from '../router';
 import { ErrorText, formatDate, Notice, useAction, PageLoading } from '../ui';
 import { AuthFrame } from './AuthFrame';
-import { SecondStepCard } from './TwoFactor';
+import { SecondStepCard } from './TwoFactorSignIn';
 import { MIN_PASSWORD_LENGTH } from '../../../src/shared/limits';
 
 /** Pages reached from links: forgotten password, new password, invitations. They work signed in or out. */

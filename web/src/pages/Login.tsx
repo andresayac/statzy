@@ -6,7 +6,7 @@ import { en } from '../locales/en';
 import { Link } from '../router';
 import { ErrorText, Icon } from '../ui';
 import { AuthFrame } from './AuthFrame';
-import { SecondStepCard } from './TwoFactor';
+import { SecondStepCard } from './TwoFactorSignIn';
 
 /** Why a single sign-on came back without a session, by the code the server put in the address. */
 export function ssoErrorText(code: string): string {

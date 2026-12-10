@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Sparkles } from 'lucide-react';
 import { api, ApiError, chat, downloadFile, errorText, fetchFile, installationExtras, type AiUsage, type ChatChange, type ChatContext, type CreatedLink, type Me } from '../api';
-import { ChatPanel } from './ChatPanel';
 import { SharePanel } from './SharePanel';
 import { AccessPanel } from './dashboard/AccessPanel';
 import { ComponentControls, contextOf, useComponentSpecs } from './dashboard/ComponentControls';
@@ -47,6 +46,10 @@ import { PresenceBar } from './dashboard/PresenceBar';
 import { useFilterAddress } from './dashboard/useFilterAddress';
 import { useFrameSelection } from './dashboard/useFrameSelection';
 import { MEDIA } from '../breakpoints';
+
+/** The assistant's panel: loaded when it opens (or once the page is idle, with the assistant on), not to read a dashboard. */
+const loadChat = () => import('./ChatPanel');
+const ChatPanel = lazy(() => loadChat().then((m) => ({ default: m.ChatPanel })));
 
 /**
  * A dashboard of the team: read with its filters, selected to ask about a
@@ -312,6 +315,18 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
 
   /** How to present it on a wall screen, open over the page. */
   const [presenting, setPresenting] = useState(false);
+  // With the assistant on, its panel's code comes while nothing else is going on, so opening it does not wait.
+  useEffect(() => {
+    if (!aiUsage?.enabled) return;
+    const idle = (globalThis as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
+    const timer = idle ? idle(() => void loadChat()) : setTimeout(() => void loadChat(), 2_000);
+    return () => {
+      const cancel = (globalThis as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+      if (idle && cancel) cancel(timer as number);
+      else clearTimeout(timer);
+    };
+  }, [aiUsage?.enabled]);
+
   /** "Send it to me" open over the page. */
   const [sendToMe, setSendToMe] = useState(false);
   /** A block just added by hand: picked once the draft that has it is on screen. */
@@ -919,6 +934,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
         onShow={setPanel}
         chat={
           chatAlive && aiUsage?.enabled ? (
+            <Suspense fallback={<p className="muted small chat-loading">{t('app.loading')}</p>}>
             <ChatPanel
               embedded
               draft={draft}
@@ -932,6 +948,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
               onChange={record}
               onShow={reveal}
             />
+            </Suspense>
           ) : null
         }
       >

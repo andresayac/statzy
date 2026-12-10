@@ -3,7 +3,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TeamAdmin } from '../../web/src/api';
 import { t } from '../../web/src/i18n';
-import { ConnectionCard, NewConnection } from '../../web/src/pages/AdminTeam';
+import { ConnectionCard } from '../../web/src/pages/AdminTeam';
+import { NewConnection } from '../../web/src/pages/NewConnection';
 import { fakeServer } from './fake-server';
 
 /** A connection's limits: time and rows per query and how many of its queries run at once, set when it is added and changed later. */

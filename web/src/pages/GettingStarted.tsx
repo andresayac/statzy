@@ -1,13 +1,20 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { files as filesApi, gettingStarted, type GettingStartedStatus } from '../api';
 import { t, type MessageKey } from '../i18n';
 import { Link, useNavigate } from '../router';
 import { useTabReturns } from '../tabs';
 import { Info, X } from 'lucide-react';
-import { ErrorText, Icon, useAction } from '../ui';
-import { AssistantSettings } from './AdminAssistant';
-import { NewConnection } from './AdminTeam';
+import { ErrorText, Icon, PageLoading, useAction } from '../ui';
+import { NewConnection } from './NewConnection';
 import { FilesPanel } from './FilesPanel';
+
+/** The assistant's settings, for the organization's admin only: loaded when that step opens, not with the library. */
+const AssistantSettings = lazy(() => import('./AdminAssistant').then((m) => ({ default: m.AssistantSettings })));
+const Assistant = ({ org }: { org: string }) => (
+  <Suspense fallback={<PageLoading />}>
+    <AssistantSettings org={org} />
+  </Suspense>
+);
 
 /** Whether this browser was told to hide the steps of this team. */
 function wasHidden(key: string): boolean {
@@ -88,7 +95,7 @@ export function GettingStarted({ onShown }: { onShown?: (shown: boolean) => void
           ))}
           {open === 'ai' && (
             <div className="stack">
-              <AssistantSettings org={status.organization} />
+              <Assistant org={status.organization} />
               <div className="row">
                 <button
                   type="button"
@@ -221,7 +228,7 @@ export function GettingStarted({ onShown }: { onShown?: (shown: boolean) => void
             )}
             {open === 'ai' && s.key === 'ai' && (
               <div className="stack">
-                <AssistantSettings org={status.organization} />
+                <Assistant org={status.organization} />
                 <div className="row">
                   <button
                     type="button"
