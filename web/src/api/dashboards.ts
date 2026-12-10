@@ -1,0 +1,405 @@
+/** Dashboards: the library, a dashboard, its data and its versions; and the calls of the web app's pages (api). */
+
+import type { Look } from '../../../src/shared/template';
+import type { Language } from '../i18n';
+import { t } from '../i18n';
+import { type Me, type MyAppAccount, type SecondStep } from './account';
+import { type Role } from './admin';
+import { type BlockChanges } from './chat';
+import { enc, request } from './client';
+import { type CommentInput, type CommentPerson, type CommentThread } from './comments';
+import { type DesignChoices, type DesignSystemInfo } from './design';
+import { type AlertCheck, type AlertCondition, type DashboardSchedules, type Schedule, type ScheduleInput } from './schedules';
+import { type OutsidePage, type PageSaved } from './sharing';
+
+/** A team's own component in the team's settings: its approved version and any waiting for review. */
+export interface OwnComponentSummary {
+  tag: string;
+  title: string;
+  description: string;
+  approved: { version: number; by: string | null; at: string | null } | null;
+  pending: { version: number; by: string | null; at: string } | null;
+  rejected: { version: number; note: string | null } | null;
+}
+
+export interface OwnComponentAttribute {
+  type: string;
+  description: string;
+  required?: boolean;
+  values?: string[];
+  of?: string;
+}
+
+/** One version of a team's component, for its review. */
+export interface OwnComponentVersion {
+  version: number;
+  status: 'pending' | 'approved' | 'rejected' | 'replaced';
+  spec: {
+    title: string;
+    description: string;
+    attributes: Record<string, OwnComponentAttribute>;
+    example: string;
+    sample: Record<string, { columns: { name: string; type: string }[]; rows: unknown[][] }>;
+  };
+  code: string;
+  proposed_by: string | null;
+  proposed_at: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  /** Its script alone, to draw its example: by address and hash. */
+  frame: FrameComponents | null;
+}
+
+/** Where the frame gets the team's own components, and the hash its policy allows. */
+export interface FrameComponents {
+  src: string;
+  sha256: string;
+}
+
+/** Who a published dashboard is for: its owner, its area's members (and the team's leads), or the whole team. */
+export type Visibility = 'private' | 'area' | 'team';
+
+/** Who a dashboard's published version is for, in a word or two: "Only me", "Area Sales", "Team". */
+export function audienceLabel(d: { visibility: Visibility; area: { name: string } | null }): string {
+  if (d.visibility === 'area') return t('home.card.area', { area: d.area?.name ?? '' });
+  return t(d.visibility === 'team' ? 'home.card.team' : 'home.card.private');
+}
+
+export interface DashboardSummary {
+  name: string;
+  title: string;
+  owner: string;
+  mine: boolean;
+  visibility: Visibility;
+  /** Who edits it: whoever the role and visibility allow, or only the people listed (and the team's leads). */
+  edit_policy: 'role' | 'listed';
+  /** Its owner or a team lead: can change who sees and edits it. */
+  can_share: boolean;
+  area: { id: string; name: string } | null;
+  published: boolean;
+  unpublished_changes: boolean;
+  can_edit: boolean;
+  /** Can archive and restore it: whoever can edit it, or a team lead when its owner left the team. */
+  can_manage: boolean;
+  /** Its owner, or a team lead for a team dashboard: can delete it once archived. */
+  can_delete: boolean;
+  draft_version: number;
+  published_version: number | null;
+  updated_at: string;
+  archived: boolean;
+  archived_at: string | null;
+  archived_by: string | null;
+  /** Offered as a template of the team: what it is good for, who offered it and when. */
+  template: { note: string; by: string | null; at: string } | null;
+}
+
+/** A block of a template's page, as its picture in the gallery draws it: no data. */
+export interface LayoutBlock {
+  label: string;
+  width: 'full' | 'two-thirds' | 'half' | 'third' | 'quarter';
+  kind: 'figures' | 'chart' | 'table' | 'text';
+}
+
+/** A dashboard of the team offered as a template. */
+export interface TeamTemplate {
+  name: string;
+  title: string;
+  description: string | null;
+  note: string;
+  by: string | null;
+  at: string;
+  area: { id: string; name: string } | null;
+  layout: LayoutBlock[];
+}
+
+/** A template another team of the organization shares with this one. */
+export interface SharedTemplate {
+  id: string;
+  title: string;
+  team: string;
+  shared_by: string | null;
+  shared_at: string;
+  description: string | null;
+  layout: LayoutBlock[];
+}
+
+/** Who sees and edits a dashboard: for its owner and the team's leads. */
+export interface DashboardAccess {
+  name: string;
+  visibility: Visibility;
+  edit_policy: 'role' | 'listed';
+  area: { id: string; name: string } | null;
+  owner: string;
+  /** Every member of the team, with what they were granted and what they can do with it. */
+  members: { email: string; name: string; role: Role; owner: boolean; in_area: boolean; grant: 'view' | 'edit' | null; sees: boolean; edits: boolean }[];
+}
+
+/** A dashboard's versions, newest first, and what each changed. */
+export interface DashboardVersions {
+  draft: number;
+  published: number | null;
+  versions: { number: number; author: string | null; source: 'web' | 'ai' | 'mcp'; saved_at: string; changes: BlockChanges }[];
+}
+
+export type DashboardFilter =
+  | { name: string; type: 'date_range'; label?: string; default?: string; tabs?: string[] }
+  | { name: string; type: 'list'; label?: string; tabs?: string[]; options: { data: string; column: string; count?: string }; default?: string[] }
+  | { name: string; type: 'search'; label?: string; placeholder?: string; tabs?: string[] };
+
+export type FilterValues = Record<string, string | string[]>;
+
+export type SourceData = { columns: { name: string; type: string }[]; rows: unknown[][]; truncated: boolean } | { error: string };
+
+export interface Dashboard extends DashboardSummary {
+  /** history: an earlier version, shown to editors. */
+  version: { kind: 'draft' | 'published' | 'history'; number: number; author: string | null; saved_at: string };
+  can_publish_team: boolean;
+  /** It has an area and this person may publish it for that area. */
+  can_publish_area: boolean;
+  can_publish_private: boolean;
+  doc: {
+    title: string;
+    description?: string;
+    filters?: DashboardFilter[];
+    tabs?: { id: string; label: string }[];
+    data?: Record<string, { dataset: string; label?: string }>;
+    drill?: Record<string, { dataset: string; label?: string; inputs: string[] }>;
+    /** Tables of the team's files people may change from the page. */
+    edits?: Record<string, { table: string; key: string[]; columns: string[]; label?: string }>;
+    look?: Look;
+    /** What the assistant assumed, for an editor to check before publishing. */
+    assumptions?: string[];
+    html: string;
+    /** A page made outside the platform draws it instead of html blocks. */
+    page?: { bundle: string };
+  };
+  /** A page made outside the platform: where its files are, and (editors) what they are. */
+  page?: OutsidePage | null;
+  /** The page as the frame draws it: every element numbered, so a selection can name it. */
+  frame_html: string;
+  frame_plugins: string[];
+  /** Whether the person may change the data the page lets people change (its "edits"): any member but a viewer. */
+  can_change_data?: boolean;
+  /** List filters whose choices follow other filters: changing those clears them. */
+  filter_deps?: Record<string, string[]>;
+  locale: string;
+  /** Currency of the page's money figures: its own, the team's or the installation's. */
+  currency: string;
+  /** The design system it is drawn with: the one its look names, else the team's; null: the platform's look. */
+  design: DesignSystemInfo | null;
+  /** The script of the team's own components as this version draws them; null: none. */
+  frame_components?: FrameComponents | null;
+  /** Threads of comments on its blocks still open. */
+  open_comments?: number;
+}
+
+/** What the person clicked in the drawn dashboard, as the frame reports it. */
+export interface FrameSelection {
+  /** Number of the element in the page. */
+  node: number;
+  block: string;
+  tag: string;
+  /** What it shows on screen. */
+  text: string;
+  /** The loop rows it was drawn with, outermost first. */
+  rows: (Record<string, unknown> | undefined)[];
+  /** Data sources it reads. */
+  sources: string[];
+  attributes: Record<string, string>;
+  /** A data point inside a component: a table cell, a bar, a day of a line. */
+  point?: { label?: string; column?: string; row?: Record<string, unknown> };
+  /** The block and the elements between it and the selection, to widen it. */
+  path: { node: number; tag: string; current: boolean }[];
+}
+
+/** A change made by touching the dashboard, without AI. */
+export type TouchEdit =
+  | { op: 'text'; node: number; text: string }
+  | { op: 'move'; block: string; target: string; place: 'before' | 'after' }
+  | { op: 'width'; block: string; width: 'full' | 'two-thirds' | 'half' | 'third' | 'quarter' }
+  | { op: 'duplicate'; block: string }
+  | { op: 'remove'; block: string }
+  | { op: 'look'; look: Look }
+  | { op: 'assumptions'; keep: string[] }
+  /** A component's attributes set by hand: a value each, or null to take one out. */
+  | { op: 'attrs'; node: number; attrs: Record<string, string | null> }
+  /** What a block measures and how to read it; empty takes it out. */
+  | { op: 'describe'; block: string; text: string }
+  /** A rule of the page switched off, or on again. */
+  | { op: 'rule'; node: number; rule: 'if' | 'when'; on: boolean };
+
+/** An attribute of a component, as its plugin's manifest describes it. */
+export interface ComponentAttribute {
+  type: 'string' | 'number' | 'boolean' | 'enum' | 'data' | 'column' | 'columns' | 'format' | 'condition' | 'drill' | 'edit' | 'filters' | 'tab';
+  description: string;
+  required?: boolean;
+  values?: string[];
+  /** For a column, columns or condition: the attribute naming the data source it reads. */
+  of?: string;
+  min?: number;
+  max?: number;
+  default?: string | number | boolean;
+}
+
+/** Where a team's data comes from, as anyone in it sees it. */
+export interface TeamData {
+  connections: { name: string; kind: string; databases: string[] }[];
+  datasets: { name: string; certified: boolean; description: string; connection: string; parameters: string[]; built_on?: string[] }[];
+  /** A lead: changes them in the team's settings. */
+  can_manage: boolean;
+  team: string;
+}
+
+/** A component the team's dashboards can use. */
+export interface ComponentSpec {
+  tag: string;
+  title: string;
+  description: string;
+  attributes: Record<string, ComponentAttribute>;
+}
+
+/** Where a data source of a dashboard comes from. */
+export interface SourceInfo {
+  source: string;
+  label: string;
+  dataset: string;
+  params: Record<string, unknown>;
+  description: string | null;
+  certified: boolean;
+  certified_by: string | null;
+  columns: { name: string; type: string }[];
+  sql: string | null;
+  /** How long its results are kept, in seconds: 0 not at all, null the default (five minutes). */
+  cache_seconds: number | null;
+  /** The datasets its query is built on, and whether a team lead certified them. */
+  based_on: { name: string; certified: boolean }[];
+}
+
+export interface DrillRows {
+  label: string;
+  columns: { name: string; type: string; title: string }[];
+  rows: unknown[][];
+  truncated: boolean;
+}
+
+export interface DashboardData {
+  /** As the server used them: a list keeps only what is among its choices now; a search is its text. */
+  filters: Record<string, { from: string; to: string; preset: string; previous_from: string; previous_to: string } | string[] | string>;
+  data: Record<string, SourceData>;
+  loaded_at: string;
+  /** Seconds after which the page reads its data again by itself (some of it is live); null or absent when none is. */
+  refresh_seconds?: number | null;
+}
+
+/** Who else has a draft open, and the newest version of it. */
+export interface DraftPresence {
+  draft_version: number;
+  saved_by: { name: string | null; mine: boolean; assistant: boolean; at: string } | null;
+  people: { id: string; name: string; editing: boolean; block: string | null }[];
+}
+
+export const api = {
+  /** The person's own accounts in the team's applications. */
+  myApps: () => request<{ apps: MyAppAccount[] }>('GET', '/api/me/apps'),
+  /** Starts signing in to an application as oneself: the browser goes to the address returned. */
+  connectApp: (name: string) => request<{ url: string }>('POST', `/api/me/apps/${enc(name)}/sign-in`, {}),
+  disconnectApp: (name: string) => request<{ ok: true }>('DELETE', `/api/me/apps/${enc(name)}`),
+  me: () => request<Me>('GET', '/api/me'),
+  /** Keeps the person's interface language with their account: other browsers and their emails follow it. */
+  setLanguage: (language: Language | null) => request<{ language: Language | null }>('PUT', '/api/me/language', { language }),
+  login: (email: string, password: string) => request<{ ok: true } | SecondStep>('POST', '/api/auth/login', { email, password }),
+  logout: () => request<{ ok: true }>('POST', '/api/auth/logout', {}),
+  switchTeam: (team: string) => request<{ ok: true }>('POST', '/api/me/team', { team }),
+  dashboards: (scope: string, query: string) =>
+    request<{ dashboards: DashboardSummary[] }>('GET', `/api/dashboards?scope=${encodeURIComponent(scope)}&q=${encodeURIComponent(query)}`),
+  dashboard: (name: string, version?: string) =>
+    request<Dashboard>('GET', `/api/dashboards/${encodeURIComponent(name)}${version ? `?version=${version}` : ''}`),
+  /** The threads of comments on a dashboard's blocks, and the people a comment may mention. */
+  comments: (name: string) => request<{ threads: CommentThread[]; can_moderate: boolean; people: CommentPerson[] }>('GET', `/api/dashboards/${encodeURIComponent(name)}/comments`),
+  startComment: (name: string, block: string, input: CommentInput) =>
+    request<{ thread: CommentThread }>('POST', `/api/dashboards/${encodeURIComponent(name)}/comments`, { block, ...input }),
+  replyComment: (name: string, thread: string, input: CommentInput) =>
+    request<{ thread: CommentThread }>('POST', `/api/dashboards/${encodeURIComponent(name)}/comments/${encodeURIComponent(thread)}/replies`, input),
+  editComment: (name: string, comment: string, input: CommentInput) =>
+    request<{ thread: CommentThread }>('PATCH', `/api/dashboards/${encodeURIComponent(name)}/comments/${encodeURIComponent(comment)}`, input),
+  deleteComment: (name: string, comment: string) => request<{ thread: CommentThread | null }>('DELETE', `/api/dashboards/${encodeURIComponent(name)}/comments/${encodeURIComponent(comment)}`),
+  resolveComment: (name: string, thread: string, resolved: boolean) =>
+    request<{ thread: CommentThread }>('PUT', `/api/dashboards/${encodeURIComponent(name)}/comments/${encodeURIComponent(thread)}/resolved`, { resolved }),
+  data: (name: string, params: URLSearchParams, signal?: AbortSignal) =>
+    request<DashboardData>('GET', `/api/dashboards/${encodeURIComponent(name)}/data?${params.toString()}`, undefined, { signal }),
+  /** Changes a row of a table the page lets people change (its "edits"), or adds it; version is the one on screen. */
+  changeData: (name: string, edit: string, version: string, key: Record<string, unknown>, values: Record<string, unknown>) =>
+    request<{ table: string; inserted: boolean; rows: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/edits/${encodeURIComponent(edit)}`, { version, key, values }),
+  /** A change made by touching the draft; base is the draft version it was made on. */
+  edit: (name: string, edit: TouchEdit, base: number, copyLabel: string, force = false) =>
+    request<{ version: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/edit`, { edit, base_version: base, copy_label: copyLabel, ...(force ? { force: true } : {}) }),
+  /** This window has the draft open (every few seconds): the newest draft, and who else has it open. */
+  presence: (name: string, input: { client: string; editing: boolean; block?: string | null }) =>
+    request<DraftPresence>('POST', `/api/dashboards/${encodeURIComponent(name)}/presence`, input),
+  /** This window closed the draft (sent even as the page goes away). */
+  leaveDraft: (name: string, client: string) =>
+    request<unknown>('POST', `/api/dashboards/${encodeURIComponent(name)}/presence`, { client, editing: false, gone: true }, { keepalive: true }),
+  /** The design systems the team's dashboards can be drawn with, and the team's default. */
+  designSystems: () => request<DesignChoices>('GET', '/api/design-systems'),
+  /** The components the team's dashboards can use, with their attributes: the controls to set them by hand. */
+  components: () => request<{ components: ComponentSpec[] }>('GET', '/api/components'),
+  /** Where the team's data comes from: its connections and datasets, for everyone in the team. */
+  teamData: () => request<TeamData>('GET', '/api/data'),
+  /** Saves an earlier version as the new draft (undo and redo). */
+  revert: (name: string, version: number, base: number) =>
+    request<{ version: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/revert`, { version, base_version: base }),
+  versions: (name: string) => request<DashboardVersions>('GET', `/api/dashboards/${encodeURIComponent(name)}/versions`),
+  source: (name: string, source: string, version: 'draft' | 'published' | number) =>
+    request<SourceInfo>('GET', `/api/dashboards/${encodeURIComponent(name)}/sources/${encodeURIComponent(source)}?version=${version}`),
+  areas: () => request<{ areas: { id: string; name: string }[] }>('GET', '/api/areas'),
+  /**
+   * A page made outside the platform: its files (base64) or a zip, as a new
+   * draft dashboard, or a new draft of the page named.
+   */
+  uploadPage: (input: { name?: string; files?: { path: string; data: string }[]; zip?: string; base_version?: number }) =>
+    request<PageSaved>('POST', '/api/pages', input),
+  /** A team lead allows a page's files: it may reach the sites it names and open links. */
+  allowPage: (name: string, bundle: string) => request<{ allowed: true; sites: string[] }>('POST', `/api/dashboards/${encodeURIComponent(name)}/page/allow`, { bundle }),
+  /** A private copy for the caller; the name is chosen by the platform unless given. */
+  duplicate: (name: string, copyLabel: string) =>
+    request<{ name: string; title: string; version: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/duplicate`, { copy_label: copyLabel }),
+  moveDashboard: (name: string, area: string | null) => request<{ name: string }>('PUT', `/api/dashboards/${encodeURIComponent(name)}/area`, { area }),
+  archive: (name: string) => request<{ name: string }>('POST', `/api/dashboards/${encodeURIComponent(name)}/archive`, {}),
+  restore: (name: string) => request<{ name: string }>('POST', `/api/dashboards/${encodeURIComponent(name)}/restore`, {}),
+  /** The template gallery: the team's templates and those other teams share with it. */
+  templates: () => request<{ team: TeamTemplate[]; shared: SharedTemplate[] }>('GET', '/api/templates'),
+  /** Offers a published dashboard as a template of the team, with what it is good for; null stops offering it. */
+  setTemplate: (name: string, note: string | null) =>
+    note === null
+      ? request<{ name: string; note: null }>('DELETE', `/api/dashboards/${encodeURIComponent(name)}/template`)
+      : request<{ name: string; note: string }>('PUT', `/api/dashboards/${encodeURIComponent(name)}/template`, { note }),
+  /** Deletes an archived dashboard and its versions for good. */
+  deleteDashboard: (name: string) => request<{ name: string }>('DELETE', `/api/dashboards/${encodeURIComponent(name)}`),
+  /** Publishes the draft the person reviewed: version is its number, so a draft that moved since is refused (dashboard.stale). */
+  publish: (name: string, visibility: Visibility, version: number) =>
+    request<{ ok: true }>('POST', `/api/dashboards/${encodeURIComponent(name)}/publish`, { visibility, version }),
+  access: (name: string) => request<DashboardAccess>('GET', `/api/dashboards/${encodeURIComponent(name)}/access`),
+  setAccess: (name: string, input: { edit_policy?: 'role' | 'listed'; grants?: { email: string; can_edit: boolean }[] }) =>
+    request<DashboardAccess>('PUT', `/api/dashboards/${encodeURIComponent(name)}/access`, input),
+  schedules: (name: string) => request<DashboardSchedules>('GET', `/api/dashboards/${encodeURIComponent(name)}/schedules`),
+  createSchedule: (name: string, input: ScheduleInput) => request<Schedule>('POST', `/api/dashboards/${encodeURIComponent(name)}/schedules`, input),
+  updateSchedule: (id: string, input: Partial<ScheduleInput> & { paused?: boolean }) => request<Schedule>('PUT', `/api/schedules/${encodeURIComponent(id)}`, input),
+  deleteSchedule: (id: string) => request<{ ok: true }>('DELETE', `/api/schedules/${encodeURIComponent(id)}`),
+  /** Sends a delivery now to the person asking only. */
+  /** pdf_failed: the test went without the PDF, which could not be made. */
+  testSchedule: (id: string) => request<{ sent: true; to: string; pdf_failed?: true; holds?: boolean | null }>('POST', `/api/schedules/${encodeURIComponent(id)}/test`),
+  /** While an alert is set: the columns of the sources it may read (null: could not be read), and its condition checked now. */
+  checkAlert: (name: string, input: { filters: Record<string, string | string[]>; sources: string[]; condition: AlertCondition | null }, signal?: AbortSignal) =>
+    request<{ columns: Record<string, string[] | null>; check: AlertCheck | null }>('POST', `/api/dashboards/${encodeURIComponent(name)}/schedules/check`, input, { signal }),
+  /** The person's tokens in the active team, and the most days a new one may last when the organization limits it. */
+  tokens: () =>
+    request<{ max_days: number | null; tokens: { prefix: string; name: string; created_at: string; last_used_at: string | null; expires_at: string | null }[] }>(
+      'GET',
+      '/api/tokens',
+    ),
+  /** A personal token that lasts expiresDays (30, 90 or 365), or until revoked (0). */
+  createToken: (name: string, expiresDays: number) =>
+    request<{ token: string; prefix: string; expires_at: string | null; mcp_url: string }>('POST', '/api/tokens', { name, expires_days: expiresDays }),
+  revokeToken: (prefix: string) => request<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(prefix)}`),
+};
