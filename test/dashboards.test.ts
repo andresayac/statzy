@@ -105,6 +105,30 @@ describe('validateDashboard', () => {
     expect(validateDashboard(withList, ctx()).warnings).toEqual(['Data source "spare" is declared but not used.']);
   });
 
+  it('warns when cards or a table beside a component repeat the figures it writes itself', () => {
+    const warningsOf = (html: string, tabs?: string[]) =>
+      validateDashboard({ ...sampleDashboard(), ...(tabs ? { tabs } : {}), html }, ctx()).warnings;
+    const kpi = (label: string) => `<pt-kpi label="${label}" data="sales" value="sales"></pt-kpi>`;
+    const leaderboard = '<pt-leaderboard data="sales" name="campaign" value="sales"></pt-leaderboard>';
+    const table = '<pt-table data="sales"></pt-table>';
+    // Cards in the block just before a ranking, and a table of the same rows beside it.
+    expect(
+      warningsOf(`<section data-block="Figures">${kpi('Sales')}${kpi('Leads')}</section><section data-block="Ranking">${leaderboard}</section><section data-block="Detail">${table}</section>`),
+    ).toEqual([
+      `The cards "Sales", "Leads" (block "Figures") sit next to <pt-leaderboard> (block "Ranking"), which already writes each row's place, value, change and share. Remove the cards that repeat it, so the page says each figure once and never two ways of working one out; keep those that say something it does not.`,
+      `<pt-table data="sales"> (block "Detail") lists the same data source as <pt-leaderboard> (block "Ranking"), which already writes each row's place, value, change and share. Remove the table, or keep it only for columns the other does not show.`,
+    ]);
+    // Two blocks away, or on another tab, it is another part of the page.
+    expect(warningsOf(`<section data-block="Figures">${kpi('Sales')}</section><section data-block="Chart"><pt-bar-chart data="sales" x="campaign" y="sales"></pt-bar-chart></section><section data-block="Ranking">${leaderboard}</section>`)).toEqual([]);
+    expect(
+      warningsOf(`<section data-block="Figures" data-tab="a">${kpi('Sales')}</section><section data-block="Ranking" data-tab="b">${leaderboard}</section>`, ['a', 'b']),
+    ).toEqual([]);
+    // A table of another data source, or beside a component whose figures a table would not repeat, is left alone.
+    expect(warningsOf(`<section data-block="Ranking">${leaderboard}<pt-table data="other"></pt-table></section>`).filter((w) => w.includes('pt-table'))).toEqual([]);
+    // Components that write no figures of their own warn of nothing.
+    expect(warningsOf(`<section data-block="A">${kpi('Sales')}<pt-bar-chart data="sales" x="campaign" y="sales"></pt-bar-chart></section>`)).toEqual([]);
+  });
+
   it('requires blocks at the top level', () => {
     expect(errorsOf('<p>Hello</p>')[0]).toMatch(/Top-level <p>/);
     expect(errorsOf('Loose text')[0]).toMatch(/Text outside a block/);
