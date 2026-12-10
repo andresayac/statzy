@@ -3213,7 +3213,7 @@ export const errorsPt: Record<string, string> = {
   'extract.stamp_taken': 'O dataset tem uma coluna «{p1}», que a extração adiciona com a hora de cada execução: renomeie-a no dataset.',
   'extract.columns_changed': 'As colunas de «{p1}» mudaram desde que a extração começou: comece uma nova em outra tabela.',
   'extract.too_many_rows': '«{p1}» teria mais de {p2} linhas: guarde menos dias ou agregue o dataset.',
-  'extract.run_too_many': '«{p1}» retorna mais de {p2} linhas em uma execução: agregue-o ou filtre-o.',
+  'extract.run_too_many': '«{p1}» retorna mais de {p2} linhas (ou bytes) em uma execução: agregue-o ou filtre-o.',
   'extract.too_long': 'A extração levou mais de {p1} minutos e foi interrompida: agregue ou filtre o dataset.',
   'comment.empty': 'Escreva o comentário.',
   'comment.too_long': 'Um comentário tem no máximo {p1} caracteres.',

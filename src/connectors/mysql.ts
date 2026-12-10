@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import type { Connection as CoreConnection, FieldPacket } from 'mysql2';
 import { replacePlaceholders } from '../sql-guard.js';
+import { UserError } from '../errors.js';
 import { guarded, hexOf, TimeUp, type Driver } from './kernel.js';
 import { exactDecimal, exactInteger, mysqlError, quoteName } from './sql-values.js';
 import type { ConnectionSettings, Connector, ConnectorContext } from './types.js';
@@ -60,8 +61,20 @@ function target(url: string): { host: string; port: number; database?: string; s
   return { host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port) || 3306, ...(database ? { database } : {}), ...(ssl ? { ssl } : {}) };
 }
 
-/** The session's SQL mode without the two modes that change how quotes and backslashes read. */
-const SAFE_SQL_MODE = `SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(REPLACE(REPLACE(CONCAT(',', @@SESSION.sql_mode, ','), ',ANSI_QUOTES,', ','), ',NO_BACKSLASH_ESCAPES,', ','), ',,', ','))`;
+/**
+ * The modes that change how quotes and backslashes read: ANSI_QUOTES ("…" is a name), NO_BACKSLASH_ESCAPES, and the
+ * combinations that set ANSI_QUOTES. The server lists a combination after the modes it sets, so setting its list
+ * back without the combination's name would turn ANSI_QUOTES on again.
+ */
+const UNSAFE_MODES = ['ANSI_QUOTES', 'NO_BACKSLASH_ESCAPES', 'ANSI', 'DB2', 'MAXDB', 'MSSQL', 'ORACLE', 'POSTGRESQL'];
+
+/** The session's SQL mode without them. */
+const SAFE_SQL_MODE = `TRIM(BOTH ',' FROM ${UNSAFE_MODES.reduce((sql, mode) => `REPLACE(${sql}, ',${mode},', ',')`, "CONCAT(',', @@SESSION.sql_mode, ',')")})`;
+
+/** A mode the session still has that the checks would read otherwise: it runs nothing then. */
+function unsafeMode(mode: string): string | undefined {
+  return mode.split(',').find((m) => m === 'ANSI_QUOTES' || m === 'NO_BACKSLASH_ESCAPES');
+}
 
 export function createMysqlConnector(settings: ConnectionSettings, password: string, context: ConnectorContext = {}): Connector {
   return guarded(mysqlDriver(settings, password), settings, context);
@@ -134,9 +147,12 @@ export function mysqlDriver(settings: ConnectionSettings, password: string): Dri
       if (control.signal.aborted) stop();
       else control.signal.addEventListener('abort', stop, { once: true });
       try {
-        await conn.query(SAFE_SQL_MODE);
-        if ((await flavourOf(conn)) === 'mariadb') await conn.query(`SET SESSION max_statement_time = ${Math.max(0.001, control.timeoutMs / 1000)}`);
-        else await conn.query(`SET SESSION max_execution_time = ${Math.max(1, Math.ceil(control.timeoutMs))}`);
+        const limit =
+          (await flavourOf(conn)) === 'mariadb' ? `max_statement_time = ${Math.max(0.001, control.timeoutMs / 1000)}` : `max_execution_time = ${Math.max(1, Math.ceil(control.timeoutMs))}`;
+        await conn.query(`SET SESSION sql_mode = ${SAFE_SQL_MODE}, SESSION ${limit}`);
+        const [modes] = await conn.query('SELECT @@SESSION.sql_mode AS mode');
+        const unsafe = unsafeMode(String((modes as { mode: string }[])[0]?.mode ?? '').toUpperCase());
+        if (unsafe) throw new UserError(`The MySQL server keeps the ${unsafe} SQL mode on in this session, which changes how quotes and backslashes read: nothing ran. Its administrator turns it off for the platform's user.`);
         await conn.query('START TRANSACTION READ ONLY');
         const statementStarted = performance.now();
         await new Promise<void>((resolve, reject) => {

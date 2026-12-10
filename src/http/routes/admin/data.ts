@@ -119,6 +119,8 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
     const username = str(b, 'username')?.trim() || stored?.settings.username;
     const typed = str(b, 'password');
     const agentId = await agentFor(team, b, url, stored);
+    // A kind without credentials (a plugin's file database) has neither user nor password, so no saved password to keep from a new address.
+    if (url && !usesCredentials(connectionKind(url))) return { url, username: '', password: '', agentId };
     const sameTarget = Boolean(stored && url === stored.settings.url && username === stored.settings.username && agentId === (stored.agent_id ?? null));
     if (typed === undefined && stored && !sameTarget) {
       throw new UserError(
@@ -127,8 +129,6 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
         'connection.password_again',
       );
     }
-    // A kind without credentials (a plugin's file database) has neither user nor password.
-    if (url && !usesCredentials(connectionKind(url))) return { url, username: '', password: '', agentId };
     const password = typed ?? (stored && sameTarget ? pool.box.open(stored.secret) : undefined);
     if (!url || !username || password === undefined) throw new UserError('Give the address, the database user and the password.', 'invalid', 'connection.credential_required');
     return { url, username, password, agentId };

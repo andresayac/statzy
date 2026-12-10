@@ -304,12 +304,14 @@ export async function runExtract(services: ExtractServices, id: string, teamId: 
     const now = new Date();
     const stamp = localStamp(now, region.timeZone);
     const cutoff = e.keep_days ? localStamp(new Date(now.getTime() - e.keep_days * 86_400_000), region.timeZone) : null;
-    const result = await new Workspace(services, who).datasetRows(e.dataset, {}, signal, { fresh: true, limit: COMBINE_ROW_LIMIT });
+    const ws = new Workspace(services, who, { lane: 'background' });
+    const result = await ws.datasetRows(e.dataset, {}, signal, { fresh: true, limit: COMBINE_ROW_LIMIT });
     if (signal?.aborted) throw tooLong();
     if (result.truncated) {
-      throw new UserError(`"${e.dataset}" gives more than ${COMBINE_ROW_LIMIT.toLocaleString('en-US')} rows in a run: aggregate or filter it.`, 'invalid', 'extract.run_too_many', {
+      const limit = await ws.combineLimit(e.dataset);
+      throw new UserError(`"${e.dataset}" gives more than ${limit.toLocaleString('en-US')} rows (or bytes) in a run: aggregate or filter it.`, 'invalid', 'extract.run_too_many', {
         p1: e.dataset,
-        p2: COMBINE_ROW_LIMIT,
+        p2: limit,
       });
     }
     // The table belongs to the connection of imported files, made if the team has none yet.

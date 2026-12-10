@@ -5,7 +5,7 @@ import { MemoryRelay, type AgentRelay } from '../agents/relay.js';
 import type { PersonAccess } from '../connection-access.js';
 import { UserError } from '../errors.js';
 import type { QuerySlots } from './slots.js';
-import type { ConnectionSettings, Connector, ConnectorFactory } from './types.js';
+import type { ConnectionSettings, Connector, ConnectorFactory, Lane } from './types.js';
 
 /** What a query that waited for its turn hears when its caller gave up. */
 export const cancelled = () => new UserError('The query was cancelled.');
@@ -19,14 +19,20 @@ export const connectionBusy = () => new UserError('The connection is busy with o
  * a limit too (the connection's time limit, as the connectors pass it): a
  * database that stopped answering keeps its turns taken, and the queue behind
  * them would otherwise wait one time limit after another.
+ *
+ * Work nobody watches (extracts, deliveries, the daily checks) goes in the
+ * background lane: with two turns or more it starts only while it leaves one
+ * free, so a person opening a page finds a turn rather than waiting behind
+ * it. It waits in a queue of its own size, and never fills the people's.
  */
 export class Gate {
-  #free: number;
+  readonly #size: number;
+  #running = 0;
   readonly #maxWaiting: number;
-  readonly #waiting: { go: () => void }[] = [];
+  readonly #waiting: { lane: Lane; go: () => void }[] = [];
 
   constructor(size: number, maxWaiting = Math.max(32, size * 8)) {
-    this.#free = Math.max(1, size);
+    this.#size = Math.max(1, size);
     this.#maxWaiting = maxWaiting;
   }
 
@@ -35,24 +41,44 @@ export class Gate {
     return this.#waiting.length;
   }
 
-  async run<T>(fn: () => Promise<T>, signal?: AbortSignal, waitMs?: number): Promise<T> {
+  async run<T>(fn: () => Promise<T>, signal?: AbortSignal, waitMs?: number, lane: Lane = 'interactive'): Promise<T> {
     if (signal?.aborted) throw cancelled();
-    if (this.#free > 0) this.#free -= 1;
-    else await this.#wait(signal, waitMs);
+    // Nobody waiting could take a free turn (they are given out as they free): one that may, takes it.
+    if (this.#mayStart(lane)) this.#running += 1;
+    else await this.#wait(lane, signal, waitMs);
     try {
       return await fn();
     } finally {
-      const next = this.#waiting.shift();
-      if (next) next.go();
-      else this.#free += 1;
+      this.#running -= 1;
+      this.#dispatch();
     }
   }
 
-  #wait(signal?: AbortSignal, waitMs?: number): Promise<void> {
-    if (this.#waiting.length >= this.#maxWaiting) throw connectionBusy();
+  #mayStart(lane: Lane): boolean {
+    if (this.#running >= this.#size) return false;
+    return lane === 'interactive' || this.#running < this.#size - (this.#size >= 2 ? 1 : 0);
+  }
+
+  /** Gives free turns to those waiting, in order, passing over background work that may not take one now. */
+  #dispatch(): void {
+    for (let i = 0; i < this.#waiting.length && this.#running < this.#size; ) {
+      const w = this.#waiting[i]!;
+      if (!this.#mayStart(w.lane)) {
+        i += 1;
+        continue;
+      }
+      this.#waiting.splice(i, 1);
+      this.#running += 1;
+      w.go();
+    }
+  }
+
+  #wait(lane: Lane, signal?: AbortSignal, waitMs?: number): Promise<void> {
+    if (this.#waiting.filter((w) => w.lane === lane).length >= this.#maxWaiting) throw connectionBusy();
     return new Promise<void>((resolve, reject) => {
       let timer: NodeJS.Timeout | undefined;
       const entry = {
+        lane,
         go: () => {
           signal?.removeEventListener('abort', leave);
           clearTimeout(timer);
@@ -129,9 +155,14 @@ export class Silence {
   }
 }
 
+/** A connection's breaker: taken as not answering for about one time limit (5 to 15 s), no sooner could a query tell otherwise. */
+export const silenceFor = (timeoutMs: number) => new Silence(2, Math.min(15_000, Math.max(5_000, timeoutMs)));
+
 /** One live connector per connection, rebuilt when the connection changes. */
 export class ConnectorPool {
   readonly #cache = new Map<string, { stamp: string; connector: Connector }>();
+  /** Each connection's turns and breaker, shared by the connectors of its credentials; new when its limits change. */
+  readonly #shared = new Map<string, { limits: string; gate: Gate; silence: Silence }>();
   readonly #factories: Record<string, ConnectorFactory>;
   readonly #box: SecretBox;
   readonly #slots: QuerySlots | undefined;
@@ -158,8 +189,8 @@ export class ConnectorPool {
   /**
    * The connector of a connection, with the team's credential or, for the
    * members of an area that has its own, with that one (connection-access.ts).
-   * Each credential has its own connector; they share the connection's limit
-   * of queries at once.
+   * Each credential has its own connector; they share the connection's turns
+   * (its limit of queries at once) and its "not answering" breaker.
    */
   get(conn: ConnectionRow, access?: PersonAccess | null): Connector {
     // The team's databases are part of what the connector checks: a change rebuilds it.
@@ -175,15 +206,25 @@ export class ConnectorPool {
       databases: [...conn.databases],
     };
     const password = this.#box.open(access ? access.secret : conn.secret);
+    const { gate, silence } = this.#sharedOf(conn);
     let connector: Connector;
-    if (conn.agent_id) connector = agentConnector(this.#relay, conn.agent_id, conn.kind, settings, password);
+    if (conn.agent_id) connector = agentConnector(this.#relay, conn.agent_id, conn.kind, settings, password, gate);
     else {
       const factory = this.#factories[conn.kind];
       if (!factory) throw new Error(`No connector for kind "${conn.kind}"`);
-      connector = factory(settings, password, { connectionId: conn.id, ...(this.#slots ? { slots: this.#slots } : {}) });
+      connector = factory(settings, password, { connectionId: conn.id, ...(this.#slots ? { slots: this.#slots } : {}), gate, silence });
     }
     this.#cache.set(key, { stamp, connector });
     return connector;
+  }
+
+  #sharedOf(conn: ConnectionRow): { gate: Gate; silence: Silence } {
+    const limits = `${conn.settings.maxConcurrent}|${conn.settings.timeoutMs}`;
+    const hit = this.#shared.get(conn.id);
+    if (hit && hit.limits === limits) return hit;
+    const fresh = { limits, gate: new Gate(conn.settings.maxConcurrent), silence: silenceFor(conn.settings.timeoutMs) };
+    this.#shared.set(conn.id, fresh);
+    return fresh;
   }
 
   /** A throwaway connector to check a credential before saving it, directly or through an agent. The caller closes it. */
@@ -203,6 +244,7 @@ export class ConnectorPool {
     this.#relay.close();
     const all = [...this.#cache.values()];
     this.#cache.clear();
+    this.#shared.clear();
     await Promise.allSettled(all.map((e) => e.connector.close()));
   }
 }

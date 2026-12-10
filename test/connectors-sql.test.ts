@@ -141,10 +141,32 @@ describe.skipIf(!PG_ADMIN)('PostgreSQL connector', () => {
     expect(bytes.rows.length).toBeLessThan(200);
   });
 
+  it('reads a long answer in batches, up to the row limit', async () => {
+    const u = new URL(PG_ADMIN!);
+    const long = createPostgresConnector(settings(`postgres://${u.host}${u.pathname}`, ['sales'], { maxRows: 5_000 }), 'reader');
+    const sql = checkPostgresSql('SELECT n FROM generate_series(1, 2500) AS n ORDER BY n', ['sales']);
+    try {
+      const all = await long.query(sql, { maxRows: 5_000, timeoutMs: 10_000 });
+      expect(all.rows).toHaveLength(2_500);
+      expect(all.rows.at(-1)).toEqual([2_500]);
+      expect(all.truncated).toBe(false);
+      const cut = await long.query(sql, { maxRows: 2_400, timeoutMs: 10_000 });
+      expect(cut.rows).toHaveLength(2_400);
+      expect(cut.truncated).toBe(true);
+      const exact = await long.query(sql, { maxRows: 2_500, timeoutMs: 10_000 });
+      expect(exact.rows).toHaveLength(2_500);
+      expect(exact.truncated).toBe(false);
+    } finally {
+      await long.close();
+    }
+  });
+
   it('refuses a view of the team that reads another schema: the server’s plan says so', async () => {
     // The text names only sales.leak; the plan shows it reads other.secrets.
     await expect(ask('SELECT * FROM sales.leak')).rejects.toThrow(/"other" is not one of them/);
     await expect(ask('SELECT * FROM other.secrets')).rejects.toThrow(/"other" is not one of them/);
+    // Its first rows, as describe_table shows them, are checked the same way.
+    await expect(conn.sampleRows('sales', 'leak', 5)).rejects.toThrow(/"other" is not one of them/);
   });
 
   it('runs every query in a read-only transaction, and stops a slow one', async () => {
@@ -228,6 +250,21 @@ for (const [label, adminUrl] of MYSQL_SERVERS) {
       expect(r.rows[0]).toEqual([6, '2026-11-07', '2026-11-01 06:00:00', 9, '9007199254740999', 1.5, 'c1']);
       // The server's ANSI_QUOTES mode is off in the platform's sessions: "…" is text, as the checks read it.
       expect((await ask('SELECT "text" AS a')).rows).toEqual([['text']]);
+    });
+
+    it('turns ANSI_QUOTES off when a combination mode such as ANSI sets it', async () => {
+      const admin = await mysql.createConnection({ uri: adminUrl!, ...(tls ? { ssl: { rejectUnauthorized: false } } : {}) });
+      const u = new URL(adminUrl!);
+      const fresh = createMysqlConnector(settings(`mysql://${u.host}${tls ? '?ssl=true' : ''}`, ['sales']), 'reader');
+      try {
+        // The server lists it as …,ANSI_QUOTES,…,ANSI: setting that list back without ANSI would turn ANSI_QUOTES on again.
+        await admin.query("SET GLOBAL sql_mode = 'ANSI'");
+        expect((await fresh.query(checkMysqlSql('SELECT "text" AS a', ['sales']), { maxRows: 10, timeoutMs: 10_000 })).rows).toEqual([['text']]);
+      } finally {
+        await admin.query("SET GLOBAL sql_mode = 'ANSI_QUOTES,STRICT_TRANS_TABLES'");
+        await admin.end();
+        await fresh.close();
+      }
     });
 
     it('keeps the query’s order, stops at the limits, and the next query still runs', async () => {

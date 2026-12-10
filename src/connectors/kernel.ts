@@ -1,5 +1,5 @@
 import { UserError } from '../errors.js';
-import { Gate, notAnswering, Silence } from './pool.js';
+import { Gate, notAnswering, silenceFor } from './pool.js';
 import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type ConnectorContext, type QueryOptions, type QueryResult, type SqlDialect, type TableInfo } from './types.js';
 
 /**
@@ -110,6 +110,8 @@ export interface Driver<S = unknown> {
   sampleQuery(database: string, table: string, rows: number): { sql: string; params?: Record<string, unknown> };
   /** Reads them without a query when the database can; false when it cannot, and the query reads them. */
   sample?(database: string, table: string, rows: number, control: RunControl, sink: RowSink): Promise<boolean>;
+  /** Its sample query is checked as a query a person wrote: a view in a schema it may read can read past it (PostgreSQL's plan shows that). */
+  checkSamples?: boolean;
   /** An error as the person and the assistant can act on it. */
   explain(err: unknown): Error;
   /** Statements one query sends (a check first, then the query): the time it may hold its turn. Default 1. */
@@ -125,9 +127,8 @@ const CATALOG_ROWS = 100_000;
 
 /** The connector of a connection: its driver, held to the connection's limits. */
 export function guarded<S>(driver: Driver<S>, settings: ConnectionSettings, context: ConnectorContext = {}): Connector {
-  const gate = new Gate(settings.maxConcurrent);
-  // Taken as not answering for about one time limit (5 to 15 s): no sooner could a query tell otherwise.
-  const silence = new Silence(2, Math.min(15_000, Math.max(5_000, settings.timeoutMs)));
+  const gate = context.gate ?? new Gate(settings.maxConcurrent);
+  const silence = context.silence ?? silenceFor(settings.timeoutMs);
   const graceMs = driver.graceMs ?? 2_000;
   const settleMs = driver.settleMs ?? 2_000;
 
@@ -222,6 +223,7 @@ export function guarded<S>(driver: Driver<S>, settings: ConnectionSettings, cont
         }),
       options.signal,
       options.timeoutMs,
+      options.lane,
     );
   }
 
@@ -331,7 +333,7 @@ export function guarded<S>(driver: Driver<S>, settings: ConnectionSettings, cont
         });
       }
       const q = driver.sampleQuery(database, table, limit);
-      return run(q.sql, { ...base, ...(q.params ? { params: q.params } : {}) }, false);
+      return run(q.sql, { ...base, ...(q.params ? { params: q.params } : {}) }, driver.checkSamples ?? false);
     },
     // Never more rows than the connection allows, whatever was asked.
     query: (sql, options) => run(sql, { ...options, maxRows: Math.min(options.maxRows, settings.maxRows) }, true),

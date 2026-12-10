@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
-import { connectionKind, connectionUrl, createConnection, createToken, setPluginEnabled } from '../src/admin.js';
+import { connectionKind, connectionUrl, createConnection, createToken, getConnection, setPluginEnabled } from '../src/admin.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { setPluginKinds, type PluginConnectorKind } from '../src/connectors/kinds.js';
 import { ConnectorPool } from '../src/connectors/pool.js';
@@ -289,6 +289,23 @@ describe('the plugins that ship with the platform, at work', () => {
     // Only reads: the platform refuses the rest before the file is touched, and the file is open read-only anyway.
     await expect(ws.runQuery({ connection: 'shop', sql: 'DELETE FROM sales' })).rejects.toThrow(/SELECT/);
     await expect(ws.runQuery({ connection: 'shop', sql: 'SELECT * FROM nowhere' })).rejects.toThrow(/SQLite: no such table: nowhere/);
+  });
+
+  it('a SQLite connection moves to another file without a password to type', async () => {
+    const dir = process.env['SQLITE_DIR']!;
+    writeFileSync(join(dir, 'shop-2027.db'), readFileSync(join(dir, 'shop.db')));
+    const login = await app.request('http://localhost/api/auth/login', {
+      method: 'POST',
+      headers: { host: 'localhost', origin: 'http://localhost', 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'ana@demo.com', password: PASSWORD }),
+    });
+    const res = await app.request('http://localhost/api/admin/teams/demo/spain/connections/shop', {
+      method: 'PATCH',
+      headers: { host: 'localhost', origin: 'http://localhost', 'content-type': 'application/json', cookie: login.headers.get('set-cookie')!.split(';')[0]! },
+      body: JSON.stringify({ url: 'sqlite:shop-2027.db' }),
+    });
+    expect(res.status).toBe(200);
+    expect((await getConnection(world.db, 'demo/spain', 'shop')).settings.url).toBe('sqlite:shop-2027.db');
   });
 
   it('a plugin’s connector made by the pool takes a place among its connection’s queries, as the built-ins do', async () => {

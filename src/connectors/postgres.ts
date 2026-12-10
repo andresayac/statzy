@@ -44,6 +44,10 @@ export function bindPostgres(sql: string, params: Record<string, unknown> = {}):
 }
 
 /** Type names the dashboards understand (numbers, dates and times), by PostgreSQL type id. */
+/** Rows read by the first FETCH of an answer, and by the largest: each FETCH reads twice as many as the one before. */
+const FIRST_BATCH = 1_000;
+const LAST_BATCH = 16_000;
+
 const TYPE_NAMES: Record<number, string> = {
   16: 'BOOLEAN', 20: 'BIGINT', 21: 'SMALLINT', 23: 'INTEGER', 26: 'BIGINT', 700: 'REAL', 701: 'DOUBLE', 1700: 'NUMERIC',
   18: 'VARCHAR', 19: 'VARCHAR', 25: 'VARCHAR', 1042: 'VARCHAR', 1043: 'VARCHAR', 2950: 'UUID', 114: 'JSON', 3802: 'JSON',
@@ -166,12 +170,26 @@ export function postgresDriver(settings: ConnectionSettings, password: string): 
           checkPostgresPlan(typeof raw === 'string' ? JSON.parse(raw) : raw, schemas);
         }
         await client.query({ text: `DECLARE pt_rows NO SCROLL CURSOR FOR ${text}`, values });
-        // One more row than is kept tells that the answer was cut.
-        const fetched = await client.query({ text: `FETCH FORWARD ${control.maxRows + 1} FROM pt_rows`, rowMode: 'array' });
-        const names = await typeNames(client, fetched.fields);
-        sink.columns(fetched.fields.map((f, i): ColumnInfo => ({ name: f.name, type: names[i]! })));
-        for (const row of fetched.rows as unknown[][]) {
-          if (!sink.row(row.map((v) => (Buffer.isBuffer(v) ? hexOf(v) : v)))) break;
+        // One more row than is kept tells that the answer was cut. Read in growing batches: a wide answer stops at the
+        // kernel's byte budget instead of being held whole first, and a long one takes few round trips.
+        let left = control.maxRows + 1;
+        let batch = FIRST_BATCH;
+        let described = false;
+        while (left > 0) {
+          const fetched = await client.query({ text: `FETCH FORWARD ${Math.min(batch, left)} FROM pt_rows`, rowMode: 'array' });
+          if (!described) {
+            const names = await typeNames(client, fetched.fields);
+            sink.columns(fetched.fields.map((f, i): ColumnInfo => ({ name: f.name, type: names[i]! })));
+            described = true;
+          }
+          let kept = true;
+          for (const row of fetched.rows as unknown[][]) {
+            kept = sink.row(row.map((v) => (Buffer.isBuffer(v) ? hexOf(v) : v)));
+            if (!kept) break;
+          }
+          if (!kept || fetched.rows.length < Math.min(batch, left)) break;
+          left -= fetched.rows.length;
+          batch = Math.min(batch * 2, LAST_BATCH);
         }
         await client.query('ROLLBACK');
       } catch (err) {
@@ -205,6 +223,8 @@ export function postgresDriver(settings: ConnectionSettings, password: string): 
       },
     },
     sampleQuery: (database, table, rows) => ({ sql: `SELECT * FROM ${quoteName(database, 'postgres')}.${quoteName(table, 'postgres')} LIMIT ${Math.max(0, Math.floor(rows))}` }),
+    // A view runs with its owner's rights: its first rows are checked like a query, or a view could show another schema's.
+    checkSamples: true,
     explain: postgresError,
     async close() {
       await pool.end();

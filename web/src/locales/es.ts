@@ -3213,7 +3213,7 @@ export const errorsEs: Record<string, string> = {
   'extract.stamp_taken': 'El dataset tiene una columna «{p1}», que la extracción añade con la hora de cada ejecución: renómbrala en el dataset.',
   'extract.columns_changed': 'Las columnas de «{p1}» cambiaron desde que empezó su extracción: empieza una nueva en otra tabla.',
   'extract.too_many_rows': '«{p1}» tendría más de {p2} filas: conserva menos días o agrega el dataset.',
-  'extract.run_too_many': '«{p1}» da más de {p2} filas en una ejecución: agrégalo o fíltralo.',
+  'extract.run_too_many': '«{p1}» da más de {p2} filas (o bytes) en una ejecución: agrégalo o fíltralo.',
   'extract.too_long': 'La extracción tardó más de {p1} minutos y se detuvo: agrega o filtra su dataset.',
   'comment.empty': 'Escribe el comentario.',
   'comment.too_long': 'Un comentario tiene como mucho {p1} caracteres.',

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ClickHouseError, ClickHouseLogLevel, createClient, type ClickHouseSettings, type ResultSet, type Row } from '@clickhouse/client';
 import { UserError } from '../errors.js';
+import { log } from '../log.js';
 import { checkParsedQuery } from '../sql-guard.js';
 import { nameParameters, plainValue } from './clickhouse-params.js';
 import { cannotReach, guarded, isUnreachable, type Driver, type RowSink, type RunControl } from './kernel.js';
@@ -171,6 +172,8 @@ export function clickHouseDriver(settings: ConnectionSettings, password: string)
           }
         }
         reader = client;
+        // Said once per connection: without settings, a query the platform gives up on keeps running on the server.
+        log.warn('clickhouse', 'The credential accepts no settings (readonly = 1): the server applies no time or result limit of the platform, and does not stop a query the platform gives up on. Give the user readonly = 2, or set max_execution_time and cancel_http_readonly_queries_on_client_close = 1 in its profile.', { host: new URL(settings.url).host, user: settings.username });
         return 'none';
       })();
       // A server that cannot be reached decides nothing: the next query asks again.

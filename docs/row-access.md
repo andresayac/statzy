@@ -49,7 +49,7 @@ schemas) the dashboards read, or their queries fail for the area.
 ### ClickHouse
 
 ```sql
-CREATE USER reader_brand_a IDENTIFIED BY 'a long password' SETTINGS readonly = 1;
+CREATE USER reader_brand_a IDENTIFIED BY 'a long password' SETTINGS readonly = 2;
 GRANT SELECT ON sales.orders TO reader_brand_a;
 GRANT SELECT ON sales.campaigns TO reader_brand_a;
 -- Its rows of orders: only those of the brand.
@@ -65,7 +65,11 @@ CREATE ROW POLICY team_all ON sales.orders FOR SELECT USING 1 TO reader_team;
 ```
 
 Row policies only hold for users that cannot change tables: keep these users
-read-only.
+read-only. `readonly = 2` reads only, and still lets the platform set its time
+and result limits on the server and stop a query it gave up on. A user with
+`readonly = 1` accepts no settings: then set `max_execution_time` and
+`cancel_http_readonly_queries_on_client_close = 1` in its profile, or a query
+the platform gave up on keeps running on the server.
 
 ### PostgreSQL
 

@@ -95,7 +95,7 @@ export async function runDueHealthChecks(services: Services, now = new Date()): 
       continue;
     }
     try {
-      await new Workspace(services, who).checkFreshness(d.name);
+      await new Workspace(services, who, { lane: 'background' }).checkFreshness(d.name);
     } catch (err) {
       await recordHealth(db, d.id, { status: 'failed', detail: err instanceof UserError || err instanceof Error ? err.message : String(err) });
     }

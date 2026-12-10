@@ -89,6 +89,34 @@ describe('rows of another connection in DuckDB', () => {
       ['09:00', 18446744073, 0.25, 'ACME', 12.5, '2026-12-05 09:00:00', '2026-12-05', '["a","b"]'],
     ]);
   });
+
+  it('keep PostgreSQL’s and MySQL’s numbers as numbers, to add up and sort', async () => {
+    const files = fileConnector(world.files, { url: `files:${ana.teamId}`, username: '', timeoutMs: 10_000, maxRows: 100, maxConcurrent: 1 });
+    const result = await files.query('SELECT brand, amount, price, sum(amount) OVER () AS total FROM "__base_pg" ORDER BY amount', {
+      maxRows: 100,
+      timeoutMs: 10_000,
+      tables: [
+        {
+          name: '__base_pg',
+          columns: [
+            { name: 'brand', type: 'VARCHAR' },
+            { name: 'amount', type: 'NUMERIC' },
+            { name: 'price', type: 'DECIMAL' },
+            { name: 'at', type: 'TIMESTAMPTZ' },
+          ],
+          rows: [
+            ['ACME', '100.50', '9.99', '2026-12-05 09:00:00+00'],
+            ['GLOBEX', '20', '1', '2026-12-05 10:00:00+00'],
+          ],
+        },
+      ],
+    });
+    expect(result.columns.map((c) => c.type)).toEqual(['VARCHAR', 'DOUBLE', 'DOUBLE', 'DOUBLE']);
+    expect(result.rows).toEqual([
+      ['GLOBEX', 20, 1, 120.5],
+      ['ACME', 100.5, 9.99, 120.5],
+    ]);
+  });
 });
 
 describe('a dataset that combines connections', () => {
@@ -129,7 +157,11 @@ describe('a dataset that combines connections', () => {
   it('is refused when the other connection gives more rows than it may combine', async () => {
     await world.db.query(`UPDATE connections SET settings = jsonb_set(settings, '{maxRows}', '3') WHERE name = 'replica'`);
     try {
-      await expect(new Workspace(world.services, ana).runDataset({ name: 'since', params: { from: '2025-01-01' } })).rejects.toMatchObject({ code: 'dataset.combine_too_many' });
+      await expect(new Workspace(world.services, ana).runDataset({ name: 'since', params: { from: '2025-01-01' } })).rejects.toMatchObject({
+        code: 'dataset.combine_too_many',
+        // The connection's row limit, lower than what may be combined, is the limit it says.
+        message: expect.stringMatching(/more than 3 rows/),
+      });
     } finally {
       await world.db.query(`UPDATE connections SET settings = jsonb_set(settings, '{maxRows}', '10000') WHERE name = 'replica'`);
     }

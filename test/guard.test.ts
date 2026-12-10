@@ -774,6 +774,49 @@ describe('the gate of a connection', () => {
     expect(await first).toBe('first');
     expect(await next).toBe('next');
   });
+
+  it('keeps a turn for people while work nobody watches runs, in a queue of its own', async () => {
+    const gate = new Gate(2, 1);
+    const started: string[] = [];
+    const releases = new Map<string, () => void>();
+    const work = (name: string, lane: 'interactive' | 'background') =>
+      gate.run(
+        () =>
+          new Promise<string>((resolve) => {
+            started.push(name);
+            releases.set(name, () => resolve(name));
+          }),
+        undefined,
+        undefined,
+        lane,
+      );
+    const extract = work('extract', 'background');
+    const delivery = work('delivery', 'background');
+    // It starts only while it leaves a turn free: the other stays for a person.
+    expect(started).toEqual(['extract']);
+    const page = work('page', 'interactive');
+    expect(started).toEqual(['extract', 'page']);
+    // Background work waits in its own queue: a person still gets a place in theirs.
+    await expect(work('check', 'background')).rejects.toMatchObject({ code: 'connection.busy' });
+    const next = work('next page', 'interactive');
+    expect(gate.waiting).toBe(2);
+    // The extract ends: the person waiting goes first, though the delivery waited longer.
+    releases.get('extract')!();
+    await extract;
+    expect(started).toEqual(['extract', 'page', 'next page']);
+    // While a person's query runs, the delivery would take the last turn: it waits for both to end.
+    releases.get('page')!();
+    await page;
+    expect(started).toEqual(['extract', 'page', 'next page']);
+    releases.get('next page')!();
+    await next;
+    expect(started).toEqual(['extract', 'page', 'next page', 'delivery']);
+    releases.get('delivery')!();
+    expect(await delivery).toBe('delivery');
+    // With one turn, background work takes it: nothing else could.
+    const single = new Gate(1);
+    expect(await single.run(async () => 'alone', undefined, undefined, 'background')).toBe('alone');
+  });
 });
 
 describe('a database that stopped answering', () => {

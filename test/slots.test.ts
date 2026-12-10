@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ConnectionRow } from '../src/admin.js';
 import { createClickHouseConnector } from '../src/connectors/clickhouse.js';
-import { ConnectorPool } from '../src/connectors/pool.js';
+import { ConnectorPool, Gate, Silence } from '../src/connectors/pool.js';
 import { LEASE_MARGIN_MS, QuerySlots, type SlotRequest } from '../src/connectors/slots.js';
 import type { ConnectorContext } from '../src/connectors/types.js';
 import { sweep } from '../src/housekeeping.js';
@@ -140,7 +140,10 @@ describe('query slots shared by processes', () => {
     const slots = new QuerySlots(world.db);
     new ConnectorPool(recording, world.services.pool.box, { slots }).get(connection);
     new ConnectorPool(recording, world.services.pool.box).get(connection);
-    expect(seen).toEqual([{ connectionId: connection.id, slots }, { connectionId: connection.id }]);
+    expect(seen).toEqual([
+      { connectionId: connection.id, slots, gate: expect.any(Gate), silence: expect.any(Silence) },
+      { connectionId: connection.id, gate: expect.any(Gate), silence: expect.any(Silence) },
+    ]);
   });
 });
 
@@ -205,6 +208,38 @@ describe('a ClickHouse connection on several processes', () => {
       expect(await slotsOf()).toEqual([]);
     } finally {
       await Promise.all(processes.map((ch) => ch.close()));
+      await server.close();
+    }
+  });
+
+  it('runs no more queries at once than its limit with the team’s user and an area’s own together', async () => {
+    let running = 0;
+    let most = 0;
+    const server = await standIn((sql, res) => {
+      if (sql === 'SELECT 1') return res.end(lines([[1]]));
+      if (sql.startsWith('EXPLAIN AST')) return res.end(lines([['explain'], ['String'], ...SELECT_ONE_AST.map((l) => [l])]));
+      running += 1;
+      most = Math.max(most, running);
+      setTimeout(() => {
+        running -= 1;
+        res.end(lines([['x'], ['UInt8'], [1]]));
+      }, 100);
+    });
+    const box = world.services.pool.box;
+    // Without shared slots, as with the embedded database: only this process counts.
+    const pool = new ConnectorPool({ clickhouse: createClickHouseConnector }, box);
+    const conn = { ...connection, kind: 'clickhouse', databases: ['sales_db'], secret: box.seal('secret'), settings: { ...connection.settings, url: server.url, maxConcurrent: 2, timeoutMs: 5_000 } };
+    const area = { id: 'area-1', username: 'reader_area', secret: box.seal('area secret'), stamp: '1' };
+    try {
+      const team = pool.get(conn);
+      const own = pool.get(conn, area);
+      expect(own).not.toBe(team);
+      const results = await Promise.all([team, own].flatMap((c) => [1, 2, 3].map(() => c.query('SELECT 1 AS x', { maxRows: 10, timeoutMs: 5_000 }))));
+      expect(results).toHaveLength(6);
+      // Each credential alone would allow two, four in all.
+      expect(most).toBe(2);
+    } finally {
+      await pool.closeAll();
       await server.close();
     }
   });

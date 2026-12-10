@@ -1,3 +1,4 @@
+import type { Gate, Silence } from './pool.js';
 import type { QuerySlots } from './slots.js';
 
 /** What every data source plugs into: ClickHouse databases, and the files a team imported (DuckDB). */
@@ -50,7 +51,12 @@ export interface QueryOptions {
    * the connection of imported files (DuckDB) takes them.
    */
   tables?: readonly { name: string; columns: readonly ColumnInfo[]; rows: readonly unknown[][] }[];
+  /** Whose turn it takes: a person waiting for it (default), or work nobody watches, which leaves people a turn. */
+  lane?: Lane;
 }
+
+/** A query a person waits for, or work nobody watches (extracts, deliveries, the daily checks). */
+export type Lane = 'interactive' | 'background';
 
 export interface QueryResult {
   columns: ColumnInfo[];
@@ -97,6 +103,12 @@ export interface ConnectorContext {
   connectionId?: string;
   /** Slots shared by every server process. Without them, the queries a connection runs at once are counted in this process only. */
   slots?: QuerySlots;
+  /**
+   * The connection's turns and its "not answering" breaker in this process, one for every credential of the
+   * connection (the team's and each area's own): they share its limit of queries at once. Without them, its own.
+   */
+  gate?: Gate;
+  silence?: Silence;
 }
 
 export type ConnectorFactory = (settings: ConnectionSettings, password: string, context?: ConnectorContext) => Connector;

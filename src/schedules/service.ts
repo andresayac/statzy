@@ -20,6 +20,7 @@ import { writeSummary } from './summary.js';
 import { resolveModel } from '../ai/registry.js';
 import type { ModelCall } from '../ai/agent.js';
 import { toLanguage, type Language } from '../shared/languages.js';
+import type { Lane } from '../connectors/types.js';
 import { channelsAllowed, listChannels, postToChannel, teamChannelIds, type ChannelNotice } from '../channels.js';
 import { alertEvent, checkCondition, conditionSources, figuresIn, pageFigures, parseCondition, type AlertCondition, type Check } from './alerts.js';
 import { figuresOf } from './figures.js';
@@ -240,8 +241,14 @@ export function periodsOf(doc: DashboardDoc, resolved: Record<string, FilterStat
  * to send (an email at 8:00 is about the data at 8:00, not a result kept from
  * earlier), from the cache to look at it while setting one.
  */
-async function readPublished(services: McpServices, runAs: Principal, slug: string, filters: FilterValues, options: { fresh: boolean; also?: string[]; only?: string[] }) {
-  const dashboards = new Dashboards(services, runAs);
+async function readPublished(
+  services: McpServices,
+  runAs: Principal,
+  slug: string,
+  filters: FilterValues,
+  options: { fresh: boolean; also?: string[]; only?: string[]; lane?: Lane },
+) {
+  const dashboards = new Dashboards(services, runAs, options.lane ? { lane: options.lane } : {});
   const page = await dashboards.get(slug, 'published');
   const result = await dashboards.data(slug, 'published', filters, undefined, options);
   // Numbers and money as the page shows them: the team's format, the dashboard's currency.
@@ -1027,7 +1034,8 @@ export async function runDueSchedules(
         await fail(channelsOff ? 'channels_off' : 'no_recipients');
         continue;
       }
-      const read = await readPublished(services, who, r.slug, r.filters, { fresh: true, also: r.condition ? conditionSources(r.condition) : [] });
+      // Nobody waits for it: its queries leave people a turn on each connection.
+      const read = await readPublished(services, who, r.slug, r.filters, { fresh: true, also: r.condition ? conditionSources(r.condition) : [], lane: 'background' });
       let alert: AlertMail | undefined;
       if (r.condition) {
         const check = checkCondition(r.condition, read.result.data, read.money);

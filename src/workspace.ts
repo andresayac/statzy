@@ -7,7 +7,7 @@ import type { ConnectorPool } from './connectors/pool.js';
 import type { FileStore } from './connectors/files.js';
 import { notify } from './notifications.js';
 import { recordHealth, statusOf, WITHIN_HOURS, type Expectation, type Freshness, type HealthStatus } from './dataset-health.js';
-import { RESULT_BYTES, type ExportSink, type QueryOptions, type QueryResult, type StreamResult } from './connectors/types.js';
+import { RESULT_BYTES, type ExportSink, type Lane, type QueryOptions, type QueryResult, type StreamResult } from './connectors/types.js';
 import { UserError } from './errors.js';
 import { listGuides } from './guides.js';
 import { checkParamDefs, resolveParams, type ParamDef } from './params.js';
@@ -405,10 +405,13 @@ const CUT_NOTE = 'Rows were cut to keep the answer small. Aggregate, filter or s
 export class Workspace {
   readonly #s: Services;
   readonly who: Principal;
+  /** Work nobody watches (an extract, a delivery, a daily check) queries in the background lane: it leaves people a turn. */
+  readonly #lane: { lane?: Lane };
 
-  constructor(services: Services, who: Principal) {
+  constructor(services: Services, who: Principal, options: { lane?: Lane } = {}) {
     this.#s = services;
     this.who = who;
+    this.#lane = options.lane === 'background' ? { lane: 'background' } : {};
   }
 
   async #connections(): Promise<ConnectionRow[]> {
@@ -578,13 +581,18 @@ export class Workspace {
     const sql = checkSqlFor(conn, built.sql);
     const given = input.params ?? {};
     const params = built.inherited.length ? { ...resolveParams(built.inherited.filter((p) => !Object.hasOwn(given, p.name)), {}), ...given } : input.params;
-    const tables = built.external.length ? await this.#combined(built.external, given, null, signal) : undefined;
+    // The datasets of other connections it combines, and the application tools it reads (with the values bound now), as #run reads them.
+    const tables =
+      built.external.length || built.apps.length
+        ? [...(built.external.length ? await this.#combined(built.external, given, null, signal) : []), ...(await this.#appTables(built.apps, params ?? {}))]
+        : undefined;
     const maxRows = clampRows(input.max_rows, conn.settings.maxRows);
     const connector = await this.#connector(conn);
     const result = await this.#logged(
       { connectionId: conn.id, source, sql, ...(params ? { params } : {}) },
       () =>
         connector.query(sql, {
+          ...this.#lane,
           maxRows,
           maxBytes: RESULT_BYTES.tool,
           timeoutMs: conn.settings.timeoutMs,
@@ -1069,16 +1077,24 @@ export class Workspace {
       const given = Object.fromEntries(b.parameters.filter((p) => Object.hasOwn(values, p.name) && values[p.name] !== undefined).map((p) => [p.name, values[p.name]]));
       const result = await this.datasetRows(b.name, given, signal, { pin: b.pin, pins, limit: COMBINE_ROW_LIMIT });
       if (result.truncated) {
+        const limit = await this.combineLimit(b.name, b.pin);
         throw new UserError(
-          `"${b.name}" gives more than ${COMBINE_ROW_LIMIT.toLocaleString('en-US')} rows (or bytes) to combine. Aggregate or filter it in its own query.`,
+          `"${b.name}" gives more than ${limit.toLocaleString('en-US')} rows (or bytes) to combine. Aggregate or filter it in its own query.`,
           'invalid',
           'dataset.combine_too_many',
-          { p1: b.name, p2: COMBINE_ROW_LIMIT },
+          { p1: b.name, p2: limit },
         );
       }
       tables.push({ name: b.table, columns: result.columns, rows: result.rows });
     }
     return tables;
+  }
+
+  /** Rows a dataset gives at most to one that combines it, or to an extract: 50,000, or its connection's row limit when lower. */
+  async combineLimit(name: string, pin?: DatasetPin): Promise<number> {
+    const ds = await this.#datasetVersion(name, pin);
+    if (ds.connection_name === null) return COMBINE_ROW_LIMIT;
+    return Math.min(COMBINE_ROW_LIMIT, (await this.#connection(ds.connection_name)).settings.maxRows);
   }
 
   /**
@@ -1227,6 +1243,7 @@ export class Workspace {
         : undefined;
     const result = await this.#logged({ connectionId: conn.id, datasetId: ds.id, source, sql, params: values }, () =>
       this.#s.pool.get(conn, access).query(sql, {
+        ...this.#lane,
         params: values,
         ...(tables ? { tables } : {}),
         maxRows: rowLimit(conn.settings.maxRows),

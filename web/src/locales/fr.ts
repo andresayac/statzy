@@ -3213,7 +3213,7 @@ export const errorsFr: Record<string, string> = {
   'extract.stamp_taken': 'Le jeu de données a une colonne « {p1} », que l’extraction ajoute avec l’heure de chaque exécution : renommez-la dans le jeu de données.',
   'extract.columns_changed': 'Les colonnes de « {p1} » ont changé depuis le début de son extraction : commencez-en une nouvelle dans une autre table.',
   'extract.too_many_rows': '« {p1} » aurait plus de {p2} lignes : conservez moins de jours ou agrégez le jeu de données.',
-  'extract.run_too_many': '« {p1} » renvoie plus de {p2} lignes en une exécution : agrégez-le ou filtrez-le.',
+  'extract.run_too_many': '« {p1} » renvoie plus de {p2} lignes (ou octets) en une exécution : agrégez-le ou filtrez-le.',
   'extract.too_long': 'L’extraction a pris plus de {p1} minutes et a été arrêtée : agrégez ou filtrez son jeu de données.',
   'comment.empty': 'Écrivez le commentaire.',
   'comment.too_long': 'Un commentaire fait au maximum {p1} caractères.',

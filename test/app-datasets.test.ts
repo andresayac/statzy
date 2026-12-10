@@ -111,6 +111,16 @@ describe('a dataset that reads an application', () => {
     expect(customerCalls().at(-1)!.args).toEqual({ name: 'north' });
   });
 
+  it('is read by a query tried before saving, as the assistant and the data editor run it', async () => {
+    const direct = await ws.runQuery({ sql: 'SELECT name, mrr FROM {{app:crm.find_customer(name = {q:String})}} ORDER BY name', params: { q: 'north' } });
+    expect(direct.rows).toEqual([['Northwind', 1200]]);
+    expect(customerCalls().at(-1)!.args).toEqual({ name: 'north' });
+    // Through a dataset built on one, its parameter at its default unless given.
+    const built = await ws.runQuery({ sql: 'SELECT name FROM {{dataset:customers_vs_target}} WHERE on_target' });
+    // Contoso alone is on target among the customers whose name has an o (the default).
+    expect(built.rows).toEqual([['Contoso']]);
+  });
+
   it('only reads a tool enabled as read: never a sensitive one, an action, or one the team does not have', async () => {
     const nope = (sql: string) => ws.saveDataset({ name: 'nope', sql });
     await expect(nope('SELECT * FROM {{app:crm.customer_contacts(id = \'C-1\')}}')).rejects.toMatchObject({ code: 'dataset.app_not_read' });

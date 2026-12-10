@@ -4,7 +4,7 @@ import { DuckDBInstance, LIST, listValue, StatementType, VARCHAR, type DuckDBCon
 import { UserError } from '../errors.js';
 import { replacePlaceholders } from '../sql-guard.js';
 import { Gate } from './pool.js';
-import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type QueryOptions, type QueryResult, type TableInfo } from './types.js';
+import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type Lane, type QueryOptions, type QueryResult, type TableInfo } from './types.js';
 
 /**
  * Files a team imported (CSV, Excel, JSON), kept as tables in a DuckDB
@@ -149,7 +149,8 @@ export function duckType(type: string): string {
   if (/^Date(32)?$/i.test(t)) return 'DATE';
   if (/^(DateTime|Timestamp)/i.test(t)) return 'TIMESTAMP';
   if (/^(U?Int(8|16|32|64|128|256)?|Integer|BigInt|SmallInt|TinyInt)$/i.test(t)) return 'BIGINT';
-  if (/^(Float(32|64)?|Double|Real|Decimal)/i.test(t)) return 'DOUBLE';
+  // PostgreSQL and BigQuery call their decimals NUMERIC (BIGNUMERIC), Oracle and Snowflake NUMBER.
+  if (/^(Float(32|64)?|Double|Real|Decimal|Numeric|BigNumeric|Number)/i.test(t)) return 'DOUBLE';
   if (/^Bool(ean)?$/i.test(t)) return 'BOOLEAN';
   return 'VARCHAR';
 }
@@ -315,8 +316,8 @@ async function loadTable(conn: DuckDBConnection, table: NonNullable<QueryOptions
 export function fileConnector(store: FileStore, settings: ConnectionSettings): Connector {
   const teamId = settings.url.startsWith(FILES_URL_PREFIX) ? settings.url.slice(FILES_URL_PREFIX.length) : '';
   const gate = new Gate(settings.maxConcurrent);
-  const withConnection = <T>(run: (conn: DuckDBConnection) => Promise<T>, signal?: AbortSignal): Promise<T> =>
-    gate.run(() => store.use(teamId, run), signal, settings.timeoutMs);
+  const withConnection = <T>(run: (conn: DuckDBConnection) => Promise<T>, signal?: AbortSignal, lane?: Lane): Promise<T> =>
+    gate.run(() => store.use(teamId, run), signal, settings.timeoutMs, lane);
   return {
     dialect: 'duckdb',
     async listDatabases() {
@@ -363,7 +364,7 @@ export function fileConnector(store: FileStore, settings: ConnectionSettings): C
         // Rows from other connections, as temporary tables of this connection only: they go when it closes.
         for (const table of options.tables ?? []) await loadTable(conn, table);
         return runRead(conn, sql, options);
-      }, options.signal);
+      }, options.signal, options.lane);
     },
     async close() {
       // The store keeps each team's database open while it is in use.

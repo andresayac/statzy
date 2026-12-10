@@ -64,7 +64,7 @@ import {
 import { recordOpen } from '../dashboard-opens.js';
 import { notify } from '../notifications.js';
 import { addAsset, assetIdsIn, assetUrls, copyAssets, listAssets, removeAsset, type AssetInfo } from './assets.js';
-import type { ExportSink } from '../connectors/types.js';
+import type { ExportSink, Lane } from '../connectors/types.js';
 import { dashboardReadership } from '../readership.js';
 
 /** What a template is good for, as its gallery card says it. */
@@ -246,10 +246,11 @@ export class Dashboards {
   readonly #who: Principal;
   readonly #ws: Workspace;
 
-  constructor(services: PlatformServices, who: Principal) {
+  /** lane: background for work nobody watches (a delivery), which leaves people a turn on each connection. */
+  constructor(services: PlatformServices, who: Principal, options: { lane?: Lane } = {}) {
     this.#s = services;
     this.#who = who;
-    this.#ws = new Workspace(services, who);
+    this.#ws = new Workspace(services, who, options);
   }
 
   // ---- permissions ---------------------------------------------------------
