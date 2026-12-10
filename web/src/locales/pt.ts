@@ -2674,6 +2674,7 @@ export const errorsPt: Record<string, string> = {
   'design.image_type': 'Anexe uma imagem: PNG, JPEG, GIF ou WebP.',
   'design.image_failed': 'O assistente não conseguiu ler a imagem. Tente com outra, ou com um modelo que leia imagens.',
   'design.model_refused': 'O modelo do assistente recusou o pedido, então a imagem não foi lida. Um administrador pode verificar o modelo nas configurações da organização.',
+  'render.busy': 'O servidor está ocupado desenhando outras páginas. Tente de novo em um instante.',
   'design.no_team': 'A organização precisa antes de uma equipe: o gasto do assistente é contado em uma.',
   'ai.no_key': 'A organização não tem chave para o assistente: um administrador a adiciona nas configurações dela.',
   'extract.bad_mode': 'Escolha histórico (append) ou cópia (replace).',

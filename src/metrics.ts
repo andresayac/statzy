@@ -102,6 +102,8 @@ export const metrics = {
   appCalls: new Counter('platform_app_calls_total', "Calls of the assistant to tools of the teams' applications (MCP), by outcome."),
   extracts: new Counter('platform_extracts_total', 'Scheduled extracts run (a dataset saved into a table of imported files), by outcome.'),
   housekeeping: new Counter('platform_housekeeping_deleted_total', 'Rows the hourly housekeeping deleted, by table.'),
+  renders: new Counter('platform_renders_total', "Pages the server's browser drew (pdf or picture), by outcome: ok, timeout, busy (no place in time) or error."),
+  renderSeconds: new Histogram('platform_render_duration_seconds', "Time a drawing of the server's browser took, waiting for a place included, by kind.", SECONDS),
 };
 
 /** The part of the platform a request is for: a short fixed list, so a path never becomes a label. */

@@ -4,6 +4,27 @@ import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { staticRoutes } from './http/static.js';
 import { BRIDGE_FILE, PAGE_BRIDGE, pageCsp, pageFileType, withBridge } from './pages.js';
 import type { PluginRegistry } from './plugins.js';
+import { UserError } from './errors.js';
+import { metrics } from './metrics.js';
+
+/** Every place is taken and the waiting line is full, or the wait ran out. */
+function busy(): UserError {
+  return new UserError('The server is busy drawing other pages. Try again in a moment.', 'invalid', 'render.busy');
+}
+
+/** Closes a page's context, unless it does not answer within `ms`: then false. */
+async function closeWithin(context: BrowserContext | null, ms: number): Promise<boolean> {
+  if (!context) return false;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([context.close().then(() => true as const, () => false as const), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Dashboards drawn on the server by a headless Chromium: printed as PDF files
@@ -44,7 +65,15 @@ export interface DrawnPage {
    * it: its own files only.
    */
   page?: { entry: string; files: { path: string; content: Buffer }[] } | null | undefined;
+  /**
+   * Who waits for it: a person (the PDF button, the assistant), or nobody
+   * (a scheduled delivery). Unattended drawings never take every place, so a
+   * person always has one.
+   */
+  lane?: Lane | undefined;
 }
+
+export type Lane = 'interactive' | 'background';
 
 export interface PdfPage extends DrawnPage {
   /** Written above the page: its title, and lines such as the period and when the data is from. */
@@ -90,7 +119,7 @@ export interface Shot {
 }
 
 export interface PageRenderer {
-  /** Whether a browser starts. Known after the first try; a failed one is tried again ten minutes later. */
+  /** Whether a browser starts. Known after the first try; a failed one is tried again ten minutes later (a minute, if it had worked). */
   available(): Promise<boolean>;
   pdf(page: PdfPage): Promise<Buffer>;
   screenshot(page: ShotPage): Promise<Shot>;
@@ -103,13 +132,24 @@ const ORIGIN = 'http://render.invalid';
 const FRAME_FILES = /^\/(?:frame|static\/frame\/[\w.-]+|static\/vendor\/echarts\.min\.js|plugins\/[\w.-]+\/[\w./-]+|assets\/[\w.-]+\.woff2?)$/;
 /** Where the frame asks for the team's own components; answered here from the page's input. */
 const OWN_SRC = '/api/components/own/draft.js';
-/** A page that takes longer (code in it that never ends) is given up, and the browser with it. */
+/** A page that takes longer (code in it that never ends) is given up. */
 const RENDER_TIMEOUT = 60_000;
+/** How long closing a page that was given up may take before the whole browser goes instead. */
+const CLOSE_STUCK_MS = 5_000;
 const IDLE_MS = 60_000;
 const AT_ONCE = 2;
+/** Drawings that may wait for a place; past them, a request is told the server is busy. */
+export const MAX_WAITING = 20;
+/** How long a drawing waits for a place before it is told the server is busy. */
+export const WAIT_MS = 30_000;
+/** A browser is started afresh after this many pages, or this long, so what it leaks stays small. */
+const PAGES_PER_BROWSER = 200;
+const BROWSER_LIFE_MS = 60 * 60_000;
 /** After a page made outside the platform says it has its data, the time its own code gets to draw. */
 const PAGE_SETTLE_MS = 800;
 const RECHECK_MS = 10 * 60_000;
+/** A browser that started before and then failed is tried again sooner: it was likely a passing failure. */
+const RECHECK_AFTER_WORKING_MS = 60_000;
 
 /** Sheets are landscape, which suits dashboards: widths in millimetres. */
 const PAPER = { a4: { format: 'A4', width: 297 }, letter: { format: 'Letter', width: 279.4 } } as const;
@@ -321,8 +361,10 @@ export function tilesOf(top: number, height: number, tile: number): { y: number;
 export function createPageRenderer(
   plugins: PluginRegistry,
   /** launchArgs: more of Chromium's switches (tests, to reach this machine as if it were another site). */
-  options: { executablePath?: string | undefined; launchArgs?: string[] | undefined } = {},
+  options: { executablePath?: string | undefined; launchArgs?: string[] | undefined; timeoutMs?: number; waitMs?: number } = {},
 ): PageRenderer {
+  const renderTimeout = options.timeoutMs ?? RENDER_TIMEOUT;
+  const waitLimit = options.waitMs ?? WAIT_MS;
   // The frame's files, served by the same routes as the app's, without its pages or API.
   const files = new Hono();
   staticRoutes(files, plugins);
@@ -344,9 +386,15 @@ export function createPageRenderer(
   /** Whether Chromium is tried in its sandbox: until it once fails to start in it. */
   let sandboxed = true;
   let checked: { ok: boolean; at: number } | null = null;
+  /** A browser started at least once: a later failure is retried sooner. */
+  let worked = false;
   let idle: NodeJS.Timeout | null = null;
   let running = 0;
-  const waiting: (() => void)[] = [];
+  let runningBackground = 0;
+  /** Pages drawn by the browser now running, and when it started. */
+  let pages = 0;
+  let startedAt = 0;
+  const waiting: { lane: Lane; go: () => void }[] = [];
 
   function start(): Promise<Browser> {
     if (browser) return browser;
@@ -378,6 +426,8 @@ export function createPageRenderer(
       }
     });
     browser = launching;
+    pages = 0;
+    startedAt = Date.now();
     launching.then(
       (b) =>
         b.on('disconnected', () => {
@@ -407,23 +457,56 @@ export function createPageRenderer(
     idle.unref();
   }
 
-  async function take() {
+  /** Gives free places to those waiting, in order; an unattended drawing never takes the last place. */
+  function dispatch() {
+    for (let i = 0; i < waiting.length && running < AT_ONCE; ) {
+      const w = waiting[i]!;
+      if (w.lane === 'background' && runningBackground >= AT_ONCE - 1) {
+        i++;
+        continue;
+      }
+      waiting.splice(i, 1);
+      running++;
+      if (w.lane === 'background') runningBackground++;
+      w.go();
+    }
+  }
+
+  async function take(lane: Lane) {
     if (idle) {
       clearTimeout(idle);
       idle = null;
     }
-    if (running < AT_ONCE) {
-      running++;
-      return;
-    }
-    // The place is handed over by whoever leaves it, so nobody slips in between.
-    await new Promise<void>((resolve) => waiting.push(resolve));
+    if (waiting.length >= MAX_WAITING) throw busy();
+    let timer: NodeJS.Timeout | undefined;
+    await new Promise<void>((resolve, reject) => {
+      const me = {
+        lane,
+        go: () => {
+          clearTimeout(timer);
+          resolve();
+        },
+      };
+      waiting.push(me);
+      // Places are given in one synchronous step, so nobody slips in between.
+      dispatch();
+      if (!waiting.includes(me)) return;
+      timer = setTimeout(() => {
+        const at = waiting.indexOf(me);
+        if (at < 0) return;
+        waiting.splice(at, 1);
+        reject(busy());
+      }, waitLimit);
+      timer.unref();
+    });
   }
 
-  function leave() {
-    const next = waiting.shift();
-    if (next) return next();
+  function leave(lane: Lane) {
     running--;
+    if (lane === 'background') runningBackground--;
+    // An old browser is started afresh once nothing is drawn on it.
+    if (!running && browser && (pages >= PAGES_PER_BROWSER || Date.now() - startedAt >= BROWSER_LIFE_MS)) stop();
+    dispatch();
     if (!running) stopWhenIdle();
   }
 
@@ -618,32 +701,54 @@ export function createPageRenderer(
     };
   }
 
-  /** Runs one drawing with a place in the browser, given up (with the browser) if it takes too long. */
-  async function run<T>(work: (b: Browser, opened: (c: BrowserContext) => void) => Promise<T>, tooLong: string): Promise<T> {
-    await take();
+  /**
+   * Runs one drawing with a place in the browser. One that takes too long is
+   * given up: its page closes, and the browser goes too only when the page does
+   * not, so another drawing in the same browser is not lost with it.
+   */
+  async function run<T>(kind: 'pdf' | 'picture', lane: Lane, work: (b: Browser, opened: (c: BrowserContext) => void) => Promise<T>, tooLong: string): Promise<T> {
+    const began = performance.now();
+    try {
+      await take(lane);
+    } catch (err) {
+      metrics.renders.inc({ kind, outcome: 'busy' });
+      throw err;
+    }
     let context: BrowserContext | null = null;
     let timer: NodeJS.Timeout | undefined;
+    let outcome = 'error';
     try {
       const b = await start();
       checked = { ok: true, at: Date.now() };
+      worked = true;
+      pages++;
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          // A page stuck in its own code would hold the browser: it goes, and the next page starts another.
-          stop();
+          outcome = 'timeout';
+          const stuck = context as BrowserContext | null;
+          context = null;
+          // A page stuck in its own code is closed; if even that does not answer, the browser goes.
+          void closeWithin(stuck, CLOSE_STUCK_MS).then((closed) => {
+            if (!closed) stop();
+          });
           reject(new Error(tooLong));
-        }, RENDER_TIMEOUT);
+        }, renderTimeout);
       });
-      return await Promise.race([work(b, (c) => (context = c)), timeout]);
+      const done = await Promise.race([work(b, (c) => (context = c)), timeout]);
+      outcome = 'ok';
+      return done;
     } finally {
       clearTimeout(timer);
       await (context as BrowserContext | null)?.close().catch(() => undefined);
-      leave();
+      metrics.renders.inc({ kind, outcome });
+      metrics.renderSeconds.observe({ kind }, (performance.now() - began) / 1000);
+      leave(lane);
     }
   }
 
   return {
     async available() {
-      if (checked && (checked.ok || Date.now() - checked.at < RECHECK_MS)) return checked.ok;
+      if (checked && (checked.ok || Date.now() - checked.at < (worked ? RECHECK_AFTER_WORKING_MS : RECHECK_MS))) return checked.ok;
       try {
         await start();
         checked = { ok: true, at: Date.now() };
@@ -654,9 +759,9 @@ export function createPageRenderer(
       }
     },
 
-    pdf: (input) => run((b, opened) => print(b, input, opened), 'The PDF took too long to make.'),
+    pdf: (input) => run('pdf', input.lane ?? 'interactive', (b, opened) => print(b, input, opened), 'The PDF took too long to make.'),
 
-    screenshot: (input) => run((b, opened) => picture(b, input, opened), 'The picture took too long to take.'),
+    screenshot: (input) => run('picture', input.lane ?? 'interactive', (b, opened) => picture(b, input, opened), 'The picture took too long to take.'),
 
     async close() {
       if (idle) clearTimeout(idle);

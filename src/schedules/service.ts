@@ -236,6 +236,8 @@ async function compose(
         page: await dashboards.pageOf(page.doc),
         ...words,
         paper: paperFor(region.locale),
+        // Nobody waits for it: it never takes the place a person printing a page would need.
+        lane: 'background',
       });
       if (file.length > MAX_PDF_BYTES) throw new Error(`the PDF has ${file.length} bytes`);
       attachments.push({ filename: `${input.slug}-${today}.pdf`, content: file, contentType: 'application/pdf' });

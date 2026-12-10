@@ -253,3 +253,46 @@ describe('a dashboard pictured for the assistant', () => {
     expect((await renderer.screenshot(shotOf({ html, data: { none: { ...sales, rows: [] } }, block: 'Fine' }))).problems).toEqual({ errors: [], overflow: [], empty: [] });
   }, 90_000);
 });
+
+describe('drawings that take too long, and how places are shared', () => {
+  /** Short limits, so a stuck page is given up in seconds. */
+  const quick = createPageRenderer(PluginRegistry.load(resolve('plugins'), () => undefined), { timeoutMs: 4_000, waitMs: 1_500 });
+  /** A page whose own code never ends. */
+  const stuck = (over: Partial<PdfPage> = {}) => page({ components: 'while (true) {}', ...over });
+  let can = false;
+  beforeAll(async () => {
+    can = await quick.available();
+  });
+  afterAll(() => quick.close());
+  beforeEach((ctx) => {
+    if (!can) ctx.skip();
+  });
+
+  it('gives up a stuck page without losing the page drawn beside it, and draws the next one', async () => {
+    const [bad, good] = await Promise.allSettled([quick.pdf(stuck()), quick.pdf(page())]);
+    expect(bad.status).toBe('rejected');
+    expect((bad as PromiseRejectedResult).reason.message).toMatch(/took too long/);
+    expect(good.status).toBe('fulfilled');
+    expect((good as PromiseFulfilledResult<Buffer>).value.subarray(0, 5).toString()).toBe('%PDF-');
+    expect((await quick.pdf(page())).subarray(0, 5).toString()).toBe('%PDF-');
+  }, 60_000);
+
+  it('tells whoever waits too long for a place that the server is busy', async () => {
+    const both = [quick.pdf(stuck()), quick.pdf(stuck())];
+    const third = quick.pdf(page());
+    await expect(third).rejects.toMatchObject({ code: 'render.busy' });
+    await Promise.allSettled(both);
+  }, 60_000);
+
+  it('keeps a place for a person while unattended drawings run', async () => {
+    const unattended = [quick.pdf(stuck({ lane: 'background' })), quick.pdf(stuck({ lane: 'background' }))];
+    const started = Date.now();
+    // The second unattended drawing waits; the person's page gets the other place at once.
+    expect((await quick.pdf(page())).subarray(0, 5).toString()).toBe('%PDF-');
+    expect(Date.now() - started).toBeLessThan(4_000);
+    const [first, second] = await Promise.allSettled(unattended);
+    expect((first as PromiseRejectedResult).reason.message).toMatch(/took too long/);
+    // The second waited past its limit for the place the person kept.
+    expect((second as PromiseRejectedResult).reason).toMatchObject({ code: 'render.busy' });
+  }, 60_000);
+});
