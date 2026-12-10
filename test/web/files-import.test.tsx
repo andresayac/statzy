@@ -47,18 +47,27 @@ const importing = async (answer: object) => {
   );
 };
 
-const told = (n: number) => plural(n, 'files.uncalculated.one', 'files.uncalculated.other', { n: String(n) });
+const left = (n: number) => plural(n, 'files.uncalculated.one', 'files.uncalculated.other', { n: n.toLocaleString('en') });
+const worked = (n: number) => plural(n, 'files.calculated.one', 'files.calculated.other', { n: n.toLocaleString('en') });
 
 describe('importing a workbook whose formulas have no results in the file', () => {
-  it('says how many cells that left empty, and what to do', async () => {
-    await importing({ ...imported, formulas_without_result: 35 });
-    expect(screen.getByText(told(35))).toBeTruthy();
-    expect(told(35)).toMatch(/^35 cells hold formulas .* save it and import it again\.$/);
-    expect(told(1)).toMatch(/^1 cell holds a formula /);
+  it('says how many the platform worked out, and how many it left empty and what to do', async () => {
+    await importing({ ...imported, formulas_calculated: 1260, formulas_without_result: 35 });
+    expect(screen.getByText(worked(1260))).toBeTruthy();
+    expect(screen.getByText(left(35))).toBeTruthy();
+    expect(worked(1)).toMatch(/^The file did not hold the result of 1 formula: the platform worked it out/);
+    expect(left(35)).toMatch(/^35 cells hold formulas .* could not work out, .* save it and import it again\.$/);
+    expect(left(1)).toMatch(/^1 cell holds a formula /);
+  });
+
+  it('only says it worked them out when it worked them all out', async () => {
+    await importing({ ...imported, formulas_calculated: 35, formulas_without_result: 0 });
+    expect(screen.getByText(worked(35))).toBeTruthy();
+    expect(screen.queryByText(/could not work out/)).toBeNull();
   });
 
   it('says nothing of it when the file held every result', async () => {
-    await importing({ ...imported, formulas_without_result: 0 });
+    await importing({ ...imported, formulas_calculated: 0, formulas_without_result: 0 });
     expect(screen.queryByText(/formula/)).toBeNull();
   });
 });

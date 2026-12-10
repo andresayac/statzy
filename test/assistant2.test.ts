@@ -47,14 +47,23 @@ describe('workbooks attached for the assistant', () => {
     expect(file.data).toContain('Sheet "Notes":\n"Checked, ""twice"""');
   });
 
-  it('says which sheets hold formulas with no result in the file, so their empty cells are not taken for missing data', () => {
+  it('works out formulas with no result in the file, and says which sheets have them, so empty cells are not taken for missing data', () => {
     const book = workbook([
-      { name: 'Summary', xml: rows([[inline('A1', 'Sales'), '<c r="B1"><f>Detail!B2</f><v></v></c>'], [inline('A2', 'Target'), '<c r="B2"><f>Detail!B3</f></c>']]) },
-      { name: 'Detail', xml: rows([[inline('A1', 'what'), inline('B1', 'units')], [inline('A2', 'sales'), num('B2', 12)], [inline('A3', 'target'), '<c r="B3"><f>B2*2</f><v>24</v></c>']]) },
+      {
+        name: 'Summary',
+        xml: rows([
+          [inline('A1', 'Sales'), '<c r="B1"><f>Detail!B2</f><v></v></c>'],
+          [inline('A2', 'Target'), '<c r="B2"><f>Detail!B3</f></c>'],
+          [inline('A3', 'Updated'), '<c r="B3"><f>TODAY()</f></c>'],
+        ]),
+      },
+      { name: 'Detail', xml: rows([[inline('A1', 'what'), inline('B1', 'units')], [inline('A2', 'sales'), num('B2', 12)], [inline('A3', 'target'), '<c r="B3"><f>B2*2</f></c>']]) },
     ]);
     const text = readUpload('written.xlsx', new Uint8Array(book)).data;
-    expect(text).toContain('Sheet "Summary":\nSales\nTarget\n[Empty here: 2 cell(s) of this sheet hold a formula whose result is not stored in the file');
-    expect(text).toContain('Sheet "Detail":\nwhat,units\nsales,12\ntarget,24');
+    expect(text).toContain(
+      'Sheet "Summary":\nSales,12\nTarget,24\nUpdated\n[Worked out: 2 cell(s) of this sheet hold a formula whose result is not stored in the file, as happens when a program writes the workbook. The platform calculated their values here from the workbook\'s other cells.]\n[Empty here: 1 cell(s) of this sheet hold a formula whose result is not stored in the file and that the platform could not work out.',
+    );
+    expect(text).toContain('Sheet "Detail":\nwhat,units\nsales,12\ntarget,24\n[Worked out: 1 cell(s)');
     expect(text.match(/\[Empty here:/g)).toHaveLength(1);
   });
 

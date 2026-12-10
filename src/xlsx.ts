@@ -1,4 +1,5 @@
 import { UserError } from './errors.js';
+import { Calculator, COLUMNS, errorOf, FormulaError, Pending, ROWS, SheetCells, type Cell, type Filled, type Grid } from './formulas.js';
 import { ZipReader, type ZipErrors } from './zip.js';
 
 /**
@@ -12,16 +13,22 @@ import { ZipReader, type ZipErrors } from './zip.js';
  * come out as ISO text (2026-11-30, 2026-11-30 14:05:00) from the number
  * formats in the styles; numbers in exponent notation as decimals.
  *
- * A formula is read as the result the file holds for it: nothing is
- * calculated here. A workbook written by a program, not saved from a
- * spreadsheet application, may hold formulas with no result; those cells read
- * as empty and are counted, so whoever shows the sheet can say so.
+ * A formula is read as the result the file holds for it. A workbook written
+ * by a program, not saved from a spreadsheet application, may hold formulas
+ * with no result: those are worked out here (src/formulas.ts) from the cells
+ * of the workbook, whatever sheet they are in, within limits of their own.
+ * The ones that cannot be worked out for sure read as empty. Both are
+ * counted, so whoever shows the sheet can say so.
  */
 
 /** Bytes unpacked at most from one workbook: a 25 MB file of 200,000 rows unpacks to about this much. */
 export const MAX_XLSX_UNPACKED = 320 * 1024 * 1024;
 /** Zip entries read at most: a workbook has tens; thousands mean something else. */
 const MAX_ENTRIES = 5_000;
+/** Sheets of a workbook known by name at most, for the formulas that read other sheets. */
+const MAX_LISTED_SHEETS = 500;
+/** Cells kept at most to work formulas out, over all the sheets they read: a workbook with more keeps its formulas without results empty. */
+const MAX_CALCULATION_CELLS = 1_000_000;
 
 const damaged = () => new UserError('The file could not be read: the Excel workbook is damaged. Save it again and try once more.', 'invalid', 'import.bad_workbook');
 const tooLarge = () =>
@@ -253,7 +260,9 @@ export interface Sheet {
   total: number;
   /** Columns up to the last one with a value. */
   width: number;
-  /** Cells of the whole sheet with a formula whose result the file does not hold: they read as empty. */
+  /** Cells of the whole sheet with a formula whose result the file does not hold, worked out here. */
+  calculated: number;
+  /** The same, for the formulas that could not be worked out: they read as empty. */
   uncalculated: number;
 }
 
@@ -267,10 +276,13 @@ function resolveTarget(target: string): string {
   return parts.join('/');
 }
 
-/** A workbook opened for reading: its first sheets (up to the number asked for), where each one is, and where its strings and styles are. */
+/** A workbook opened for reading: its sheets and where each one is, and where its strings and styles are. */
 interface Workbook {
   zip: ZipReader;
+  /** The sheets to read: the first ones, up to the number asked for. */
   sheets: { name: string; path: string }[];
+  /** Every sheet the workbook lists: a formula may read any of them. */
+  all: { name: string; path: string }[];
   date1904: boolean;
   stringsPath: string;
   stylesPath: string;
@@ -285,7 +297,7 @@ function openWorkbook(file: Buffer, maxSheets: number, maxUnpacked: number): Wor
   let date1904 = false;
   for (const tag of tags(workbook)) {
     if (tag.name === 'workbookPr' && !tag.closing) date1904 = ['1', 'true'].includes(attribute(tag, 'date1904') ?? '');
-    if (tag.name === 'sheet' && !tag.closing && listed.length < maxSheets) listed.push({ name: attribute(tag, 'name') ?? 'Sheet', rel: attribute(tag, 'id') ?? '' });
+    if (tag.name === 'sheet' && !tag.closing && listed.length < MAX_LISTED_SHEETS) listed.push({ name: attribute(tag, 'name') ?? 'Sheet', rel: attribute(tag, 'id') ?? '' });
   }
   if (!listed.length) throw new UserError('The file could not be read: the workbook has no sheets.', 'invalid', 'import.empty_sheet');
   const paths = new Map<string, string>();
@@ -307,8 +319,8 @@ function openWorkbook(file: Buffer, maxSheets: number, maxUnpacked: number): Wor
     }
   }
   // Without links, sheets are where Excel puts them.
-  const sheets = listed.map((s, i) => ({ name: s.name, path: paths.get(s.rel) ?? `xl/worksheets/sheet${i + 1}.xml` }));
-  return { zip, sheets, date1904, stringsPath, stylesPath };
+  const all = listed.map((s, i) => ({ name: s.name, path: paths.get(s.rel) ?? `xl/worksheets/sheet${i + 1}.xml` }));
+  return { zip, sheets: all.slice(0, maxSheets), all, date1904, stringsPath, stylesPath };
 }
 
 /** The first sheet of a workbook. Rows past maxRows are counted, not kept; columns past maxColumns only widen `width`. */
@@ -319,7 +331,8 @@ export function readFirstSheet(file: Buffer, maxRows: number, maxColumns: number
   if (!sheet) throw damaged();
   const strings = sharedStrings(book.zip.get(book.stringsPath));
   const formats = cellFormats(book.zip.get(book.stylesPath));
-  return { name: first.name, ...sheetRows(sheet, strings, formats, book.date1904, maxRows, maxColumns) };
+  const calculate = calculatorOf(book, strings, new Map([[first.path, sheet]]));
+  return { name: first.name, ...sheetRows(sheet, strings, formats, book.date1904, maxRows, maxColumns, calculate(0)) };
 }
 
 /**
@@ -331,55 +344,68 @@ export function readSheets(file: Buffer, options: { maxSheets: number; maxRows: 
   const book = openWorkbook(file, Math.max(1, options.maxSheets), options.maxUnpacked ?? MAX_XLSX_UNPACKED);
   const strings = sharedStrings(book.zip.get(book.stringsPath));
   const formats = cellFormats(book.zip.get(book.stylesPath));
-  const out: Sheet[] = [];
+  // Every sheet asked for is unpacked before any formula is worked out: what formulas read besides comes after, from what the budget has left.
+  const held = new Map<string, Buffer>();
   for (const s of book.sheets) {
     const xml = book.zip.get(s.path);
-    if (xml) out.push({ name: s.name, ...sheetRows(xml, strings, formats, book.date1904, options.maxRows, options.maxColumns) });
+    if (xml) held.set(s.path, xml);
   }
+  const calculate = calculatorOf(book, strings, held);
+  const out: Sheet[] = [];
+  book.sheets.forEach((s, i) => {
+    const xml = held.get(s.path);
+    if (xml) out.push({ name: s.name, ...sheetRows(xml, strings, formats, book.date1904, options.maxRows, options.maxColumns, calculate(i)) });
+  });
   return out;
 }
 
-/** The rows of one sheet's XML. */
-function sheetRows(sheet: Buffer, strings: string[], formats: CellFormat[], date1904: boolean, maxRows: number, maxColumns: number): Omit<Sheet, 'name'> {
-  const rows: string[][] = [];
-  let total = 0;
-  let width = 0;
-  let uncalculated = 0;
-  let cells: string[] | undefined;
-  let cell: { col: number; type: string; style: number; value?: string; inline: string[]; formula?: boolean } | undefined;
+// ---------------------------------------------------------------- the cells of a sheet
+
+/** A cell as the sheet's XML has it. */
+interface RawCell {
+  /** Where it is, from 0. */
+  row: number;
+  col: number;
+  /** Its t attribute: n (a number, also when it has none), s, inlineStr, str, b, e or d. */
+  type: string;
+  style: number;
+  /** The text of its <v>; undefined when it has none. */
+  value: string | undefined;
+  inline: string[];
+  /** Its <f>, when it has a formula: also the empty tag of a cell that shares another cell's formula. */
+  formula: Tag | undefined;
+}
+
+/** The row of a cell reference (B12 is 11), or -1 when it names none. */
+function rowIndex(ref: string): number {
+  let i = 0;
+  while (i < ref.length && ref.charCodeAt(i) >= 65 && ref.charCodeAt(i) <= 90) i += 1;
+  if (i === ref.length) return -1;
+  const n = Number(ref.slice(i));
+  return Number.isInteger(n) && n >= 1 && n <= ROWS ? n - 1 : -1;
+}
+
+/** The cells of a sheet in the order of its XML, and where each row starts and ends. Cells with nothing in them (<c/>) are skipped. */
+function scanCells(sheet: Buffer, onCell: (cell: RawCell) => void, onRow?: (starts: boolean) => void): void {
+  let cell: RawCell | undefined;
+  let row = -1;
   let previousCol = -1;
   let phonetic = 0;
-  const endRow = () => {
-    if (cells && cells.some((c) => c.trim() !== '')) {
-      total += 1;
-      if (rows.length < maxRows) rows.push(cells);
-    }
-    cells = undefined;
-  };
   for (const tag of tags(sheet)) {
     switch (tag.name) {
       case 'row':
-        if (tag.closing) endRow();
+        if (tag.closing) onRow?.(false);
         else {
-          cells = [];
+          const r = Number(attribute(tag, 'r'));
+          row = Number.isInteger(r) && r >= 1 && r <= ROWS ? r - 1 : row + 1;
           previousCol = -1;
-          if (tag.empty) endRow();
+          onRow?.(true);
+          if (tag.empty) onRow?.(false);
         }
         break;
       case 'c': {
         if (tag.closing) {
-          if (cell && cells) {
-            const value = cellValue(cell, strings, formats, date1904);
-            // A formula that gives a number always has one stored; one that gives empty text is a text cell (t="str").
-            if (cell.formula && cell.type === 'n' && value === '') uncalculated += 1;
-            if (value !== '') {
-              width = Math.max(width, cell.col + 1);
-              if (cell.col < maxColumns) {
-                while (cells.length < cell.col) cells.push('');
-                cells[cell.col] = value;
-              }
-            }
-          }
+          if (cell) onCell(cell);
           cell = undefined;
           break;
         }
@@ -390,15 +416,23 @@ function sheetRows(sheet: Buffer, strings: string[], formats: CellFormat[], date
           cell = undefined;
           break;
         }
-        cell = { col, type: attribute(tag, 't') ?? 'n', style: Number(attribute(tag, 's') ?? 0), inline: [] };
+        const named = ref ? rowIndex(ref) : -1;
+        cell = {
+          row: named >= 0 ? named : Math.max(row, 0),
+          col,
+          type: attribute(tag, 't') ?? 'n',
+          style: Number(attribute(tag, 's') ?? 0),
+          value: undefined,
+          inline: [],
+          formula: undefined,
+        };
         break;
       }
       case 'v':
         if (cell && !tag.closing && !tag.empty) cell.value = textAfter(sheet, tag);
         break;
       case 'f':
-        // Also the empty tag of a cell that shares another cell's formula.
-        if (cell && !tag.closing) cell.formula = true;
+        if (cell && !tag.closing) cell.formula = tag;
         break;
       case 'rPh':
         if (!tag.empty) phonetic += tag.closing ? -1 : 1;
@@ -408,10 +442,207 @@ function sheetRows(sheet: Buffer, strings: string[], formats: CellFormat[], date
         break;
     }
   }
-  return { rows, total, width, uncalculated };
 }
 
-function cellValue(cell: { type: string; style: number; value?: string; inline: string[] }, strings: string[], formats: CellFormat[], date1904: boolean): string {
+/**
+ * Whether a cell has a formula and no result for it. A formula that gives a
+ * number always has the number stored; one that gives empty text is a text
+ * cell (t="str") with an empty value, which is its result.
+ */
+function lacksResult(cell: RawCell): boolean {
+  if (!cell.formula) return false;
+  if (cell.value === undefined) return cell.type === 'n' || cell.type === 'str';
+  return cell.type === 'n' && cell.value.trim() === '';
+}
+
+/** The rows of one sheet's XML. calculate works out the formula of a cell that has no result, when it can. */
+function sheetRows(
+  sheet: Buffer,
+  strings: string[],
+  formats: CellFormat[],
+  date1904: boolean,
+  maxRows: number,
+  maxColumns: number,
+  calculate: (row: number, col: number) => Filled | undefined,
+): Omit<Sheet, 'name'> {
+  const rows: string[][] = [];
+  let total = 0;
+  let width = 0;
+  let calculated = 0;
+  let uncalculated = 0;
+  let cells: string[] | undefined;
+  scanCells(
+    sheet,
+    (cell) => {
+      if (!cells) return;
+      let value = cellValue(cell, strings, formats, date1904);
+      if (lacksResult(cell)) {
+        const result = calculate(cell.row, cell.col);
+        if (result === undefined) uncalculated += 1;
+        else {
+          calculated += 1;
+          value = resultText(result, formats[cell.style], date1904);
+        }
+      }
+      if (value === '') return;
+      width = Math.max(width, cell.col + 1);
+      if (cell.col < maxColumns) {
+        while (cells.length < cell.col) cells.push('');
+        cells[cell.col] = value;
+      }
+    },
+    (starts) => {
+      if (starts) cells = [];
+      else {
+        if (cells && cells.some((c) => c.trim() !== '')) {
+          total += 1;
+          if (rows.length < maxRows) rows.push(cells);
+        }
+        cells = undefined;
+      }
+    },
+  );
+  return { rows, total, width, calculated, uncalculated };
+}
+
+/** The result of a formula as the text of its cell: like a value of the file, an error is an empty value. */
+function resultText(v: Filled, kind: CellFormat, date1904: boolean): string {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+  if (v instanceof FormulaError) return '';
+  if (kind) {
+    const date = excelDate(v, kind, date1904);
+    if (date !== undefined) return date;
+  }
+  return plainNumber(String(v === 0 ? 0 : v));
+}
+
+// ---------------------------------------------------------------- formulas without results
+
+/** Thrown to stop reading a sheet that holds more cells than there is room for. */
+const TOO_MANY_CELLS = new Error('too many cells');
+
+/**
+ * The cells of a sheet as formulas read them: what each one holds, and for
+ * the ones whose formula has no result, the formula. undefined when the
+ * sheet holds more cells than there is room for.
+ */
+function calculationCells(xml: Buffer, strings: string[], sheet: number, room: number): SheetCells | undefined {
+  const out = new SheetCells();
+  /** Formulas that several cells share, by their number: the text, and the cell it was written for. */
+  const shared = new Map<string, { text: string; row: number; col: number }>();
+  const pending = (cell: RawCell, f: Tag, kind: string | undefined, si: string | undefined): Pending => {
+    if (kind === 'shared') {
+      // The cells that share a formula read it as if it were written in them: its references move with them.
+      const first = si === undefined ? undefined : shared.get(si);
+      return first ? new Pending(sheet, first.text, cell.row - first.row, cell.col - first.col) : Pending.unreadable(sheet);
+    }
+    // An array formula, or a data table: not calculated.
+    if ((kind !== undefined && kind !== 'normal') || f.empty) return Pending.unreadable(sheet);
+    return new Pending(sheet, textAfter(xml, f));
+  };
+  try {
+    scanCells(xml, (cell) => {
+      if (cell.col >= COLUMNS) return;
+      const f = cell.formula;
+      const kind = f ? attribute(f, 't') : undefined;
+      const si = f && kind === 'shared' ? attribute(f, 'si') : undefined;
+      if (f && si !== undefined && !f.empty && !shared.has(si)) {
+        const text = textAfter(xml, f);
+        if (text) shared.set(si, { text, row: cell.row, col: cell.col });
+      }
+      const held = f && lacksResult(cell) ? pending(cell, f, kind, si) : heldValue(cell, strings, sheet);
+      if (held === undefined) return;
+      if (out.cells.size >= room) throw TOO_MANY_CELLS;
+      out.set(cell.row, cell.col, held);
+    });
+  } catch (err) {
+    if (err === TOO_MANY_CELLS) return undefined;
+    throw err;
+  }
+  return out;
+}
+
+/** What a cell of the file holds, for a formula that reads it; undefined for an empty cell. */
+function heldValue(cell: RawCell, strings: string[], sheet: number): Cell | undefined {
+  const raw = cell.value;
+  switch (cell.type) {
+    case 's':
+      return raw === undefined ? undefined : (strings[Number(raw)] ?? '');
+    case 'inlineStr':
+      return cell.inline.join('');
+    case 'str':
+      return raw ?? '';
+    case 'b':
+      return raw === '1' ? true : raw === '0' ? false : undefined;
+    case 'e':
+      // An error the calculator does not know (of a newer function) is not read as another one.
+      return (raw === undefined ? undefined : errorOf(raw)) ?? Pending.unreadable(sheet);
+    case 'd':
+      // A date written as text: read as a date by some applications only.
+      return Pending.unreadable(sheet);
+    default: {
+      if (raw === undefined || raw.trim() === '') return undefined;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : Pending.unreadable(sheet);
+    }
+  }
+}
+
+/** A workbook as the calculator reads it: each sheet's cells are read the first time a formula asks for them. */
+class WorkbookGrid implements Grid {
+  readonly #book: Workbook;
+  readonly #strings: string[];
+  readonly #held: Map<string, Buffer>;
+  readonly #names = new Map<string, number>();
+  readonly #sheets = new Map<number, SheetCells | undefined>();
+  #room = MAX_CALCULATION_CELLS;
+
+  /** @param held The sheets already unpacked, by their path. */
+  constructor(book: Workbook, strings: string[], held: Map<string, Buffer>) {
+    this.#book = book;
+    this.#strings = strings;
+    this.#held = held;
+    book.all.forEach((s, i) => {
+      const key = s.name.toLowerCase();
+      if (!this.#names.has(key)) this.#names.set(key, i);
+    });
+  }
+
+  sheet(name: string): number {
+    return this.#names.get(name.toLowerCase()) ?? -1;
+  }
+
+  cells(sheet: number): SheetCells | undefined {
+    if (this.#sheets.has(sheet)) return this.#sheets.get(sheet);
+    const entry = this.#book.all[sheet];
+    let cells: SheetCells | undefined;
+    if (entry) {
+      try {
+        const xml = this.#held.get(entry.path) ?? this.#book.zip.get(entry.path);
+        if (xml) cells = calculationCells(xml, this.#strings, sheet, this.#room);
+      } catch (err) {
+        // A sheet that is damaged, or does not fit in what the budget has left, is one formulas cannot read: nothing more.
+        if (!(err instanceof UserError)) throw err;
+      }
+    }
+    if (cells) this.#room -= cells.cells.size;
+    this.#sheets.set(sheet, cells);
+    return cells;
+  }
+}
+
+/**
+ * What works out the formulas of a workbook that have no result, for each of
+ * its sheets by its place in the workbook. Nothing is read or kept until the
+ * first such formula is found: a workbook saved with its results costs none.
+ */
+function calculatorOf(book: Workbook, strings: string[], held: Map<string, Buffer>) {
+  let calculator: Calculator | undefined;
+  return (sheet: number) => (row: number, col: number) => (calculator ??= new Calculator(new WorkbookGrid(book, strings, held))).result(sheet, row, col);
+}
+
+function cellValue(cell: RawCell, strings: string[], formats: CellFormat[], date1904: boolean): string {
   const raw = cell.value;
   switch (cell.type) {
     case 's':

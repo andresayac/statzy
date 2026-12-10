@@ -54,7 +54,9 @@ function ImportForm({ state, reload, onImported }: { state: FilesState; reload: 
   const [file, setFile] = useState<File | null>(null);
   const [table, setTable] = useState('');
   const [replace, setReplace] = useState(false);
-  const [done, setDone] = useState<((ImportedTable & { connection: string })) & { warnings?: ImportWarning[]; formulas_without_result?: number } | null>(null);
+  const [done, setDone] = useState<
+    (ImportedTable & { connection: string } & { warnings?: ImportWarning[]; formulas_calculated?: number; formulas_without_result?: number }) | null
+  >(null);
   const input = useRef<HTMLInputElement>(null);
   const action = useAction();
   const exists = state.tables.some((x) => x.name === table);
@@ -114,6 +116,9 @@ function ImportForm({ state, reload, onImported }: { state: FilesState; reload: 
             columns: plural(done.columns.length, 'count.columns.one', 'count.columns.other'),
           })}
           </p>
+          {done.formulas_calculated ? (
+            <p>{plural(done.formulas_calculated, 'files.calculated.one', 'files.calculated.other', { n: number(done.formulas_calculated) })}</p>
+          ) : null}
         </Notice>
       )}
       {done?.warnings?.length ? (

@@ -61,27 +61,64 @@ describe('reading files to import', () => {
     expect(plainNumber('12.5')).toBe('12.5');
   });
 
-  it('counts the formulas a workbook holds no result for, which read as empty', () => {
-    const head = `<row r="1"><c r="A1" t="inlineStr"><is><t>units</t></is></c><c r="B1" t="inlineStr"><is><t>double</t></is></c><c r="C1" t="inlineStr"><is><t>next</t></is></c><c r="D1" t="inlineStr"><is><t>note</t></is></c><c r="E1" t="inlineStr"><is><t>ratio</t></is></c></row>`;
+  it('works out the formulas a workbook holds no result for, and counts the ones it cannot', () => {
+    const head = `<row r="1"><c r="A1" t="inlineStr"><is><t>units</t></is></c><c r="B1" t="inlineStr"><is><t>twice</t></is></c><c r="C1" t="inlineStr"><is><t>next</t></is></c><c r="D1" t="inlineStr"><is><t>note</t></is></c><c r="E1" t="inlineStr"><is><t>ratio</t></is></c></row>`;
     // As a program writes them (an empty result, or none) and as a spreadsheet application saves them (a number, empty text, an error).
+    // B2:B3 share one formula; TODAY() is not calculated, nor a formula shared with one the file does not hold.
     const sheet = `${head}
-      <row r="2"><c r="A2"><v>3</v></c><c r="B2" s="4"><f>A2*2</f><v></v></c><c r="C2"><f>A2+1</f><v>4</v></c><c r="D2" t="str"><f>IF(A2=0,"none","")</f><v></v></c><c r="E2" t="e"><f>A2/0</f><v>#DIV/0!</v></c></row>
-      <row r="3"><c r="A3"><v>5</v></c><c r="B3"><f t="shared" si="0"/></c><c r="C3"><f>A3+1</f><v>6</v></c></row>`;
+      <row r="2"><c r="A2"><v>3</v></c><c r="B2"><f t="shared" ref="B2:B3" si="0">A2*2</f><v></v></c><c r="C2"><f>A2+1</f><v>4</v></c><c r="D2" t="str"><f>IF(A2=0,"none","")</f><v></v></c><c r="E2" t="e"><f>A2/0</f><v>#DIV/0!</v></c></row>
+      <row r="3"><c r="A3"><v>5</v></c><c r="B3"><f t="shared" si="0"/></c><c r="C3"><f>TODAY()-A3</f></c><c r="D3" t="str"><f>A3&amp;" units"</f></c><c r="E3"><f t="shared" si="7"/></c></row>`;
     const read = readTable('written.xlsx', workbook(sheet));
     expect(read.rows).toEqual([
-      ['3', '', '4', '', ''],
-      ['5', '', '6', '', ''],
+      ['3', '6', '4', '', ''],
+      ['5', '10', '', '5 units', ''],
     ]);
-    expect(read.uncalculated).toBe(2);
-    expect(readFirstSheet(workbook(sheet), 1, 10)).toMatchObject({ total: 3, uncalculated: 2 });
+    expect(read.formulas).toEqual({ calculated: 3, uncalculated: 2 });
+    expect(readFirstSheet(workbook(sheet), 1, 10)).toMatchObject({ total: 3, calculated: 3, uncalculated: 2 });
+    // A result comes out as its cell's number format says: a date here.
+    const styles = '<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>';
+    const dated = `<row r="1"><c r="A1" t="inlineStr"><is><t>day</t></is></c><c r="B1" t="inlineStr"><is><t>next day</t></is></c></row><row r="2"><c r="A2" s="1"><v>46000</v></c><c r="B2" s="1"><f>A2+1</f></c></row>`;
+    expect(readTable('dated.xlsx', workbook(dated, { 'xl/styles.xml': styles })).rows).toEqual([['2025-12-09', '2025-12-10']]);
     // A workbook saved with its results, and a file that is not a workbook, have none to tell.
-    expect(readTable('saved.xlsx', workbook(`${head}<row r="2"><c r="A2"><v>3</v></c><c r="B2"><f>A2*2</f><v>6</v></c></row>`))).not.toHaveProperty('uncalculated');
-    expect(readTable('plain.csv', text('units,double\n3,6\n'))).not.toHaveProperty('uncalculated');
-    // Nothing but formulas without results is not an empty sheet.
-    expect(() => readTable('only.xlsx', workbook('<row r="1"><c r="A1"><f>1+1</f></c><c r="B1"><f>A1*2</f><v></v></c></row>'))).toThrow(
+    expect(readTable('saved.xlsx', workbook(`${head}<row r="2"><c r="A2"><v>3</v></c><c r="B2"><f>A2*2</f><v>6</v></c></row>`))).not.toHaveProperty('formulas');
+    expect(readTable('plain.csv', text('units,twice\n3,6\n'))).not.toHaveProperty('formulas');
+    // Nothing but formulas that cannot be worked out is not an empty sheet.
+    expect(() => readTable('only.xlsx', workbook('<row r="1"><c r="A1"><f>TODAY()</f></c><c r="B1"><f>A1*2</f><v></v></c></row>'))).toThrow(
       expect.objectContaining({ code: 'import.no_formula_results' }),
     );
     expect(() => readTable('empty.xlsx', workbook('<row r="1"><c r="A1" s="2"/></row>'))).toThrow(expect.objectContaining({ code: 'import.empty_sheet' }));
+  });
+
+  it('works out formulas that read other sheets of the workbook, and only those it needs', () => {
+    const sheetFile = (rows: string) => `<worksheet><sheetData>${rows}</sheetData></worksheet>`;
+    const book = (third: string) =>
+      zip({
+        'xl/workbook.xml':
+          '<workbook><sheets><sheet name="Summary" r:id="rId1"/><sheet name="Sales by store" r:id="rId2"/><sheet name="Unused" r:id="rId3"/></sheets></workbook>',
+        'xl/_rels/workbook.xml.rels':
+          '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Target="worksheets/sheet3.xml"/></Relationships>',
+        'xl/sharedStrings.xml': '<sst><si><t>store</t></si><si><t>North</t></si><si><t>South</t></si></sst>',
+        'xl/worksheets/sheet1.xml': sheetFile(
+          `<row r="1"><c r="A1" t="inlineStr"><is><t>store</t></is></c><c r="B1" t="inlineStr"><is><t>sales</t></is></c></row>
+           <row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><f>SUMIF('Sales by store'!A:A,A2,'Sales by store'!B:B)</f></c></row>
+           <row r="3"><c r="A3" t="s"><v>2</v></c><c r="B3"><f>SUMIF('Sales by store'!A:A,A3,'Sales by store'!B:B)</f></c></row>`,
+        ),
+        'xl/worksheets/sheet2.xml': sheetFile(
+          `<row r="1"><c r="A1" t="s"><v>0</v></c></row>
+           <row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><v>10</v></c></row>
+           <row r="3"><c r="A3" t="s"><v>2</v></c><c r="B3"><f>B2*3</f></c></row>
+           <row r="4"><c r="A4" t="s"><v>1</v></c><c r="B4"><v>5</v></c></row>`,
+        ),
+        'xl/worksheets/sheet3.xml': third,
+      });
+    // A damaged sheet that no formula reads costs nothing.
+    expect(readTable('summary.xlsx', book('<worksheet><sheetData><row><c r="A1"'))).toMatchObject({
+      rows: [
+        ['North', '15'],
+        ['South', '30'],
+      ],
+      formulas: { calculated: 2, uncalculated: 0 },
+    });
   });
 
   it('counts what it unpacks, not what the zip says, and refuses damaged workbooks quickly', () => {
@@ -211,21 +248,22 @@ describe('the team file store', () => {
       { name: 'units', type: 'BIGINT' },
     ]);
     expect(thousands.warnings).toEqual([]);
-    expect(thousands.formulas_without_result).toBe(0);
-    // A workbook's formulas without results: the import says how many cells they left empty.
+    expect(thousands).toMatchObject({ formulas_calculated: 0, formulas_without_result: 0 });
+    // A workbook's formulas without results: the import says how many it worked out and how many it left empty.
     const written = await importTable(world.db, world.files, world.services.pool, ana, {
       table: 'written',
       fileName: 'written.xlsx',
       ...readTable(
         'written.xlsx',
         workbook(
-          '<row r="1"><c r="A1" t="inlineStr"><is><t>units</t></is></c><c r="B1" t="inlineStr"><is><t>double</t></is></c></row><row r="2"><c r="A2"><v>3</v></c><c r="B2"><f>A2*2</f><v></v></c></row>',
+          '<row r="1"><c r="A1" t="inlineStr"><is><t>units</t></is></c><c r="B1" t="inlineStr"><is><t>twice</t></is></c><c r="C1" t="inlineStr"><is><t>today</t></is></c></row><row r="2"><c r="A2"><v>3</v></c><c r="B2"><f>A2*2</f><v></v></c><c r="C2"><f>TODAY()</f></c></row>',
         ),
       ),
       replace: false,
     });
-    expect(written).toMatchObject({ rows: 1, formulas_without_result: 1, warnings: [] });
+    expect(written).toMatchObject({ rows: 1, formulas_calculated: 1, formulas_without_result: 1, warnings: [] });
     const ws = new Workspace(world.services, ana);
+    expect((await ws.runQuery({ connection: 'files', sql: 'SELECT units, twice, today FROM written' })).rows).toEqual([[3, 6, null]]);
     expect((await ws.runQuery({ connection: 'files', sql: 'SELECT amount, units FROM amounts ORDER BY id' })).rows).toEqual([
       [1234.5, 1234],
       [2.5, 2500],

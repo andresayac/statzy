@@ -188,8 +188,10 @@ function attachmentError(err: unknown): UserError {
 
 /**
  * An Excel workbook as text: each of its first sheets as CSV, first rows only.
- * Dates read as dates. A sheet whose formulas have no results in the file
- * says so, or the assistant would take its empty cells for missing data.
+ * Dates read as dates. Formulas without results in the file are worked out
+ * where they can be (src/formulas.ts); a sheet says how many were, and how
+ * many were left empty, or the assistant would take those empty cells for
+ * missing data.
  */
 function workbookText(name: string, file: Buffer): string {
   let sheets: Sheet[];
@@ -204,9 +206,14 @@ function workbookText(name: string, file: Buffer): string {
     const shown = sheet.rows.length < sheet.total ? ` (first ${sheet.rows.length} of ${sheet.total} rows)` : '';
     const body = sheet.rows.length ? sheet.rows.map((r) => r.map(csvField).join(',')).join('\n') : '(no values)';
     parts.push(`\nSheet "${sheet.name}"${shown}:\n${body}`);
+    if (sheet.calculated) {
+      parts.push(
+        `[Worked out: ${sheet.calculated} cell(s) of this sheet hold a formula whose result is not stored in the file, as happens when a program writes the workbook. The platform calculated their values here from the workbook's other cells.]`,
+      );
+    }
     if (sheet.uncalculated) {
       parts.push(
-        `[Empty here: ${sheet.uncalculated} cell(s) of this sheet hold a formula whose result is not stored in the file, as happens when a program writes the workbook. The figures are there when it is opened in a spreadsheet application: saving it from one stores them.]`,
+        `[Empty here: ${sheet.uncalculated} cell(s) of this sheet hold a formula whose result is not stored in the file and that the platform could not work out. The figures are there when the workbook is opened in a spreadsheet application: saving it from one stores them.]`,
       );
     }
   }

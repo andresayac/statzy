@@ -392,9 +392,14 @@ export const files = {
   list: () => request<FilesState>('GET', '/api/files'),
   /**
    * Imports a file as a table of the team; replace overwrites a table of that name.
-   * formulas_without_result: cells of a workbook left empty because the file holds no result for their formula.
+   * Of the cells of a workbook whose formula has no result in the file: formulas_calculated, the ones the platform
+   * worked out; formulas_without_result, the ones it could not, left empty.
    */
-  upload(file: File, table: string, replace: boolean): Promise<ImportedTable & { connection: string; warnings?: ImportWarning[]; formulas_without_result?: number }> {
+  upload(
+    file: File,
+    table: string,
+    replace: boolean,
+  ): Promise<ImportedTable & { connection: string; warnings?: ImportWarning[]; formulas_calculated?: number; formulas_without_result?: number }> {
     const q = new URLSearchParams({ name: file.name, ...(table ? { table } : {}), ...(replace ? { replace: '1' } : {}) });
     return request('POST', `/api/files?${q.toString()}`, file, { headers: { 'content-type': 'application/octet-stream' } });
   },

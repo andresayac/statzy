@@ -79,6 +79,7 @@ Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run
 | `src/ai/` | The assistant: settings and spending, conversations, the agent loop and its instructions, the creation wizard's plan (`create.ts`) |
 | `src/files.ts` | Files attached for the assistant: images and PDFs as they are, Excel and CSV as text |
 | `src/imports.ts`, `src/sample.ts` | Files imported as tables: reading CSV, Excel and JSON, column types, the sample data and its dashboard |
+| `src/xlsx.ts`, `src/formulas.ts` | Reading Excel workbooks, and working out the formulas a workbook holds without results (`test/formula-cases.ts` has the results Excel gave) |
 | `src/guides.ts`, `src/guide-text.ts`, `src/shared/skill.ts` | Team guides for the assistant, their files, reading them a section at a time, and the `SKILL.md` format |
 | `src/audit.ts` | The audit log |
 | `src/catalog.ts` | The team's datasets as leads review them: where each is used, certification |
