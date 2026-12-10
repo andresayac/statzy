@@ -862,5 +862,22 @@
       ["B · shorter form", 5045, 341],
       ["C · with a video", 4980, 268]
     ]
+  },
+  "team_events": {
+    "columns": [{"name": "day", "type": "Date"}, {"name": "until", "type": "Nullable(Date)"}, {"name": "event", "type": "String"}, {"name": "kind", "type": "String"}],
+    "rows": [
+      ["2026-12-01", null, "Winter catalogue out", "Launch"],
+      ["2026-12-03", null, "Quarterly review", "Meeting"],
+      ["2026-12-07", "2026-12-09", "Trade fair, Lyon", "Travel"],
+      ["2026-12-10", null, "Budget for next year", "Deadline"],
+      ["2026-12-10", null, "Supplier call", "Meeting"],
+      ["2026-12-10", null, "New hire starts", "Meeting"],
+      ["2026-12-10", null, "Stock count", "Meeting"],
+      ["2026-12-15", null, "Gift cards on sale", "Launch"],
+      ["2026-12-18", null, "Year-end orders close", "Deadline"],
+      ["2026-12-24", "2026-12-26", "Holidays", "Holiday"],
+      ["2026-12-31", null, "Holiday", "Holiday"],
+      ["2027-01-08", null, "Sales kickoff", "Meeting"]
+    ]
   }
 }

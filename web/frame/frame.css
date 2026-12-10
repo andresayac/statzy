@@ -433,6 +433,16 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-leader-track > span { display: block; height: 100%; border-radius: var(--radius-mark); background: var(--accent); }
 .pt-leader-track.neg > span { background: var(--bad); }
 .pt-leader-more { margin-top: 10px; }
+/* The podium: first in the middle and tallest, second to its left, third to its right. */
+.pt-podium { list-style: none; margin: 0 0 14px; padding: 0; display: flex; align-items: flex-end; justify-content: center; gap: 8px; }
+.pt-podium-place { flex: 1 1 0; max-width: 180px; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; }
+.pt-podium-place.is-1 { order: 2; }
+.pt-podium-place.is-2 { order: 1; }
+.pt-podium-place.is-3 { order: 3; }
+.pt-podium-name { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.pt-podium-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pt-podium-step { align-self: stretch; margin-top: 6px; border-radius: var(--radius-control) var(--radius-control) 0 0; background: var(--accent-soft); color: var(--accent); display: flex; justify-content: center; padding-top: 6px; font-family: var(--display); font-size: 20px; font-weight: 600; }
+.pt-podium-place.is-1 .pt-podium-step { background: var(--accent); color: var(--surface); }
 @media print { .pt-leader-more { display: none; } }
 
 /* Parts of a whole: the total, one bar (or a ring, or a hundred squares) split in parts, and each part's value and share. */
@@ -653,6 +663,52 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-abtest-says .good { color: var(--good); }
 .pt-abtest-says .bad { color: var(--bad); }
 .pt-abtest-p { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* What a histogram's limit leaves past it, and what a timeline has late, said with their sign. */
+.pt-histogram-says { margin: 0 0 6px; font-size: 13px; }
+.pt-histogram-says.bad, .pt-timeline-late { color: var(--bad); }
+.pt-timeline-late { margin: 8px 0 0; font-size: 13px; }
+
+/* A month of events: the month and its arrows, a grid of days with their events, and the day picked listed under it. */
+.pt-month-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.pt-month-name { font-weight: 600; min-width: 9em; text-align: center; }
+.pt-month-step { font: inherit; font-size: 18px; line-height: 1; width: 30px; height: 30px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); cursor: pointer; }
+.pt-month-step:disabled { opacity: 0.4; cursor: default; }
+.pt-month-step:focus-visible, .pt-month-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pt-month-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.pt-month-grid th { color: var(--muted); font-size: 12px; font-weight: 500; padding: 0 0 6px; text-align: left; }
+.pt-month-grid td { border: 1px solid var(--line); padding: 0 0 4px; vertical-align: top; height: 76px; cursor: pointer; }
+.pt-month-grid td.is-outside { background: var(--sunken); cursor: default; }
+.pt-month-grid td:not(.is-outside):hover { background: var(--sunken); }
+.pt-month-grid td.is-picked { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+/* The day's number is its button; its events sit under it in the cell. */
+.pt-month-day { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 4px 5px 2px; cursor: pointer; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pt-month-grid td.has-events .pt-month-day { color: var(--ink); font-weight: 600; }
+.pt-month-chips { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 5px; font-size: 12px; }
+.pt-month-chips .pt-month-event { display: block; padding: 1px 4px; border-radius: var(--radius-chip); background: var(--sunken); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.pt-month-chips .pt-month-event.is-good { background: var(--good-soft); color: var(--good); }
+.pt-month-chips .pt-month-event.is-warn { background: var(--warn-soft); color: var(--warn); }
+.pt-month-chips .pt-month-event.is-bad { background: var(--bad-soft); color: var(--bad); }
+.pt-month-time { font-variant-numeric: tabular-nums; }
+.pt-month-more { color: var(--muted); font-size: 11px; }
+.pt-month-dots { display: none; gap: 3px; justify-content: center; }
+.pt-month-dots > i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+.pt-month-dots > i.is-good { background: var(--good); }
+.pt-month-dots > i.is-warn { background: var(--warn); }
+.pt-month-dots > i.is-bad { background: var(--bad); }
+.pt-month-detail { margin-top: 12px; }
+.pt-month-day-name { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.pt-month-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pt-month-list .pt-month-event { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+.pt-month-list .pt-month-time { color: var(--muted); font-size: 12px; }
+.pt-month-none { margin: 0; color: var(--muted); font-size: 13px; }
+/* Narrow: no room for names in the grid, a dot per event; the list under it has the names. */
+@container block (width < 560px) {
+  .pt-month-grid td { height: 44px; }
+  .pt-month-day { text-align: center; }
+  .pt-month-chips { display: none; }
+  .pt-month-dots { display: flex; }
+}
 
 /* In a narrow block the name and the figure share a line and the drawing takes the next one. */
 @container block (width < 480px) {

@@ -3,7 +3,8 @@
  * pt-combo-chart, pt-sparkline, pt-progress, pt-pivot, pt-treemap, pt-sankey,
  * pt-scatter, pt-histogram, pt-heatmap, pt-calendar, pt-timeline, pt-profile,
  * pt-leaderboard, pt-breakdown, pt-dumbbell, pt-waterfall, pt-feed, pt-status,
- * pt-cohort, pt-boxplot, pt-pace, pt-board, pt-metric-list, pt-diverging and pt-abtest.
+ * pt-cohort, pt-boxplot, pt-pace, pt-board, pt-metric-list, pt-diverging, pt-abtest
+ * and pt-month.
  * Runs inside the sandboxed dashboard frame and uses the same plugin
  * contract as any other plugin: window.platform.defineComponent(tag, { render(ctx) }).
  */
@@ -112,7 +113,7 @@
     'pt-histogram': ['value'],
     'pt-heatmap': ['x', 'y', 'value'],
     'pt-calendar': ['date', 'value'],
-    'pt-timeline': ['person', 'start', 'end', 'label', 'status'],
+    'pt-timeline': ['person', 'start', 'end', 'label', 'status', 'progress'],
     'pt-profile': ['name', 'subtitle', 'fields'],
     'pt-leaderboard': ['name', 'value', 'subtitle', 'compare'],
     'pt-breakdown': ['group', 'value'],
@@ -127,6 +128,7 @@
     'pt-metric-list': ['metric', 'value', 'x', 'previous'],
     'pt-diverging': ['name', 'value'],
     'pt-abtest': ['variant', 'visitors', 'conversions', 'mean', 'sd'],
+    'pt-month': ['date', 'text', 'end', 'status'],
   };
 
   /** Registers a component whose column attributes are checked against its data before it draws. */
@@ -1152,7 +1154,26 @@
       var steps = Math.min(60, Math.round(ctx.number('forecast', 0)));
       if (forecastNote) forecastNote.remove();
       forecastNote = null;
-      if (steps > 0 && lines.length === 1 && !lines[0].dashed) {
+      // scenarios="Low:1%, Base:3%, High:6%": the line carried on from its last value, growing by each share a point.
+      var scenarios = scenariosOf(ctx);
+      var growth = null;
+      if (scenarios.length && lines.length === 1 && !lines[0].dashed) {
+        var lastAt = -1;
+        lines[0].data.forEach(function (v, i) { if (v !== null && v !== undefined) lastAt = i; });
+        if (lastAt >= 0) {
+          var horizon = steps > 0 ? steps : 6;
+          var added = nextCategories(ctx, x, categories, horizon);
+          var from0 = lines[0].data[lastAt];
+          categories = categories.concat(added);
+          lines[0].data = lines[0].data.concat(added.map(function () { return null; }));
+          growth = {
+            from: lastAt,
+            lines: scenarios.map(function (s) {
+              return { name: s.name, rate: s.rate, data: categories.map(function (_, i) { return i < lastAt ? null : from0 * Math.pow(1 + s.rate, i - lastAt); }) };
+            }),
+          };
+        }
+      } else if (steps > 0 && lines.length === 1 && !lines[0].dashed) {
         ahead = forecastOf(lines[0].data, steps);
         if (ahead) {
           aheadFrom = categories.length - 1;
@@ -1213,6 +1234,46 @@
       option.tooltip.axisPointer = { type: 'line', lineStyle: { color: c.muted, type: 'dashed' } };
       option.tooltip.valueFormatter = function (v) { return ctx.format(v, format); };
       var described = lines;
+      if (growth) {
+        // Each scenario dashed, in a colour of its own, named at its end.
+        var palette = seriesColors(ctx, growth.lines.length + 1, true);
+        var room = Math.min(120, Math.max(40, longest(growth.lines.map(function (g) { return g.name; })) * 6.5 + 12));
+        growth.lines.forEach(function (g, i) {
+          option.series.push({
+            name: chartText(g.name),
+            type: 'line',
+            data: g.data,
+            color: palette[i + 1],
+            showSymbol: false,
+            lineStyle: { width: 1.75, type: 'dashed' },
+            endLabel: { show: true, formatter: '{a}', color: c.ink, fontSize: 11, width: room - 8, overflow: 'truncate' },
+            labelLayout: { moveOverlap: 'shiftY' },
+          });
+        });
+        option.grid.right = Math.max(option.grid.right || 0, room);
+        described = lines.concat(growth.lines);
+        // When each one gets to the target, if the page has one: else, how they were made.
+        var goal = ctx.number('target', NaN);
+        var words = growth.lines.map(function (g) {
+          if (!Number.isFinite(goal)) return g.name + ' ' + (g.rate > 0 ? '+' : '') + ctx.format(g.rate, 'ratio');
+          var start = g.data[growth.from];
+          var up = goal >= start;
+          var at = -1;
+          for (var i = growth.from; i < g.data.length; i++) {
+            if (up ? g.data[i] >= goal : g.data[i] <= goal) {
+              at = i;
+              break;
+            }
+          }
+          return at >= 0
+            ? ctx.t('scenario.reaches', { name: g.name, at: labelAt(at) })
+            : ctx.t('scenario.misses', { name: g.name, at: labelAt(g.data.length - 1) });
+        });
+        forecastNote = make('div', 'pt-chart-note pt-scenarios', Number.isFinite(goal)
+          ? words.join(' ')
+          : ctx.t('scenario.note', { list: words.join(', ') }));
+        ctx.el.appendChild(forecastNote);
+      }
       if (ahead) {
         // From the last point: the forecast dashed, and its band as a shade stacked on its low end.
         var start = lines[0].data[aheadFrom];
@@ -1263,7 +1324,8 @@
       }
       if (direct) option.grid.right = endRoom;
       // target="…": a line across at a goal or a limit, in the measure shown.
-      var mark = chartTarget(ctx, option.yAxis, format, false, [].concat.apply([], lines.map(function (l) { return l.data; })));
+      // The axis reaches the target over everything drawn: the line, its forecast and band, or its scenarios.
+      var mark = chartTarget(ctx, option.yAxis, format, false, [].concat.apply(ahead ? high.slice() : [], described.map(function (l) { return l.data; })));
       if (mark && option.series.length) option.series[0].markLine = mark;
       chart.setOption(option, true);
       // Only two to four lines can be named at their ends; for the others the room changes nothing.
@@ -3165,6 +3227,36 @@
       });
       var edges = counts.map(function (_, i) { return [start + i * width, start + (i + 1) * width]; });
       var labels = edges.map(function (e) { return max > min ? ctx.t('histogram.range', { from: ctx.format(e[0], format), to: ctx.format(e[1], format) }) : ctx.format(min, format); });
+      // Where a value falls on the axis of ranges: range i is centred on i and covers its width.
+      var position = function (v) { return max > min ? (v - start) / width - 0.5 : 0; };
+      // marks="median, p95": lines at those points of the values.
+      var sorted = values.slice().sort(function (a, b) { return a - b; });
+      var marks = ctx.list('marks').map(function (item) {
+        var m = /^p(\d{1,2}(?:\.\d+)?)$/i.exec(item);
+        var value = item === 'median' ? quantile(sorted, 0.5)
+          : item === 'mean' ? sorted.reduce(function (a, b) { return a + b; }, 0) / sorted.length
+          : m ? quantile(sorted, Number(m[1]) / 100) : null;
+        if (value === null) fail(ctx, 'histogram.mark', { item: item });
+        var word = item === 'median' ? ctx.t('box.median') : item === 'mean' ? ctx.t('scatter.mean') : item.toLowerCase();
+        return { text: word + ' ' + ctx.format(value, format), value: value, at: position(value) };
+      });
+      // limit="500": the ranges past it marked, and the share of rows past it said above the chart.
+      var limit = ctx.number('limit', NaN);
+      var under = ctx.attr('better') === 'up';
+      var pastRange = function () { return false; };
+      if (Number.isFinite(limit)) {
+        var past = values.filter(function (v) { return under ? v < limit : v > limit; }).length;
+        pastRange = function (i) { return under ? edges[i][1] <= limit : edges[i][0] >= limit; };
+        var share = ctx.format(past / values.length, 'ratio');
+        var says = make('p', 'pt-histogram-says' + (past ? ' bad' : ''), (past ? '⚠︎ ' : '') + ctx.t(under ? 'histogram.under' : 'histogram.over', { share: share, n: ctx.format(past, 'int'), limit: ctx.format(limit, format) }));
+        ctx.el.appendChild(says);
+        marks.push({ text: (ctx.attr('limit-label') || ctx.t('chart.limit')) + ' ' + ctx.format(limit, format), value: limit, at: position(limit), limit: true });
+      }
+      // A label whose line is within two ranges of the one before it goes up a line, so the two do not overlap.
+      marks
+        .slice()
+        .sort(function (a, b) { return a.at - b.at; })
+        .forEach(function (k, i, sorted) { k.raised = i > 0 && !sorted[i - 1].raised && k.at - sorted[i - 1].at < 2; });
       var chart = startChart(ctx);
       if (!chart) return;
       var c = ctx.theme.color;
@@ -3188,11 +3280,41 @@
         splitLine: { lineStyle: { color: c.line } },
       };
       option.grid.bottom = 28;
-      option.series = [{ type: 'bar', name: chartText(ctx.t('histogram.rows', { n: '' }).trim()), data: counts, barCategoryGap: '6%', itemStyle: { borderRadius: [2, 2, 0, 0] } }];
+      option.series = [{
+        type: 'bar',
+        name: chartText(ctx.t('histogram.rows', { n: '' }).trim()),
+        // The ranges past the limit in the signal colour; the sentence above says it in words.
+        data: counts.map(function (n, i) { return pastRange(i) ? { value: n, itemStyle: { color: c.bad } } : n; }),
+        barCategoryGap: '6%',
+        itemStyle: { borderRadius: [2, 2, 0, 0] },
+      }];
+      if (marks.length) {
+        // On an axis of ranges a line goes to the middle of the nearest range. The lines go on a second axis
+        // instead, hidden, that counts in the values themselves and spans exactly the ranges.
+        option.xAxis = [option.xAxis, { type: 'value', min: start, max: start + count * width, show: false }];
+        option.series.push({
+          type: 'scatter',
+          xAxisIndex: 1,
+          data: [[start, 0]],
+          symbolSize: 0,
+          silent: true,
+          tooltip: { show: false },
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            label: { color: c.ink, fontSize: 11, position: 'end' },
+            data: marks.map(function (k) {
+              return { xAxis: k.value, label: { formatter: chartText(k.text), distance: k.raised ? [0, 18] : 5 }, lineStyle: { color: k.limit ? c.bad : c.ink, type: 'dashed', width: 1, opacity: 0.8 } };
+            }),
+          },
+        });
+        option.grid.top = marks.some(function (k) { return k.raised; }) ? 44 : 28;
+      }
       option.tooltip.trigger = 'axis';
       option.tooltip.axisPointer = { type: 'shadow', shadowStyle: { color: c.line, opacity: 0.35 } };
       option.tooltip.formatter = function (ps) {
-        var p = ps[0];
+        // The bars' own point, never the hidden series that carries the lines.
+        var p = ps.filter(function (q) { return q.seriesIndex === 0; })[0] || ps[0];
         return esc(labels[p.dataIndex]) + '<br>' + esc(ctx.t('histogram.rows', { n: ctx.format(p.value, 'int') })) + ' · ' + esc(ctx.format(p.value / values.length, 'ratio'));
       };
       chart.setOption(option);
@@ -3206,7 +3328,7 @@
         to: ctx.format(max, format),
         top: labels[top],
         count: ctx.format(counts[top], 'int'),
-      }) + '.');
+      }) + marks.map(function (k) { return '; ' + k.text; }).join('') + '.');
       truncatedNote(ctx, table, true);
       return function () { chart.dispose(); };
     },
@@ -3469,6 +3591,7 @@
       var endCol = ctx.attr('end');
       var labelCol = ctx.attr('label');
       var statusCol = ctx.attr('status');
+      var progressCol = ctx.attr('progress');
       addTitle(ctx);
       var items = [];
       table.rows.forEach(function (r) {
@@ -3478,6 +3601,26 @@
         items.push({ row: r, person: nameOf(r[personCol]), start: s.getTime(), end: Math.max(s.getTime(), e ? e.getTime() : s.getTime()) });
       });
       if (!items.length) return empty(ctx);
+      // progress: the share done, 0 to 1 (or 0 to 100, when some value is over 1).
+      if (progressCol) {
+        var doneShares = items.map(function (it) { return ctx.toNumber(it.row[progressCol]); });
+        var asPercent = doneShares.some(function (v) { return v !== null && v > 1; });
+        items.forEach(function (it, i) { it.done = doneShares[i] === null ? null : Math.max(0, Math.min(1, asPercent ? doneShares[i] / 100 : doneShares[i])); });
+      }
+      // today="2026-12-09", a date from a filter, or "now" (the clock of whoever looks): a line across, and what is late.
+      var todayAt = null;
+      var asked = (ctx.attr('today') || '').trim();
+      if (asked === 'now') {
+        var now = new Date();
+        // Dates are read as written, as if they were UTC: the clock's own date and time, written the same way.
+        todayAt = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes());
+      } else if (asked) {
+        var todayDate = parseDate(asked);
+        if (!todayDate) fail(ctx, 'timeline.today', { value: asked });
+        todayAt = todayDate.getTime();
+      }
+      // Late: its end has passed and it is not done. Only known with progress.
+      items.forEach(function (it) { it.late = todayAt !== null && it.done !== undefined && it.done !== null && it.done < 1 && it.end < todayAt; });
       var peopleAll = [];
       var seen = new Set();
       items.forEach(function (it) {
@@ -3553,10 +3696,25 @@
         var height = api.size([0, 1])[1] * 0.56;
         var shape = { x: a[0], y: a[1] - height / 2, width: Math.max(b[0] - a[0], 3), height: height };
         var area = params.coordSys;
-        var clipped = echarts && echarts.graphic && echarts.graphic.clipRectByRect ? echarts.graphic.clipRectByRect(shape, { x: area.x, y: area.y, width: area.width, height: area.height }) : shape;
+        var clip = function (s) {
+          return echarts && echarts.graphic && echarts.graphic.clipRectByRect ? echarts.graphic.clipRectByRect(s, { x: area.x, y: area.y, width: area.width, height: area.height }) : s;
+        };
+        var clipped = clip(shape);
         if (!clipped) return null;
         clipped.r = 2;
-        return { type: 'rect', transition: ['shape'], shape: clipped, style: api.style() };
+        var style = api.style();
+        var done = api.value(3);
+        var late = api.value(4) === 1;
+        if (!(done >= 0)) return { type: 'rect', transition: ['shape'], shape: clipped, style: style };
+        // With progress: the whole bar light, the part done in full, and a late one outlined in the signal colour.
+        var children = [{ type: 'rect', shape: clipped, style: Object.assign({}, style, { opacity: 0.32 }) }];
+        var part = done > 0 ? clip({ x: shape.x, y: shape.y, width: shape.width * done, height: shape.height }) : null;
+        if (part) {
+          part.r = 2;
+          children.push({ type: 'rect', shape: part, style: style });
+        }
+        if (late) children.push({ type: 'rect', shape: Object.assign({}, clipped), style: { fill: 'none', stroke: c.bad, lineWidth: 2 } });
+        return { type: 'group', children: children };
       };
       option.series = series.map(function (s, i) {
         return {
@@ -3565,16 +3723,33 @@
           renderItem: bar,
           itemStyle: { color: colors[i] },
           encode: { x: [1, 2], y: 0 },
-          data: s.items.map(function (it) { return { value: [lane.get(it.person), it.start, it.end], item: it }; }),
+          data: s.items.map(function (it) {
+            // With progress, two more values: the share done (-1 when unknown) and whether it is late.
+            var value = [lane.get(it.person), it.start, it.end];
+            if (progressCol) value.push(it.done === undefined || it.done === null ? -1 : it.done, it.late ? 1 : 0);
+            return { value: value, item: it };
+          }),
         };
       });
+      if (todayAt !== null && option.series.length) {
+        option.series[0].markLine = {
+          silent: true,
+          symbol: 'none',
+          lineStyle: { color: c.ink, type: 'dashed', width: 1, opacity: 0.8 },
+          label: { color: c.ink, fontSize: 11, position: 'start', formatter: chartText(ctx.t('timeline.todayLine')) },
+          data: [{ xAxis: todayAt }],
+        };
+        option.grid.top = Math.max(option.grid.top, 28);
+      }
       if (series.length > 1) option.legend = legend(ctx);
       option.tooltip.trigger = 'item';
       option.tooltip.formatter = function (p) {
         var it = p.data.item;
         var head = esc(it.person) + (labelCol ? ' · ' + esc(nameOf(it.row[labelCol])) : '');
         var span = esc(when.format(new Date(it.start))) + (it.end > it.start ? ' – ' + esc(when.format(new Date(it.end))) : '');
-        return '<strong>' + head + '</strong><br>' + span + (statusCol ? '<br>' + esc(nameOf(it.row[statusCol])) : '');
+        var done = it.done === undefined || it.done === null ? '' : '<br>' + esc(ctx.t('timeline.done', { pct: ctx.format(it.done, 'ratio') }));
+        var late = it.late ? '<br>⚠︎ ' + esc(ctx.t('timeline.lateOne')) : '';
+        return '<strong>' + head + '</strong><br>' + span + (statusCol ? '<br>' + esc(nameOf(it.row[statusCol])) : '') + done + late;
       };
       chart.setOption(option);
       itemsOnHover(ctx, chart, function (p) {
@@ -3590,6 +3765,12 @@
         from: when.format(new Date(min)),
         to: when.format(new Date(max)),
       }) + '.');
+      // What is late, in words with its sign: the outline on the bar is only colour.
+      var lateOnes = items.filter(function (it) { return it.late; });
+      if (lateOnes.length) {
+        var lateNames = lateOnes.slice(0, 5).map(function (it) { return labelCol ? nameOf(it.row[labelCol]) : it.person; });
+        ctx.el.appendChild(make('p', 'pt-timeline-late', '⚠︎ ' + ctx.t('timeline.late', { n: ctx.format(lateOnes.length, 'int'), list: lateNames.join(', ') })));
+      }
       if (people.length < peopleAll.length) note(ctx, ctx.t('timeline.limited', { n: ctx.format(people.length, 'int'), total: ctx.format(peopleAll.length, 'int') }));
       truncatedNote(ctx, table);
       return function () { chart.dispose(); };
@@ -3817,15 +3998,42 @@
         return li;
       };
 
+      // shape="podium": the first three on steps as tall as their values (second, first, third), the rest listed under them.
+      var podium = ctx.attr('shape') === 'podium' && sort !== 'none' && items.length >= 3 && items.slice(0, 3).every(function (it) { return it.value > 0; });
+      var offset = podium ? 3 : 0;
+      if (podium) {
+        var steps = make('ol', 'pt-podium');
+        items.slice(0, 3).forEach(function (it, i) {
+          var step = make('li', 'pt-podium-place is-' + (i + 1));
+          var block = make('span', 'pt-podium-step', ctx.format(i + 1, 'int'));
+          block.setAttribute('aria-hidden', 'true');
+          // The steps keep a floor, so the third is a step even when it is far behind.
+          block.style.height = Math.round(36 + (Math.abs(it.value) / top) * 64) + 'px';
+          var name = make('span', 'pt-podium-name', it.name);
+          if (open) linkable(ctx, name, function () { open(it.row); });
+          join(step, [
+            name,
+            subCol && nameOf(it.row[subCol]) !== '–' ? make('span', 'pt-leader-sub', String(it.row[subCol])) : null,
+            make('span', 'pt-podium-value', ctx.format(it.value, format, it.row)),
+            shares ? make('span', 'pt-leader-share', ctx.format(it.value / total, 'ratio')) : null,
+            block,
+          ]);
+          if (ctx.mark) ctx.mark(step, { label: it.name, column: valueCol, row: it.row });
+          steps.appendChild(step);
+        });
+        ctx.el.appendChild(steps);
+      }
       var list = make('ol', 'pt-leader');
+      // The list goes on from the podium's places, for screen readers too.
+      if (offset) list.start = offset + 1;
       var draw = function (n) {
         list.textContent = '';
-        items.slice(0, n).forEach(function (it, i) { list.appendChild(row(it, i)); });
+        items.slice(offset, n).forEach(function (it, i) { list.appendChild(row(it, i + offset)); });
       };
       var first = Math.min(items.length, between(ctx, 'limit', LEADER_LIMIT, 1, LEADER_CAP));
       var all = Math.min(items.length, LEADER_CAP);
       draw(first);
-      ctx.el.appendChild(list);
+      if (list.childNodes.length || all > first) ctx.el.appendChild(list);
       if (all > first) {
         // The rest of the list is one click away, and back.
         var more = make('button', 'pt-link');
@@ -5159,6 +5367,16 @@
     return out;
   }
 
+  /** scenarios="Low:1%, Base:3%, High:6%" as [{ name, rate }]: a share of growth a point, with or without its % sign. */
+  function scenariosOf(ctx) {
+    return ctx.list('scenarios').map(function (item) {
+      var i = item.lastIndexOf(':');
+      var rate = i > 0 ? Number(item.slice(i + 1).replace('%', '').trim()) : NaN;
+      if (!Number.isFinite(rate) || rate <= -100) fail(ctx, 'attr.pair', { attribute: 'scenarios', item: item, example: 'Low:1%, Base:3%, High:6%' });
+      return { name: item.slice(0, i).trim(), rate: rate / 100 };
+    });
+  }
+
   /** The next n values of an x column after its last: dates a step (a month, or the last gap) apart, numbers too, or +1, +2… */
   function nextCategories(ctx, column, keys, n) {
     var kind = ctx.kind(column);
@@ -5338,6 +5556,245 @@
       if (few.length) note(ctx, ctx.t('abtest.few', { list: few.join(', ') }));
       note(ctx, ctx.t('abtest.key', { level: level }));
       truncatedNote(ctx, table, true);
+    },
+  });
+
+  // ---- pt-month --------------------------------------------------------------
+
+  /** Events a day shows in the grid; the rest are counted, and listed when the day is picked. */
+  var MONTH_CHIPS = 3;
+  /** Days an event spanning several is shown on at most. */
+  var MONTH_SPAN = 31;
+
+  /** The first day of the week where the page's language is spoken, as getUTCDay counts: 0 Sunday … 6 Saturday. */
+  function weekStartOf(locale) {
+    try {
+      var l = new Intl.Locale(locale);
+      var info = typeof l.getWeekInfo === 'function' ? l.getWeekInfo() : l.weekInfo;
+      if (info && info.firstDay) return info.firstDay % 7;
+    } catch (e) {
+      // A language the browser does not know: Monday.
+    }
+    return 1;
+  }
+
+  define('pt-month', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var dateCol = ctx.attr('date');
+      var endCol = ctx.attr('end');
+      var textCol = ctx.attr('text');
+      var statusCol = ctx.attr('status');
+      var tones = tonesOf(ctx);
+      addTitle(ctx);
+      // Each event on every day it covers.
+      var withTime = ctx.kind(dateCol) === 'datetime';
+      var hourFormat = new Intl.DateTimeFormat(ctx.locale, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+      var byDay = new Map();
+      var first = Infinity;
+      var last = -Infinity;
+      table.rows.forEach(function (r) {
+        var s = parseDate(r[dateCol]);
+        if (!s) return;
+        var e = endCol ? parseDate(r[endCol]) : null;
+        var from = Math.floor(s.getTime() / DAY_MS);
+        var to = Math.min(e ? Math.max(from, Math.floor(e.getTime() / DAY_MS)) : from, from + MONTH_SPAN - 1);
+        var status = statusCol ? nameOf(r[statusCol]) : '';
+        var event = {
+          row: r,
+          text: nameOf(r[textCol]),
+          time: withTime && (s.getUTCHours() || s.getUTCMinutes()) ? hourFormat.format(s) : '',
+          status: status === '–' ? '' : status,
+          tone: tones.get(status) || '',
+          days: to - from + 1,
+        };
+        for (var day = from; day <= to; day++) {
+          if (!byDay.has(day)) byDay.set(day, []);
+          byDay.get(day).push(event);
+        }
+        first = Math.min(first, from);
+        last = Math.max(last, to);
+      });
+      if (!byDay.size) return empty(ctx);
+      var monthOf = function (day) {
+        var d = new Date(day * DAY_MS);
+        return d.getUTCFullYear() * 12 + d.getUTCMonth();
+      };
+      // The month shown: the page's (month="2026-12", or a date from a filter), or the first with events.
+      var askedText = (ctx.attr('month') || '').trim();
+      var asked = askedText ? parseDate(/^\d{4}-\d{2}$/.test(askedText) ? askedText + '-01' : askedText) : null;
+      if (askedText && !asked) fail(ctx, 'month.month', { value: askedText });
+      var shown = asked ? asked.getUTCFullYear() * 12 + asked.getUTCMonth() : monthOf(first);
+      var lowest = Math.min(shown, monthOf(first));
+      var highest = Math.max(shown, monthOf(last));
+      var selected = null;
+      var weekStart = weekStartOf(ctx.locale);
+      var monthName = new Intl.DateTimeFormat(ctx.locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      var weekdayName = new Intl.DateTimeFormat(ctx.locale, { weekday: 'short', timeZone: 'UTC' });
+      var dayName = new Intl.DateTimeFormat(ctx.locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+      var capital = function (s) { return s.charAt(0).toLocaleUpperCase(ctx.locale) + s.slice(1); };
+      var dayText = function (day) { return capital(dayName.format(new Date(day * DAY_MS))); };
+
+      var wrap = make('div', 'pt-month');
+      var head = make('div', 'pt-month-head');
+      var button = function (label, text) {
+        var b = make('button', 'pt-month-step', text);
+        b.type = 'button';
+        b.setAttribute('aria-label', label);
+        return b;
+      };
+      var prev = button(ctx.t('month.previous'), '‹');
+      var next = button(ctx.t('month.next'), '›');
+      var name = make('span', 'pt-month-name');
+      name.setAttribute('aria-live', 'polite');
+      join(head, [prev, name, next]);
+      var grid = make('table', 'pt-month-grid');
+      var detail = make('div', 'pt-month-detail');
+      wrap.appendChild(head);
+      wrap.appendChild(grid);
+      wrap.appendChild(detail);
+      ctx.el.appendChild(wrap);
+
+      var eventLine = function (event, tag) {
+        var item = make(tag, 'pt-month-event' + (event.tone ? ' is-' + event.tone : ''));
+        join(item, [event.time ? make('time', 'pt-month-time', event.time) : null, make('span', 'pt-month-text', event.text)]);
+        if (ctx.mark) ctx.mark(item, { label: event.text, column: textCol, row: event.row });
+        return item;
+      };
+      /** The events of the day picked, listed in full under the grid. */
+      var showDay = function () {
+        detail.textContent = '';
+        var heading = make('div', 'pt-month-day-name', dayText(selected));
+        heading.setAttribute('role', 'heading');
+        heading.setAttribute('aria-level', '4');
+        detail.appendChild(heading);
+        var list = byDay.get(selected) || [];
+        if (!list.length) {
+          detail.appendChild(make('p', 'pt-month-none', ctx.t('month.none')));
+          return;
+        }
+        var ul = make('ul', 'pt-month-list');
+        list.forEach(function (event) {
+          var li = eventLine(event, 'li');
+          join(li, [event.status ? statusTag(event.status, event.tone) : null]);
+          ul.appendChild(li);
+        });
+        detail.appendChild(ul);
+      };
+      var cells = new Map();
+      var pick = function (day, focus) {
+        if (selected !== null && cells.has(selected)) {
+          cells.get(selected).tabIndex = -1;
+          cells.get(selected).setAttribute('aria-pressed', 'false');
+          cells.get(selected).parentElement.classList.remove('is-picked');
+        }
+        selected = day;
+        var cell = cells.get(day);
+        cell.tabIndex = 0;
+        cell.setAttribute('aria-pressed', 'true');
+        cell.parentElement.classList.add('is-picked');
+        if (focus) cell.focus();
+        showDay();
+      };
+      var draw = function () {
+        var y = Math.floor(shown / 12);
+        var m = shown % 12;
+        var start = Date.UTC(y, m, 1) / DAY_MS;
+        var end = Date.UTC(y, m + 1, 1) / DAY_MS - 1;
+        name.textContent = capital(monthName.format(new Date(start * DAY_MS)));
+        prev.disabled = shown <= lowest;
+        next.disabled = shown >= highest;
+        grid.textContent = '';
+        cells = new Map();
+        var caption = make('caption', 'pt-sr-only', name.textContent);
+        grid.appendChild(caption);
+        // The weekdays, from the one the week starts on where the page's language is spoken.
+        var lead = (new Date(start * DAY_MS).getUTCDay() - weekStart + 7) % 7;
+        var thead = make('thead');
+        var headRow = make('tr');
+        for (var w = 0; w < 7; w++) {
+          var th = make('th', '', capital(weekdayName.format(new Date((start - lead + w) * DAY_MS))));
+          th.setAttribute('scope', 'col');
+          headRow.appendChild(th);
+        }
+        thead.appendChild(headRow);
+        grid.appendChild(thead);
+        var tbody = make('tbody');
+        var tr = null;
+        for (var day = start - lead; day <= end || (day - start + lead) % 7 !== 0; day++) {
+          if ((day - start + lead) % 7 === 0) {
+            tr = make('tr');
+            tbody.appendChild(tr);
+          }
+          var td = make('td');
+          tr.appendChild(td);
+          // Days of the months around it fill the weeks, without their events.
+          if (day < start || day > end) {
+            td.className = 'is-outside';
+            continue;
+          }
+          var events = byDay.get(day) || [];
+          // The button is the day's number, named in full for screen readers; its events sit beside it in the
+          // cell (the list under the grid reads them out), and a click anywhere in the cell picks the day.
+          if (events.length) td.className = 'has-events';
+          var cell = make('button', 'pt-month-day', String(day - start + 1));
+          cell.type = 'button';
+          cell.tabIndex = -1;
+          cell.setAttribute('aria-pressed', 'false');
+          cell.setAttribute('aria-label', dayText(day) + ': ' + (events.length ? ctx.t('month.events', { n: events.length }) : ctx.t('month.none')));
+          td.appendChild(cell);
+          if (events.length) {
+            var chips = make('span', 'pt-month-chips');
+            chips.setAttribute('aria-hidden', 'true');
+            events.slice(0, MONTH_CHIPS).forEach(function (event) { chips.appendChild(eventLine(event, 'span')); });
+            if (events.length > MONTH_CHIPS) chips.appendChild(make('span', 'pt-month-more', ctx.t('board.more', { n: ctx.format(events.length - MONTH_CHIPS, 'int') })));
+            // Where there is no room for names, a dot per event (up to three).
+            var dots = make('span', 'pt-month-dots');
+            dots.setAttribute('aria-hidden', 'true');
+            for (var k = 0; k < Math.min(3, events.length); k++) dots.appendChild(make('i', events[k].tone ? 'is-' + events[k].tone : ''));
+            td.appendChild(chips);
+            td.appendChild(dots);
+          }
+          (function (d) {
+            td.addEventListener('click', function () { pick(d, false); });
+          })(day);
+          cells.set(day, cell);
+        }
+        grid.appendChild(tbody);
+        // The day picked stays when it is in this month; else the first day with events, or the 1st.
+        var keep = selected !== null && selected >= start && selected <= end ? selected : null;
+        if (keep === null) {
+          for (var d = start; d <= end; d++) {
+            if (byDay.has(d)) {
+              keep = d;
+              break;
+            }
+          }
+        }
+        selected = null;
+        pick(keep === null ? start : keep, false);
+      };
+      // Arrow keys move day by day and week by week, as in any calendar; Home and End go to the month's ends.
+      grid.addEventListener('keydown', function (e) {
+        var step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+        var days = Array.from(cells.keys());
+        var target = step ? selected + step : e.key === 'Home' ? days[0] : e.key === 'End' ? days[days.length - 1] : null;
+        if (target === null || target === undefined) return;
+        e.preventDefault();
+        if (cells.has(target)) pick(target, true);
+      });
+      prev.addEventListener('click', function () {
+        if (shown <= lowest) return;
+        shown--;
+        draw();
+      });
+      next.addEventListener('click', function () {
+        if (shown >= highest) return;
+        shown++;
+        draw();
+      });
+      draw();
+      truncatedNote(ctx, table);
     },
   });
 

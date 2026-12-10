@@ -65,6 +65,7 @@ const KINDS: Record<string, MessageKey> = {
   'pt-metric-list': 'sel.kind.metricList',
   'pt-diverging': 'sel.kind.diverging',
   'pt-abtest': 'sel.kind.abtest',
+  'pt-month': 'sel.kind.month',
   'pt-map': 'sel.kind.map',
 };
 

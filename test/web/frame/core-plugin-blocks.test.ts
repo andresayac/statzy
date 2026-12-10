@@ -913,3 +913,224 @@ describe('pt-abtest', () => {
     expect(part(show('<pt-abtest data="one" variant="variant" visitors="visitors" conversions="signups"></pt-abtest>', { one }), '.pt-empty')).toBe('Only one variant: an A/B test needs two or more.');
   });
 });
+
+describe('pt-histogram with marks and a limit', () => {
+  // 10 to 100 by tens: ranges of 20 from 0 to 120.
+  const tens = source({ v: 'Int32' }, [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((v) => [v]));
+  const html = (more: string) => `<pt-histogram data="tens" value="v" ${more}></pt-histogram>`;
+
+  it('draws lines at the median and a percentile, and at the limit, on an axis in the values themselves', () => {
+    const el = show(html('marks="median, p90" limit="75"'), { tens });
+    const o = lastChart().option;
+    expect(o.xAxis[0].data).toEqual(['0 – 20', '20 – 40', '40 – 60', '60 – 80', '80 – 100', '100 – 120']);
+    // A line on the axis of ranges would go to the middle of a range: the lines go on a hidden axis spanning them.
+    expect(o.xAxis[1]).toEqual({ type: 'value', min: 0, max: 120, show: false });
+    const lines = o.series[1].markLine.data as { xAxis: number; label: { formatter: string; distance: unknown } }[];
+    expect(lines.map((l) => [l.xAxis, l.label.formatter])).toEqual([
+      [55, 'median 55'],
+      [91, 'p90 91'],
+      [75, 'Limit 75'],
+    ]);
+    // The limit is within two ranges of the median: its label goes up a line.
+    expect(lines.map((l) => l.label.distance)).toEqual([5, 5, [0, 18]]);
+    expect(o.series[1].xAxisIndex).toBe(1);
+    // The ranges past the limit in the signal colour, and the share past it in words.
+    expect(o.series[0].data.map((d: number | { value: number }) => (typeof d === 'number' ? d : `${d.value}!`))).toEqual([1, 2, 2, 2, '2!', '1!']);
+    expect(text(el.querySelector('.pt-histogram-says')).replace(/︎/g, '')).toBe('⚠ 30.0% of the rows (3) are over 75.');
+    expect(lastChart().getDom().getAttribute('aria-label')).toMatch(/; median 55; p90 91; Limit 75\.$/);
+    // The tooltip reads the bars, never the hidden series.
+    expect(o.tooltip.formatter([{ seriesIndex: 1, dataIndex: 0, value: [0, 0] }, { seriesIndex: 0, dataIndex: 4, value: 2 }])).toBe('80 – 100<br>2 rows · 20.0%');
+  });
+
+  it('marks what is under the limit with better="up", and leaves the axis alone without marks', () => {
+    const el = show(html('limit="75" better="up" limit-label="Minimum"'), { tens });
+    expect(text(el.querySelector('.pt-histogram-says')).replace(/︎/g, '')).toBe('⚠ 70.0% of the rows (7) are under 75.');
+    expect(lastChart().option.series[0].data.map((d: number | object) => typeof d !== 'number')).toEqual([true, true, true, false, false, false]);
+    expect(lastChart().option.series[1].markLine.data[0].label.formatter).toBe('Minimum 75');
+    show(html(''), { tens });
+    expect(Array.isArray(lastChart().option.xAxis)).toBe(false);
+    expect(text(show(html('marks="p999"'), { tens }))).toContain('marks: "p999" is not a mark.');
+  });
+});
+
+describe('pt-leaderboard as a podium', () => {
+  const runners = source({ who: 'String', points: 'Int32' }, [['C', 25], ['A', 100], ['E', 5], ['B', 50], ['D', 10]]);
+
+  it('puts the first three on steps as tall as their values, and lists the rest from fourth', () => {
+    const el = show('<pt-leaderboard data="runners" name="who" value="points" shape="podium"></pt-leaderboard>', { runners });
+    const places = all(el, '.pt-podium-place');
+    // First, second, third in the page; the style sheet puts the first in the middle.
+    expect(places.map((p) => [p.className, part(p, '.pt-podium-name'), part(p, '.pt-podium-value'), p.querySelector<HTMLElement>('.pt-podium-step')!.style.height])).toEqual([
+      ['pt-podium-place is-1', 'A', '100', '100px'],
+      ['pt-podium-place is-2', 'B', '50', '68px'],
+      ['pt-podium-place is-3', 'C', '25', '52px'],
+    ]);
+    const list = el.querySelector<HTMLOListElement>('.pt-leader')!;
+    expect(list.start).toBe(4);
+    expect(all(list, '.pt-leader-row').map((r) => [part(r, '.pt-leader-rank'), part(r, '.pt-leader-name')])).toEqual([
+      ['4', 'D'],
+      ['5', 'E'],
+    ]);
+    // In the order of the rows there is no podium.
+    expect(show('<pt-leaderboard data="runners" name="who" value="points" shape="podium" sort="none"></pt-leaderboard>', { runners }).querySelector('.pt-podium')).toBeNull();
+  });
+});
+
+describe('pt-timeline as a Gantt chart', () => {
+  const projects = source({ team: 'String', project: 'String', starts: 'Date', ends: 'Date', done: 'Int32' }, [
+    ['Web', 'Checkout', '2026-11-01', '2026-12-04', 80],
+    ['Web', 'Search', '2026-12-07', '2027-01-15', 20],
+    ['Data', 'Move', '2026-10-15', '2026-12-01', 100],
+  ]);
+  const html = (more = '') => `<pt-timeline data="projects" person="team" start="starts" end="ends" label="project" progress="done" ${more}></pt-timeline>`;
+
+  it('fills each bar as far as done, draws today and names what is late', () => {
+    const el = show(html('today="2026-12-09"'), { projects });
+    const o = lastChart().option;
+    // 0 to 100: read as percent.
+    expect(o.series[0].data.map((d: { value: number[] }) => d.value.slice(3))).toEqual([
+      [0.8, 1],
+      [0.2, 0],
+      [1, 0],
+    ]);
+    expect(o.series[0].markLine.data).toEqual([{ xAxis: Date.UTC(2026, 11, 9) }]);
+    expect(o.series[0].markLine.label.formatter).toBe('Today');
+    expect(text(el.querySelector('.pt-timeline-late')).replace(/︎/g, '')).toBe('⚠ Past their end and not done (1): Checkout.');
+    expect(o.tooltip.formatter({ data: o.series[0].data[0] })).toContain('80.0% done<br>⚠︎ Past its end and not done');
+  });
+
+  it('draws the part done over the whole bar, and outlines a late one', () => {
+    show(html('today="2026-12-09"'), { projects });
+    const render = lastChart().option.series[0].renderItem;
+    const api = (values: number[]) => ({
+      value: (i: number) => values[i],
+      coord: ([x]: number[]) => [x!, 50],
+      size: () => [0, 40],
+      style: () => ({ fill: '#047857' }),
+    });
+    const params = { coordSys: { x: 0, y: 0, width: 1000, height: 100 } };
+    const late = render(params, api([0, 100, 300, 0.5, 1]));
+    expect(late.type).toBe('group');
+    expect(late.children.map((ch: { shape: { width: number }; style: { opacity?: number; stroke?: string } }) => [ch.shape.width, ch.style.opacity ?? null, ch.style.stroke ?? null])).toEqual([
+      [200, 0.32, null],
+      [100, null, null],
+      [200, null, '#b93d0a'],
+    ]);
+    // Without progress, a plain bar as before.
+    expect(render(params, api([0, 100, 300, -1, 0])).type).toBe('rect');
+  });
+
+  it('keeps its bars as before without progress, and says what is wrong with today', () => {
+    show('<pt-timeline data="projects" person="team" start="starts" end="ends"></pt-timeline>', { projects });
+    expect(lastChart().option.series[0].data[0].value).toHaveLength(3);
+    expect(text(show(html('today="tomorrow"'), { projects }))).toContain('today: "tomorrow" is not a day.');
+    show(html('today="now"'), { projects });
+    expect(typeof lastChart().option.series[0].markLine.data[0].xAxis).toBe('number');
+  });
+});
+
+describe('pt-month', () => {
+  const events = source({ day: 'Date', until: 'Nullable(Date)', what: 'String', kind: 'String' }, [
+    ['2026-12-03', null, 'Review', 'Meeting'],
+    ['2026-12-07', '2026-12-08', 'Fair', 'Travel'],
+    ['2026-12-10', null, 'One', 'Meeting'],
+    ['2026-12-10', null, 'Two', 'Deadline'],
+    ['2026-12-10', null, 'Three', 'Meeting'],
+    ['2026-12-10', null, 'Four', 'Meeting'],
+    ['2027-01-08', null, 'Kickoff', 'Meeting'],
+  ]);
+  const html = (more = '') => `<pt-month data="events" date="day" end="until" text="what" status="kind" tones="Deadline:warn" ${more}></pt-month>`;
+  // A day's button (its number), and the cell it sits in with its events.
+  const day = (el: Element, n: number) => all(el, '.pt-month-day').find((d) => text(d) === String(n))!;
+  const cellOf = (el: Element, n: number) => day(el, n).parentElement!;
+
+  it('lays out the month of the first event in weeks from the language’s first weekday', () => {
+    const el = show(html(), { events });
+    expect(part(el, '.pt-month-name')).toBe('December 2026');
+    expect(all(el, 'thead th').map(text)).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+    // December 2026 starts on a Tuesday: two days of November before it, in five weeks.
+    expect(all(el, 'tbody tr')).toHaveLength(5);
+    // The 3rd has an event, and is the day picked at first.
+    expect(all(el.querySelector('tbody tr')!, 'td').map((td) => td.className)).toEqual(['is-outside', 'is-outside', '', '', 'has-events is-picked', '', '']);
+    const spanish = show(html(), { events }, { locale: 'es-ES' });
+    expect(part(spanish, '.pt-month-name')).toBe('Diciembre de 2026');
+    expect(all(spanish, 'thead th').map(text)[0]).toBe('Lun');
+  });
+
+  it('puts each event on its days, three at most in the grid, and names the day for screen readers', () => {
+    const el = show(html(), { events });
+    expect(all(cellOf(el, 7), '.pt-month-chips .pt-month-event').map(text)).toEqual(['Fair']);
+    expect(all(cellOf(el, 8), '.pt-month-chips .pt-month-event').map(text)).toEqual(['Fair']);
+    const busy = cellOf(el, 10);
+    expect(all(busy, '.pt-month-chips .pt-month-event').map((e) => [text(e), e.className])).toEqual([
+      ['One', 'pt-month-event'],
+      ['Two', 'pt-month-event is-warn'],
+      ['Three', 'pt-month-event'],
+    ]);
+    expect(part(busy, '.pt-month-more')).toBe('+1 more');
+    // The button's name holds its visible text, the number; the events are read in the list under the grid.
+    expect(day(el, 10).getAttribute('aria-label')).toBe('Thursday, December 10: 4 events');
+    expect(busy.className).toBe('has-events');
+    expect(day(el, 11).getAttribute('aria-label')).toBe('Friday, December 11: Nothing this day.');
+  });
+
+  it('lists the day picked under the grid, by click or with the arrow keys', () => {
+    const el = show(html(), { events });
+    // The first day with events is picked at first.
+    expect(day(el, 3).getAttribute('aria-pressed')).toBe('true');
+    expect(day(el, 3).tabIndex).toBe(0);
+    expect(cellOf(el, 3).classList.contains('is-picked')).toBe(true);
+    expect(part(el, '.pt-month-day-name')).toBe('Thursday, December 3');
+    // A click on an event in the cell picks its day too.
+    click(cellOf(el, 10).querySelector('.pt-month-event'));
+    expect(cellOf(el, 3).classList.contains('is-picked')).toBe(false);
+    expect(all(el, '.pt-month-list li').map(text)).toEqual(['One Meeting', 'Two Deadline', 'Three Meeting', 'Four Meeting']);
+    expect(day(el, 3).tabIndex).toBe(-1);
+    // Down a week, then left a day.
+    el.querySelector('.pt-month-grid')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    el.querySelector('.pt-month-grid')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(part(el, '.pt-month-day-name')).toBe('Wednesday, December 16');
+    expect(part(el, '.pt-month-none')).toBe('Nothing this day.');
+  });
+
+  it('goes to the months around it, as far as the events go', () => {
+    const el = show(html(), { events });
+    const [prev, next] = all(el, '.pt-month-step') as HTMLButtonElement[];
+    expect([prev!.disabled, next!.disabled, prev!.getAttribute('aria-label')]).toEqual([true, false, 'Previous month']);
+    click(next);
+    expect(part(el, '.pt-month-name')).toBe('January 2027');
+    expect(part(el, '.pt-month-day-name')).toBe('Friday, January 8');
+    expect([prev!.disabled, next!.disabled]).toEqual([false, true]);
+    // A month the page asks for, even without events.
+    expect(part(show(html('month="2026-11"'), { events }), '.pt-month-name')).toBe('November 2026');
+    expect(text(show(html('month="soon"'), { events }))).toContain('month: "soon" is not a month.');
+  });
+});
+
+describe('pt-line-chart with scenarios', () => {
+  const months = source({ month: 'Date', sales: 'Int32' }, [
+    ['2026-08-01', 30],
+    ['2026-09-01', 35],
+    ['2026-10-01', 40],
+  ]);
+
+  it('carries the line on from its last value under each scenario, and says when each gets to the target', () => {
+    const el = show('<pt-line-chart data="months" x="month" y="sales" scenarios="Flat:0%, High:10%" forecast="2" target="45"></pt-line-chart>', { months });
+    const o = lastChart().option;
+    expect(o.xAxis.data).toEqual(['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01']);
+    expect(o.series.map((s: { name: string }) => s.name)).toEqual(['sales', 'Flat', 'High']);
+    expect(o.series[1].data).toEqual([null, null, 40, 40, 40]);
+    expect(o.series[2].data.map((v: number | null) => (v === null ? null : Math.round(v * 10) / 10))).toEqual([null, null, 40, 44, 48.4]);
+    expect(o.series[2].lineStyle.type).toBe('dashed');
+    expect(part(el, '.pt-scenarios')).toBe('Flat does not get there by Dec 2026. High gets there by Dec 2026.');
+    // The axis reaches over the scenarios, not only the line.
+    expect(o.yAxis.max).toBeUndefined();
+  });
+
+  it('says how the scenarios were made without a target, and what is wrong with one', () => {
+    const el = show('<pt-line-chart data="months" x="month" y="sales" scenarios="Low:-1%, Base:2"></pt-line-chart>', { months });
+    expect(lastChart().option.xAxis.data).toHaveLength(9);
+    expect(part(el, '.pt-scenarios')).toBe('Scenarios, each growing by the same share every point from the last value: Low -1.0%, Base +2.0%.');
+    expect(text(show('<pt-line-chart data="months" x="month" y="sales" scenarios="Mid"></pt-line-chart>', { months }))).toContain('scenarios: "Mid" is not valid');
+  });
+});

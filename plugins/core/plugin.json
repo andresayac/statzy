@@ -1,8 +1,8 @@
 {
   "name": "core",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "title": "Core components",
-  "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines and forecasts, progress toward goals as bars or rings, pace toward a target, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms, heat maps, calendars, timelines per person, profile cards, rankings, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group, boards by stage and A/B tests. Built in and available to every team.",
+  "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines, forecasts and scenarios, progress toward goals as bars or rings, pace toward a target, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms with percentiles and limits, heat maps, calendars, months of events, timelines and Gantt charts, profile cards, rankings and podiums, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group, boards by stage and A/B tests. Built in and available to every team.",
   "entry": "index.js",
   "components": [
     {
@@ -192,7 +192,7 @@
     {
       "tag": "pt-line-chart",
       "title": "Line chart",
-      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows. dashed draws some columns as dashed lines (the period before); target draws a line across at a goal. forecast carries one line on with a straight-line forecast and its range.",
+      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows. dashed draws some columns as dashed lines (the period before); target draws a line across at a goal. forecast carries one line on with a straight-line forecast and its range. scenarios carries it on under several rates of growth.",
       "attributes": {
         "data": {
           "type": "data",
@@ -262,6 +262,10 @@
           "min": 1,
           "max": 60,
           "description": "With one line: carry it this many points on by a straight line through its points, dashed, with a band where 8 values in 10 would fall. Dates go on a month or the last gap apart."
+        },
+        "scenarios": {
+          "type": "string",
+          "description": "With one line: carry it on from its last value under each scenario, as name:growth a point, e.g. \"Low:1%, Base:3%, High:6%\", for forecast points (6 by default). With target, says when each one gets there. Takes the place of the straight-line forecast."
         }
       },
       "example": "<pt-line-chart data=\"daily_by_campaign\" x=\"day\" y=\"leads\" series=\"campaign\" format=\"num\" title=\"Leads per day\"></pt-line-chart>"
@@ -962,7 +966,7 @@
     {
       "tag": "pt-histogram",
       "title": "Histogram",
-      "description": "How values are spread: rows counted in ranges of equal width (order amounts, days to close, call minutes). One row per item, not aggregated.",
+      "description": "How values are spread: rows counted in ranges of equal width (order amounts, days to close, call minutes). One row per item, not aggregated. marks draws lines at the median, the mean or percentiles; limit marks the ranges past a threshold and says their share.",
       "attributes": {
         "data": {
           "type": "data",
@@ -999,6 +1003,27 @@
           "min": 160,
           "max": 800,
           "description": "Height in pixels."
+        },
+        "marks": {
+          "type": "string",
+          "description": "Lines at points of the values, comma separated: median, mean, or a percentile such as p90 or p95."
+        },
+        "limit": {
+          "type": "number",
+          "description": "A threshold: a line at it, the ranges past it in the signal colour, and the share of rows past it said above the chart (response times over a target, orders under a minimum)."
+        },
+        "limit-label": {
+          "type": "string",
+          "description": "Name of the line at limit. Default: Limit."
+        },
+        "better": {
+          "type": "enum",
+          "values": [
+            "down",
+            "up"
+          ],
+          "default": "down",
+          "description": "down: values over the limit are the trouble. up: values under it are."
         }
       },
       "example": "<pt-histogram data=\"orders\" value=\"amount\" format=\"money0\" label=\"Order amount\" title=\"Orders by amount\"></pt-histogram>"
@@ -1132,7 +1157,7 @@
     {
       "tag": "pt-timeline",
       "title": "Timeline per person",
-      "description": "What each person (or team, machine, room) did when: one lane each, a bar from start to end per task, shift or absence, coloured by status. For schedules and workloads.",
+      "description": "What each person (or team, machine, room) did when: one lane each, a bar from start to end per task, shift or absence, coloured by status. For schedules and workloads. With progress and today it is a Gantt chart: bars filled as far as done, a line at today and what is late.",
       "attributes": {
         "data": {
           "type": "data",
@@ -1186,6 +1211,15 @@
           "min": 160,
           "max": 1600,
           "description": "Height in pixels. Default: by the number of lanes."
+        },
+        "progress": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the share of each item done, 0 to 1 (or 0 to 100): its bar fills that far, as in a Gantt chart."
+        },
+        "today": {
+          "type": "string",
+          "description": "A line across at this day: YYYY-MM-DD, a date from a filter, or now (the clock of whoever looks). With progress, items past their end and not done are outlined and named under the chart."
         }
       },
       "example": "<pt-timeline data=\"visits\" person=\"technician\" start=\"starts_at\" end=\"ends_at\" label=\"client\" status=\"status\" title=\"Visits this week\"></pt-timeline>"
@@ -1241,7 +1275,7 @@
     {
       "tag": "pt-leaderboard",
       "title": "Ranking",
-      "description": "A ranked list: who or what comes first, each with its place, its value and a bar against the first of the list (top products, agents by sales, slowest pages). With compare, each row shows its change since the previous period, or with rank-change how many places it moved. One row per item, already added up.",
+      "description": "A ranked list: who or what comes first, each with its place, its value and a bar against the first of the list (top products, agents by sales, slowest pages). With compare, each row shows its change since the previous period, or with rank-change how many places it moved. One row per item, already added up. shape=\"podium\" puts the first three on a podium.",
       "attributes": {
         "data": {
           "type": "data",
@@ -1322,6 +1356,15 @@
         "title": {
           "type": "string",
           "description": "Title above the list."
+        },
+        "shape": {
+          "type": "enum",
+          "values": [
+            "list",
+            "podium"
+          ],
+          "default": "list",
+          "description": "list: every row in the list. podium: the first three on steps as tall as their values, the rest listed under them (with sort desc or asc and values above zero)."
         }
       },
       "example": "<pt-leaderboard data=\"sales_by_agent\" name=\"agent\" subtitle=\"team\" value=\"sales\" compare=\"previous_sales\" better=\"up\" share limit=\"5\" title=\"Sales by agent\"></pt-leaderboard>"
@@ -2143,20 +2186,67 @@
         }
       },
       "example": "<pt-abtest data=\"experiment\" variant=\"variant\" visitors=\"visitors\" conversions=\"signups\" title=\"Sign-up page test\"></pt-abtest>"
+    },
+    {
+      "tag": "pt-month",
+      "title": "Month of events",
+      "description": "A month as a calendar, with each day's events in it (launches, visits, deliveries, holidays, deadlines): arrows go to the months before and after, and the day picked lists its events in full under the grid. Events of several days show on each of them; statuses take the tone the page gives them. In a narrow block each day shows a dot per event. One row per event.",
+      "attributes": {
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per event."
+        },
+        "date": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the day the event is on, or starts (a date, or a date and time)."
+        },
+        "text": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the event, in a few words."
+        },
+        "end": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the day it ends, for events of several days (up to 31)."
+        },
+        "status": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the event's status or kind, shown as a tag."
+        },
+        "tones": {
+          "type": "string",
+          "description": "Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. \"Confirmed:good, Tentative:warn, Cancelled:bad\". The rest stay neutral."
+        },
+        "month": {
+          "type": "string",
+          "description": "The month shown first, YYYY-MM or a date (it may come from a filter: {{filters.range.from}}). Default: the month of the first event."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above the calendar."
+        }
+      },
+      "example": "<pt-month data=\"team_events\" date=\"day\" end=\"until\" text=\"event\" status=\"kind\" tones=\"Launch:good, Deadline:warn, Holiday:bad\" title=\"Team calendar\"></pt-month>"
     }
   ],
   "translations": {
     "es": {
       "title": "Componentes básicos",
-      "description": "Cifras clave y tendencias, listas de métricas, gráficos de barras, de líneas y combinados con líneas de objetivo y previsiones, avance hacia objetivos en barras o anillos, ritmo hacia un objetivo, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona, fichas de perfil, rankings, partes de un todo, comparaciones de antes y después, cambios a ambos lados de cero, puentes entre totales, listas de eventos, estado por día, tablas de cohortes, dispersión por grupo, tableros por etapas y tests A/B. Vienen con la plataforma y los tiene cada equipo."
+      "description": "Cifras clave y tendencias, listas de métricas, gráficos de barras, de líneas y combinados con líneas de objetivo, previsiones y escenarios, avance hacia objetivos en barras o anillos, ritmo hacia un objetivo, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas con percentiles y límites, mapas de calor, calendarios, meses de eventos, líneas de tiempo y diagramas de Gantt, fichas de perfil, rankings y podios, partes de un todo, comparaciones de antes y después, cambios a ambos lados de cero, puentes entre totales, listas de eventos, estado por día, tablas de cohortes, dispersión por grupo, tableros por etapas y tests A/B. Vienen con la plataforma y los tiene cada equipo."
     },
     "pt": {
       "title": "Componentes básicos",
-      "description": "Números-chave e tendências, listas de métricas, gráficos de barras, de linhas e combinados com linhas de meta e previsões, progresso em relação a metas em barras ou anéis, ritmo em direção à meta, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa, fichas de perfil, rankings, partes de um todo, comparações de antes e depois, variações dos dois lados do zero, pontes entre totais, listas de eventos, status por dia, tabelas de coortes, dispersão por grupo, quadros por etapas e testes A/B. Vêm com a plataforma e todas as equipes os têm."
+      "description": "Números-chave e tendências, listas de métricas, gráficos de barras, de linhas e combinados com linhas de meta, previsões e cenários, progresso em relação a metas em barras ou anéis, ritmo em direção à meta, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas com percentis e limites, mapas de calor, calendários, meses de eventos, linhas do tempo e gráficos de Gantt, fichas de perfil, rankings e pódios, partes de um todo, comparações de antes e depois, variações dos dois lados do zero, pontes entre totais, listas de eventos, status por dia, tabelas de coortes, dispersão por grupo, quadros por etapas e testes A/B. Vêm com a plataforma e todas as equipes os têm."
     },
     "fr": {
       "title": "Composants de base",
-      "description": "Chiffres clés et tendances, listes d’indicateurs, graphiques à barres, en courbes et combinés avec lignes d’objectif et prévisions, progression vers des objectifs en barres ou en anneaux, rythme vers un objectif, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne, fiches de profil, classements, parties d’un tout, comparaisons avant-après, variations de part et d’autre de zéro, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes, dispersion par groupe, tableaux par étape et tests A/B. Ils sont fournis avec la plateforme et chaque équipe les a."
+      "description": "Chiffres clés et tendances, listes d’indicateurs, graphiques à barres, en courbes et combinés avec lignes d’objectif, prévisions et scénarios, progression vers des objectifs en barres ou en anneaux, rythme vers un objectif, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes avec centiles et limites, cartes de chaleur, calendriers, mois d’événements, frises chronologiques et diagrammes de Gantt, fiches de profil, classements et podiums, parties d’un tout, comparaisons avant-après, variations de part et d’autre de zéro, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes, dispersion par groupe, tableaux par étape et tests A/B. Ils sont fournis avec la plateforme et chaque équipe les a."
     }
   }
 }

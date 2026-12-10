@@ -698,6 +698,7 @@ export const fr: Record<MessageKey, string> = {
   'sel.kind.metricList': 'Liste d’indicateurs',
   'sel.kind.diverging': 'Variations de part et d’autre de zéro',
   'sel.kind.abtest': 'Test A/B',
+  'sel.kind.month': 'Mois d’événements',
   'sel.kind.map': 'Carte par pays',
   'sel.kind.component': 'Composant',
   'sel.kind.element': 'Élément',

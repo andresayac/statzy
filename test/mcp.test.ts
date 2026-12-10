@@ -165,7 +165,7 @@ describe('dashboards', () => {
     const client = await connect(world.tokens.anaSpain);
     expect((await call(client, 'get_dashboard_guide')).text).toMatch(/data-block/);
     const before = await call(client, 'list_components');
-    expect(before.data.components.map((c: { tag: string }) => c.tag)).toEqual(['pt-kpi', 'pt-bar-chart', 'pt-line-chart', 'pt-table', 'pt-tree', 'pt-combo-chart', 'pt-sparkline', 'pt-progress', 'pt-pivot', 'pt-treemap', 'pt-sankey', 'pt-scatter', 'pt-histogram', 'pt-heatmap', 'pt-calendar', 'pt-timeline', 'pt-profile', 'pt-leaderboard', 'pt-breakdown', 'pt-dumbbell', 'pt-waterfall', 'pt-feed', 'pt-status', 'pt-cohort', 'pt-boxplot', 'pt-pace', 'pt-board', 'pt-metric-list', 'pt-diverging', 'pt-abtest']);
+    expect(before.data.components.map((c: { tag: string }) => c.tag)).toEqual(['pt-kpi', 'pt-bar-chart', 'pt-line-chart', 'pt-table', 'pt-tree', 'pt-combo-chart', 'pt-sparkline', 'pt-progress', 'pt-pivot', 'pt-treemap', 'pt-sankey', 'pt-scatter', 'pt-histogram', 'pt-heatmap', 'pt-calendar', 'pt-timeline', 'pt-profile', 'pt-leaderboard', 'pt-breakdown', 'pt-dumbbell', 'pt-waterfall', 'pt-feed', 'pt-status', 'pt-cohort', 'pt-boxplot', 'pt-pace', 'pt-board', 'pt-metric-list', 'pt-diverging', 'pt-abtest', 'pt-month']);
     await setPluginEnabled(world.db, world.services.plugins, { team: 'demo/spain', plugin: 'funnel', enabled: true });
     const after = await call(client, 'list_components');
     expect(after.data.components.map((c: { tag: string }) => c.tag)).toContain('pt-funnel');

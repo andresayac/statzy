@@ -12,7 +12,7 @@ import { ErrorText, Icon, OnTop, useDialogFocus } from '../../ui';
 const PURPOSES: { id: string; label: MessageKey; tags: string[] }[] = [
   { id: 'figures', label: 'lib.group.figures', tags: ['pt-kpi', 'pt-sparkline', 'pt-metric-list', 'pt-progress', 'pt-pace'] },
   { id: 'compare', label: 'lib.group.compare', tags: ['pt-bar-chart', 'pt-combo-chart', 'pt-leaderboard', 'pt-dumbbell', 'pt-diverging', 'pt-waterfall', 'pt-abtest'] },
-  { id: 'trend', label: 'lib.group.trend', tags: ['pt-line-chart', 'pt-calendar', 'pt-status', 'pt-cohort'] },
+  { id: 'trend', label: 'lib.group.trend', tags: ['pt-line-chart', 'pt-calendar', 'pt-month', 'pt-status', 'pt-cohort'] },
   { id: 'share', label: 'lib.group.share', tags: ['pt-breakdown', 'pt-treemap', 'pt-funnel'] },
   { id: 'spread', label: 'lib.group.spread', tags: ['pt-histogram', 'pt-boxplot', 'pt-scatter', 'pt-heatmap'] },
   { id: 'flow', label: 'lib.group.flow', tags: ['pt-sankey'] },
