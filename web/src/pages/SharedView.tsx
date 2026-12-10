@@ -6,6 +6,7 @@ import { relativeTime, t } from '../i18n';
 import { chooseDataFormat, ErrorText, Icon, LanguageSelect } from '../ui';
 import { useLocation } from '../router';
 import { useTabTitle } from '../tabs';
+import { Description } from './dashboard/DashboardHeader';
 import { DrillPanel } from './dashboard/DrillPanel';
 import { clickedFilters, FilterBar, filterValuesFrom, toParams, updatedText } from './dashboard/filters';
 import { DashboardFrame, type FrameCommand, type FrameRequest } from './dashboard/frame';
@@ -347,12 +348,12 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
     <div className={wrap} ref={root}>
       {header}
       <Main>
-        <section className="dash-body">
+        <section className={`dash-body${dash.doc.look?.width === 'fixed' ? ' is-fixed' : ''}`}>
           {(!embed || embed.title) && (
             <div className="dash-head">
               <h1>{dash.title}</h1>
               <p className="dash-meta">{t(fromTeam ? 'teamShare.meta' : 'shared.meta', { team: dash.team, when: relativeTime(dash.version.saved_at) })}</p>
-              {dash.description && <p className="dash-desc">{dash.description}</p>}
+              {dash.description && <Description text={dash.description} />}
             </div>
           )}
 

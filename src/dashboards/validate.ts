@@ -11,6 +11,7 @@ import {
   isCurrency,
   DATE_PRESETS,
   DENSITIES,
+  PAGE_WIDTHS,
   PAGE_FORMATS,
   DATE_RANGE_FIELDS,
   EACH,
@@ -128,6 +129,7 @@ export const DashboardDocSchema = z.object({
         ),
       accent: z.enum(ACCENT_NAMES).optional().describe(`Accent color. Default: emerald.`),
       density: z.enum(DENSITIES).optional().describe('comfortable (default) or compact: less space between and inside blocks.'),
+      width: z.enum(PAGE_WIDTHS).optional().describe('full (default): as wide as the window. fixed: at most 1440 px, centred. Set it only when the person asks.'),
       design: z
         .string()
         .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'A design system id: lowercase letters, digits and hyphens.')

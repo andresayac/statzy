@@ -79,7 +79,7 @@ const dashboardDoc = z
       .record(z.string(), z.record(z.string(), z.unknown()))
       .optional()
       .describe("Tables of the team's imported files people may change from the page (see get_dashboard_guide)."),
-    look: z.record(z.string(), z.unknown()).optional().describe('Format, accent and density (see get_dashboard_guide).'),
+    look: z.record(z.string(), z.unknown()).optional().describe('Format, accent, density and width (see get_dashboard_guide).'),
     assumptions: z.array(z.string()).optional().describe('What you assumed that someone should check before publishing.'),
     html: z.string(),
     page: z

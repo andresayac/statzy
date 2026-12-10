@@ -686,6 +686,10 @@ export type PageFormat = (typeof PAGE_FORMATS)[number];
 export const DENSITIES = ['comfortable', 'compact'] as const;
 export type Density = (typeof DENSITIES)[number];
 
+/** How wide the page is drawn: the whole window (default), or at most 1440 px, centred. */
+export const PAGE_WIDTHS = ['full', 'fixed'] as const;
+export type PageWidth = (typeof PAGE_WIDTHS)[number];
+
 /**
  * Accent colors: [accent, soft background] for the light and the dark theme.
  * Each accent reads as text at 4.5:1 or more on the page and its panels.
@@ -707,6 +711,7 @@ export interface Look {
   /** An accent of its own, over the design system's. */
   accent?: Accent | undefined;
   density?: Density | undefined;
+  width?: PageWidth | undefined;
   /** The organization's design system it is drawn with, by id; "platform" for the platform's own look. Left out: the team's. */
   design?: string | undefined;
 }
@@ -719,6 +724,7 @@ export function cleanLook(value: unknown): Look {
   if ((PAGE_FORMATS as readonly unknown[]).includes(v['format'])) look.format = v['format'] as PageFormat;
   if (typeof v['accent'] === 'string' && Object.hasOwn(ACCENTS, v['accent'])) look.accent = v['accent'] as Accent;
   if ((DENSITIES as readonly unknown[]).includes(v['density'])) look.density = v['density'] as Density;
+  if ((PAGE_WIDTHS as readonly unknown[]).includes(v['width'])) look.width = v['width'] as PageWidth;
   if (typeof v['design'] === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(v['design'])) look.design = v['design'];
   return look;
 }

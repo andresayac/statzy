@@ -116,6 +116,7 @@ Classes:
   short is an animated summary, like a short video: each block is a scene that fills a 16:9 stage, and the scenes play one after another by themselves (people pause, go back and forward). Write 3 to 7 scenes with one idea each: a headline (h2) of up to ten words, at most one sentence, and one big figure (pt-kpi, or a binding in an element with class big), a row of up to three figures, or one small chart (height 220 or less). No tables and no long text: a scene shows for 4 to 11 seconds, longer with more words. The first scene says what the summary is about and its period; the last gives the conclusion. Pictures (view_dashboard) and PDFs show the scenes one under another.
 - accent: ${ACCENT_NAMES.join(', ')} (default emerald). It sets var(--accent) and var(--accent-soft): use them for highlights, never fixed colors.
 - density: comfortable (default) or compact (less space between and inside blocks).
+- width: full (default), as wide as the window; or fixed, at most 1440 px and centred. Set it only when the person asks.
 - design: the organization's design system, by id ("${PLATFORM_SYSTEM}" for the platform's own look). Leave it out: the page uses the team's default. A design system sets the accent (unless the page picks one), the chart colors, the fonts, the corners, how cards and tables look. So never write fixed colors, fonts or corner sizes: use var(--accent), var(--accent-soft), var(--s1) to var(--s8) for series, and the classes card, kpi and table; the page is then drawn well in any system.
 
 ## Pages made outside the platform

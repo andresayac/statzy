@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { filterValuesFrom, toParams, updatedText } from '../../../web/src/pages/dashboard/filters';
+import { cleanLook } from '../../../src/shared/template';
+import { lookWithoutDefaults } from '../../../src/dashboards/touch';
+import type { DashboardFilter } from '../../../web/src/api';
+import { t } from '../../../web/src/i18n';
+import { filterSummary, filterValuesFrom, toParams, updatedText } from '../../../web/src/pages/dashboard/filters';
 import { outlineOf } from '../../../web/src/pages/dashboard/outline';
 import { frameWrapClass, own, skeletonPayload } from '../../../web/src/pages/dashboard/payload';
 import { shownVersionOf, versionQuery } from '../../../web/src/pages/dashboard/useDashboardData';
@@ -47,6 +51,13 @@ describe('the outline of a page', () => {
       { name: 'grid', label: 'grid', kind: 'Table', width: 'full', tab: null, description: null },
       { name: 'custom', label: 'custom', kind: 'Component', width: 'full', tab: null, description: null },
     ]);
+  });
+
+  it('names a block without a heading as the page shows it: its chart’s title, else its figures’ labels, not its id', () => {
+    const blocks = outlineOf(`
+      <section data-block="Revenue by day"><pt-line-chart data="d" title="Ingresos por día"></pt-line-chart></section>
+      <section data-block="Summary"><div class="kpis"><pt-kpi label="Ingresos"></pt-kpi><pt-kpi label="Pedidos"></pt-kpi><pt-kpi label="Pedido medio"></pt-kpi><pt-kpi label="Devoluciones"></pt-kpi></div></section>`);
+    expect(blocks.map((b) => b.label)).toEqual(['Ingresos por día', 'Ingresos, Pedidos, Pedido medio…']);
   });
 
   it('runs nothing in the markup it reads', () => {
@@ -174,5 +185,30 @@ describe('the shell', () => {
     expect(on(document.createElement('input'))).toBe(true);
     expect(on(document.createElement('textarea'))).toBe(true);
     expect(on(document.createElement('div'))).toBe(false);
+  });
+});
+
+describe('what the filters are set to, in a line', () => {
+  const filters = [
+    { name: 'period', type: 'date_range', label: 'Period', default: 'last_30_days' },
+    { name: 'channel', type: 'list', label: 'Channel', options: { data: 'channels', column: 'channel' } },
+    { name: 'store', type: 'list', label: 'Store', default: ['North'], options: { data: 'stores', column: 'store' } },
+    { name: 'q', type: 'search', label: 'Customer' },
+  ] as unknown as DashboardFilter[];
+
+  it('says each one: the period, the choices (all, a few, or how many) and a search only when there is one', () => {
+    expect(filterSummary(filters, {}, null, 'en-US')).toBe(`${t('filter.last_30_days')} · Channel: ${t('filter.all')} · Store: North`);
+    expect(filterSummary(filters, { period: 'custom', 'period.from': '2026-12-01', 'period.to': '2026-12-07', channel: ['App', 'Web', 'Shop'], store: '', q: 'acme' }, null, 'en-US')).toBe(
+      `${t('filter.range', { from: 'Dec 1', to: 'Dec 7' })} · Channel: ${t('filter.picked', { n: 3 })} · Store: ${t('filter.all')} · Customer: «acme»`,
+    );
+  });
+});
+
+describe('the width of a dashboard', () => {
+  it('is the whole window unless it says fixed, and the default is not written down', () => {
+    expect(cleanLook({ width: 'fixed' })).toEqual({ width: 'fixed' });
+    expect(cleanLook({ width: 'huge' })).toEqual({});
+    expect(lookWithoutDefaults({ width: 'full' })).toBeUndefined();
+    expect(lookWithoutDefaults({ width: 'fixed', density: 'compact' })).toEqual({ density: 'compact', width: 'fixed' });
   });
 });

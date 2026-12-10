@@ -22,12 +22,18 @@ export function outlineOf(html: string): OutlineBlock[] {
     const name = el.getAttribute('data-block');
     if (el.tagName.toLowerCase() !== 'section' || !name) continue;
     const heading = el.querySelector('h1, h2, h3, h4')?.textContent?.replace(/\s+/g, ' ').trim();
-    const custom = Array.from(el.querySelectorAll('*')).find((x) => x.tagName.includes('-'))?.tagName.toLowerCase();
+    const components = Array.from(el.querySelectorAll('*')).filter((x) => x.tagName.includes('-'));
+    const custom = components[0]?.tagName.toLowerCase();
+    // The name people read on the page: a heading, else the title a chart or a table draws, else the figures' labels.
+    // data-block is the block's id ("Revenue by day"), often in another language than the page.
+    const titled = components.map((c) => c.getAttribute('title')?.trim()).find(Boolean);
+    const labels = components.map((c) => c.getAttribute('label')?.trim()).filter((l): l is string => Boolean(l));
+    const figures = labels.length ? `${labels.slice(0, 3).join(', ')}${labels.length > 3 ? '…' : ''}` : '';
     const plain = el.querySelector('table') ? 'table' : el.querySelector('ul, ol') ? 'ul' : 'p';
     const width = el.getAttribute('data-width');
     out.push({
       name,
-      label: heading || name,
+      label: heading || titled || figures || name,
       kind: kindOf(custom ?? plain),
       width: (WIDTHS as readonly string[]).includes(width ?? '') ? (width as Width) : 'full',
       tab: el.getAttribute('data-tab'),

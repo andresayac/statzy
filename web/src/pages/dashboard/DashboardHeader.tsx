@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Check, ChevronRight, MessageSquare, Pencil, Redo2, Share2, Sparkles, Undo2 } from 'lucide-react';
 import { audienceLabel, type Dashboard } from '../../api';
 import { plural, relativeTime, t } from '../../i18n';
@@ -32,6 +32,11 @@ export function DashboardHeader(props: {
   outside?: boolean;
   /** Who else has the draft open, and the last change they saved. */
   presence?: ReactNode;
+  /**
+   * The page's own heading is in view: the bar then leaves the title out, so it is not said twice. It comes back
+   * when the heading scrolls under the bar.
+   */
+  titleInView?: boolean;
   children: ReactNode;
 }) {
   const { dash, editing } = props;
@@ -46,9 +51,11 @@ export function DashboardHeader(props: {
             <Link href={`/?area=${encodeURIComponent(dash.area.id)}`}>{dash.area.name}</Link>
           </>
         )}
-        <Icon icon={ChevronRight} />
-        <span aria-current="page" className="ellipsis">
-          {dash.doc.title}
+        <span className={`dash-crumb-title${props.titleInView ? '' : ' is-shown'}`}>
+          <Icon icon={ChevronRight} />
+          <span aria-current="page" className="ellipsis">
+            {dash.doc.title}
+          </span>
         </span>
       </nav>
       <div className="dash-actions">
@@ -111,7 +118,7 @@ export function DashboardHeader(props: {
  * The dashboard's title, its state (archived, an earlier version, draft or
  * published), who saved it and when, its description, and the way to "How to read it".
  */
-export function DashboardTitle({ dash, copied, onRead }: { dash: Dashboard; copied: boolean; onRead?: (() => void) | undefined }) {
+export function DashboardTitle({ dash, copied, onRead, titleRef }: { dash: Dashboard; copied: boolean; onRead?: (() => void) | undefined; titleRef?: Ref<HTMLHeadingElement> }) {
   const status = dash.archived ? (
     <span className="tag">{t('home.card.archived')}</span>
   ) : dash.version.kind === 'history' ? (
@@ -125,7 +132,7 @@ export function DashboardTitle({ dash, copied, onRead }: { dash: Dashboard; copi
   return (
     <div className="dash-head">
       <div className="dash-titles">
-        <h1>{dash.doc.title}</h1>
+        <h1 ref={titleRef}>{dash.doc.title}</h1>
         {status}
         {copied && (
           <span className="tag accent" role="status">
@@ -145,7 +152,39 @@ export function DashboardTitle({ dash, copied, onRead }: { dash: Dashboard; copi
           </>
         )}
       </p>
-      {dash.doc.description && <p className="dash-desc">{dash.doc.description}</p>}
+      {dash.doc.description && <Description text={dash.doc.description} />}
+    </div>
+  );
+}
+
+/**
+ * A dashboard's description in one line, so the figures come sooner; a longer one opens with More and closes
+ * with Less. The line it keeps is measured, so More shows only when something is cut.
+ */
+export function Description({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const check = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, open]);
+  return (
+    <div className={`dash-desc-wrap${open ? ' is-open' : ''}`}>
+      <p ref={ref} className="dash-desc">
+        {text}
+      </p>
+      {(cut || open) && (
+        <button type="button" className="dash-read" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? t('dash.desc.less') : t('dash.desc.more')}
+        </button>
+      )}
     </div>
   );
 }

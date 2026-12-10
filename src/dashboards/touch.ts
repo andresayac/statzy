@@ -3,7 +3,7 @@ import { isTag, isText, type Element } from 'domhandler';
 import { z } from 'zod';
 import { UserError } from '../errors.js';
 import { DESIGN_SLUG } from '../shared/design.js';
-import { ACCENT_NAMES, DENSITIES, PAGE_FORMATS, WIDTHS, type Look } from '../shared/template.js';
+import { ACCENT_NAMES, DENSITIES, PAGE_FORMATS, PAGE_WIDTHS, WIDTHS, type Look } from '../shared/template.js';
 import { elementAt, nodeAtPlace, nodeInfo, nodePlace } from './nodes.js';
 import { MAX_BLOCK_DESCRIPTION, splitBlocks } from './validate.js';
 
@@ -26,13 +26,14 @@ export const TouchEditSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('describe'), block: z.string().min(1).max(60), text: z.string().max(MAX_BLOCK_DESCRIPTION) }),
   // A rule of the page (data-if shows, data-when styles) switched off or on again: it stays in the page either way.
   z.object({ op: z.literal('rule'), node: z.number().int().min(0), rule: z.enum(['if', 'when']), on: z.boolean() }),
-  // The page's format, accent, density and design system; the content stays as it is.
+  // The page's format, accent, density, width and design system; the content stays as it is.
   z.object({
     op: z.literal('look'),
     look: z.object({
       format: z.enum(PAGE_FORMATS).optional(),
       accent: z.enum(ACCENT_NAMES).optional(),
       density: z.enum(DENSITIES).optional(),
+      width: z.enum(PAGE_WIDTHS).optional(),
       design: z.string().regex(DESIGN_SLUG).optional(),
     }),
   }),
@@ -51,7 +52,7 @@ export type TouchEdit = z.infer<typeof TouchEditSchema>;
 /** The edits that change the page's html. */
 export type HtmlTouchEdit = Exclude<TouchEdit, { op: 'look' | 'assumptions' }>;
 
-const LOOK_DEFAULTS: Required<Omit<Look, 'design'>> = { format: 'panel', accent: 'emerald', density: 'comfortable' };
+const LOOK_DEFAULTS: Required<Omit<Look, 'design'>> = { format: 'panel', accent: 'emerald', density: 'comfortable', width: 'full' };
 
 /**
  * A look without its default values, so choosing the default leaves the
@@ -60,7 +61,7 @@ const LOOK_DEFAULTS: Required<Omit<Look, 'design'>> = { format: 'panel', accent:
  */
 export function lookWithoutDefaults(look: Look, underDesign = false): Look | undefined {
   const out: Look = {};
-  for (const key of ['format', 'accent', 'density'] as const) {
+  for (const key of ['format', 'accent', 'density', 'width'] as const) {
     const value = look[key];
     if (value && (value !== LOOK_DEFAULTS[key] || (key === 'accent' && underDesign))) (out as Record<string, string>)[key] = value;
   }

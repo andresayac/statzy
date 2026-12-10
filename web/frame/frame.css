@@ -151,6 +151,14 @@ ul, ol { margin: 0; padding-left: 20px; }
 
 /* Figures */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
+/* A figure keeps to its card: its value gets smaller in a narrow card (two to a row on a phone) rather than cut. */
+.kpis .kpi { container-type: inline-size; }
+.kpis .kpi-value { font-size: clamp(20px, 13cqi, 28px); }
+/* On a phone the figures go two to a row: four of them one under another took the whole first screen. */
+@media (max-width: 520px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpis .kpi { padding: 12px; }
+}
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius, 8px); padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kpi-label { color: var(--muted); font-size: 13px; }
 .kpi-value { position: relative; font-family: var(--display); font-size: 28px; line-height: 1.15; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -966,6 +974,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 :root[data-density='compact'] .card { padding: 11px 12px; border-radius: max(2px, calc(var(--radius, 8px) - 2px)); }
 :root[data-density='compact'] .kpi { padding: 9px 12px; border-radius: max(2px, calc(var(--radius, 8px) - 2px)); }
 :root[data-density='compact'] .kpi-value, :root[data-density='compact'] .big { font-size: 23px; }
+:root[data-density='compact'] .kpis .kpi-value { font-size: clamp(18px, 11cqi, 23px); }
 :root[data-density='compact'] .kpis, :root[data-density='compact'] .grid-2, :root[data-density='compact'] .grid-3, :root[data-density='compact'] .grid-4 { gap: 8px; }
 :root[data-density='compact'] .stack, :root[data-density='compact'] .row { gap: 6px; }
 :root[data-density='compact'] .table th, :root[data-density='compact'] .table td, :root[data-density='compact'] .pt-table th, :root[data-density='compact'] .pt-table td { padding: 5px 8px; }

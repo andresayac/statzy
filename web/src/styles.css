@@ -1521,7 +1521,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .dash.has-inspector { grid-template-columns: minmax(0, 1fr) var(--inspector-width); }
 .inspector-scrim { display: none; }
 .dash-main { min-width: 0; display: flex; flex-direction: column; container: dash / inline-size; }
-.dash-top { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-3); height: var(--topbar-height); padding: 0 max(var(--space-4), calc((100% - var(--content-max)) / 2 + var(--space-6))) 0 max(var(--space-6), calc((100% - var(--content-max)) / 2 + var(--space-6))); background: color-mix(in srgb, var(--canvas) 92%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
+.dash-top { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-3); height: var(--topbar-height); padding: 0 var(--space-4) 0 var(--space-6); background: color-mix(in srgb, var(--canvas) 92%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
 .dash-top .crumbs { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
 .dash-top .crumbs a, .dash-top .crumbs svg.lucide { flex: none; }
 .dash-actions { display: flex; align-items: center; gap: var(--space-2); flex: none; margin-left: auto; }
@@ -1534,17 +1534,37 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .presence-list .avatar.is-editing { background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent); }
 .presence-more { margin-left: 6px !important; font-size: 12px; color: var(--muted); }
 .dash-actions .seg button { padding: 0 8px; }
-.dash-body { flex: 1 0 auto; width: 100%; max-width: var(--content-max); margin: 0 auto; box-sizing: border-box; padding: var(--space-6) var(--space-6) var(--space-12); display: flex; flex-direction: column; gap: var(--space-4); }
+/* A dashboard takes the width there is (look.width full, the default); fixed keeps it to 1440 px, centred, with its bar lined up. */
+.dash.is-fixed .dash-top { padding: 0 max(var(--space-4), calc((100% - var(--content-max)) / 2 + var(--space-6))) 0 max(var(--space-6), calc((100% - var(--content-max)) / 2 + var(--space-6))); }
+.dash.is-fixed .dash-body, .dash-body.is-fixed { max-width: var(--content-max); }
+.dash-body { --dash-pad: var(--space-6); flex: 1 0 auto; width: 100%; max-width: none; margin: 0 auto; box-sizing: border-box; padding: var(--space-6) var(--dash-pad) var(--space-12); display: flex; flex-direction: column; gap: var(--space-4); }
 .dash-head { display: flex; flex-direction: column; gap: 6px; }
 .dash-titles { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dash-titles h1 { margin: 0; }
 .dash-meta { margin: 0; font-size: 13px; color: var(--muted); }
-.dash-desc { margin: 0; max-width: 65ch; color: var(--muted); }
+/* The description in one line (More opens it): the figures come sooner. */
+.dash-desc-wrap { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; max-width: 80ch; }
+.dash-desc { margin: 0; min-width: 0; max-width: 65ch; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.dash-desc-wrap > .dash-read { flex: none; }
+.dash-desc-wrap.is-open { display: block; }
+.dash-desc-wrap.is-open .dash-desc { display: inline; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+.dash-desc-wrap.is-open > .dash-read { margin-left: var(--space-2); }
+/* The bar says the title only once the heading has scrolled under it. */
+.dash-crumb-title { display: none; align-items: center; gap: inherit; min-width: 0; }
+.dash-crumb-title.is-shown { display: inline-flex; }
 .dash-read { border: 0; background: transparent; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
 .dash-read:hover { text-decoration: underline; }
 .dash-tabs { margin-top: var(--space-1); }
 /* The filters keep their room: when they and the data status do not fit on one line, the status moves to its own line (right-aligned) instead of overlapping them. */
 .dash-filters { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-height: 36px; }
+/* While the page scrolls, the filters stay under the dashboard's bar, so what the page shows is never out of sight.
+   They span the body (its padding as theirs) so their ground hides what passes under them. */
+.dash .dash-filters { position: sticky; top: var(--topbar-height); z-index: calc(var(--z-sticky) - 1); margin: -6px calc(-1 * var(--dash-pad)); padding: 6px var(--dash-pad); background: var(--canvas); transition: box-shadow 0.15s ease; }
+.dash .dash-filters.is-stuck { box-shadow: 0 1px 0 var(--line), var(--shadow-sm); }
+/* On a phone they fold behind a line that says what they are set to. */
+.dash-filters-toggle { display: none; }
+.dash-filters-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.dash-filters-toggle[aria-expanded='true'] > svg.lucide:last-child { transform: rotate(180deg); }
 .dash-filter-list { flex: 1 1 320px; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
 /* Its label stays at the first row of chips when they wrap. */
 .dash-filter-list > .filter { min-width: 0; }
@@ -1597,6 +1617,21 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .dash-top .menu-item.more-narrow { display: flex; }
 }
 .menu-item.more-narrow { display: none; }
+/* A phone (the dashboard 560 px or narrower): the filters fold behind one line with what they are set to, beside the
+   refresh and the downloads; the time the data was read is still said to screen readers. A shared page does the same
+   by the window. */
+@container dash (max-width: 560px) {
+  .dash-filters-toggle { display: flex; }
+  .dash-filters:not(.is-open) .dash-filter-list { display: none; }
+  .dash-filters .dash-data > .muted { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (width < 560px) {
+  .shared-page .dash-filters-toggle { display: flex; }
+  .shared-page .dash-filters:not(.is-open) .dash-filter-list { display: none; }
+}
+.dash-filters-toggle { flex: 1 1 0; align-items: center; gap: var(--space-2); min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.dash-filters-toggle > svg.lucide { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.dash-filters.is-open .dash-filter-list { flex: 1 1 100%; order: 3; }
 /* Other pages' headers, by the window. */
 @media (width < 1100px) {
   .head-actions .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -1624,7 +1659,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 }
 @media (width < 900px) {
   .dash-top { padding: 0 var(--space-3); }
-  .dash-body { padding: var(--space-4) var(--space-3) var(--space-8); }
+  .dash-body { --dash-pad: var(--space-3); padding: var(--space-4) var(--dash-pad) var(--space-8); }
 }
 /* Phones: the side panel is a sheet from the bottom; the ask bar is a touch target. */
 @media (width < 640px) {
@@ -2188,7 +2223,7 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
   .shell, .shell-body, .dash, .dash.has-inspector, .dash.is-editing { display: block; height: auto; min-height: 0; overflow: visible; background: #fff; }
   .shell-body { margin: 0; border-radius: 0; box-shadow: none; }
   .content { overflow: visible; border: 0; border-radius: 0; }
-  .dash-body, .page, .page.wide { max-width: none; padding: 0; }
+  .dash-body, .page, .page.wide { --dash-pad: 0px; max-width: none; padding: 0; }
   .frame-wrap, .dash-frame { opacity: 1 !important; filter: none !important; }
   .dash-frame { break-inside: auto; }
   .dash-frame:not(.page-frame) { width: 100%; margin: 0; }

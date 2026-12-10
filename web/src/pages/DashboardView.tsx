@@ -125,6 +125,18 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => scroller.removeEventListener('scroll', onScroll);
   });
+  // The title is said once: the page's heading while it is in view, the bar's breadcrumb once it scrolls under the bar.
+  // Without IntersectionObserver the bar always says it, as before.
+  const [titleEl, setTitleEl] = useState<HTMLHeadingElement | null>(null);
+  const [titleInView, setTitleInView] = useState(typeof IntersectionObserver !== 'undefined');
+  useEffect(() => {
+    if (!titleEl || typeof IntersectionObserver === 'undefined') return;
+    const scroller = titleEl.closest<HTMLElement>('.content');
+    const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-height')) || 52;
+    const observer = new IntersectionObserver(([entry]) => setTitleInView(Boolean(entry?.isIntersecting)), { root: scroller, rootMargin: `-${bar}px 0px 0px 0px` });
+    observer.observe(titleEl);
+    return () => observer.disconnect();
+  }, [titleEl]);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState('');
   // The studio: the block picked to change, and a request prepared for the assistant.
@@ -607,7 +619,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   );
 
   return (
-    <div className={`dash${shown ? ' has-inspector' : ''}${studio ? ' is-editing' : ' is-reading'}`}>
+    <div className={`dash${shown ? ' has-inspector' : ''}${studio ? ' is-editing' : ' is-reading'}${dash.doc.look?.width === 'fixed' ? ' is-fixed' : ''}`}>
       {studio && !studioNarrow && outlinePanel}
       <div className="dash-main">
         <DashboardHeader
@@ -625,6 +637,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
           onToggle={toggle}
           outside={Boolean(outside)}
           presence={<PresenceBar people={present} changed={changedBy} />}
+          titleInView={titleInView}
         >
           <MoreMenu
             dash={dash}
@@ -659,7 +672,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
         {studio && studioNarrow && outlinePanel}
 
         <div className="dash-body">
-          <DashboardTitle dash={dash} copied={copied} onRead={panels.some((p) => p.id === 'reading') ? () => setPanel('reading') : undefined} />
+          <DashboardTitle dash={dash} copied={copied} titleRef={setTitleEl} onRead={panels.some((p) => p.id === 'reading') ? () => setPanel('reading') : undefined} />
 
           <StatusStrip
             dash={dash}

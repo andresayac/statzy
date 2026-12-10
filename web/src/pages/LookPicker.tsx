@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { PLATFORM_SYSTEM, themeColors } from '../../../src/shared/design';
-import { ACCENT_NAMES, ACCENTS, DENSITIES, PAGE_FORMATS, type Look, type PageFormat } from '../../../src/shared/template';
+import { ACCENT_NAMES, ACCENTS, DENSITIES, PAGE_FORMATS, PAGE_WIDTHS, type Look, type PageFormat } from '../../../src/shared/template';
 import { api, type DesignChoices, type DesignSystemInfo } from '../api';
 import { t, type MessageKey } from '../i18n';
 
@@ -31,7 +31,7 @@ export function designOf(look: Look, choices: DesignChoices | null): DesignSyste
 /** Marks in each format's small glyph: cards of a panel, lines of a document, screens of a story, the stage of a summary. */
 const GLYPH_MARKS: Record<PageFormat, number> = { panel: 4, report: 3, story: 2, short: 2 };
 
-/** Format, design system, accent and density of a dashboard, with a small preview drawn in the chosen look. */
+/** Format, design system, accent, density and width of a dashboard, with a small preview drawn in the chosen look. */
 export function LookPicker(props: {
   look: Look;
   onChange: (look: Look) => void;
@@ -45,6 +45,7 @@ export function LookPicker(props: {
   const designs = props.designs ?? null;
   const format = look.format ?? 'panel';
   const density = look.density ?? 'comfortable';
+  const width = look.width ?? 'full';
   const system = designOf(look, designs);
   const systemColors = system ? themeColors(system.tokens, theme) : null;
   // Under a design system, its own accent is the default; else emerald.
@@ -141,6 +142,18 @@ export function LookPicker(props: {
             </button>
           ))}
         </div>
+      </fieldset>
+
+      <fieldset className="look-group" disabled={props.disabled}>
+        <legend>{t('look.width')}</legend>
+        <div className="seg" role="radiogroup" aria-label={t('look.width')}>
+          {PAGE_WIDTHS.map((w) => (
+            <button key={w} type="button" role="radio" aria-checked={width === w} aria-pressed={width === w} onClick={() => onChange({ ...look, width: w })}>
+              {t(`look.width.${w}` as MessageKey)}
+            </button>
+          ))}
+        </div>
+        <p className="muted small">{t('look.width.hint')}</p>
       </fieldset>
 
       {props.preview !== false && (

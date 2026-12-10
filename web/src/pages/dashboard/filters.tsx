@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, RefreshCw, Search } from 'lucide-react';
+import { Check, ChevronDown, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../api';
 import { t, type MessageKey } from '../../i18n';
 import { Icon, Popover } from '../../ui';
@@ -81,6 +81,36 @@ export function updatedText(data: DashboardData, locale: string): string {
   const time = new Date(data.loaded_at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', ...(data.refresh_seconds ? { second: '2-digit' } : {}) });
   // Live data says how often it is read again.
   return data.refresh_seconds ? t('dash.updatedLive', { time, n: data.refresh_seconds }) : t('dash.updated', { time });
+}
+
+/**
+ * What the filters are set to, in a line ("Last 30 days · Channel: All"): said where the filters themselves do not
+ * fit (a phone), so what the page shows is never a guess.
+ */
+export function filterSummary(filters: readonly DashboardFilter[], values: FilterValues, data: DashboardData | null, locale: string): string {
+  const fmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const day = (d: string | undefined) => (d ? fmt.format(new Date(`${d}T00:00:00Z`)) : '…');
+  return filters
+    .map((f) => {
+      const label = f.label ?? f.name;
+      if (f.type === 'date_range') {
+        const preset = one(values[f.name]) ?? f.default ?? 'last_30_days';
+        if (preset !== 'custom') return t(`filter.${preset}` as MessageKey);
+        const resolved = data?.filters[f.name];
+        const range = resolved && typeof resolved === 'object' && !Array.isArray(resolved) ? resolved : undefined;
+        return t('filter.range', { from: day(one(values[`${f.name}.from`]) ?? range?.from), to: day(one(values[`${f.name}.to`]) ?? range?.to) });
+      }
+      if (f.type === 'search') {
+        const text = one(values[f.name])?.trim();
+        return text ? `${label}: «${text}»` : '';
+      }
+      const given = Object.hasOwn(values, f.name) ? values[f.name] : undefined;
+      const selected = given === undefined ? (f.default ?? []) : many(given);
+      const chosen = selected.length === 0 ? t('filter.all') : selected.length <= 2 ? selected.join(', ') : t('filter.picked', { n: selected.length });
+      return `${label}: ${chosen}`;
+    })
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** Past this many choices a list is a menu with a search box, not rows of chips (19 queues took five rows). */
@@ -416,9 +446,37 @@ export function FilterBar(props: {
     props.onChange(out);
   };
   const loaded = Object.keys(data?.data ?? {}).filter((s) => !('error' in (data?.data[s] ?? {})));
+  // On a phone the filters fold behind a line that says what they are set to; opened, they show as always.
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  // The bar stays at the top while the page scrolls (sticky, under the dashboard's bar): stuck there, it gets a
+  // ground and a line under it. Stuck is its top at the bar's foot, where a line above the root's edge cuts it.
+  const bar = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    // Sticky only inside the app's dashboard (its top is a length then); the page scrolls in .content.
+    const top = parseFloat(getComputedStyle(el).top);
+    if (getComputedStyle(el).position !== 'sticky' || Number.isNaN(top)) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setStuck(Boolean(entry?.rootBounds) && entry!.boundingClientRect.top < entry!.rootBounds!.top),
+      { root: el.closest('.content'), rootMargin: `-${top + 1}px 0px 0px 0px`, threshold: [1] },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const summary = filterSummary(props.filters, values, data, locale);
   return (
-    <div className="dash-filters">
-      <div className="dash-filter-list">
+    <div ref={bar} className={`dash-filters${stuck ? ' is-stuck' : ''}${open ? ' is-open' : ''}`}>
+      {props.filters.length > 0 && (
+        <button type="button" className="dash-filters-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}>
+          <Icon icon={SlidersHorizontal} />
+          <span className="dash-filters-summary">{summary || t('filter.title')}</span>
+          <Icon icon={ChevronDown} />
+        </button>
+      )}
+      <div className="dash-filter-list" id={listId}>
         {props.filters.map((f) => {
           if (f.type === 'list') return <ListFilter key={f.name} filter={f} values={values} data={data} locale={locale} onChange={onChange} follows={Boolean(deps?.[f.name])} />;
           if (f.type === 'search') return <SearchFilter key={f.name} filter={f} values={values} onChange={onChange} />;
