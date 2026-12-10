@@ -3,7 +3,7 @@ import { files as filesApi, type FilesState, type ImportedTable, type ImportWarn
 import { currentLanguage, plural, t, translateError } from '../i18n';
 import { Link } from '../router';
 import { Trash2 } from 'lucide-react';
-import { confirmAction, ErrorText, FilePicker, formatDate, Icon, Notice, useAction, useLoad } from '../ui';
+import { confirmAction, ErrorText, FilePicker, formatDate, Icon, Notice, useAction, useLoad, LoadFailed, StaleNotice } from '../ui';
 
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.json';
 
@@ -37,11 +37,11 @@ export function FilesPanel(props: {
   onSample?: (result: { dashboard: string; created: boolean }) => void | Promise<void>;
 }) {
   const { data, error, reload } = useLoad(() => filesApi.list(), []);
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data) return <p className="muted">{t('app.loading')}</p>;
+  if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <p className="muted">{t('app.loading')}</p>;
   if (!data.available) return <p className="muted">{t('files.unavailable')}</p>;
   return (
     <div className="stack">
+      {error && <StaleNotice error={error} retry={reload} />}
       {data.can_import && <ImportForm state={data} reload={reload} onImported={props.onImported} />}
       {data.can_import && props.sample && <SampleData reload={reload} onSample={props.onSample} loaded={data.tables.some((x) => x.name === 'sample_orders')} />}
       {!data.can_import && <p className="muted small">{t('files.viewer')}</p>}

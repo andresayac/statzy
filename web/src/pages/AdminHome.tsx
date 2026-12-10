@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { admin, type Me } from '../api';
 import { t } from '../i18n';
 import { Link, useNavigate } from '../router';
-import { CopyButton, ErrorText, formatDate, ListTable, Notice, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
+import { CopyButton, ErrorText, formatDate, ListTable, Notice, SettingsSection, useAction, useLoad, WarnTag, LoadFailed, StaleNotice } from '../ui';
 import { PluginsSetting } from './AdminPlugins';
 
 /** Everything a person administers: the installation, organizations and teams. */
@@ -81,11 +81,11 @@ function Installation() {
     });
   };
 
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data) return <p className="muted">{t('app.loading')}</p>;
+  if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <p className="muted">{t('app.loading')}</p>;
 
   return (
     <>
+      {error && <StaleNotice error={error} retry={reload} />}
       <SettingsSection
         wide
         title={t('admin.organizations')}

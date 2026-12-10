@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { admin, type PluginAdds, type PluginsAdmin } from '../api';
 import { localized, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, ListTable, Notice, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
+import { confirmAction, ErrorText, Icon, ListTable, Notice, SettingsSection, useAction, useLoad, WarnTag, LoadFailed, StaleNotice } from '../ui';
 
 const ADDS: Record<PluginAdds, MessageKey> = {
   components: 'plugins.adds.components',
@@ -23,8 +23,7 @@ export function PluginsSetting() {
   const action = useAction();
   const [done, setDone] = useState<string | null>(null);
 
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data) return <div className="panel muted">{t('app.loading')}</div>;
+  if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <div className="panel muted">{t('app.loading')}</div>;
 
   const restart = [
     ...data.pending.map((p) => t('plugins.restart.installed', { name: p.name, version: p.version })),
@@ -61,6 +60,7 @@ export function PluginsSetting() {
 
   return (
     <>
+      {error && <StaleNotice error={error} retry={reload} />}
       <SettingsSection wide title={t('plugins.title')} description={t('plugins.here')} info={t('plugins.intro')}>
         {(done || restart.length > 0 || action.error) && (
           <div className="set-row">

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { CalendarClock, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, EXTRACT_EVERY, EXTRACT_KEEP, type DatasetExtract, type ExtractMode } from '../api';
 import { currentLanguage, plural, relativeTime, t } from '../i18n';
-import { confirmAction, ErrorText, Icon, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
+import { confirmAction, ErrorText, Icon, SettingsSection, useAction, useLoad, WarnTag, LoadFailed, StaleNotice } from '../ui';
 
 /**
  * Scheduled extracts (FUE-13): a team lead has a dataset saved on a schedule
@@ -22,8 +22,7 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
   const { data, error, reload } = useLoad(() => admin.extracts(team), [team]);
   const [adding, setAdding] = useState(false);
   const action = useAction();
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data) return null;
+  if (!data) return error ? <LoadFailed error={error} retry={reload} /> : null;
   const lang = currentLanguage();
   const act = (work: () => Promise<unknown>) =>
     void action.run(async () => {
@@ -45,6 +44,7 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
         ) : undefined
       }
     >
+      {error && <StaleNotice error={error} retry={reload} />}
       {action.error && (
         <div className="set-row">
           <ErrorText>{action.error}</ErrorText>

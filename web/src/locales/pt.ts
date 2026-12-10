@@ -4,6 +4,8 @@ import type { MessageKey } from './en';
 export const pt: Record<MessageKey, string> = {
   'app.name': 'Statzy',
   'app.loading': 'Carregando…',
+  'app.loadFailed': 'Não foi possível carregar.',
+  'app.reloadFailed': 'Não foi possível ler de novo, então pode estar desatualizado:',
   'app.error': 'Algo deu errado. Tente de novo.',
 
   'login.title': 'Entrar',

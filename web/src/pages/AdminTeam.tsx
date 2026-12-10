@@ -4,7 +4,7 @@ import { admin, installationExtras, type DatabaseAgent, type Me, type TeamAdmin 
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { Breadcrumbs, confirmAction, ErrorText, formatUsd, Icon, Notice, SavedMark, useAction, useLoad, useSavedMark, WarnTag, PageLoading, SettingRow, SettingsSection, Switch } from '../ui';
+import { Breadcrumbs, confirmAction, ErrorText, formatUsd, Icon, Notice, SavedMark, useAction, useLoad, useSavedMark, WarnTag, PageLoading, SettingRow, SettingsSection, Switch, LoadFailed, StaleNotice } from '../ui';
 import { Guides } from './AdminGuides';
 import { GuideReader } from './GuideReader';
 import { SHOW_PARAM, SHOW_UNMENTIONED } from '../guideReader';
@@ -222,8 +222,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
   useTabTitle(data ? `${data.name} · ${t(`team.tab.${tab}` as MessageKey)}` : null);
   const teamAudit = useCallback((before?: number) => admin.teamAudit(team, before), [team]);
 
-  if (error) return <div className="empty">{error}</div>;
-  if (!data) return <PageLoading />;
+  if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <PageLoading />;
 
   const refresh = async () => {
     await reload();
@@ -287,6 +286,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
           <h1>{t(`team.tab.${tab}` as MessageKey)}</h1>
         </div>
       </div>
+      {error && <StaleNotice error={error} retry={reload} />}
       <div className="settings-frame">
       <div className="settings-layout">
         <nav className="settings-nav" aria-label={t('team.sections')}>

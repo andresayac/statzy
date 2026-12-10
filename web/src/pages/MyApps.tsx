@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AppWindow, LogIn, Unplug } from 'lucide-react';
 import { api, type MyAppAccount } from '../api';
 import { t } from '../i18n';
-import { confirmAction, ErrorText, formatDate, Icon, Notice, useAction, useLoad } from '../ui';
+import { confirmAction, ErrorText, formatDate, Icon, Notice, useAction, useLoad, LoadFailed, StaleNotice } from '../ui';
 
 /**
  * The person's own accounts in the team's applications (MCP-10): those that
@@ -25,8 +25,8 @@ export function MyAppsSection() {
     if (location.hash === '#apps') document.getElementById('apps')?.scrollIntoView();
   }, [back]);
 
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data || (!data.apps.length && !back.error)) return null;
+  if (!data) return error ? <LoadFailed error={error} retry={reload} /> : null;
+  if (!data.apps.length && !back.error) return null;
 
   const connect = (a: MyAppAccount) =>
     void action.run(async () => {
@@ -50,6 +50,7 @@ export function MyAppsSection() {
         {t('myApps.title')}
       </h2>
       <p className="muted">{t('myApps.intro')}</p>
+      {error && <StaleNotice error={error} retry={reload} />}
       {notice && (
         <Notice tone="good" onClose={() => setNotice('')}>
           <p>{notice}</p>

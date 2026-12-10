@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { t } from '../../web/src/i18n';
 import { Link, navigate, safeDecode, ScopeContext, useAddress, type Navigate } from '../../web/src/router';
 import { applyStoredTheme, useTheme } from '../../web/src/theme';
-import { ConfirmHost, confirmAction, copyText, initials, introSplit, Popover, useLoad } from '../../web/src/ui';
+import { ConfirmHost, confirmAction, copyText, initials, introSplit, LoadFailed, Popover, StaleNotice, useLoad } from '../../web/src/ui';
 
 /** Small pieces every page uses: loading, confirming, copying, menus, links and the theme. */
 
@@ -45,6 +45,48 @@ describe('useLoad', () => {
     fail = false;
     await act(() => result.current.reload());
     expect(result.current.error).toBe('');
+  });
+});
+
+describe('a page whose data could not be read', () => {
+  /** A settings page as they are written: nothing yet, a failure with nothing to show, or data with a failed reload. */
+  function Settings({ load }: { load: () => Promise<string> }) {
+    const { data, error, reload } = useLoad(() => load(), [load]);
+    const [typed, setTyped] = useState('');
+    if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <p>{t('app.loading')}</p>;
+    return (
+      <div>
+        {error && <StaleNotice error={error} retry={reload} />}
+        <p>{data}</p>
+        <input aria-label="Name" value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <button type="button" onClick={() => void reload()}>
+          Save
+        </button>
+      </div>
+    );
+  }
+
+  it('says what failed, with a way to try again, when there is nothing to show', async () => {
+    let fail = true;
+    render(<Settings load={() => (fail ? Promise.reject(new Error('Offline')) : Promise.resolve('Team Spain'))} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Offline');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: t('common.retry') }));
+    expect(await screen.findByText('Team Spain')).toBeTruthy();
+  });
+
+  it('keeps the page and what was being typed when a reload fails, with a note and a way to try again', async () => {
+    let fail = false;
+    render(<Settings load={() => (fail ? Promise.reject(new Error('Offline')) : Promise.resolve('Team Spain'))} />);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), { target: { value: 'half typed' } });
+    fail = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Offline/)).toBeTruthy();
+    expect(screen.getByText('Team Spain')).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('half typed');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: t('common.retry') }));
+    await waitFor(() => expect(screen.queryByText(/Offline/)).toBeNull());
   });
 });
 

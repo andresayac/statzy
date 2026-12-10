@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { admin, api, type AppCall, type AppInput, type AppSignIn, type AppTool, type AppToolChanges, type AppToolClass, type TeamApp } from '../api';
 import { currentLanguage, plural, relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, Notice, SettingsSection, useAction, useLoad, WarnTag, PageLoading } from '../ui';
+import { confirmAction, ErrorText, Icon, Notice, SettingsSection, useAction, useLoad, WarnTag, PageLoading, LoadFailed, StaleNotice } from '../ui';
 
 /**
  * The team's other applications (a CRM, a ticketing tool), through their MCP
@@ -17,14 +17,14 @@ export function Apps({ team, reload }: { team: string; reload: () => Promise<voi
   const { data, error, reload: reloadApps } = useLoad(() => admin.apps(team), [team]);
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data) return <PageLoading />;
+  if (!data) return error ? <LoadFailed error={error} retry={reloadApps} /> : <PageLoading />;
   const refresh = async () => {
     await reloadApps();
     await reload();
   };
   return (
     <>
+      {error && <StaleNotice error={error} retry={reloadApps} />}
       <SettingsSection
         wide
         cards

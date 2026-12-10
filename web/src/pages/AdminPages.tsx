@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { CircleCheck, ExternalLink, ShieldCheck } from 'lucide-react';
 import { admin, type PendingPage } from '../api';
 import { plural, relativeTime, t } from '../i18n';
-import { confirmAction, ErrorText, Icon, SettingsSection, useAction, useLoad } from '../ui';
+import { confirmAction, ErrorText, Icon, SettingsSection, useAction, useLoad, LoadFailed, StaleNotice } from '../ui';
 
 const kb = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
@@ -26,12 +26,12 @@ export function AdminPages({ team, reload }: { team: string; reload: () => Promi
     });
   };
 
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data) return <p className="muted">{t('app.loading')}</p>;
+  if (!data) return error ? <LoadFailed error={error} retry={again} /> : <p className="muted">{t('app.loading')}</p>;
   const fileUrl = (p: PendingPage, path: string) => `${p.folder}${path.split('/').map(encodeURIComponent).join('/')}`;
 
   return (
     <SettingsSection wide cards title={plural(data.pages.length, 'sec.pages.one', 'sec.pages.other')} description={t('sec.pages.desc')} info={t('team.pages.lead')}>
+      {error && <StaleNotice error={error} retry={again} />}
       <ErrorText>{action.error}</ErrorText>
       {data.pages.length === 0 ? (
         // A review queue with nothing in it: all caught up.

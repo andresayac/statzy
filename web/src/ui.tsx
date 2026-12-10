@@ -680,6 +680,44 @@ export function EmptyState({
 }
 
 /**
+ * A page or section whose data could not be read at all: what went wrong, said
+ * out, and a way to try again instead of a dead end.
+ */
+export function LoadFailed({ error, retry, compact }: { error: string; retry: () => unknown; compact?: boolean }) {
+  return (
+    <div role="alert">
+      <EmptyState
+        compact={compact ?? true}
+        icon={TriangleAlert}
+        title={t('app.loadFailed')}
+        actions={
+          <button type="button" className="btn" onClick={() => void retry()}>
+            {t('common.retry')}
+          </button>
+        }
+      >
+        <p>{error}</p>
+      </EmptyState>
+    </div>
+  );
+}
+
+/**
+ * Data on screen that could not be read again (a reload after a change, a
+ * network blip): it stays, forms included, with a note and a way to try again.
+ */
+export function StaleNotice({ error, retry }: { error: string; retry: () => unknown }) {
+  return (
+    <Notice tone="warn">
+      {t('app.reloadFailed')} {error}{' '}
+      <button type="button" className="btn btn-small" onClick={() => void retry()}>
+        {t('common.retry')}
+      </button>
+    </Notice>
+  );
+}
+
+/**
  * The assistant is off for the organization. Whoever runs the organization gets the way to turn it on;
  * everyone else learns who can.
  */

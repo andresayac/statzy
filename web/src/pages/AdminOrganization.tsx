@@ -3,7 +3,7 @@ import { admin, RETENTION_CHOICES, SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES, type
 import { plural, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { Breadcrumbs, DeliveryNote, ErrorText, Icon, ListTable, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SettingRow, SettingsSection, Switch } from '../ui';
+import { Breadcrumbs, DeliveryNote, ErrorText, Icon, ListTable, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SettingRow, SettingsSection, Switch, LoadFailed, StaleNotice } from '../ui';
 import { Archive, History, Palette, ShieldCheck, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { InvitationActions, InvitationName } from './TeamPeople';
 import { AssistantSettings } from './AdminAssistant';
@@ -282,8 +282,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
   const [editing, setEditing] = useState<{ id: string; name: string; newId: string } | null>(null);
   const action = useAction();
 
-  if (error) return <div className="empty">{error}</div>;
-  if (!data) return <PageLoading />;
+  if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <PageLoading />;
 
   const invite = (e: FormEvent) => {
     e.preventDefault();
@@ -324,6 +323,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
           <h1>{t(`org.tab.${tab}` as MessageKey)}</h1>
         </div>
       </div>
+      {error && <StaleNotice error={error} retry={reload} />}
       <ErrorText>{action.error}</ErrorText>
 
       <div className="settings-frame">

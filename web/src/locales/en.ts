@@ -2,6 +2,8 @@
 export const en = {
   'app.name': 'Statzy',
   'app.loading': 'Loading…',
+  'app.loadFailed': 'Could not load this.',
+  'app.reloadFailed': 'This could not be read again, so it may be out of date:',
   'app.error': 'Something went wrong. Try again.',
 
   'login.title': 'Sign in',

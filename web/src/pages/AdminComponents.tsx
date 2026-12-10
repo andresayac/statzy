@@ -3,7 +3,7 @@ import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
 import { admin, type OwnComponentVersion, type TeamAdmin } from '../api';
 import { answerScriptRequest } from '../frameScripts';
 import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, ListTable, SettingsSection } from '../ui';
+import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, ListTable, SettingsSection, LoadFailed, StaleNotice } from '../ui';
 import { frameAddress } from './dashboard/frame';
 import { useLocation, useNavigate } from '../router';
 
@@ -85,8 +85,7 @@ function OwnComponentReview(props: { team: string; tag: string; locale: string; 
   const [chosen, setChosen] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const action = useAction();
-  if (error) return <ErrorText>{error}</ErrorText>;
-  if (!data) return <PageLoading />;
+  if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <PageLoading />;
   const version = data.versions.find((v) => v.version === chosen) ?? data.versions[0]!;
 
   const decide = (decision: 'approve' | 'reject') =>
@@ -107,6 +106,7 @@ function OwnComponentReview(props: { team: string; tag: string; locale: string; 
 
   return (
     <div className="panel own-review">
+      {error && <StaleNotice error={error} retry={reload} />}
       <button type="button" className="btn btn-small btn-ghost own-back" onClick={props.onBack}>
         <Icon icon={ArrowLeft} />
         {t('own.back')}
