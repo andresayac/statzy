@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { errorsEs } from '../web/src/locales/es.js';
-import { errorsFr } from '../web/src/locales/fr.js';
-import { errorsPt } from '../web/src/locales/pt.js';
+import { errorsEs } from '../../web/src/locales/es';
+import { errorsFr } from '../../web/src/locales/fr';
+import { errorsPt } from '../../web/src/locales/pt';
 
 /**
  * The server's error codes and the web app's translations of them: a code a
