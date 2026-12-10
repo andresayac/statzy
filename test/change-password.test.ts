@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
+import { TestClient } from './support/http.js';
 
 /**
  * Changing one's own password while signed in: with the current one, under
@@ -10,33 +11,12 @@ import { buildWorld, PASSWORD, type World } from './helpers.js';
  * Team demo/spain: Luis (viewer) changes his.
  */
 
-const ORIGIN = 'http://localhost';
 let world: World;
 let app: Hono;
 
-class Browser {
-  cookie = '';
-  async req(method: string, path: string, body?: unknown) {
-    const res = await app.request(`${ORIGIN}${path}`, {
-      method,
-      headers: {
-        host: 'localhost',
-        ...(this.cookie ? { cookie: this.cookie } : {}),
-        ...(method !== 'GET' ? { origin: ORIGIN } : {}),
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const set = res.headers.get('set-cookie');
-    if (set) this.cookie = set.split(';')[0]!;
-    const text = await res.text();
-    let json: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = undefined;
-    }
-    return { status: res.status, json };
+class Browser extends TestClient {
+  constructor() {
+    super(() => app);
   }
   login(email: string, password = PASSWORD) {
     return this.req('POST', '/api/auth/login', { email, password });

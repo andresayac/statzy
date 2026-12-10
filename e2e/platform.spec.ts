@@ -5,8 +5,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type BrowserContext, type FrameLocator, type Page } from '@playwright/test';
 import { SCRIPTED } from './scripted.js';
 import { codeAt, fromBase32, stepOf } from '../src/two-factor.js';
-import { startFakeApp } from '../test/fake-app.js';
-import { SamlIdp } from '../test/saml-idp.js';
+import { startFakeApp } from '../test/support/fake-app.js';
+import { SamlIdp } from '../test/support/saml-idp.js';
 import { parseAllow, runAgent } from '../src/agents/run.js';
 
 /**

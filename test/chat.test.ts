@@ -13,10 +13,10 @@ import { CHAT_SYSTEM_PROMPT, selectionData } from '../src/ai/prompt.js';
 import { ANALYSIS_BUDGET, ANALYSIS_SYSTEM_PROMPT, BUDGET_NOTE } from '../src/ai/analysis.js';
 import { paramTypeOf, wrapQuery } from '../src/ai/pin.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';
+import { TestClient } from './support/http.js';
 
 /** The assistant next to the dashboard, with a scripted model instead of the API. */
 
-const ORIGIN = 'http://localhost';
 const KEY = 'sk-ant-test-0123456789abcdef';
 let world: World;
 let app: Hono;
@@ -70,29 +70,9 @@ const fakeModel = (): ModelCall => async (params, on) => {
   } as unknown as BetaMessage;
 };
 
-class Browser {
-  cookie = '';
-  async req(method: string, path: string, body?: unknown) {
-    const res = await app.request(`${ORIGIN}${path}`, {
-      method,
-      headers: {
-        host: 'localhost',
-        ...(this.cookie ? { cookie: this.cookie } : {}),
-        ...(method !== 'GET' ? { origin: ORIGIN } : {}),
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const set = res.headers.get('set-cookie');
-    if (set) this.cookie = set.split(';')[0]!;
-    const text = await res.text();
-    let json: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = undefined;
-    }
-    return { status: res.status, json, text, headers: res.headers };
+class Browser extends TestClient {
+  constructor() {
+    super(() => app);
   }
   /** Sends a chat message and returns the streamed events. */
   async say(conversation: string, text: string, context: Record<string, unknown> = {}) {

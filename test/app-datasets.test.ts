@@ -8,7 +8,7 @@ import { MemoryResults } from '../src/results.js';
 import { findAppRefs } from '../src/sql-guard.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, type World } from './helpers.js';
-import { startFakeApp, type FakeAppState } from './fake-app.js';
+import { startFakeApp, type FakeAppState } from './support/fake-app.js';
 
 /**
  * Live tiles (MCP-10): a dataset on the connection of imported files reads a

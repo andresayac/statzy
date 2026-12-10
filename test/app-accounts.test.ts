@@ -12,7 +12,7 @@ import { listAudit } from '../src/audit.js';
 import { createToken } from '../src/admin.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
-import { startFakeApp, type FakeAppState } from './fake-app.js';
+import { startFakeApp, type FakeAppState } from './support/fake-app.js';
 
 /**
  * Each person's own account in an application (MCP-10): the application's

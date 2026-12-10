@@ -1,6 +1,6 @@
 import { appendFileSync } from 'node:fs';
 import { serve } from '@hono/node-server';
-import type { BetaContentBlock, BetaMessage } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import type { BetaContentBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { createApp } from '../src/app.js';
 import { ensureInstallationAdmin } from '../src/bootstrap.js';
 import { loadConfig } from '../src/config.js';
@@ -12,6 +12,7 @@ import type { Mailer, MailMessage } from '../src/mail.js';
 import { createPageRenderer } from '../src/render.js';
 import { startInvestigations } from '../src/investigations/service.js';
 import type { McpServices } from '../src/mcp.js';
+import { message } from '../test/support/model.js';
 
 /**
  * The platform as the end-to-end suite runs it: the same start as src/main.ts
@@ -50,29 +51,11 @@ const scriptedModel: ModelCall = async (params, on) => {
     if (Array.isArray(done?.content) && done.content.some((b) => b.type === 'tool_result')) {
       on.onBlock('text', {});
       on.onText('Done.');
-      return {
-        id: `msg_e2e_${Date.now()}`,
-        type: 'message',
-        role: 'assistant',
-        model: params.model,
-        content: [{ type: 'text', text: 'Done.', citations: null }],
-        stop_reason: 'end_turn',
-        stop_sequence: null,
-        usage: { input_tokens: 1000, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
-      } as unknown as BetaMessage;
+      return message([{ type: 'text', text: 'Done.', citations: null }], 'end_turn', { model: params.model, usage: { output_tokens: 10 } });
     }
     const id = `toolu_e2e_${Date.now()}`;
     on.onBlock('tool', { id, name: 'submit_analysis' });
-    return {
-      id: `msg_e2e_${Date.now()}`,
-      type: 'message',
-      role: 'assistant',
-      model: params.model,
-      content: [{ type: 'tool_use', id, name: 'submit_analysis', input: answer }],
-      stop_reason: 'tool_use',
-      stop_sequence: null,
-      usage: { input_tokens: 1000, output_tokens: 50, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
-    } as unknown as BetaMessage;
+    return message([{ type: 'tool_use', id, name: 'submit_analysis', input: answer }], 'tool_use', { model: params.model });
   }
   const last = params.messages.at(-1);
   const answered = Array.isArray(last?.content) && last.content.some((b) => b.type === 'tool_result');
@@ -100,16 +83,7 @@ const scriptedModel: ModelCall = async (params, on) => {
       on.onText(block.text);
     } else if (block.type === 'tool_use') on.onBlock('tool', { id: block.id, name: block.name });
   }
-  return {
-    id: `msg_e2e_${Date.now()}`,
-    type: 'message',
-    role: 'assistant',
-    model: params.model,
-    content,
-    stop_reason: answered ? 'end_turn' : 'tool_use',
-    stop_sequence: null,
-    usage: { input_tokens: 1000, output_tokens: 50, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
-  } as unknown as BetaMessage;
+  return message(content, answered ? 'end_turn' : 'tool_use', { model: params.model });
 };
 
 /** Keeps each email in the outbox file instead of sending it; files as base64. */

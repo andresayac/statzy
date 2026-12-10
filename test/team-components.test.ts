@@ -9,10 +9,10 @@ import type { PageRenderer, ShotPage } from '../src/render.js';
 import { bundleOf, customTagsIn, TeamComponents } from '../src/team-components.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';
+import { TestClient } from './support/http.js';
 
 /** A team's own components: proposed by the assistant, used by drafts, reviewed by a lead before a page with one is published. */
 
-const ORIGIN = 'http://localhost';
 const TAG = 'pt-x-goal-ring';
 
 const proposal = (over: Record<string, unknown> = {}) => ({
@@ -45,29 +45,9 @@ const renderer: PageRenderer = {
   close: async () => undefined,
 };
 
-class Browser {
-  cookie = '';
-  async req(method: string, path: string, body?: unknown) {
-    const res = await app.request(`${ORIGIN}${path}`, {
-      method,
-      headers: {
-        host: 'localhost',
-        ...(this.cookie ? { cookie: this.cookie } : {}),
-        ...(method !== 'GET' ? { origin: ORIGIN } : {}),
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const set = res.headers.get('set-cookie');
-    if (set) this.cookie = set.split(';')[0]!;
-    const text = await res.text();
-    let json: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = undefined;
-    }
-    return { status: res.status, json, text, headers: res.headers };
+class Browser extends TestClient {
+  constructor() {
+    super(() => app);
   }
 }
 

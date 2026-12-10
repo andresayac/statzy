@@ -3,6 +3,7 @@ import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { chosenLanguages, type Mailer, type MailMessage } from '../src/mail.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
+import { TestClient } from './support/http.js';
 
 /**
  * The language a person keeps with their account: every browser they sign in
@@ -12,35 +13,14 @@ import { buildWorld, PASSWORD, type World } from './helpers.js';
  * Team demo/spain: Luis (viewer) chooses French; Ana chooses nothing.
  */
 
-const ORIGIN = 'http://localhost';
 let world: World;
 let app: Hono;
 const outbox: MailMessage[] = [];
 const mailer: Mailer = { send: async (m) => void outbox.push(m) };
 
-class Browser {
-  cookie = '';
-  async req(method: string, path: string, body?: unknown) {
-    const res = await app.request(`${ORIGIN}${path}`, {
-      method,
-      headers: {
-        host: 'localhost',
-        ...(this.cookie ? { cookie: this.cookie } : {}),
-        ...(method !== 'GET' ? { origin: ORIGIN } : {}),
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const set = res.headers.get('set-cookie');
-    if (set) this.cookie = set.split(';')[0]!;
-    const text = await res.text();
-    let json: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = undefined;
-    }
-    return { status: res.status, json };
+class Browser extends TestClient {
+  constructor() {
+    super(() => app);
   }
 }
 

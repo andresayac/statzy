@@ -8,7 +8,7 @@ import { addOrganizationAdmin } from '../src/access.js';
 import { createApp } from '../src/app.js';
 import { claimedIssuer, readCertificates, readIdpMetadata, samlPersonOf } from '../src/saml.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
-import { SamlIdp, selfSigned, type Answer } from './saml-idp.js';
+import { SamlIdp, selfSigned, type Answer } from './support/saml-idp.js';
 
 /** Single sign-on with SAML 2.0 (AUT-4), against a provider made here that signs its own answers. */
 

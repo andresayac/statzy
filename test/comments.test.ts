@@ -6,6 +6,7 @@ import { Dashboards } from '../src/dashboards/service.js';
 import type { Mailer, MailMessage } from '../src/mail.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';
+import { TestClient } from './support/http.js';
 
 /**
  * Comments on the blocks of a dashboard (CRE-15): whoever sees it comments,
@@ -16,7 +17,6 @@ import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './he
  * Team demo/spain: Ana (lead), Luis (viewer). Eva is in demo/colombia.
  */
 
-const ORIGIN = 'http://localhost';
 let world: World;
 let app: Hono;
 const outbox: MailMessage[] = [];
@@ -25,29 +25,9 @@ let ana: Browser;
 let luis: Browser;
 let ids: { ana: string; luis: string; eva: string };
 
-class Browser {
-  cookie = '';
-  async req(method: string, path: string, body?: unknown) {
-    const res = await app.request(`${ORIGIN}${path}`, {
-      method,
-      headers: {
-        host: 'localhost',
-        ...(this.cookie ? { cookie: this.cookie } : {}),
-        ...(method !== 'GET' ? { origin: ORIGIN } : {}),
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const set = res.headers.get('set-cookie');
-    if (set) this.cookie = set.split(';')[0]!;
-    const text = await res.text();
-    let json: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = undefined;
-    }
-    return { status: res.status, json };
+class Browser extends TestClient {
+  constructor() {
+    super(() => app);
   }
 }
 

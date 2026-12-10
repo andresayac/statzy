@@ -6,6 +6,7 @@ import { authenticate } from '../src/auth.js';
 import type { ModelCall } from '../src/ai/agent.js';
 import { saveAiSettings } from '../src/ai/settings.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
+import { TestClient } from './support/http.js';
 
 /**
  * Cross-referencing investigations (ANA-12): an analysis built on earlier
@@ -16,7 +17,6 @@ import { buildWorld, PASSWORD, type World } from './helpers.js';
  * Team demo/spain: Ana (lead), Luis (viewer). Eva is in demo/colombia.
  */
 
-const ORIGIN = 'http://localhost';
 let world: World;
 let app: Hono;
 
@@ -40,29 +40,9 @@ const model = (): ModelCall => async (params, on) => {
   } as unknown as BetaMessage;
 };
 
-class Browser {
-  cookie = '';
-  async req(method: string, path: string, body?: unknown) {
-    const res = await app.request(`${ORIGIN}${path}`, {
-      method,
-      headers: {
-        host: 'localhost',
-        ...(this.cookie ? { cookie: this.cookie } : {}),
-        ...(method !== 'GET' ? { origin: ORIGIN } : {}),
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const set = res.headers.get('set-cookie');
-    if (set) this.cookie = set.split(';')[0]!;
-    const text = await res.text();
-    let json: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = undefined;
-    }
-    return { status: res.status, json, text };
+class Browser extends TestClient {
+  constructor() {
+    super(() => app);
   }
 }
 

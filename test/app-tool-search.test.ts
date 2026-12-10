@@ -8,7 +8,7 @@ import { streamingModel, type ModelCall } from '../src/ai/agent.js';
 import { saveAiSettings } from '../src/ai/settings.js';
 import { appToolsFor, catalogNote, DEFER_FROM, fitToTools, TOOL_SEARCH, TOOL_SEARCH_NAME, worthDeferring } from '../src/apps/search.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
-import { startFakeApp, type FakeAppState } from './fake-app.js';
+import { startFakeApp, type FakeAppState } from './support/fake-app.js';
 
 /**
  * The assistant loads only the application tools it needs (MCP-8): past a
