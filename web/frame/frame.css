@@ -481,10 +481,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 }
 
 /* Edit mode: blocks other people edit now, with their names */
-.pt-editing .pt-block.pt-other { position: relative; outline: 2px dashed var(--muted); outline-offset: 4px; }
+.pt-editing .pt-block.pt-other { position: relative; outline: 2px dashed var(--muted); outline-offset: 6px; }
 .pt-editing .pt-block.pt-other::before {
   content: attr(data-other-label);
-  position: absolute; top: -4px; left: 12px; z-index: 5; transform: translateY(-100%);
+  position: absolute; top: -6px; left: 12px; z-index: 5; transform: translateY(-100%);
   padding: 1px 8px 2px; border-radius: 6px 6px 0 0;
   background: var(--muted); color: var(--surface);
   font: 600 11px/1.5 var(--font); white-space: nowrap; max-width: 80%; overflow: hidden; text-overflow: ellipsis;
@@ -498,10 +498,19 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-select-hover { border: 1.5px dashed var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .pt-select-select { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
-/* Edit mode: typing over texts and arranging blocks */
-.pt-editing .pt-block { outline: 1px dashed transparent; outline-offset: 4px; border-radius: 8px; }
+/* Edit mode: typing over texts and arranging blocks. The block under the pointer has a faint dashed line; the picked
+   one is drawn as a draft too: the emerald dashed line of a changed block, over a soft mint ground, so the two read
+   apart. Every line sits where the changed block's does, 6 px out (4 px in compact pages). */
+.pt-editing .pt-block { outline: 1px dashed transparent; outline-offset: 6px; border-radius: 8px; }
+:root[data-density='compact'].pt-editing .pt-block { outline-offset: 4px; }
 .pt-editing .pt-block:hover { outline-color: var(--line); }
-.pt-editing .pt-block.pt-picked { outline: 2px solid var(--accent); outline-offset: 4px; }
+.pt-editing .pt-block.pt-picked:not(.pt-other) { position: relative; isolation: isolate; outline-color: transparent; }
+.pt-editing .pt-block.pt-picked:not(.pt-other)::before {
+  content: ''; position: absolute; inset: -6px; z-index: -1; pointer-events: none;
+  border: 1.5px dashed var(--accent); border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+}
+:root[data-density='compact'].pt-editing .pt-block.pt-picked:not(.pt-other)::before { inset: -4px; }
 .pt-edit-text { cursor: text; border-radius: 4px; }
 .pt-editing .pt-edit-text:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .pt-edit-text[contenteditable='plaintext-only'], .pt-edit-text[contenteditable='true'] { outline: 2px solid var(--accent); outline-offset: 2px; background: var(--surface); }
