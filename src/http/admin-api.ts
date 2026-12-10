@@ -61,10 +61,14 @@ import {
 import { modelFor } from '../ai/models.js';
 import { isServerKind, type ServerKind } from '../shared/ai.js';
 import { probeModel } from '../ai/probe.js';
+import { ANALYSIS_BUDGET } from '../ai/analysis.js';
+import { MAX_EVAL_REPEATS, referenceCases, startEval, teamEvals } from '../evals.js';
+import type { McpServices } from '../mcp.js';
 import {
   addModel,
   addProvider,
   aiCredentials,
+  modelsOf,
   modelToProbe,
   providerFor,
   saveProbe,
@@ -78,7 +82,6 @@ import {
   updateModel,
   updateProvider,
 } from '../ai/registry.js';
-import type { PlatformServices } from '../dashboards/service.js';
 import { UserError } from '../errors.js';
 import { Limiter } from '../limiter.js';
 import {
@@ -192,7 +195,7 @@ function int(value: unknown, name: string, min: number, max: number): number | u
   return n;
 }
 
-export function adminRoutes(app: ApiApp, services: PlatformServices, options: AdminApiOptions) {
+export function adminRoutes(app: ApiApp, services: McpServices, options: AdminApiOptions) {
   const db = services.db;
   const pool = services.pool;
 
@@ -1018,6 +1021,34 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       await saveProbe(db, creds.modelId, result.checks);
       console.info(`[ai] tested ${creds.model} in ${Date.now() - started} ms: ${result.checks.filter((x) => x.ok).length} of ${result.checks.length} passed`);
       return c.json(await readAiSettings(db, org.id));
+    }),
+  );
+
+  /** The team's evaluations of models on its reference questions, and what starting one needs. */
+  app.get(
+    '/api/admin/teams/:org/:team/evals',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json({
+        runs: await teamEvals(db, team.id),
+        cases: (await referenceCases(db, team.id)).length,
+        models: await modelsOf(db, team.organizationId),
+        max_usd_per_question: ANALYSIS_BUDGET.usd,
+        max_repeats: MAX_EVAL_REPEATS,
+      });
+    }),
+  );
+
+  /** Asks the team's reference questions again with a model, in the background, as the lead who starts it. */
+  app.post(
+    '/api/admin/teams/:org/:team/evals',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const who = await principalFor(db, s.userId, team.id);
+      if (!who) throw new UserError('Only a member of the team can ask its questions again: they run with your access to its data.', 'invalid', 'eval.not_member');
+      const b = await body(c);
+      const started = await startEval(services, who, { modelId: b['model_id'], repeats: b['repeats'] }, { model: options.model });
+      return c.json({ id: started.id, cases: started.cases, max_usd: started.max_usd });
     }),
   );
 

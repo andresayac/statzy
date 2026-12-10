@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Hono } from 'hono';
+import type { BetaMessage } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import { createApp } from '../src/app.js';
+import { addOrganizationAdmin } from '../src/access.js';
+import { authenticate, type Principal } from '../src/auth.js';
+import type { ModelCall } from '../src/ai/agent.js';
+import { Conversations } from '../src/ai/conversations.js';
+import { readAiSettings, saveAiSettings } from '../src/ai/registry.js';
+import { Workspace } from '../src/workspace.js';
+import { figuresFound, figuresOf, referenceCases } from '../src/evals.js';
+import { buildWorld, DATASET, PASSWORD, type World } from './helpers.js';
+import { TestClient } from './support/http.js';
+
+/** A team's reference questions asked again with a model, each answer checked without a second model. */
+
+describe('figures in an answer', () => {
+  it('reads numbers as people write them, in either convention', () => {
+    expect(figuresOf('1,234.5 and 1.234,5 and 12,5 % and 0.3, then 1,234 and 30 %')).toEqual([1234.5, 1234.5, 12.5, 0.3, 1234, 30]);
+    // The digits of a name are not figures.
+    expect(figuresOf('campaign_6 in Q3 sold 60')).toEqual([60]);
+  });
+
+  it('says what share of the reference figures an answer found again', () => {
+    const answer = (conclusion: string) => ({ conclusion, findings: [], ruled_out: [], unverified: [], next_step: '', visuals: [] });
+    expect(figuresFound(answer('North sold 60 units, 30 % less.'), answer('North: 60 units.'))).toBe(0.5);
+    expect(figuresFound(answer('North sold 60 units, 30 % less.'), answer('North: 60.2 units, 30.1 % less.'))).toBe(1);
+    expect(figuresFound(answer('No figures here.'), answer('60'))).toBeNull();
+    expect(figuresFound(null, answer('60'))).toBeNull();
+  });
+});
+
+let world: World;
+let app: Hono;
+let ana: Principal;
+const QUERY = 'SELECT campaign, count() AS sales FROM orders GROUP BY campaign';
+const reply = (content: unknown[], stop: string) =>
+  ({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason: stop, stop_sequence: null, stop_details: null, usage: { input_tokens: 100, output_tokens: 20 } }) as unknown as BetaMessage;
+const answer = { conclusion: 'campaign_6 sells the most, 60 sales.', findings: [{ text: 'campaign_6 has 60 sales.', confidence: 'confirmed', evidence: ['E1'] }], ruled_out: [], unverified: [], next_step: '', visuals: [] };
+
+/** Reads the data, then answers citing it. */
+const model: ModelCall = async (params) => {
+  const asked = JSON.stringify(params.messages.at(-1));
+  if (!asked.includes('Evidence E1')) return reply([{ type: 'tool_use', id: `toolu_${Math.random()}`, name: 'run_query', input: { sql: QUERY } }], 'tool_use');
+  return reply([{ type: 'tool_use', id: `toolu_${Math.random()}`, name: 'submit_analysis', input: answer }], 'tool_use');
+};
+
+class Browser extends TestClient {
+  constructor() {
+    super(() => app);
+  }
+}
+
+beforeAll(async () => {
+  world = await buildWorld();
+  app = createApp(world.services, { host: '127.0.0.1', locale: 'en-US', ai: { model: () => model } }).app as unknown as Hono;
+  ana = (await authenticate(world.db, world.tokens.anaSpain))!;
+  await new Workspace(world.services, ana).saveDataset(DATASET);
+  await saveAiSettings(world.db, world.services.pool.box, { organizationId: ana.organizationId, userId: ana.userId, apiKey: 'sk-ant-test-0123456789abcdef' });
+});
+
+afterAll(async () => {
+  await world?.db.close();
+});
+
+async function signIn(email: string) {
+  const b = new Browser();
+  expect((await b.req('POST', '/api/auth/login', { email, password: PASSWORD })).status).toBe(200);
+  return b;
+}
+
+describe('evaluating a model', () => {
+  it('asks nothing while the team has no reference questions', async () => {
+    const browser = await signIn('ana@demo.com');
+    const models = (await readAiSettings(world.db, ana.organizationId)).providers[0]!.models;
+    expect((await browser.req('POST', '/api/admin/teams/demo/spain/evals', { model_id: models[0]!.id, repeats: 1 })).json.code).toBe('eval.no_cases');
+  });
+
+  it('asks the reference questions again, checks each answer, and keeps its conversations out of the list', async () => {
+    // A reference question: an investigation shared with the team and offered by a lead.
+    const mine = new Conversations(world.db, ana);
+    const ref = await mine.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'analysis' });
+    await mine.update(ref.id, { title: 'Which campaign sells the most?' });
+    await mine.append(ref.id, 1, [
+      { role: 'user', content: [{ type: 'text', text: 'Which campaign sells the most?' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_ref', name: 'submit_analysis', input: { ...answer, conclusion: 'campaign_6, with 60 sales; 25 % of all.' } }] },
+    ]);
+    await mine.share(ref.id, true);
+    await mine.setReference(ref.id, true);
+    expect(await referenceCases(world.db, ana.teamId)).toEqual([expect.objectContaining({ id: ref.id, question: 'Which campaign sells the most?' })]);
+
+    const browser = await signIn('ana@demo.com');
+    const view = await browser.req('GET', '/api/admin/teams/demo/spain/evals');
+    expect(view.json).toMatchObject({ cases: 1, max_repeats: 3, runs: [] });
+    const modelId = view.json.models[0].id as string;
+    expect((await browser.req('POST', '/api/admin/teams/demo/spain/evals', { model_id: modelId, repeats: 9 })).json.code).toBe('eval.bad_repeats');
+    const started = await browser.req('POST', '/api/admin/teams/demo/spain/evals', { model_id: modelId, repeats: 2 });
+    expect(started.json).toMatchObject({ cases: 1 });
+    expect(started.json.max_usd).toBeGreaterThan(0);
+
+    const run = await vi.waitFor(
+      async () => {
+        const r = (await browser.req('GET', '/api/admin/teams/demo/spain/evals')).json.runs[0];
+        expect(r.finished_at).toBeTruthy();
+        return r;
+      },
+      { timeout: 10_000, interval: 50 },
+    );
+    expect(run).toMatchObject({ label: 'Claude Opus 5.5', repeats: 2, cases: 1, passed: 2 });
+    expect(run.results).toHaveLength(2);
+    expect(run.results[0]).toMatchObject({ passed: true, checks: { answered: true, cited: true, no_error: true, within_budget: true }, figures: 0.5 });
+    expect(run.results[0].steps).toBeGreaterThan(0);
+    // The evaluation's conversations are not in the person's list.
+    expect((await mine.list({ mode: 'analysis' })).conversations.map((c) => c.id)).toEqual([ref.id]);
+    const log = await world.db.query("SELECT 1 FROM audit_log WHERE action = 'eval.start'");
+    expect(log).toHaveLength(1);
+  });
+
+  it('runs only as a member of the team, with that member’s access', async () => {
+    await addOrganizationAdmin(world.db, { organization: 'demo', email: 'eva@demo.com' });
+    const eva = await signIn('eva@demo.com');
+    const models = (await readAiSettings(world.db, ana.organizationId)).providers[0]!.models;
+    expect((await eva.req('POST', '/api/admin/teams/demo/spain/evals', { model_id: models[0]!.id, repeats: 1 })).json.code).toBe('eval.not_member');
+    const luis = await signIn('luis@demo.com');
+    expect((await luis.req('GET', '/api/admin/teams/demo/spain/evals')).status).toBe(404);
+  });
+});

@@ -351,6 +351,31 @@ export interface AiSpending {
   tokens: { input: number; output: number; cache_read: number; cache_write: number };
 }
 
+/** A team's reference questions asked again with a model. */
+export interface TeamEvalRun {
+  id: string;
+  model: string;
+  label: string;
+  repeats: number;
+  cases: number;
+  started_at: string;
+  finished_at: string | null;
+  passed: number;
+  usd: number;
+  results: {
+    question: string;
+    attempt: number;
+    passed: boolean;
+    checks: { answered: boolean; cited: boolean; no_error: boolean; within_budget: boolean };
+    /** The share of the reference figures found again; null when the reference has none. */
+    figures: number | null;
+    usd: number;
+    steps: number;
+    seconds: number;
+    conversation_id: string | null;
+  }[];
+}
+
 export interface AiModelView {
   id: string;
   /** As the provider writes it. */
@@ -788,6 +813,12 @@ export const admin = {
   removeOrganizationAi: (org: string) => request<{ ok: true }>('DELETE', `/api/admin/orgs/${enc(org)}/ai`),
   setTeamAiLimit: (org: string, team: string, limit: number | null) =>
     request<{ ok: true }>('PUT', `/api/admin/orgs/${enc(org)}/teams/${enc(team)}/ai`, { limit_usd: limit }),
+  teamEvals: (team: string) =>
+    request<{ runs: TeamEvalRun[]; cases: number; models: { id: string; label: string; provider: string }[]; max_usd_per_question: number; max_repeats: number }>(
+      'GET',
+      `${teamPath(team)}/evals`,
+    ),
+  startEval: (team: string, input: { model_id: string; repeats: number }) => request<{ id: string; cases: number; max_usd: number }>('POST', `${teamPath(team)}/evals`, input),
   aiSpending: (org: string, month?: string) => request<AiSpending>('GET', `/api/admin/orgs/${enc(org)}/ai/usage${month ? `?month=${enc(month)}` : ''}`),
   addAiProvider: (org: string, input: { kind: AiProvider; name?: string; base_url?: string; api_key?: string; server?: ServerKind }) =>
     request<OrganizationAi & { id: string }>('POST', `/api/admin/orgs/${enc(org)}/ai/providers`, input),

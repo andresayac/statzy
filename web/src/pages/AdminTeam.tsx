@@ -1,5 +1,5 @@
 import { useCallback, useState, type FormEvent } from 'react';
-import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, History, Network, Plug, Plus, Puzzle, Settings2, Shapes, Trash2, Users, type LucideIcon } from 'lucide-react';
+import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, FlaskConical, History, Network, Plug, Plus, Puzzle, Settings2, Shapes, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { admin, installationExtras, type DatabaseAgent, type Me, type TeamAdmin } from '../api';
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
@@ -18,6 +18,7 @@ import { Extracts } from './AdminExtracts';
 import { AdminPages } from './AdminPages';
 import { AgentsPanel } from './AdminAgents';
 import { Areas, Members } from './TeamPeople';
+import { TeamEvals } from './TeamEvals';
 
 /** Offered while typing; any ISO 4217 code works. */
 const COMMON_CURRENCIES = ['USD', 'EUR', 'GBP', 'MXN', 'COP', 'PEN', 'CLP', 'ARS', 'BRL', 'PYG', 'UYU', 'BOB', 'CAD', 'AUD', 'CHF', 'JPY', 'CNY', 'INR'];
@@ -197,7 +198,7 @@ function AssistantUsageRow({ usage }: { usage: TeamAdmin['ai'] }) {
   );
 }
 
-const TABS = ['general', 'members', 'areas', 'connections', 'agents', 'datasets', 'extracts', 'plugins', 'components', 'pages', 'guides', 'apps', 'activity'] as const;
+const TABS = ['general', 'members', 'areas', 'connections', 'agents', 'datasets', 'extracts', 'plugins', 'components', 'pages', 'guides', 'apps', 'evals', 'activity'] as const;
 type Tab = (typeof TABS)[number];
 
 /** Sections whose count is what waits for a lead's review, not a total. */
@@ -209,7 +210,7 @@ const GROUPS: { key: string; tabs: { tab: Tab; icon: LucideIcon }[] }[] = [
   { key: 'people', tabs: [{ tab: 'members', icon: Users }, { tab: 'areas', icon: Shapes }] },
   { key: 'data', tabs: [{ tab: 'connections', icon: Plug }, { tab: 'agents', icon: Network }, { tab: 'datasets', icon: Database }, { tab: 'extracts', icon: CalendarClock }] },
   { key: 'dashboards', tabs: [{ tab: 'plugins', icon: Puzzle }, { tab: 'components', icon: Blocks }, { tab: 'pages', icon: FileCode2 }] },
-  { key: 'assistant', tabs: [{ tab: 'guides', icon: BookOpen }, { tab: 'apps', icon: AppWindow }] },
+  { key: 'assistant', tabs: [{ tab: 'guides', icon: BookOpen }, { tab: 'apps', icon: AppWindow }, { tab: 'evals', icon: FlaskConical }] },
   { key: 'record', tabs: [{ tab: 'activity', icon: History }] },
 ];
 
@@ -338,6 +339,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
           {tab === 'components' && <OwnComponents team={team} data={data} reload={reload} />}
           {tab === 'pages' && <AdminPages team={team} reload={reload} />}
           {tab === 'guides' && <Guides team={team} data={data} reload={reload} />}
+          {tab === 'evals' && <TeamEvals team={team} />}
           {tab === 'activity' && <AuditLog load={teamAudit} showTeam={false} />}
         </div>
       </div>

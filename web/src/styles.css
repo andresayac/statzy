@@ -1813,6 +1813,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .conv-more { width: 100%; margin-top: 4px; }
 .conv-empty { padding: 4px 8px; margin: 0; }
 .spend { display: grid; gap: 12px; }
+.eval-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.eval-results .is-fail strong { color: var(--bad); }
 .probe summary { cursor: pointer; white-space: nowrap; }
 .probe ul { list-style: none; margin: 4px 0; padding: 0; font-size: 12px; }
 .probe .probe-fail { color: var(--bad); }

@@ -670,3 +670,9 @@ export async function modelToProbe(db: Db, box: SecretBox, input: { organization
 export async function saveProbe(db: Db, modelId: string, checks: ProbeCheck[]): Promise<void> {
   await db.query('UPDATE ai_models SET probe = $2::jsonb, probed_at = now() WHERE id = $1', [modelId, JSON.stringify(checks)]);
 }
+
+/** Every usable model of the organization, for choosing one to evaluate. */
+export async function modelsOf(db: Db, organizationId: string): Promise<ModelChoice[]> {
+  const rows = await db.query<Joined>(`${JOINED} WHERE p.organization_id = $1 ORDER BY p.name, m.label, m.model`, [organizationId]);
+  return rows.filter((r) => !isRetired(r)).map((r) => ({ id: r.id, label: labelOf(r), provider: r.provider_name }));
+}

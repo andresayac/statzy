@@ -227,7 +227,8 @@ export class Conversations {
   async list(input: { dashboardId?: string | null; q?: string; mode?: string; before?: string; limit?: number } = {}): Promise<{ conversations: ConversationListItem[]; next: string | null }> {
     const params: unknown[] = [this.#who.teamId, this.#who.userId];
     const arg = (v: unknown) => `$${params.push(v)}`;
-    let where = "c.team_id = $1 AND c.user_id = $2 AND c.title <> ''";
+    // An evaluation's conversations stay out of the list.
+    let where = "c.team_id = $1 AND c.user_id = $2 AND c.title <> '' AND c.eval_run IS NULL";
     if (input.dashboardId) where += ` AND c.dashboard_id = ${arg(input.dashboardId)}`;
     if (input.mode && CONVERSATION_MODES.includes(input.mode as ConversationMode)) where += ` AND c.mode = ${arg(input.mode)}`;
     const q = input.q?.trim().slice(0, 100);
