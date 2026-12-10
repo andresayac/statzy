@@ -2435,3 +2435,17 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 @media (hover: none) {
   .lib-name-cell .fav-btn { opacity: 1; }
 }
+
+/* Saved views beside a dashboard's filters: the person's own and the shared ones, and the filters on screen saved under a name. */
+.views-panel { width: min(340px, calc(100vw - 32px)); }
+.views-body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); }
+.views-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.views-row { display: flex; align-items: center; gap: var(--space-1); }
+.views-apply { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.views-apply:hover, .views-apply[aria-current='true'] { background: var(--accent-soft); }
+.views-shared { display: inline-flex; align-items: center; gap: 4px; }
+.views-actions { display: inline-flex; align-items: center; gap: 2px; }
+.views-check { display: inline-flex; padding: 4px; cursor: pointer; }
+.views-save { display: flex; flex-direction: column; gap: var(--space-2); border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.views-option { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; }
+.views-save .btn { align-self: flex-start; }

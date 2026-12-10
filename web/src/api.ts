@@ -8,6 +8,7 @@ export * from './api/sharing';
 export * from './api/account';
 export * from './api/files';
 export * from './api/datasets';
+export * from './api/views';
 export * from './api/comments';
 export * from './api/schedules';
 export * from './api/investigations';

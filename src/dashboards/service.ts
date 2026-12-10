@@ -7,6 +7,7 @@ import { UserError } from '../errors.js';
 import type { ComponentSpec, PluginRegistry } from '../plugins.js';
 import type { ServerPlugins } from '../server-plugins.js';
 import { pluginSample, TeamComponents, type DrawMode } from '../team-components.js';
+import { DashboardViews } from './views.js';
 import { PLATFORM_SYSTEM } from '../shared/design.js';
 import { DATE_PRESETS, DATE_RANGE_FIELDS, isIsoDate, resolveDateRange, todayIn, type DatePreset, type DateRange } from '../shared/template.js';
 import { pinOf, teamRegion, Workspace, type DatasetPins, type Region, type Services } from '../workspace.js';
@@ -541,6 +542,12 @@ export class Dashboards {
          last_opened_at = now()`,
       [this.#who.userId, d.id],
     );
+  }
+
+  /** The filters saved as views on a dashboard the person sees: theirs, and those shared with everyone who sees it. */
+  async viewsOf(slug: string) {
+    const d = await this.#visible(slug);
+    return new DashboardViews(this.#s.db, this.#who.userId, { id: d.id, canEdit: this.canEdit(d) });
   }
 
   /** A dashboard the person sees, kept among their favourites or no longer. */

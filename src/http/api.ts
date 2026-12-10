@@ -22,6 +22,7 @@ import { dashboardDataRoutes } from './routes/dashboard-data.js';
 import { sharingRoutes } from './routes/sharing.js';
 import { scheduleRoutes } from './routes/schedules.js';
 import { datasetRoutes } from './routes/datasets.js';
+import { viewRoutes } from './routes/views.js';
 
 /** Routes that do not act on the active team, so a window showing another team may call them. */
 const TEAM_FREE_PATH = /^\/api\/(auth|shared|me|invitations|setup|admin)(\/|$)/;
@@ -89,6 +90,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   sharingRoutes(app, k);
   scheduleRoutes(app, k);
   datasetRoutes(app, k);
+  viewRoutes(app, k);
 
   // Administration: installation admins manage organizations and people, organization admins their teams,
   // team leads their team. Anything a person cannot manage answers 404, so it does not reveal what exists.

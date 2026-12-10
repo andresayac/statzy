@@ -68,3 +68,38 @@ describe('marks on dashboards', () => {
     expect((await luis.req('PUT', '/api/dashboards/private-notes/favourite')).status).toBe(404);
   });
 });
+
+describe('saved views', () => {
+  it('keeps a person’s filters under a name, one of them by default, and only the filters and the tab', async () => {
+    const saved = await luis.req('POST', '/api/dashboards/sales/views', { name: '  Last week ', query: 'period=last_7_days&version=draft&tab=detail&format=csv', default: true });
+    expect(saved.json).toMatchObject({ name: 'Last week', query: 'period=last_7_days&tab=detail', is_default: true, shared: false });
+    // The same name again replaces it; another view by default takes over.
+    await luis.req('POST', '/api/dashboards/sales/views', { name: 'Last week', query: 'period=last_7_days' });
+    const north = await luis.req('POST', '/api/dashboards/sales/views', { name: 'North', query: 'region=North', default: true });
+    const list = (await luis.req('GET', '/api/dashboards/sales/views')).json.views;
+    expect(list.map((v: { name: string; is_default: boolean; mine: boolean }) => [v.name, v.is_default, v.mine])).toEqual([
+      ['Last week', false, true],
+      ['North', true, true],
+    ]);
+    // Others do not see them.
+    expect((await ana.req('GET', '/api/dashboards/sales/views')).json.views).toEqual([]);
+    // Renamed, then deleted.
+    expect((await luis.req('PATCH', `/api/dashboards/sales/views/${north.json.id}`, { name: 'North region' })).json).toMatchObject({ name: 'North region', is_default: true });
+    expect((await luis.req('PATCH', `/api/dashboards/sales/views/${north.json.id}`, { name: 'Last week' })).json).toMatchObject({ code: 'view.name_taken' });
+    expect((await luis.req('DELETE', `/api/dashboards/sales/views/${north.json.id}`)).json).toEqual({ ok: true });
+    expect((await luis.req('GET', '/api/dashboards/sales/views')).json.views).toHaveLength(1);
+  });
+
+  it('lets an editor share a view with everyone who sees the dashboard; only its owner changes it', async () => {
+    const refused = await luis.req('POST', '/api/dashboards/sales/views', { name: 'Mine for all', query: 'region=South', shared: true });
+    expect(refused.status).toBe(403);
+    expect(refused.json.code).toBe('view.share_editors');
+    const shared = await ana.req('POST', '/api/dashboards/sales/views', { name: 'Team view', query: 'region=South', shared: true, default: true });
+    const seen = (await luis.req('GET', '/api/dashboards/sales/views')).json.views.find((v: { name: string }) => v.name === 'Team view');
+    // Someone else's default is not theirs.
+    expect(seen).toMatchObject({ mine: false, shared: true, is_default: false, owner: 'Ana', query: 'region=South' });
+    expect((await luis.req('DELETE', `/api/dashboards/sales/views/${shared.json.id}`)).status).toBe(404);
+    // Not on a dashboard they cannot see.
+    expect((await luis.req('GET', '/api/dashboards/private-notes/views')).status).toBe(404);
+  });
+});

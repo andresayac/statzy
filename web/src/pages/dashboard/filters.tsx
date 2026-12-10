@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../api';
 import { isReservedQueryName } from '../../../../src/shared/template';
@@ -435,6 +435,8 @@ export function FilterBar(props: {
   imageBusy: boolean;
   /** List filters whose choices follow other filters, and which (filter_deps of the page). */
   deps?: Record<string, string[]> | undefined;
+  /** The page's saved views, beside its filters (the app's dashboard only). */
+  views?: ReactNode;
 }) {
   const { data, values, locale, deps } = props;
   // A filter that changes clears the choices that follow it, and those that follow them.
@@ -495,6 +497,7 @@ export function FilterBar(props: {
         })}
       </div>
       <div className="dash-data">
+        {props.views}
         <span className="muted small" role="status">
           {props.status}
         </span>

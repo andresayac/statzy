@@ -19,7 +19,8 @@ import { chooseDataFormat, confirmAction, copyText, ErrorText, Icon, scrollToPoi
 import { DashboardHeader, DashboardTitle } from './dashboard/DashboardHeader';
 import { SectionJump } from './dashboard/SectionJump';
 import { DrillPanel } from './dashboard/DrillPanel';
-import { clickedFilters, FilterBar, updatedText } from './dashboard/filters';
+import { clickedFilters, filterValuesFrom, FilterBar, toParams, updatedText } from './dashboard/filters';
+import { ViewsMenu } from './dashboard/ViewsMenu';
 import { DashboardFrame, type FrameDataEdit, type FrameRequest } from './dashboard/frame';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { PagePanel } from './dashboard/PagePanel';
@@ -67,6 +68,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   const page = dash && dash !== 'missing' ? dash : null;
   const tabs = page ? (page.doc.tabs ?? []) : [];
   const address = useFilterAddress({ name, query, version, tabs, shownVersion: shownVersionOf(page) });
+  // Opened without filters or a tab in its address: the person's default view, if they have one, applies.
+  const [pristine] = useState(() => !query.has('tab') && Object.keys(filterValuesFrom(query)).length === 0);
   const { values, activeTab } = address;
   const { data, loading, error, setError, waited, refresh, params: dataParams, shownVersion } = useDashboardData({ name, dash: page, values, activeTab });
   const { selecting, setSelecting, selection, setSelection, command: frameCommand, tell: tellFrame, clear: clearSelection } = useFrameSelection();
@@ -772,6 +775,24 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
                   }
             }
             imageBusy={snapshotting}
+            views={
+              (dash.doc.filters ?? []).length > 0 ? (
+                <ViewsMenu
+                  name={name}
+                  current={(() => {
+                    const url = toParams(values);
+                    if (activeTab && activeTab !== tabs[0]?.id) url.set('tab', activeTab);
+                    return url.toString();
+                  })()}
+                  canShare={dash.can_edit}
+                  pristine={pristine}
+                  onApply={(choice) => {
+                    address.setValues(choice.values);
+                    if (choice.tab) address.setTab(choice.tab);
+                  }}
+                />
+              ) : undefined
+            }
           />
 
           <ErrorText>{error}</ErrorText>
