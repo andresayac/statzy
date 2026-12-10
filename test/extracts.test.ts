@@ -6,8 +6,11 @@ import { authenticate, type Principal } from '../src/auth.js';
 import { createExtract, listExtracts, runDueExtracts, runExtract, updateExtract, type ExtractServices } from '../src/extracts.js';
 import { importTable } from '../src/imports.js';
 import { MemoryResults } from '../src/results.js';
+import { ConnectorPool } from '../src/connectors/pool.js';
+import type { ConnectorFactory } from '../src/connectors/types.js';
+import { UserError } from '../src/errors.js';
 import { Workspace } from '../src/workspace.js';
-import { buildWorld, DATASET, PASSWORD, type World } from './helpers.js';
+import { buildWorld, DATASET, fakeFactory, PASSWORD, type World } from './helpers.js';
 
 /**
  * Scheduled extracts (FUE-13): a dataset's rows saved on a schedule into a
@@ -121,6 +124,32 @@ describe('running on schedule', () => {
     expect(await runDueExtracts(services)).toBe(0);
     const after = (await listExtracts(world.db, ana.teamId)).find((e) => e.id === history.id)!;
     expect(new Date(after.next_run_at!).getTime() - Date.now()).toBeGreaterThan(14 * 60_000);
+  });
+
+  it('stops a run that outlasts its limit instead of leaving it to write behind the next one', async () => {
+    let asked = 0;
+    // A database that never answers, but stops when the query is cancelled.
+    const hanging: ConnectorFactory = (settings, password) => ({
+      ...fakeFactory([])(settings, password),
+      query: (_sql, options) =>
+        new Promise((_, reject) => {
+          asked += 1;
+          options.signal?.addEventListener('abort', () => reject(new UserError('The query was cancelled.')), { once: true });
+        }),
+    });
+    const slow = { ...services, pool: new ConnectorPool({ clickhouse: hanging }, world.services.pool.box), results: new MemoryResults() };
+    const made = await createExtract(world.db, ana, { dataset: 'sales_by_campaign', table: 'sales_slow', mode: 'replace', every_minutes: 60 });
+    await world.db.query("UPDATE dataset_extracts SET paused = true WHERE team_id = $1 AND id <> $2", [ana.teamId, made.id]);
+    await world.db.query("UPDATE dataset_extracts SET next_run_at = now() - interval '1 minute', paused = false WHERE id = $1", [made.id]);
+    const started = Date.now();
+    expect(await runDueExtracts(slow, new Date(), 300)).toBe(1);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(asked).toBe(1);
+    const view = (await listExtracts(world.db, ana.teamId)).find((e) => e.id === made.id)!;
+    expect(view.last_status).toBe('failed');
+    expect(view.last_error).toMatch(/took longer than 15 minutes/);
+    // Nothing was written.
+    expect((await world.db.query("SELECT 1 FROM file_tables WHERE team_id = $1 AND name = 'sales_slow'", [ana.teamId])).length).toBe(0);
   });
 
   it('pauses one whose author left the team', async () => {

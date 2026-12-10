@@ -98,7 +98,7 @@ import { retentionOf, setRetention } from '../retention.js';
 import { clearAreaAccess, setAreaAccess } from '../connection-access.js';
 import { classifyTool, classifyTools, createApp, deleteApp, listApps, refreshApp, toolsWaiting, updateApp } from '../apps/apps.js';
 import { endpointFor } from '../apps/accounts.js';
-import { createExtract, deleteExtract, listExtracts, runExtract, updateExtract } from '../extracts.js';
+import { createExtract, deleteExtract, listExtracts, runExtract, RUN_LIMIT_MS, updateExtract } from '../extracts.js';
 import { principalFor } from '../auth.js';
 import { designFromImage } from '../design-from-image.js';
 
@@ -1747,7 +1747,8 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       if (/^[0-9a-f-]{36}$/i.test(id)) {
         await db.query("UPDATE dataset_extracts SET next_run_at = now() + make_interval(mins => every_minutes) WHERE team_id = $1 AND id = $2", [team.id, id]);
       }
-      return c.json({ extract: await runExtract({ ...services, files: filesOf() }, id, team.id) });
+      // The same limit as a scheduled run: past it, the run is stopped rather than left writing.
+      return c.json({ extract: await runExtract({ ...services, files: filesOf() }, id, team.id, AbortSignal.timeout(RUN_LIMIT_MS)) });
     }),
   );
 

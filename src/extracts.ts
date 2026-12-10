@@ -25,7 +25,7 @@ export const MAX_EXTRACT_ROWS = 1_000_000;
 /** The column with the time of each run. */
 export const STAMP_COLUMN = 'extracted_at';
 /** A run that stopped halfway is taken as over after this long. */
-const RUN_LIMIT_MS = 15 * 60_000;
+export const RUN_LIMIT_MS = 15 * 60_000;
 
 export type ExtractMode = 'append' | 'replace';
 
@@ -266,7 +266,11 @@ export type ExtractServices = Services & { files: FileStore };
  * fresh, into the table. Returns how it went; a person no longer in the team
  * pauses it.
  */
-export async function runExtract(services: ExtractServices, id: string, teamId: string): Promise<ExtractView> {
+/**
+ * Runs one extract now. `signal` stops it (its time ran out): the query is cancelled and nothing is
+ * written, so a run past its limit never goes on writing behind the next one.
+ */
+export async function runExtract(services: ExtractServices, id: string, teamId: string, signal?: AbortSignal): Promise<ExtractView> {
   const { db } = services;
   const e = await findExtract(db, teamId, id);
   const finish = async (status: 'ok' | 'failed', error: string | null, rows: number | null, pause = false) => {
@@ -284,7 +288,8 @@ export async function runExtract(services: ExtractServices, id: string, teamId: 
     const now = new Date();
     const stamp = localStamp(now, region.timeZone);
     const cutoff = e.keep_days ? localStamp(new Date(now.getTime() - e.keep_days * 86_400_000), region.timeZone) : null;
-    const result = await new Workspace(services, who).datasetRows(e.dataset, {}, undefined, { fresh: true, limit: COMBINE_ROW_LIMIT });
+    const result = await new Workspace(services, who).datasetRows(e.dataset, {}, signal, { fresh: true, limit: COMBINE_ROW_LIMIT });
+    if (signal?.aborted) throw tooLong();
     if (result.truncated) {
       throw new UserError(`"${e.dataset}" gives more than ${COMBINE_ROW_LIMIT.toLocaleString('en-US')} rows in a run: aggregate or filter it.`, 'invalid', 'extract.run_too_many', {
         p1: e.dataset,
@@ -303,14 +308,21 @@ export async function runExtract(services: ExtractServices, id: string, teamId: 
     await db.query("UPDATE connections SET updated_at = now() WHERE team_id = $1 AND kind = 'files'", [teamId]);
     return finish('ok', null, result.rows.length);
   } catch (err) {
-    const message = err instanceof UserError ? err.message : 'The extract stopped with an unexpected error.';
-    if (!(err instanceof UserError)) console.error('[extracts]', err);
+    const failure = signal?.aborted ? tooLong() : err;
+    const message = failure instanceof UserError ? failure.message : 'The extract stopped with an unexpected error.';
+    if (!(failure instanceof UserError)) console.error('[extracts]', err);
     return finish('failed', message.slice(0, 1000), null);
   }
 }
 
+function tooLong(): UserError {
+  return new UserError(`The extract took longer than ${RUN_LIMIT_MS / 60_000} minutes and was stopped: aggregate or filter its dataset.`, 'invalid', 'extract.too_long', {
+    p1: RUN_LIMIT_MS / 60_000,
+  });
+}
+
 /** Runs the extracts whose time came; each claimed first, so two server processes never run the same one. */
-export async function runDueExtracts(services: ExtractServices, now = new Date()): Promise<number> {
+export async function runDueExtracts(services: ExtractServices, now = new Date(), runLimitMs = RUN_LIMIT_MS): Promise<number> {
   const { db } = services;
   const due = await db.query<{ id: string; team_id: string; every_minutes: number }>(
     'SELECT id, team_id, every_minutes FROM dataset_extracts WHERE NOT paused AND next_run_at <= $1 ORDER BY next_run_at LIMIT 5',
@@ -325,7 +337,15 @@ export async function runDueExtracts(services: ExtractServices, now = new Date()
       now,
     ]);
     if (!claimed.length) continue;
-    await Promise.race([runExtract(services, e.id, e.team_id), new Promise((resolve) => setTimeout(resolve, RUN_LIMIT_MS).unref())]);
+    // Past its limit the run is cancelled, not only left behind: it would go on writing while the next one runs.
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), runLimitMs);
+    timer.unref();
+    try {
+      await runExtract(services, e.id, e.team_id, limit.signal);
+    } finally {
+      clearTimeout(timer);
+    }
     ran += 1;
   }
   return ran;

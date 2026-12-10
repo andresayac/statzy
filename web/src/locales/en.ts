@@ -1351,6 +1351,8 @@ export const en = {
   'audit.action.area.member_add': 'Added to an area',
   'audit.action.area.member_remove': 'Removed from an area',
   'audit.action.connection.create': 'Connection added',
+  'audit.action.connection.check': 'Connection address checked',
+  'audit.action.connection.test': 'Saved connection tested',
   'audit.action.connection.update': 'Connection changed',
   'audit.action.connection.delete': 'Connection deleted',
   'audit.action.plugin.enable': 'Plugin turned on',

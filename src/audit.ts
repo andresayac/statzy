@@ -127,6 +127,8 @@ const ADMIN_ACTIONS: [method: string, pattern: string, action: string][] = [
   ['POST', '/api/admin/teams/:org/:team/connections', 'connection.create'],
   // Checking a connection can use its stored password: who tried which address is recorded.
   ['POST', '/api/admin/teams/:org/:team/connections/check', 'connection.check'],
+  // So can testing a saved connection: it opens the stored password.
+  ['POST', '/api/admin/teams/:org/:team/connections/:name/test', 'connection.test'],
   ['PATCH', '/api/admin/teams/:org/:team/connections/:name', 'connection.update'],
   ['DELETE', '/api/admin/teams/:org/:team/connections/:name', 'connection.delete'],
   ['PUT', '/api/admin/teams/:org/:team/connections/:name/access/:area', 'connection.access'],
