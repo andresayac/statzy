@@ -1,10 +1,10 @@
 import { BadgeCheck, Database, FileSpreadsheet, Plug } from 'lucide-react';
 import { api } from '../api';
 import { CONNECTION_KIND_NAMES, type ConnectionKind } from '../../../src/shared/connection-kind';
-import { t, type MessageKey } from '../i18n';
+import { plural, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { ErrorText, Icon, PageLoading, useLoad } from '../ui';
+import { ErrorText, Icon, ListTable, PageLoading, SettingsSection, useLoad } from '../ui';
 import { FilesPanel } from './FilesPanel';
 
 const TABS = ['datasets', 'connections', 'files'] as const;
@@ -15,7 +15,8 @@ const ICONS = { datasets: Database, connections: Plug, files: FileSpreadsheet } 
  * Where the team's data comes from, in one place for everyone in it: its
  * datasets (certified first), the connections they read, and the files the team
  * imported. Changing connections and datasets stays in the team's settings,
- * for its leads, who get a link to each.
+ * for its leads, who get a link to each. The lists are tables as wide as the
+ * page, as in settings.
  */
 export function DataPage() {
   const { query } = useLocation();
@@ -23,9 +24,15 @@ export function DataPage() {
   // The page is drawn again for another team (its key), so it reads once.
   const { data, error } = useLoad(() => api.teamData(), []);
   useTabTitle(`${t('nav.data')} · ${t(`data.tab.${tab}` as MessageKey)}`);
+  const manage = (where: 'datasets' | 'connections') =>
+    data?.can_manage ? (
+      <Link href={`/admin/t/${data.team}?tab=${where}`} className="btn btn-small">
+        {t('data.manage')}
+      </Link>
+    ) : undefined;
 
   return (
-    <section className="page">
+    <section className="page wide">
       <div className="page-head">
         <div>
           <h1>{t('nav.data')}</h1>
@@ -48,70 +55,83 @@ export function DataPage() {
       ) : !data ? (
         !error && <PageLoading />
       ) : tab === 'datasets' ? (
-        <div className="panel stack">
-          <div className="section-head">
-            <p className="muted">{t('data.datasets.intro')}</p>
-            {data.can_manage && (
-              <Link href={`/admin/t/${data.team}?tab=datasets`} className="btn btn-small">
-                {t('data.manage')}
-              </Link>
-            )}
-          </div>
+        <SettingsSection
+          wide
+          title={plural(data.datasets.length, 'team.datasets.total.one', 'team.datasets.total.other')}
+          description={t('data.datasets.intro')}
+          action={manage('datasets')}
+        >
           {data.datasets.length === 0 ? (
-            <p className="muted">{t('data.datasets.none')}</p>
+            <div className="set-row">
+              <p className="muted">{t('data.datasets.none')}</p>
+            </div>
           ) : (
-            <ul className="data-list">
-              {data.datasets.map((d) => (
-                <li key={d.name}>
-                  <span className="data-name">
-                    <code>{d.name}</code>
-                    {d.certified && (
-                      <span className="tag good">
-                        <Icon icon={BadgeCheck} />
-                        {t('data.certified')}
+            <ListTable
+              label={t('data.tab.datasets')}
+              rows={data.datasets}
+              rowKey={(d) => d.name}
+              columns={[
+                {
+                  key: 'name',
+                  kind: 'name',
+                  width: 'minmax(220px, 1.6fr)',
+                  title: t('ext.dataset'),
+                  cell: (d) => (
+                    <>
+                      <span className="lt-title">
+                        <code>{d.name}</code>
+                        {d.certified && (
+                          <span className="tag good">
+                            <Icon icon={BadgeCheck} />
+                            {t('data.certified')}
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </span>
-                  {d.description && <span className="muted small">{d.description}</span>}
-                  <span className="muted small">
-                    {t('data.datasets.from', { connection: d.connection })}
-                    {d.parameters.length ? ` · ${t('data.datasets.params', { list: d.parameters.join(', ') })}` : ''}
-                    {d.built_on?.length ? ` · ${t('data.datasets.builtOn', { list: d.built_on.join(', ') })}` : ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                      {d.description && <span className="lt-sub">{d.description}</span>}
+                    </>
+                  ),
+                },
+                { key: 'connection', kind: 'text', width: 'minmax(0, 0.6fr)', title: t('data.col.connection'), cell: (d) => d.connection },
+                { key: 'filters', kind: 'text', width: 'minmax(0, 1fr)', title: t('data.col.filters'), cell: (d) => d.parameters.join(', ') || null },
+                { key: 'builtOn', kind: 'text', width: 'minmax(0, 0.8fr)', title: t('data.col.builtOn'), cell: (d) => d.built_on?.join(', ') || null },
+              ]}
+            />
           )}
-        </div>
+        </SettingsSection>
       ) : (
-        <div className="panel stack">
-          <div className="section-head">
-            <p className="muted">{t('data.connections.intro')}</p>
-            {data.can_manage && (
-              <Link href={`/admin/t/${data.team}?tab=connections`} className="btn btn-small">
-                {t('data.manage')}
-              </Link>
-            )}
-          </div>
+        <SettingsSection
+          wide
+          title={plural(data.connections.length, 'sec.conn.one', 'sec.conn.other')}
+          description={t('data.connections.intro')}
+          action={manage('connections')}
+        >
           {data.connections.length === 0 ? (
-            <p className="muted">{t('data.connections.none')}</p>
+            <div className="set-row">
+              <p className="muted">{t('data.connections.none')}</p>
+            </div>
           ) : (
-            <ul className="data-list">
-              {data.connections.map((c) => {
-                const kind = (CONNECTION_KIND_NAMES as Record<string, string | undefined>)[c.kind as ConnectionKind] ?? c.kind;
-                return (
-                  <li key={c.name}>
-                    <span className="data-name">
+            <ListTable
+              label={t('data.tab.connections')}
+              rows={data.connections}
+              rowKey={(c) => c.name}
+              columns={[
+                {
+                  key: 'name',
+                  kind: 'name',
+                  width: 'minmax(200px, 1fr)',
+                  title: t('data.col.connection'),
+                  cell: (c) => (
+                    <span className="lt-title">
                       <strong>{c.name}</strong>
-                      <span className="tag">{kind}</span>
+                      <span className="tag">{(CONNECTION_KIND_NAMES as Record<string, string | undefined>)[c.kind as ConnectionKind] ?? c.kind}</span>
                     </span>
-                    {c.databases.length > 0 && <span className="muted small">{t('data.connections.databases', { list: c.databases.join(', ') })}</span>}
-                  </li>
-                );
-              })}
-            </ul>
+                  ),
+                },
+                { key: 'databases', kind: 'text', width: 'minmax(0, 2fr)', title: t('data.col.databases'), cell: (c) => c.databases.join(', ') || null },
+              ]}
+            />
           )}
-        </div>
+        </SettingsSection>
       )}
     </section>
   );

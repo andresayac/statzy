@@ -266,7 +266,7 @@ function TableList({ state, reload }: { state: FilesState; reload: () => Promise
 /** The team's imported files, as a page of their own. */
 export function FilesPage() {
   return (
-    <section className="page">
+    <section className="page wide">
       <div className="page-head">
         <div>
           <h1>{t('files.title')}</h1>

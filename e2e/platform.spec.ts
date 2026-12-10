@@ -1263,9 +1263,9 @@ test('Data shows where the team’s numbers come from: datasets, connections and
   await page.goto('/');
   await page.locator('#app-menu').getByRole('link', { name: 'Data', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Data', level: 1 })).toBeVisible();
-  await expect(page.locator('.data-list code', { hasText: 'sample_sales_totals' })).toBeVisible();
+  await expect(page.locator('.list-table code', { hasText: 'sample_sales_totals' })).toBeVisible();
   await page.getByRole('link', { name: 'Connections' }).click();
-  await expect(page.locator('.data-list strong').first()).toBeVisible();
+  await expect(page.locator('.list-table strong').first()).toBeVisible();
   await page.getByRole('link', { name: 'Files' }).click();
   await expect(page.getByText('sample_orders').first()).toBeVisible();
   // A lead manages them in the team's settings.

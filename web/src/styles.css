@@ -356,9 +356,11 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .menu-label { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 
 /* Pages */
-.page { max-width: 1180px; margin: 0 auto; padding: var(--space-6) var(--space-8) var(--space-12); display: flex; flex-direction: column; gap: var(--space-5); }
+/* Pages start beside the menu, as settings and the library do, not as a column centred in a wide window. */
+.page { max-width: 1180px; margin: 0; padding: var(--space-6) var(--space-8) var(--space-12); display: flex; flex-direction: column; gap: var(--space-5); }
 .page.narrow { max-width: 760px; }
-.page.wide { max-width: var(--content-max); }
+/* A page of lists (the library, Data, files, a guide) takes the room there is, up to 1600 px of list. */
+.page.wide { max-width: calc(1600px + 2 * var(--space-8)); }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-4); flex-wrap: wrap; }
 .page-head > div:first-child { display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
 .empty { max-width: 560px; margin: 48px auto; padding: 0 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
@@ -611,7 +613,8 @@ a.auth-fine { color: var(--accent); }
 .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chat { position: sticky; top: calc(var(--topbar-height) + var(--space-4)); height: calc(var(--sheet-h) - var(--topbar-height) - var(--space-8)); min-height: 420px; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
 /* The assistant's own page: the card fills the sheet down to a small margin, like the analysis page. */
-.chat-page { max-width: 780px; height: var(--sheet-h); padding-bottom: var(--space-6); gap: var(--space-3); }
+/* A conversation reads best as one column in the middle, as in any chat. */
+.chat-page { max-width: 780px; margin-inline: auto; height: var(--sheet-h); padding-bottom: var(--space-6); gap: var(--space-3); }
 .chat-page .chat { position: static; flex: 1; height: auto; min-height: 360px; }
 .chat-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); }
 .chat-head strong { font-family: var(--display); font-size: 15px; margin-right: auto; flex: none; }
@@ -895,7 +898,6 @@ svg.lucide.chat-mark { width: 14px; height: 14px; }
 /* ───────────── The guide reader: the files' tree, the document as the canvas, its sections ───────────── */
 /* A guide opened to read takes the settings' room, starting where they start (beside the app's menu), not centred. */
 .guide-page { gap: var(--space-4); }
-.page.wide.guide-page { margin: 0; }
 .guide-reader { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .guide-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .guide-back { margin-left: -11px; }
@@ -1649,7 +1651,6 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .ask-hint { flex: 1; min-width: 200px; }
 
 /* Library: every dashboard by area, beside the menu and as wide as settings (up to 1600 px of list) */
-.page.wide.library { max-width: calc(1600px + 2 * var(--space-8)); margin: 0; }
 .library .page-head { align-items: center; }
 .library .head-actions .search-field { width: 260px; max-width: 100%; }
 .lib-bar { display: flex; align-items: flex-end; gap: var(--space-4); border-bottom: 1px solid var(--line); }
@@ -1669,11 +1670,6 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .tab-link[aria-current='page'] { color: var(--ink); border-bottom-color: var(--ink); }
 .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .section-head > p { flex: 1 1 280px; max-width: 72ch; }
-.data-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.data-list li { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) 0; border-top: 1px solid var(--line); }
-.data-list li:first-child { border-top: 0; }
-.data-name { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.data-name .tag svg.lucide { width: 12px; height: 12px; }
 .lib-bar .tabs .count { margin-left: 2px; }
 .lib-area { align-self: center; }
 .lib-area svg.lucide { width: 14px; height: 14px; }
@@ -1899,7 +1895,9 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 /* A settings section (SettingsSection): title and one line, its settings in rows in one box (SettingRow). */
 .set-section { display: flex; flex-direction: column; gap: var(--space-3); }
 .set-section + .set-section { margin-top: var(--space-4); }
-.set-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
+.set-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+/* The title and its line shrink first; the button goes under them only when they would be too narrow to read. */
+.set-head > :first-child { flex: 1 1 280px; min-width: 0; }
 .set-title { display: flex; align-items: center; gap: 4px; }
 .set-head h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
 .set-head p { margin: 2px 0 0; max-width: 65ch; color: var(--muted); font-size: 13px; line-height: 18px; }
