@@ -39,6 +39,7 @@ import {
   toNumber,
   type FormatSpec,
   type Look,
+  kindOfType,
 } from '../../src/shared/template.js';
 import { PLATFORM_CONTRACT } from '../../src/shared/contract.js';
 import { cleanDesign, DEFAULT_PALETTE, designVariables, MAX_PALETTE, themeColors, type DesignTokens } from '../../src/shared/design.js';
@@ -1197,23 +1198,6 @@ function runCleanups(list: (() => void)[] | undefined) {
 }
 
 // ---- column kinds ---------------------------------------------------------------
-
-/** ClickHouse wraps types in Nullable(…) and LowCardinality(…), in either order. */
-const WRAPPER = /^(?:Nullable|LowCardinality)\((.*)\)$/i;
-/** Number types in ClickHouse's words (Int32, UInt64, Float64, Decimal(18, 3)) and DuckDB's (INTEGER, BIGINT, DOUBLE, DECIMAL(18,3)). */
-const NUMBER_TYPE =
-  /^(?:U?Int(?:8|16|32|64|128|256)|Float(?:32|64)|BFloat16|Decimal(?:32|64|128|256)?|TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|VARINT|BIGNUM|NUMERIC|FLOAT|REAL|DOUBLE)(?:\s*\(.*\))?$/i;
-const DATE_TYPE = /^Date(?:32)?$/i;
-const DATETIME_TYPE = /^(?:DateTime(?:64)?(?:\s*\(.*\))?|TIMESTAMP(?:_S|_MS|_NS)?(?: WITH TIME ZONE)?|TIMESTAMPTZ)$/i;
-
-function kindOfType(type: string): ColumnKind | null {
-  let t = type.trim();
-  for (let m = WRAPPER.exec(t); m; m = WRAPPER.exec(t)) t = m[1]!.trim();
-  if (NUMBER_TYPE.test(t)) return 'number';
-  if (DATE_TYPE.test(t)) return 'date';
-  if (DATETIME_TYPE.test(t)) return 'datetime';
-  return null;
-}
 
 let kinds = new WeakMap<Table, Map<string, ColumnKind>>();
 

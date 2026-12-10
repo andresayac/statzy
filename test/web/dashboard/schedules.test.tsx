@@ -333,6 +333,23 @@ describe('SchedulePanel', () => {
     expect(item.textContent).not.toContain(t('schedule.lastSent', { when: '' }).trim());
   });
 
+  it('says who no longer sees the dashboard, and takes them off when it is saved', async () => {
+    const pedro = { email: 'pedro@demo.com', name: 'Pedro' };
+    const server = fakeServer({
+      'GET /api/dashboards/sales/schedules': () => page({ schedules: [schedule({ recipients: [...schedule().recipients, pedro] })] }),
+      'PUT /api/schedules/00000000-0000-4000-8000-000000000001': () => schedule(),
+    });
+    show();
+    const user = userEvent.setup({ delay: null });
+    await screen.findByText(t('schedule.notSeeing', { names: 'Pedro' }));
+    await user.click(screen.getByRole('button', { name: t('schedule.edit') }));
+    expect(screen.getByRole('note').textContent).toBe(t('schedule.form.dropped', { names: 'Pedro' }));
+    expect((screen.getByRole('checkbox', { name: /Ana/ }) as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByRole('button', { name: t('schedule.form.save') }));
+    await waitFor(() => expect(server.to('PUT /api/schedules/00000000-0000-4000-8000-000000000001')).toHaveLength(1));
+    expect(server.to('PUT /api/schedules/00000000-0000-4000-8000-000000000001')[0]!.body).toMatchObject({ recipients: ['ana@demo.com', 'luis@demo.com'] });
+  });
+
   it('lets others send themselves a test, but not change it', async () => {
     fakeServer({ 'GET /api/dashboards/sales/schedules': () => page({ schedules: [schedule({ mine: false, can_change: false, created_by: 'Marta' })] }) });
     show();

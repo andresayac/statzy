@@ -5,6 +5,7 @@ import {
   currencyCodes,
   formatValue,
   isAggregate,
+  kindOfType,
   parseFormatSpec,
   rowFilter,
   toNumber,
@@ -19,13 +20,16 @@ import type { DashboardDoc } from '../dashboards/validate.js';
  * its change. An email shows them; charts and tables stay on the page.
  */
 
-export type SourceData = { columns: { name: string }[]; rows: unknown[][]; truncated?: boolean } | { error: string };
+export type SourceData = { columns: { name: string; type?: string }[]; rows: unknown[][]; truncated?: boolean } | { error: string };
 
 export interface Figure {
   label: string;
   value: string;
-  /** The change against the previous period (pt-kpi) or the first point (pt-sparkline). */
-  change: { text: string; tone: 'good' | 'bad' | 'flat'; against: 'previous' | 'first' } | null;
+  /**
+   * The change against the previous period (pt-kpi) or the first point (pt-sparkline). In percentage points
+   * (change="points" on a rate), its text is the number and `points` asks for the unit in the reader's language.
+   */
+  change: { text: string; tone: 'good' | 'bad' | 'flat'; against: 'previous' | 'first'; points?: true } | null;
   /** Its data could not be read. */
   failed: boolean;
   /** It adds up amounts in several currencies: no number is shown, as on the page. */
@@ -77,26 +81,66 @@ export function formatted(value: unknown, spec: string | undefined, covered: Rec
   return formatValue(value, parsed.format, locale, code);
 }
 
-function change(current: unknown, previous: unknown, better: string | undefined, locale: string, against: 'previous' | 'first'): Figure['change'] {
+/**
+ * The change as the page writes it (web/core/shared/compare.ts): a share of what it was, or with change="points" on
+ * a rate its difference in percentage points (8.5 % → 9.8 % is +1.3 points, not +15.3 %), which is written even
+ * from 0. The colour only for a change of 5 % of what it was or more, also when written in points.
+ */
+function change(
+  current: unknown,
+  previous: unknown,
+  a: { better?: string | undefined; format?: string | undefined; mode?: string | undefined },
+  locale: string,
+  against: 'previous' | 'first',
+): Figure['change'] {
   const cur = toNumber(current);
   const prev = toNumber(previous);
-  if (cur === null || prev === null || prev === 0) return null;
-  const c = (cur - prev) / Math.abs(prev);
+  const points = a.mode === 'points' && /^(pct|ratio)$/.test(a.format ?? '');
+  if (cur === null || prev === null || (prev === 0 && !points)) return null;
+  const diff = (cur - prev) * (a.format === 'ratio' ? 100 : 1);
+  const c = points ? diff : (cur - prev) / Math.abs(prev);
+  const notable = prev === 0 ? cur !== 0 : Math.abs((cur - prev) / prev) >= 0.05;
   let tone: 'good' | 'bad' | 'flat' = 'flat';
-  // Changes under 5 % stay grey, as on the page.
-  if ((better === 'up' || better === 'down') && Math.abs(c) >= 0.05) tone = c > 0 === (better === 'up') ? 'good' : 'bad';
+  if ((a.better === 'up' || a.better === 'down') && notable) tone = c > 0 === (a.better === 'up') ? 'good' : 'bad';
   const arrow = c > 0 ? '▲ ' : c < 0 ? '▼ ' : '';
+  if (points) return { text: arrow + formatValue(Math.abs(diff), 'dec1', locale), tone, against, points: true };
   return { text: arrow + formatValue(Math.abs(c), 'ratio', locale), tone, against };
 }
 
 const aggOf = (value: string | undefined, fallback: Aggregate): Aggregate => (value && isAggregate(value) ? value : fallback);
 
-/** Rows in the order of x: dates and numbers sorted, text as it came. */
-export function inOrder(rows: Record<string, unknown>[], x: string): Record<string, unknown>[] {
-  const values = rows.map((r) => r[x]);
-  if (values.every((v) => toNumber(v) !== null)) return [...rows].sort((a, b) => toNumber(a[x])! - toNumber(b[x])!);
-  if (values.every((v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v))) return [...rows].sort((a, b) => String(a[x]).localeCompare(String(b[x])));
-  return rows;
+type Kind = 'number' | 'date' | 'datetime' | 'text';
+
+/** What a column holds, as the page works it out: by its type, or, when the type names none of the kinds, by its first value. */
+export function columnKind(source: { columns: { name: string; type?: string }[] }, rows: Record<string, unknown>[], column: string): Kind {
+  const kind = kindOfType(source.columns.find((c) => c.name === column)?.type ?? '');
+  if (kind) return kind;
+  const first = rows.find((r) => r[column] !== null && r[column] !== undefined && r[column] !== '')?.[column];
+  return typeof first === 'number' ? 'number' : 'text';
+}
+
+/** A date or date and time written from its year, as a time; null otherwise. */
+function dateKey(value: unknown): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(value));
+  if (!m) return null;
+  const t = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
+  return Number.isNaN(t) ? null : t;
+}
+
+/**
+ * Rows in the order of x when it holds dates or numbers, as the page orders them (web/core/shared/rows.ts): rows
+ * without a value last, in the order they came. Text stays as it came.
+ */
+export function inOrder(rows: Record<string, unknown>[], x: string, kind: Kind): Record<string, unknown>[] {
+  if (kind === 'text') return rows.slice();
+  const key = (r: Record<string, unknown>) => (kind === 'number' ? toNumber(r[x]) : dateKey(r[x]));
+  return rows
+    .map((r, i) => ({ r, k: key(r), i }))
+    .sort((a, b) => {
+      if (a.k === null || b.k === null) return a.k === null ? (b.k === null ? a.i - b.i : 1) : -1;
+      return a.k - b.k || a.i - b.i;
+    })
+    .map((e) => e.r);
 }
 
 export function figuresOf(doc: DashboardDoc, data: Record<string, SourceData>, region: { locale: string; currency: string }): Figure[] {
@@ -115,16 +159,19 @@ export function figuresOf(doc: DashboardDoc, data: Record<string, SourceData>, r
     // where="is_total == 0": the figure reads only the rows that match, as on the page.
     if (a['where']) rows = rows.filter(rowFilter(a['where']));
     if (el.name === 'pt-sparkline') {
-      rows = a['x'] ? inOrder(rows, a['x']) : rows;
+      rows = a['x'] ? inOrder(rows, a['x'], columnKind(source, rows, a['x'])) : rows;
       const ys = rows.map((r) => r[a['y'] ?? '']);
       const agg = aggOf(a['aggregate'], 'last');
       const value = aggregate(ys, agg);
       const numbers = ys.map(toNumber).filter((n): n is number => n !== null);
-      const text = formatted(value, a['format'], rows, locale, currency);
+      // The number in the currency of the rows it covers; no change when the trend mixes currencies, as on the page.
+      const covered = agg === 'first' ? rows.slice(0, 1) : agg === 'last' ? rows.slice(-1) : rows;
+      const text = formatted(value, a['format'], covered, locale, currency);
+      const mixed = text === null || formatted(0, a['format'], rows, locale, currency) === null;
       out.push({
         label,
         value: text ?? '',
-        change: text !== null && numbers.length > 1 ? change(numbers[numbers.length - 1], numbers[0], a['better'], locale, 'first') : null,
+        change: !mixed && numbers.length > 1 ? change(numbers[numbers.length - 1], numbers[0], { better: a['better'], format: a['format'], mode: a['change'] }, locale, 'first') : null,
         failed: false,
         ...(text === null ? { mixed: true } : {}),
       });
@@ -152,7 +199,7 @@ export function figuresOf(doc: DashboardDoc, data: Record<string, SourceData>, r
             agg,
           )
         : value;
-      delta = change(current, previous, a['better'], locale, 'previous');
+      delta = change(current, previous, { better: a['better'], format: compareFormat, mode: a['change'] }, locale, 'previous');
     }
     out.push({ label, value: text ?? '', change: delta, failed: false, ...(text === null ? { mixed: true } : {}) });
   }

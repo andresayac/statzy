@@ -79,6 +79,37 @@ export async function canQuery(db: Db, conn: Pick<ConnectionRow, 'id' | 'name'>,
   );
 }
 
+/**
+ * The people of a list who read some of the team's data otherwise than `userId`: on a connection that person
+ * reaches, another database user (an area's own, or the team's where theirs has one) or no access. What that person
+ * read, sent to them, would show them rows their own access does not. Someone in two areas with users of their own
+ * for one connection reads it otherwise too (they are refused it).
+ */
+export async function readOtherwise(db: Db, teamId: string, userId: string, others: string[]): Promise<string[]> {
+  const people = [...new Set([userId, ...others])];
+  const rows = await db.query<{ connection_id: string; user_id: string; id: string; access: AccessKind }>(
+    `SELECT x.connection_id, m.user_id, x.id, x.access
+       FROM connection_access x
+       JOIN connections c ON c.id = x.connection_id AND c.team_id = $1
+       JOIN area_members m ON m.area_id = x.area_id AND m.user_id = ANY($2::uuid[])`,
+    [teamId, people],
+  );
+  // How each person reaches a connection with rules: 'team' (no rule of theirs), an area's user, or 'none'.
+  const reach = (person: string, connection: string) => {
+    const mine = rows.filter((r) => r.user_id === person && r.connection_id === connection);
+    if (!mine.length) return 'team';
+    if (mine.some((r) => r.access === 'none') || new Set(mine.map((r) => r.id)).size > 1) return 'none';
+    return `own:${mine[0]!.id}`;
+  };
+  const ruled = [...new Set(rows.map((r) => r.connection_id))];
+  return others.filter((person) =>
+    ruled.some((c) => {
+      const theirs = reach(userId, c);
+      return theirs !== 'none' && reach(person, c) !== theirs;
+    }),
+  );
+}
+
 /** Every area's access to the team's connections, for its leads: never a password. */
 export async function teamAccess(db: Db, teamId: string) {
   return db.query<{ connection: string; area: string; area_name: string; access: AccessKind; username: string | null }>(

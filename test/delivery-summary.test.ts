@@ -65,6 +65,33 @@ describe('the numbers of a summary', () => {
     expect(numbersChecked('Together they make 2.468 €.', input)).toBe(false);
     expect(numbersChecked('Both figures went up.', input)).toBe(true);
   });
+
+  it('keep their signs, units and groups, and a digit alone only without them', () => {
+    const input = {
+      title: 'Ventes',
+      periods: ['1 – 7 nov. 2026'],
+      figures: [
+        { label: 'Ventes', value: '1\u202f234\u00a0€', change: '▲ 12,5\u00a0% vs période précédente' },
+        { label: 'Taux', value: '9,8\u00a0%', change: '▲ 1,3 pts vs période précédente' },
+      ],
+    };
+    // French groups thousands with a narrow no-break space: the figure is one number, written with any space.
+    expect(numbersIn('Les ventes atteignent 1\u202f234 €.')).toEqual(['1 234 €']);
+    expect(numbersChecked('Les ventes atteignent 1 234 €, en hausse de 12,5 %.', input)).toBe(true);
+    expect(numbersChecked('Les ventes atteignent 234 €.', input)).toBe(false);
+    // Its sign, when written, is the figure's; its unit too.
+    expect(numbersChecked('Les ventes progressent de +12,5 %.', input)).toBe(true);
+    expect(numbersChecked('Les ventes reculent de -12,5 %.', input)).toBe(false);
+    expect(numbersChecked('Les ventes reculent de \u221212,5 %.', input)).toBe(false);
+    expect(numbersChecked('Les ventes atteignent 12,5 €.', input)).toBe(false);
+    // Points however written.
+    expect(numbersChecked('Le taux gagne 1,3 p. p.', input)).toBe(true);
+    expect(numbersChecked('Le taux gagne 1,3 %.', input)).toBe(false);
+    // A digit alone is a count; with a unit it is a figure.
+    expect(numbersChecked('Les 2 chiffres montent.', input)).toBe(true);
+    expect(numbersChecked('Le taux gagne 7 %.', input)).toBe(false);
+    expect(numbersChecked('Les ventes font 3M.', input)).toBe(false);
+  });
 });
 
 describe('a delivery with a summary', () => {

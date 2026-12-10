@@ -25,6 +25,12 @@ const mailer: Mailer = { send: async (m) => void outbox.push(m) };
 const schedules = (name: string, m: Mailer | null = mailer) => new Schedules(world.services, who[name]!, m ?? undefined);
 const boards = (name: string) => new Dashboards(world.services, who[name]!);
 const at = (iso: string | null) => new Date(new Date(iso!).getTime() + 60_000);
+/** Runs now the queued attempts of deliveries that reached nobody, rather than minutes later; claims nothing new. */
+const retryNow = async (m: Mailer) => {
+  await world.db.query("UPDATE jobs SET run_after = now() WHERE kind = 'delivery' AND state = 'queued'");
+  return runDueSchedules(world.services, m, new Date(0));
+};
+
 const lastOf = async (id: string) =>
   (await world.db.query<{ paused: boolean; last_status: string | null; last_error: string | null; next_run_at: Date }>('SELECT paused, last_status, last_error, next_run_at FROM dashboard_schedules WHERE id = $1', [id]))[0]!;
 
@@ -127,11 +133,31 @@ describe('sending', () => {
     await boards('marta').publish('sales', 'team', draft.draft_version);
   });
 
-  it('records a mail server that refuses it', async () => {
+  it('tries again when the mail server refuses it, and records it after the third time', async () => {
     const [s] = (await schedules('marta').forDashboard('sales')).schedules;
+    const before = await lastOf(s!.id);
     const broken: Mailer = { send: () => Promise.reject(new Error('550 relay denied')) };
-    expect(await runDueSchedules(world.services, broken, at(s!.next_run_at))).toEqual({ sent: 0, failed: 1 });
+    // Nothing reached anyone: nothing is recorded yet, and it is tried again in 10 minutes.
+    expect(await runDueSchedules(world.services, broken, at(s!.next_run_at))).toEqual({ sent: 0, failed: 0 });
+    expect(await lastOf(s!.id)).toMatchObject({ last_status: before.last_status, last_error: before.last_error });
+    const [again] = await world.db.query<{ payload: { attempt: number }; wait: number }>(
+      "SELECT payload, extract(epoch FROM run_after - now())::int AS wait FROM jobs WHERE kind = 'delivery' AND subject_id = $1 AND state = 'queued'",
+      [s!.id],
+    );
+    expect(again!.payload).toEqual({ attempt: 2 });
+    expect(again!.wait).toBeGreaterThan(9 * 60);
+    // The server is back by then: it goes out.
+    outbox.length = 0;
+    expect(await retryNow(mailer)).toEqual({ sent: 1, failed: 0 });
+    expect(outbox.length).toBeGreaterThan(0);
+    expect(await lastOf(s!.id)).toMatchObject({ last_status: 'sent' });
+    // Refused three times in a row: a failure.
+    const [next] = (await schedules('marta').forDashboard('sales')).schedules;
+    expect(await runDueSchedules(world.services, broken, at(next!.next_run_at))).toEqual({ sent: 0, failed: 0 });
+    expect(await retryNow(broken)).toEqual({ sent: 0, failed: 0 });
+    expect(await retryNow(broken)).toEqual({ sent: 0, failed: 1 });
     expect(await lastOf(s!.id)).toMatchObject({ last_status: 'failed', last_error: 'send_failed' });
+    expect(await world.db.query("SELECT 1 FROM jobs WHERE kind = 'delivery' AND subject_id = $1 AND state = 'queued'", [s!.id])).toEqual([]);
   });
 });
 
@@ -281,7 +307,7 @@ describe('the key figures of an email', () => {
         <pt-sparkline label="Orders" data="days" x="day" y="orders"></pt-sparkline>
         <pt-kpi label="Missing" data="nope" value="x"></pt-kpi>
       </div>`),
-      { t: table(['revenue', 'previous', 'cpl', 'previous_cpl'], [[1200, 1000, 4.1, 4]]), days: table(['day', 'orders'], [['2026-12-02', 30], ['2026-12-01', 20]]) },
+      { t: table(['revenue', 'previous', 'cpl', 'previous_cpl'], [[1200, 1000, 4.1, 4]]), days: { columns: [{ name: 'day', type: 'Date' }, { name: 'orders', type: 'Int64' }], rows: [['2026-12-02', 30], ['2026-12-01', 20]] } },
       region,
     );
     expect(figures).toEqual([
@@ -309,6 +335,57 @@ describe('the key figures of an email', () => {
     expect(figures.map((f) => [f.label, f.value, f.mixed ?? false])).toEqual([
       ['Here', '5', false],
       ['Money', '', true],
+    ]);
+  });
+
+  it('write a rate’s change in points when the page does, in the reader’s language', () => {
+    const figures = figuresOf(
+      doc(`<pt-kpi label="Conversion" data="t" value="rate" format="pct" compare="before" change="points" better="up"></pt-kpi>
+        <pt-kpi label="From nothing" data="t" value="rate" format="pct" compare="zero" change="points" better="up"></pt-kpi>
+        <pt-kpi label="Share" data="t" value="share" format="ratio" compare="share_before" change="points" better="down"></pt-kpi>
+        <pt-kpi label="Amount" data="t" value="rate" format="num" compare="before" change="points"></pt-kpi>
+        <pt-sparkline label="Rate" data="days" x="day" y="rate" format="pct" change="points"></pt-sparkline>`),
+      {
+        t: table(['rate', 'before', 'zero', 'share', 'share_before'], [[9.8, 8.5, 0, 0.098, 0.085]]),
+        days: table(['day', 'rate'], [['2026-12-01', 8.5], ['2026-12-02', 9.8]]),
+      },
+      region,
+    );
+    expect(figures.map((f) => f.change)).toEqual([
+      // 8.5 % → 9.8 %: +1.3 points, not +15.3 %; coloured as 15 % of what it was is.
+      { text: '▲ 1.3', tone: 'good', against: 'previous', points: true },
+      // From 0 too, as on the page.
+      { text: '▲ 9.8', tone: 'good', against: 'previous', points: true },
+      // A ratio's points are its hundredths.
+      { text: '▲ 1.3', tone: 'bad', against: 'previous', points: true },
+      // Points of an amount mean nothing: a share, as without it.
+      { text: '▲ 15.3%', tone: 'flat', against: 'previous' },
+      { text: '▲ 1.3', tone: 'flat', against: 'first', points: true },
+    ]);
+    const mail = (language: 'en' | 'es') =>
+      deliveryMail(
+        { title: 'Funnel', periods: [], loadedAt: new Date('2026-12-02T08:00:00Z'), figures: figures.slice(0, 1), url: 'https://x/d/funnel', scheduledBy: 'Ana', team: 'Spain', to: 'a@x.com', when: { frequency: 'daily', hour: 8, weekday: null }, timeZone: 'UTC', attachments: [], summary: null, test: false, outside: false, stopUrl: null } as never,
+        { locale: 'en-US', timeZone: 'UTC', language },
+      ).text;
+    expect(mail('en')).toContain('▲ 1.3 pts ✓ vs previous period');
+    expect(mail('es')).toContain('▲ 1.3 p. p. ✓ vs periodo anterior');
+  });
+
+  it('order a trend by its column’s kind, as the page does, with rows without a value last', () => {
+    const typed = (columns: [string, string][], rows: unknown[][]) => ({ columns: columns.map(([name, type]) => ({ name, type })), rows });
+    const figures = figuresOf(
+      doc(`<pt-sparkline label="By date" data="d" x="day" y="n"></pt-sparkline><pt-sparkline label="By week" data="w" x="week" y="n"></pt-sparkline>`),
+      {
+        // A date column with an empty day: the page puts it last, so the trend ends at 40.
+        d: typed([['day', 'Date'], ['n', 'Int64']], [['2026-12-02', 30], [null, 40], ['2026-12-01', 20]]),
+        // Week numbers as text: the page keeps them as they came.
+        w: typed([['week', 'String'], ['n', 'Int64']], [['10', 50], ['9', 25]]),
+      },
+      region,
+    );
+    expect(figures.map((f) => [f.value, f.change?.text])).toEqual([
+      ['40', '▲ 100.0%'],
+      ['25', '▼ 50.0%'],
     ]);
   });
 
@@ -350,5 +427,30 @@ describe('the key figures of an email', () => {
     expect(mail.text).toContain('El día 1 de cada mes a las 08:00 (Europe/Madrid), porque Ana lo programó en España.');
     expect(mail.html).toContain('Ventas &lt;Q4&gt;');
     expect(mail.html).not.toContain('<Q4>');
+  });
+});
+
+describe('many due at once', () => {
+  it('go out side by side, not one after another', async () => {
+    const made = [
+      await schedules('marta').create('sales', { ...weekly, recipients: ['marta@demo.com'] }),
+      await schedules('marta').create('sales', { ...weekly, hour: 9, recipients: ['marta@demo.com'] }),
+    ];
+    const due = new Date(Date.now() - 60_000);
+    await world.db.query('UPDATE dashboard_schedules SET next_run_at = $2 WHERE id = ANY($1::uuid[])', [made.map((m) => m.id), due]);
+    // A mail server that takes a while: one after another, the second would wait for the first.
+    let sending = 0;
+    let most = 0;
+    const slow: Mailer = {
+      send: async () => {
+        sending++;
+        most = Math.max(most, sending);
+        await new Promise((r) => setTimeout(r, 500));
+        sending--;
+      },
+    };
+    expect(await runDueSchedules(world.services, slow, new Date())).toEqual({ sent: 2, failed: 0 });
+    expect(most).toBe(2);
+    for (const m of made) await schedules('marta').remove(m.id);
   });
 });

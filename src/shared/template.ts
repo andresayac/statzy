@@ -546,6 +546,33 @@ function baseRange(preset: DatePreset, today: string, custom?: { from?: string; 
 
 // ---- Values -------------------------------------------------------------------
 
+// ---- Column kinds ------------------------------------------------------------
+
+/** ClickHouse wraps types in Nullable(…) and LowCardinality(…), in either order. */
+const WRAPPER = /^(?:Nullable|LowCardinality)\((.*)\)$/i;
+/** Number types in ClickHouse's words (Int32, UInt64, Float64, Decimal(18, 3)) and DuckDB's (INTEGER, BIGINT, DOUBLE, DECIMAL(18,3)). */
+const NUMBER_TYPE =
+  /^(?:U?Int(?:8|16|32|64|128|256)|Float(?:32|64)|BFloat16|Decimal(?:32|64|128|256)?|TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|VARINT|BIGNUM|NUMERIC|FLOAT|REAL|DOUBLE)(?:\s*\(.*\))?$/i;
+const DATE_TYPE = /^Date(?:32)?$/i;
+const DATETIME_TYPE = /^(?:DateTime(?:64)?(?:\s*\(.*\))?|TIMESTAMP(?:_S|_MS|_NS)?(?: WITH TIME ZONE)?|TIMESTAMPTZ)$/i;
+
+/** What a column's type says it holds: numbers, dates or dates with a time; null when it names none of them. */
+export function kindOfType(type: string): 'number' | 'date' | 'datetime' | null {
+  let t = type.trim();
+  for (let m = WRAPPER.exec(t); m; m = WRAPPER.exec(t)) t = m[1]!.trim();
+  if (NUMBER_TYPE.test(t)) return 'number';
+  if (DATE_TYPE.test(t)) return 'date';
+  if (DATETIME_TYPE.test(t)) return 'datetime';
+  return null;
+}
+
+/** The columns a where condition reads: its left side, and its right side when that names a column too. */
+export function conditionColumns(where: string): string[] {
+  const c = parseCondition(where);
+  if (!c) return [];
+  return [c.left[0]!, ...(c.right.kind === 'path' ? [c.right.value[0]!] : [])];
+}
+
 export function toNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value === 'string' && value.trim() !== '') {

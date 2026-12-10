@@ -24,6 +24,12 @@ someone else wrote.
   shared with another team (as the person who shared them).
 - Results kept in the dashboard cache are kept per database user: rows one user
   read are never served to another.
+- A scheduled investigation's answers go only to members who read the team's
+  connections as the person who set it: the same database user on each
+  connection that person reaches. Choosing someone else is refused, and someone
+  whose area changes since is left out of the next answer. Sharing an
+  investigation with the team, scheduled or not, opens it to every member
+  whatever their area reads: share only answers all of them may see.
 - Someone in an area with no access to a connection has no access, whatever
   their other areas say. Someone in two areas with different users of their own
   for the same connection is refused until a lead leaves them in one: the

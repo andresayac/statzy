@@ -137,6 +137,7 @@ const EN = {
   failed: 'Could not be read',
   previous: 'vs previous period',
   first: 'over the period',
+  points: 'pts',
   noFigures: 'This dashboard has no key figures to show here. Open it to see its charts and tables.',
   someFailed: (n: number) => `${n === 1 ? 'One data source' : `${n} data sources`} could not be read. Open the dashboard to see what happened.`,
   attached: {
@@ -187,6 +188,7 @@ const TEXT: Record<Lang, typeof EN> = {
     failed: 'No se pudo leer',
     previous: 'vs periodo anterior',
     first: 'en el periodo',
+    points: 'p. p.',
     noFigures: 'Este tablero no tiene cifras clave que mostrar aquí. Ábrelo para ver sus gráficos y tablas.',
     someFailed: (n: number) => `${n === 1 ? 'Una fuente de datos no se pudo leer' : `${n} fuentes de datos no se pudieron leer`}. Abre el tablero para ver qué pasó.`,
     attached: {
@@ -234,6 +236,7 @@ const TEXT: Record<Lang, typeof EN> = {
     failed: 'Não foi possível ler',
     previous: 'vs período anterior',
     first: 'no período',
+    points: 'p.p.',
     noFigures: 'Este painel não tem números-chave para mostrar aqui. Abra-o para ver os gráficos e as tabelas.',
     someFailed: (n: number) => `${n === 1 ? 'Uma fonte de dados não pôde ser lida' : `${n} fontes de dados não puderam ser lidas`}. Abra o painel para ver o que aconteceu.`,
     attached: {
@@ -282,6 +285,7 @@ const TEXT: Record<Lang, typeof EN> = {
     failed: 'Lecture impossible',
     previous: 'vs période précédente',
     first: 'sur la période',
+    points: 'pts',
     noFigures: 'Ce tableau de bord n’a pas de chiffres clés à afficher ici. Ouvrez-le pour voir ses graphiques et ses tableaux.',
     someFailed: (n: number) => `${n === 1 ? 'Une source de données n’a pas pu être lue' : `${n} sources de données n’ont pas pu être lues`}. Ouvrez le tableau de bord pour voir ce qui s’est passé.`,
     attached: {
@@ -458,12 +462,15 @@ export function deliveryNotice(d: Omit<Delivery, 'to' | 'stopUrl' | 'outside'>, 
     event: d.test ? ('test' as const) : alert ? (alert.event === 'firing' || alert.event === 'resolved' ? (`alert.${alert.event}` as const) : ('alert' as const)) : ('delivery' as const),
     title: mail.subject,
     lines: [...periods, `${T.asOf} ${moment(d.loadedAt, l, d.timeZone)}`, ...(alert ? [alertHeading(alert, l), ...alertLines(alert, l)] : []), ...(d.summary ? [`${d.summary} (${T.summaryBy})`] : [])],
-    figures: d.figures.map((f) => ({ label: f.label, value: shown(f), ...(f.change ? { change: `${f.change.text} ${f.change.against === 'first' ? T.first : T.previous}` } : {}) })),
+    figures: d.figures.map((f) => ({ label: f.label, value: shown(f), ...(f.change ? { change: `${changeNumber(f.change, T)} ${f.change.against === 'first' ? T.first : T.previous}` } : {}) })),
     url: d.url,
     open: T.open,
     footer: `${d.scheduledBy} · ${d.team}`,
   };
 }
+
+/** A figure's change as written for a reader: with its unit in their language when it is in percentage points. */
+const changeNumber = (c: NonNullable<Figure['change']>, T: { points: string }) => (c.points ? `${c.text} ${T.points}` : c.text);
 
 export function deliveryMail(d: Delivery, l: MailLocale): MailMessage {
   const lang = mailLanguage(l);
@@ -477,7 +484,7 @@ export function deliveryMail(d: Delivery, l: MailLocale): MailMessage {
   }`;
   const asOf = `${T.asOf} ${moment(d.loadedAt, l, d.timeZone)}`;
   const shown = (f: Figure) => (f.failed ? T.failed : f.mixed ? T.mixed : f.value);
-  const changeText = (f: Figure) => (f.change ? `${f.change.text}${f.change.tone === 'good' ? ' ✓' : f.change.tone === 'bad' ? ' ⚠' : ''} ${f.change.against === 'first' ? T.first : T.previous}` : '');
+  const changeText = (f: Figure) => (f.change ? `${changeNumber(f.change, T)}${f.change.tone === 'good' ? ' ✓' : f.change.tone === 'bad' ? ' ⚠' : ''} ${f.change.against === 'first' ? T.first : T.previous}` : '');
   const when = describeWhen(d.when, d.timeZone, l);
   const said = alert ? { test: T.alert.test, why: T.alert.why, whyOutside: T.alert.whyOutside, when: lowerFirst(when) } : { test: T.test, why: T.why, whyOutside: T.whyOutside, when };
   const why = d.test ? said.test : d.outside ? said.whyOutside(d.scheduledBy, d.team, said.when) : said.why(d.scheduledBy, d.team, said.when);

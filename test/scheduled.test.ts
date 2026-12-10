@@ -30,6 +30,11 @@ const refusing: Mailer = {
   },
 };
 const at = (iso: string | null | undefined, days = 0) => new Date(new Date(iso!).getTime() + 60_000 + days * 86_400_000);
+/** Runs now the queued attempts of deliveries that reached nobody, rather than minutes later; claims nothing new. */
+const retryNow = async (m: Mailer) => {
+  await world.db.query("UPDATE jobs SET run_after = now() WHERE kind = 'delivery' AND state = 'queued'");
+  return runDueSchedules(world.services, m, new Date(0));
+};
 let deliveryId = '';
 let firstRun = '';
 
@@ -61,7 +66,12 @@ afterAll(async () => {
 
 describe('a delivery that keeps failing', () => {
   it('tells its author once, after the third failure in a row', async () => {
-    for (let day = 0; day < 4; day++) await runDueSchedules(world.services, refusing, at(firstRun, day));
+    // Each day's delivery is refused three times (it is tried again twice) before it counts as a failure.
+    for (let day = 0; day < 4; day++) {
+      await runDueSchedules(world.services, refusing, at(firstRun, day));
+      await retryNow(refusing);
+      await retryNow(refusing);
+    }
     expect(notices.map((m) => [m.to, m.subject])).toEqual([['marta@demo.com', '“Sales” keeps failing']]);
     expect(notices[0]!.text).toContain('the mail server refused it');
     expect(notices[0]!.text).toContain('/admin/t/demo/spain?tab=scheduled');

@@ -25,6 +25,12 @@ export function scheduleText(s: Pick<Schedule, 'frequency' | 'weekday' | 'month_
 /** Addresses typed in a box: separated by commas, semicolons, spaces or lines. */
 const addresses = (text: string) => text.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
 
+/** Recipients of a delivery who no longer see the published version (an area's now, a grant taken away): it skips them. */
+function notSeeing(recipients: { email: string; name: string }[], page: DashboardSchedules): { email: string; name: string }[] {
+  const sees = new Set(page.audience.map((m) => m.email.toLowerCase()));
+  return recipients.filter((r) => !sees.has(r.email.toLowerCase()));
+}
+
 function names(people: { name: string }[]): string {
   if (people.length <= 3) return people.map((p) => p.name).join(', ');
   return t('schedule.toMore', { names: people.slice(0, 2).map((p) => p.name).join(', '), n: people.length - 2 });
@@ -209,6 +215,9 @@ export function SchedulePanel({ name, published, me }: { name: string; published
                   {t('schedule.to', { names: names([...s.recipients, ...s.outside.map((o) => ({ name: o.email }))]) })}
                   {attachedText(s) && ` · ${attachedText(s)}`}
                 </span>
+                {notSeeing(s.recipients, page).length > 0 && (
+                  <span className="muted small">{t('schedule.notSeeing', { names: names(notSeeing(s.recipients, page)) })}</span>
+                )}
                 {s.condition && <AlertState s={{ ...s, condition: s.condition }} page={page} />}
                 <span className="muted small">
                   {s.paused
@@ -309,7 +318,18 @@ function ScheduleForm(props: {
   const [periods, setPeriods] = useState<Record<string, string>>(() =>
     Object.fromEntries(dateFilters.map((f) => [f.name, typeof schedule?.filters[f.name] === 'string' ? (schedule.filters[f.name] as string) : f.default])),
   );
-  const [recipients, setRecipients] = useState<Set<string>>(() => new Set(schedule ? schedule.recipients.map((r) => r.email) : page.audience.some((m) => m.email === me) ? [me] : []));
+  // Someone who no longer sees the dashboard has no box to untick: they are left out, and saving takes them off.
+  const dropped = schedule ? notSeeing(schedule.recipients, page) : [];
+  const [recipients, setRecipients] = useState<Set<string>>(
+    () =>
+      new Set(
+        schedule
+          ? schedule.recipients.filter((r) => !dropped.some((d) => d.email === r.email)).map((r) => r.email)
+          : page.audience.some((m) => m.email === me)
+            ? [me]
+            : [],
+      ),
+  );
   const [outside, setOutside] = useState(() => (schedule?.outside ?? []).map((o) => o.email).join(', '));
   // Shown where the organization approves domains, or to take out addresses a delivery still has.
   const outsideField = page.outside_domains.length > 0 || (schedule?.outside.length ?? 0) > 0;
@@ -463,6 +483,11 @@ function ScheduleForm(props: {
             </label>
           ))}
         </div>
+        {dropped.length > 0 && (
+          <p className="muted small" role="note">
+            {t('schedule.form.dropped', { names: names(dropped) })}
+          </p>
+        )}
         <span className="muted small">{t('schedule.form.recipientsHint')}</span>
       </fieldset>
       {outsideField ? (

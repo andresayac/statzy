@@ -43,6 +43,11 @@ const data = (values: number[]) => ({ sales: { columns: [{ name: 'campaign' }, {
 const region = { locale: 'en', currency: 'EUR' };
 
 /** Runs what is due when the alert's next check comes. */
+/** Runs now the queued attempts of deliveries that reached nobody, rather than minutes later; claims nothing new. */
+const retryNow = async (m: Mailer) => {
+  await world.db.query("UPDATE jobs SET run_after = now() WHERE kind = 'delivery' AND state = 'queued'");
+  return runDueSchedules(world.services, m, new Date(0));
+};
 const runNext = async (id: string, m: Mailer = mailer) => {
   const [row] = await world.db.query<{ next_run_at: Date }>('SELECT next_run_at FROM dashboard_schedules WHERE id = $1', [id]);
   return runDueSchedules(world.services, m, new Date(new Date(row!.next_run_at).getTime() + 60_000));
@@ -128,6 +133,11 @@ describe('a condition', () => {
     // 10 + 20, not 100: the 30 and the 40 are left out.
     expect(checkCondition(c, data([10, 20, 30, 40]), region)).toMatchObject({ holds: true, values: [{ value: 30 }] });
     expect(() => parseCondition(filtered, { ...below100, figure: { ...figure, where: 'sales <' } })).toThrow(/where/);
+    // A where on a column the data lacks (renamed since) cannot be told, not a real 0.
+    const renamed = parseCondition(filtered, { ...below100, figure: { ...figure, where: 'units < 30' } })!;
+    expect(checkCondition(renamed, data([10, 20]), region)).toMatchObject({ holds: null, values: [{ problem: 'no_column', missing: 'units' }] });
+    const against = parseCondition(filtered, { ...below100, figure: { ...figure, where: 'sales < target' } })!;
+    expect(checkCondition(against, data([10, 20]), region)).toMatchObject({ holds: null, values: [{ problem: 'no_column', missing: 'target' }] });
   });
 
   it('holds or not against the data, and says why it cannot be told', () => {
@@ -201,6 +211,9 @@ describe('setting an alert', () => {
     await expect(schedules('marta').create('sales', alertInput(null))).rejects.toThrow(/Only alerts are checked every hour/);
     await expect(schedules('marta').create('sales', alertInput({ ...below100, figure: { ...below100.figure, column: 'amount' } }))).rejects.toThrow(
       /The data source "sales" has no column "amount". Its columns: campaign, sales/,
+    );
+    await expect(schedules('marta').create('sales', alertInput({ ...below100, figure: { ...below100.figure, where: 'units > 0' } }))).rejects.toThrow(
+      /The data source "sales" has no column "units"/,
     );
   });
 
@@ -281,7 +294,10 @@ describe('an alert', () => {
     expect(await runNext(id)).toEqual({ sent: 0, failed: 0 });
     sales = rowsOf([1]);
     const broken: Mailer = { send: () => Promise.reject(new Error('421 try later')) };
-    expect(await runNext(id, broken)).toEqual({ sent: 0, failed: 1 });
+    // Refused: tried again twice, then recorded; the alert keeps its state meanwhile.
+    expect(await runNext(id, broken)).toEqual({ sent: 0, failed: 0 });
+    expect(await retryNow(broken)).toEqual({ sent: 0, failed: 0 });
+    expect(await retryNow(broken)).toEqual({ sent: 0, failed: 1 });
     expect(await stateOf(id)).toMatchObject({ alert_state: 'ok', last_error: 'send_failed' });
     outbox.length = 0;
     expect(await runNext(id)).toEqual({ sent: 1, failed: 0 });

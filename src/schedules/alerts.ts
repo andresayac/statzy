@@ -1,7 +1,7 @@
 import type { DashboardDoc } from '../dashboards/validate.js';
 import { UserError } from '../errors.js';
-import { AGGREGATES, aggregate, formatValue, isAggregate, parseCondition as parseRowCondition, parseFormatSpec, rowFilter, toNumber } from '../shared/template.js';
-import { figureElements, formatted, inOrder, objects, plain, type SourceData } from './figures.js';
+import { AGGREGATES, aggregate, conditionColumns, formatValue, isAggregate, parseCondition as parseRowCondition, parseFormatSpec, rowFilter, toNumber } from '../shared/template.js';
+import { columnKind, figureElements, formatted, inOrder, objects, plain, type SourceData } from './figures.js';
 import { ALERT_OPERATORS as OPERATORS, type AlertOperator as Operator, type FigureRef, type AlertCondition, type FigureValue } from '../shared/api/schedules.js';
 export { ALERT_OPERATORS as OPERATORS } from '../shared/api/schedules.js';
 export type { AlertOperator as Operator, FigureRef, AlertCondition, FigureProblem, FigureValue } from '../shared/api/schedules.js';
@@ -152,12 +152,13 @@ function work(ref: FigureRef, data: Record<string, SourceData>, locale: string, 
   const source = Object.hasOwn(data, ref.source) ? data[ref.source] : undefined;
   const none = { label: ref.label, value: null, text: '', covered: [] };
   if (!source || 'error' in source) return { ...none, problem: 'source_failed' };
-  for (const c of [ref.column, ref.order]) {
+  // A column its where reads counts too: without it no row would pass, and a sum or a count would read as a real 0.
+  for (const c of [ref.column, ref.order, ...(ref.where ? conditionColumns(ref.where) : [])]) {
     if (c && !source.columns.some((x) => x.name === c)) return { ...none, problem: 'no_column', missing: c };
   }
   let rows = objects(source);
   if (ref.where) rows = rows.filter(rowFilter(ref.where));
-  if (ref.order) rows = inOrder(rows, ref.order);
+  if (ref.order) rows = inOrder(rows, ref.order, columnKind(source, rows, ref.order));
   const raw = aggregate(
     rows.map((r) => (ref.column ? r[ref.column] : 1)),
     ref.aggregate,

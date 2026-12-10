@@ -38,20 +38,45 @@ Rules:
 - Every number you write must be copied exactly as it appears in the figures you are given (the value or the change, with its signs and units). Write no other number: no sums, no differences you work out, no rounding, no dates.
 - Write in the language you are asked for.`;
 
-/** The numbers in a text, as written: digits with their separators, signs and units glued to them. */
-export function numbersIn(text: string): string[] {
-  return [...text.matchAll(/(?:[-+−▲▼]\s?)?[$€£¥]?\d(?:[\d.,  ]*\d)?(?:\s?%|\s?pp|\s?[$€£¥]| ?[kKMB]\b)?/g)].map((m) => m[0].trim());
+/** The spaces a locale writes in numbers (no-break and narrow no-break, as French groups thousands) as plain ones, and its minus sign as a hyphen. */
+const plainSpaces = (text: string) => text.replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/\u2212/g, '-');
+
+/**
+ * A number as written: a sign or arrow, a currency before it, its digits (grouped by a point, a comma or a space
+ * before every three digits, a decimal part), and a unit after it: %, points, a currency, k, M or B.
+ */
+const NUMBER = /([-+▲▼] ?)?([$€£¥] ?)?(\d{1,3}(?:[ .,]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)( ?%| ?(?:pts|p\. ?p\.|pp)(?!\p{L})| ?[$€£¥]| ?[kKMB]\b)?/gu;
+
+interface NumberToken {
+  written: string;
+  sign: '+' | '-' | '';
+  digits: string;
+  /** Its unit or currency, the same however written ("p. p." and "pts" are both points); empty without one. */
+  unit: string;
 }
 
-/** A number as compared: its digits and separators only, so "1.234" and "1.234 €" match, and "12" does not match "125". */
-const core = (s: string) => s.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '');
+function tokens(text: string): NumberToken[] {
+  return [...plainSpaces(text).matchAll(NUMBER)].map((m) => {
+    const after = (m[4] ?? '').trim();
+    const unit = /^(?:pts|p\. ?p\.|pp)$/.test(after) ? 'pp' : after || (m[2] ?? '').trim();
+    const arrow = (m[1] ?? '').trim();
+    return { written: m[0].trim(), sign: arrow === '+' || arrow === '▲' ? '+' : arrow === '-' || arrow === '▼' ? '-' : '', digits: m[3]!, unit };
+  });
+}
 
-/** Whether every number of a text is one the figures hold, as written. */
+/** The numbers in a text, as written: digits with their separators, signs and units glued to them. */
+export function numbersIn(text: string): string[] {
+  return tokens(text).map((t) => t.written);
+}
+
+/**
+ * Whether every number of a text is one the figures hold, as written: the same digits, and the same sign and unit
+ * when it writes one (a sentence may say "went up 12,5 %" for "▲ 12,5 %", never "-12,5 %" for it, nor "12,5 €").
+ * A digit alone, with no sign or unit ("2 figures", "1 of them"), is a count of what it was given, not a figure.
+ */
 export function numbersChecked(text: string, input: SummaryInput): boolean {
-  const allowed = new Set<string>();
-  const add = (s: string | undefined) => {
-    for (const n of numbersIn(s ?? '')) allowed.add(core(n));
-  };
+  const allowed: NumberToken[] = [];
+  const add = (s: string | undefined) => allowed.push(...tokens(s ?? ''));
   for (const f of input.figures) {
     add(f.value);
     add(f.change);
@@ -59,10 +84,9 @@ export function numbersChecked(text: string, input: SummaryInput): boolean {
   for (const p of input.periods) add(p);
   for (const a of input.alert ?? []) add(a);
   add(input.title);
-  return numbersIn(text).every((n) => {
-    const c = core(n);
-    // A digit alone in a sentence ("2 figures", "1 of them") is a count of what it was given, not a figure.
-    return !c || allowed.has(c) || /^\d$/.test(c);
+  return tokens(text).every((t) => {
+    if (/^\d$/.test(t.digits) && !t.sign && !t.unit) return true;
+    return allowed.some((a) => a.digits === t.digits && (!t.sign || t.sign === a.sign) && (!t.unit || t.unit === a.unit));
   });
 }
 

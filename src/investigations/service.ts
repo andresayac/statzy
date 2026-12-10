@@ -7,9 +7,11 @@ import { Conversations } from '../ai/conversations.js';
 import { modelFor } from '../ai/models.js';
 import { contextMessage } from '../ai/prompt.js';
 import { resolveModel } from '../ai/registry.js';
+import { readOtherwise } from '../connection-access.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
 import { listGuides } from '../guides.js';
+import { enqueue, requeueStale, runDueJobs, runNextJob, type JobHandler } from '../jobs.js';
 import type { Mailer, MailMessage } from '../mail.js';
 import type { McpServices } from '../mcp.js';
 import { describeWhen } from '../schedules/mail.js';
@@ -155,7 +157,19 @@ export class Investigations {
         p1: outside.join(', '),
       });
     }
-    return emails.map((e) => members.get(e)!);
+    const ids = emails.map((e) => members.get(e)!);
+    // It reads as the person who sets it: its answers go only to people who read the team's data as they do.
+    const otherwise = new Set(await readOtherwise(this.#s.db, this.#who.teamId, this.#who.userId, ids));
+    if (otherwise.size) {
+      const named = emails.filter((e) => otherwise.has(members.get(e)!)).join(', ');
+      throw new UserError(
+        `An investigation reads the data as you do, so its answers go only to people who read it the same way: ${named} ${otherwise.size === 1 ? 'reads' : 'read'} some of it with another database user, or not at all.`,
+        'invalid',
+        'investigation.reads_otherwise',
+        { p1: named },
+      );
+    }
+    return ids;
   }
 
   async #peopleOf(ids: string[]) {
@@ -323,20 +337,23 @@ type Outcome = { status: 'sent' | 'quiet' | 'failed'; error: InvestigationError 
 const failure = (error: InvestigationError, pause = false): Outcome => ({ status: 'failed', error, pause });
 
 /** One run: the question asked as the person who set it, then the email, when it is called for. */
-async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi, r: Row): Promise<Outcome> {
+async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi, r: Row, stop?: AbortSignal): Promise<Outcome> {
   const db = services.db;
   const who = await principalFor(db, r.created_by, r.team_id);
   if (!who) return failure('owner_left', true);
   const creds = await resolveModel(db, services.pool.box, { organizationId: who.organizationId, role: 'scheduled' });
   if (!creds) return failure('no_ai');
   // People who left the team since are left out.
-  const people = await db.query<{ user_id: string; token: string; email: string }>(
+  let people = await db.query<{ user_id: string; token: string; email: string }>(
     `SELECT r.user_id, r.token, u.email FROM analysis_schedule_recipients r
        JOIN users u ON u.id = r.user_id
        JOIN team_members m ON m.user_id = r.user_id AND m.team_id = $2
       WHERE r.schedule_id = $1 ORDER BY u.email`,
     [r.id, r.team_id],
   );
+  // Nor do people who read the team's data otherwise than the person who set it since (their area changed).
+  const otherwise = new Set(await readOtherwise(db, r.team_id, r.created_by, people.map((p) => p.user_id)));
+  people = people.filter((p) => !otherwise.has(p.user_id));
   if (!people.length) return failure('no_recipients');
 
   const region = await teamRegion(services, r.team_id);
@@ -368,6 +385,9 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
   const got: { answer: AnalysisAnswer | null; limit: boolean; error: boolean } = { answer: null, limit: false, error: false };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), RUN_LIMIT_MS);
+  // Its job stopped (its time ran out, or the process is going away): the turn stops with it.
+  const onStop = () => controller.abort();
+  stop?.addEventListener('abort', onStop, { once: true });
   try {
     await runTurn(
       {
@@ -391,6 +411,7 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
     );
   } finally {
     clearTimeout(timer);
+    stop?.removeEventListener('abort', onStop);
     await turn.release();
   }
   await db.query('UPDATE analysis_schedules SET last_conversation_id = $2 WHERE id = $1', [r.id, conv.id]);
@@ -433,15 +454,54 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
   return { status: 'sent', error: delivered < messages.length ? 'send_failed' : null };
 }
 
+type Counts = { sent: number; quiet: number; failed: number };
+
 /**
- * Runs the investigations whose time came, a few at a time. Each is claimed
- * first (its next time moved forward in one statement), so another process
- * that saw it due too skips it. One missed while the server was off runs once.
+ * An investigation's run as a background job (src/jobs.ts): never retried, as an answer sent twice would be, but
+ * recorded when its process stops halfway. A few run at once, each as its own place, so many due at the same hour
+ * do not wait for one another; the turns the assistant allows a person and a team still bound them.
  */
-export async function runDueInvestigations(services: McpServices, mailer: Mailer, ai: InvestigationAi = {}, now = new Date()): Promise<{ sent: number; quiet: number; failed: number }> {
+function investigationJob(mailer: Mailer, ai: InvestigationAi, counts?: Counts): JobHandler<McpServices> {
+  return {
+    kind: 'investigation',
+    concurrency: 3,
+    // Its own limit, and time to send its emails after it.
+    timeoutMs: RUN_LIMIT_MS + 60_000,
+    maxAttempts: 1,
+    backoffMs: () => 0,
+    async run(services, job, signal) {
+      const [r] = await services.db.query<Row>(`${SELECT} WHERE s.id = $1`, [job.subjectId]);
+      // Deleted or paused since it was queued: nothing to do.
+      if (!r || r.paused) return { skipped: true };
+      let outcome: Outcome;
+      try {
+        outcome = await runOne(services, mailer, ai, r, signal);
+      } catch (err) {
+        console.error('[investigations]', err instanceof Error ? err.message : err);
+        outcome = failure('failed');
+      }
+      // The person's or the team's turns were taken: it runs again in a few minutes (runOne moved its time).
+      if ('retry' in outcome) return { retry: true };
+      if (counts) counts[outcome.status]++;
+      // A question that stops, or fails a third time in a row, is told to its author (scheduled.ts).
+      const notice = await recordRun(services.db, 'investigation', r.id, { status: outcome.status, error: outcome.error, pause: outcome.pause === true });
+      if (notice) await sendNotice(services, mailer, { kind: 'investigation', notice, id: r.id, error: outcome.error });
+      return { status: outcome.status, error: outcome.error };
+    },
+  };
+}
+
+/** Investigations claimed in one go: claiming only queues their runs, so it is quick. */
+const CLAIM_LIMIT = 50;
+
+/**
+ * Queues a run of each investigation whose time came. Each is claimed first (its next time moved forward in one
+ * statement), so another process that saw it due too skips it. One missed while the server was off runs once.
+ */
+async function claimDueInvestigations(services: McpServices, now: Date): Promise<number> {
   const db = services.db;
-  const due = await db.query<Row>(`${SELECT} WHERE NOT s.paused AND s.next_run_at <= $1 ORDER BY s.next_run_at LIMIT 5`, [now]);
-  const counts = { sent: 0, quiet: 0, failed: 0 };
+  const due = await db.query<Row>(`${SELECT} WHERE NOT s.paused AND s.next_run_at <= $1 ORDER BY s.next_run_at LIMIT ${CLAIM_LIMIT}`, [now]);
+  let queued = 0;
   for (const r of due) {
     const region = await teamRegion(services, r.team_id);
     const claimed = await db.query('UPDATE analysis_schedules SET next_run_at = $2 WHERE id = $1 AND next_run_at = $3 AND NOT paused RETURNING id', [
@@ -450,35 +510,53 @@ export async function runDueInvestigations(services: McpServices, mailer: Mailer
       r.next_run_at,
     ]);
     if (!claimed.length) continue;
-    let outcome: Outcome;
-    try {
-      outcome = await runOne(services, mailer, ai, r);
-    } catch (err) {
-      console.error('[investigations]', err instanceof Error ? err.message : err);
-      outcome = failure('failed');
-    }
-    if ('retry' in outcome) continue;
-    counts[outcome.status]++;
-    // A question that stops, or fails a third time in a row, is told to its author (scheduled.ts).
-    const notice = await recordRun(db, 'investigation', r.id, { status: outcome.status, error: outcome.error, pause: outcome.pause === true });
-    if (notice) await sendNotice(services, mailer, { kind: 'investigation', notice, id: r.id, error: outcome.error });
+    // No dedupe key: the claim above lets one process through, and a schedule resumed or changed can come back to a
+    // time that already ran.
+    await enqueue(db, { kind: 'investigation', subjectId: r.id, teamId: r.team_id });
+    queued++;
   }
+  return queued;
+}
+
+/** Queues the investigations whose time came and runs the queued ones until none is left; how they went. */
+export async function runDueInvestigations(services: McpServices, mailer: Mailer, ai: InvestigationAi = {}, now = new Date()): Promise<Counts> {
+  await claimDueInvestigations(services, now);
+  const counts = { sent: 0, quiet: 0, failed: 0 };
+  await runDueJobs(services.db, services, [investigationJob(mailer, ai, counts)]);
   return counts;
 }
 
-/** Looks for due investigations now and every minute. The timer never keeps the process alive. */
+/**
+ * Looks for due investigations now and every minute: each check queues their runs, whatever is running, and tops up
+ * the places that run them; each place takes the next run as soon as its own ends. The timer never keeps the process
+ * alive.
+ */
 export function startInvestigations(services: McpServices, mailer: Mailer, ai: InvestigationAi = {}, everyMs = 60_000): NodeJS.Timeout {
-  let running = false;
-  const once = async () => {
-    if (running) return;
-    running = true;
+  const handler = investigationJob(mailer, ai);
+  let checking = false;
+  let places = 0;
+  const work = async () => {
+    places += 1;
     try {
-      await runDueInvestigations(services, mailer, ai, new Date());
+      while (await runNextJob(services.db, services, handler));
     } catch (err) {
       console.error('[investigations]', err instanceof Error ? err.message : err);
     } finally {
-      running = false;
+      places -= 1;
     }
+  };
+  const once = async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      await requeueStale(services.db, () => handler.maxAttempts);
+      await claimDueInvestigations(services, new Date());
+    } catch (err) {
+      console.error('[investigations]', err instanceof Error ? err.message : err);
+    } finally {
+      checking = false;
+    }
+    while (places < handler.concurrency) void work();
   };
   void once();
   const timer = setInterval(() => void once(), everyMs);

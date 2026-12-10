@@ -7,11 +7,12 @@ import { Dashboards, MAX_SEARCH, type FilterState, type FilterValues } from '../
 import type { DashboardDoc } from '../dashboards/validate.js';
 import { UserError } from '../errors.js';
 import { csvFileName, dataFileName, toCsv } from '../shared/csv.js';
+import { enqueue, requeueStale, runDueJobs, runNextJob, type JobHandler } from '../jobs.js';
 import { Limiter } from '../limiter.js';
 import { chosenLanguages, type MailAttachment, type Mailer, type MailMessage } from '../mail.js';
 import type { McpServices } from '../mcp.js';
 import { paperFor, type PageRenderer } from '../render.js';
-import { DATE_PRESETS, type DatePreset, type DateRange } from '../shared/template.js';
+import { conditionColumns, DATE_PRESETS, type DatePreset, type DateRange } from '../shared/template.js';
 import { numberRange, parameterValue } from '../shared/parameter.js';
 import { investigationStopLink } from '../investigations/service.js';
 import { teamRegion } from '../workspace.js';
@@ -517,7 +518,7 @@ export class Schedules {
     for (const ref of figuresIn(condition)) {
       const data = read.result.data[ref.source];
       if (!data || 'error' in data) continue;
-      for (const column of [ref.column, ref.order]) {
+      for (const column of [ref.column, ref.order, ...(ref.where ? conditionColumns(ref.where) : [])]) {
         if (column && !data.columns.some((c) => c.name === column)) {
           throw new UserError(
             `The data source "${ref.source}" has no column "${column}". Its columns: ${data.columns.map((c) => c.name).join(', ')}.`,
@@ -950,12 +951,223 @@ async function settle(services: McpServices, id: string, check: Check, sent: boo
   );
 }
 
+/** How one delivery's run went; 'again' when nothing reached anyone and a later attempt may. */
+type Delivered = 'sent' | 'failed' | 'checked' | 'again';
+
+/** Attempts of a delivery that reached nobody (the mail server refused, its data could not be read). */
+const DELIVERY_ATTEMPTS = 3;
+/** The wait before the next attempt, times the attempts so far: 10 minutes, then 20. */
+const DELIVERY_RETRY_MS = 10 * 60_000;
+
 /**
- * Sends the deliveries whose time came. Each is claimed first (its next time
- * moved forward in one statement), so another process that saw it due too
- * skips it. A delivery missed while the server was off goes out once. An
- * alert is checked, and sent only when what it found calls for an email.
+ * One delivery's run: its data read as the person who set it, an alert checked, the emails sent and the notice
+ * posted. Nothing is recorded when it reaches nobody and `lastTry` is false: it is tried again.
  */
+async function deliverOne(
+  services: McpServices,
+  mailer: Mailer,
+  pdf: PageRenderer | undefined,
+  ai: { model?: ((apiKey: string) => ModelCall) | undefined },
+  r: ScheduleRow,
+  lastTry: boolean,
+): Promise<Delivered> {
+  const fail = async (error: ScheduleError, pause = false): Promise<Delivered> => {
+    await record(services, mailer, r.id, 'failed', error, pause);
+    return 'failed';
+  };
+  // Whether an email or a notice went out: from then on it is never tried again.
+  let reached = false;
+  try {
+    const who = await principalFor(services.db, r.created_by, r.team_id);
+    if (!who) return fail('owner_left', true);
+    const dashboards = new Dashboards(services, who);
+    const d = await dashboards.forSchedules(r.slug).catch(() => null);
+    if (!d || (r.personal ? !d.can_read : !d.can_schedule)) return fail('no_access', true);
+    if (!d.published) return fail('unpublished', true);
+    // Members who no longer see it are left out, and addresses outside the team in a domain
+    // the organization no longer approves; the others still get it.
+    const chosen = new Map(
+      (await services.db.query<{ user_id: string; token: string }>('SELECT user_id, token FROM dashboard_schedule_recipients WHERE schedule_id = $1', [r.id])).map((x) => [
+        x.user_id,
+        x.token,
+      ]),
+    );
+    const domains = await deliveryDomains(services.db, r.team_id);
+    const audience = await dashboards.audience(r.slug);
+    const members: Addressee[] = audience.filter((m) => chosen.has(m.user_id)).map((m) => ({ email: m.email, stop: chosen.get(m.user_id)!, outside: false }));
+    const guests = await services.db.query<{ email: string; token: string }>('SELECT email, token FROM dashboard_schedule_guests WHERE schedule_id = $1 ORDER BY email', [r.id]);
+    // An address added from outside whose owner joined the team since: the dashboard's access
+    // decides for them now, and nobody gets the same email twice.
+    const joined = new Set(
+      guests.length
+        ? (
+            await services.db.query<{ email: string }>(
+              'SELECT lower(u.email) AS email FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND lower(u.email) = ANY($2::text[])',
+              [r.team_id, guests.map((g) => g.email)],
+            )
+          ).map((m) => m.email)
+        : [],
+    );
+    const sees = new Set(audience.map((m) => m.email.toLowerCase()));
+    const already = new Set(members.map((m) => m.email.toLowerCase()));
+    const to: Addressee[] = [
+      ...members,
+      ...guests
+        .filter((g) => domains.includes(domainOf(g.email)) && (!joined.has(g.email) || sees.has(g.email)) && !already.has(g.email))
+        .map((g) => ({ email: g.email, stop: g.token, outside: true })),
+    ];
+    const linked = (await services.db.query<{ channel_id: string }>('SELECT channel_id FROM dashboard_schedule_channels WHERE schedule_id = $1', [r.id])).map((c) => c.channel_id);
+    // Checked at every run, as outside addresses are: an organization that turns channels off stops what was set up before.
+    const channelsOff = linked.length > 0 && !(await channelsAllowed(services.db, r.team_id));
+    const channels = channelsOff ? [] : linked;
+    if (!to.length && !channels.length) return fail(channelsOff ? 'channels_off' : 'no_recipients');
+    // Nobody waits for it: its queries leave people a turn on each connection.
+    const read = await readPublished(services, who, r.slug, r.filters, { fresh: true, also: r.condition ? conditionSources(r.condition) : [], lane: 'background' });
+    let alert: AlertMail | undefined;
+    if (r.condition) {
+      const check = checkCondition(r.condition, read.result.data, read.money);
+      if (check.holds === null) {
+        // Nothing is known: the state stays as it was, and the next check tries again.
+        await services.db.query('UPDATE dashboard_schedules SET alert_check = $2 WHERE id = $1', [r.id, JSON.stringify(check)]);
+        return fail('figure_failed');
+      }
+      const event = alertEvent(r.condition, r.alert_state, check.holds);
+      if (!event) {
+        await settle(services, r.id, check, false);
+        await record(services, mailer, r.id, 'checked', null);
+        return 'checked';
+      }
+      alert = { event, condition: r.condition, check, sources: sourceNames(read.page.doc) };
+    }
+    const { messages, failedSources, pdfFailed, notice } = await compose(
+      services,
+      who,
+      read,
+      {
+        slug: r.slug,
+        filters: r.filters,
+        attachCsv: r.attach_csv,
+        dataFormat: r.data_format,
+        attachPdf: r.attach_pdf,
+        when: whenOf(r),
+        scheduledBy: r.created_by_name,
+        test: false,
+        ...(alert ? { alert } : {}),
+        summary: r.summary ? { model: ai.model } : null,
+      },
+      to,
+      pdf,
+    );
+    let delivered = 0;
+    for (const m of messages) {
+      try {
+        await mailer.send(m);
+        delivered++;
+        reached = true;
+      } catch (err) {
+        console.error('[schedules] send', err instanceof Error ? err.message : err);
+      }
+    }
+    // And to the team's channels: the same words, without the files.
+    let posted = 0;
+    for (const channel of channels) {
+      if (await postToChannel(services, channel, notice)) {
+        posted++;
+        reached = true;
+      }
+    }
+    if (!delivered && !posted) {
+      // An alert keeps its state: the next check sends it again.
+      if (alert) await services.db.query('UPDATE dashboard_schedules SET alert_check = $2 WHERE id = $1', [r.id, JSON.stringify(alert.check)]);
+      // Nothing reached anyone (the mail server refused): a later attempt may.
+      if (!lastTry) return 'again';
+      return fail(messages.length ? 'send_failed' : 'channel_failed');
+    }
+    if (alert) await settle(services, r.id, alert.check, true);
+    await record(
+      services,
+      mailer,
+      r.id,
+      'sent',
+      delivered < messages.length
+        ? 'send_failed'
+        : posted < channels.length
+          ? 'channel_failed'
+          : channelsOff
+            ? 'channels_off'
+            : failedSources
+              ? 'data_failed'
+              : pdfFailed
+                ? 'pdf_failed'
+                : null,
+    );
+    return 'sent';
+  } catch (err) {
+    console.error('[schedules]', err instanceof Error ? err.message : err);
+    // Tried again only when nobody got it yet: never sent twice.
+    if (!lastTry && !reached) return 'again';
+    return fail('data_failed');
+  }
+}
+
+/**
+ * A delivery's run as a background job (src/jobs.ts). A few run at once, each as its own place, so a large batch
+ * at 8:00 does not go out one after another. One that reached nobody is queued again a little later (a new job:
+ * one whose process stopped halfway is not, as it may have sent its emails), up to DELIVERY_ATTEMPTS.
+ */
+function deliveryJob(
+  mailer: Mailer,
+  pdf: PageRenderer | undefined,
+  ai: { model?: ((apiKey: string) => ModelCall) | undefined },
+  counts?: { sent: number; failed: number },
+): JobHandler<McpServices> {
+  return {
+    kind: 'delivery',
+    concurrency: 3,
+    timeoutMs: 15 * 60_000,
+    maxAttempts: 1,
+    backoffMs: () => 0,
+    async run(services, job) {
+      const [r] = await services.db.query<ScheduleRow>(`${SELECT} WHERE s.id = $1`, [job.subjectId]);
+      // Deleted or paused since it was queued: nothing to do.
+      if (!r || r.paused) return { skipped: true };
+      const attempt = typeof job.payload['attempt'] === 'number' ? job.payload['attempt'] : 1;
+      const outcome = await deliverOne(services, mailer, pdf, ai, r, attempt >= DELIVERY_ATTEMPTS);
+      if (outcome === 'again') {
+        await enqueue(services.db, { kind: 'delivery', subjectId: r.id, teamId: r.team_id, payload: { attempt: attempt + 1 }, runAfter: new Date(Date.now() + attempt * DELIVERY_RETRY_MS) });
+        return { again: attempt + 1 };
+      }
+      if (counts && outcome !== 'checked') counts[outcome]++;
+      return { status: outcome };
+    },
+  };
+}
+
+/** Deliveries claimed in one go: claiming only queues their runs, so it is quick. */
+const CLAIM_LIMIT = 50;
+
+/**
+ * Queues a run of each delivery whose time came. Each is claimed first (its next time moved forward in one
+ * statement), so another process that saw it due too skips it. A delivery missed while the server was off goes
+ * out once. An alert is checked, and sent only when what it found calls for an email.
+ */
+async function claimDueSchedules(services: McpServices, now: Date): Promise<number> {
+  const due = await services.db.query<ScheduleRow>(`${SELECT} WHERE NOT s.paused AND s.next_run_at <= $1 ORDER BY s.next_run_at LIMIT ${CLAIM_LIMIT}`, [now]);
+  let queued = 0;
+  for (const r of due) {
+    const region = await teamRegion(services, r.team_id);
+    const claimed = await services.db.query(
+      'UPDATE dashboard_schedules SET next_run_at = $2 WHERE id = $1 AND next_run_at = $3 AND NOT paused RETURNING id',
+      [r.id, nextRun(whenOf(r), region.timeZone, now), r.next_run_at],
+    );
+    if (!claimed.length) continue;
+    await enqueue(services.db, { kind: 'delivery', subjectId: r.id, teamId: r.team_id });
+    queued++;
+  }
+  return queued;
+}
+
+/** Queues the deliveries whose time came and runs the queued ones until none is left; how many went out and failed. */
 export async function runDueSchedules(
   services: McpServices,
   mailer: Mailer,
@@ -964,157 +1176,10 @@ export async function runDueSchedules(
   /** The model that writes summaries; the organization's by default (tests pass their own). */
   ai: { model?: ((apiKey: string) => ModelCall) | undefined } = {},
 ): Promise<{ sent: number; failed: number }> {
-  const due = await services.db.query<ScheduleRow>(`${SELECT} WHERE NOT s.paused AND s.next_run_at <= $1 ORDER BY s.next_run_at LIMIT 20`, [now]);
-  let sent = 0;
-  let failed = 0;
-  for (const r of due) {
-    const region = await teamRegion(services, r.team_id);
-    const claimed = await services.db.query(
-      'UPDATE dashboard_schedules SET next_run_at = $2 WHERE id = $1 AND next_run_at = $3 AND NOT paused RETURNING id',
-      [r.id, nextRun(whenOf(r), region.timeZone, now), r.next_run_at],
-    );
-    if (!claimed.length) continue;
-    const fail = async (error: ScheduleError, pause = false) => {
-      failed++;
-      await record(services, mailer, r.id, 'failed', error, pause);
-    };
-    try {
-      const who = await principalFor(services.db, r.created_by, r.team_id);
-      if (!who) {
-        await fail('owner_left', true);
-        continue;
-      }
-      const dashboards = new Dashboards(services, who);
-      const d = await dashboards.forSchedules(r.slug).catch(() => null);
-      if (!d || (r.personal ? !d.can_read : !d.can_schedule)) {
-        await fail('no_access', true);
-        continue;
-      }
-      if (!d.published) {
-        await fail('unpublished', true);
-        continue;
-      }
-      // Members who no longer see it are left out, and addresses outside the team in a domain
-      // the organization no longer approves; the others still get it.
-      const chosen = new Map(
-        (await services.db.query<{ user_id: string; token: string }>('SELECT user_id, token FROM dashboard_schedule_recipients WHERE schedule_id = $1', [r.id])).map((x) => [
-          x.user_id,
-          x.token,
-        ]),
-      );
-      const domains = await deliveryDomains(services.db, r.team_id);
-      const audience = await dashboards.audience(r.slug);
-      const members: Addressee[] = audience.filter((m) => chosen.has(m.user_id)).map((m) => ({ email: m.email, stop: chosen.get(m.user_id)!, outside: false }));
-      const guests = await services.db.query<{ email: string; token: string }>('SELECT email, token FROM dashboard_schedule_guests WHERE schedule_id = $1 ORDER BY email', [r.id]);
-      // An address added from outside whose owner joined the team since: the dashboard's access
-      // decides for them now, and nobody gets the same email twice.
-      const joined = new Set(
-        guests.length
-          ? (
-              await services.db.query<{ email: string }>(
-                'SELECT lower(u.email) AS email FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND lower(u.email) = ANY($2::text[])',
-                [r.team_id, guests.map((g) => g.email)],
-              )
-            ).map((m) => m.email)
-          : [],
-      );
-      const sees = new Set(audience.map((m) => m.email.toLowerCase()));
-      const already = new Set(members.map((m) => m.email.toLowerCase()));
-      const to: Addressee[] = [
-        ...members,
-        ...guests
-          .filter((g) => domains.includes(domainOf(g.email)) && (!joined.has(g.email) || sees.has(g.email)) && !already.has(g.email))
-          .map((g) => ({ email: g.email, stop: g.token, outside: true })),
-      ];
-      const linked = (await services.db.query<{ channel_id: string }>('SELECT channel_id FROM dashboard_schedule_channels WHERE schedule_id = $1', [r.id])).map((c) => c.channel_id);
-      // Checked at every run, as outside addresses are: an organization that turns channels off stops what was set up before.
-      const channelsOff = linked.length > 0 && !(await channelsAllowed(services.db, r.team_id));
-      const channels = channelsOff ? [] : linked;
-      if (!to.length && !channels.length) {
-        await fail(channelsOff ? 'channels_off' : 'no_recipients');
-        continue;
-      }
-      // Nobody waits for it: its queries leave people a turn on each connection.
-      const read = await readPublished(services, who, r.slug, r.filters, { fresh: true, also: r.condition ? conditionSources(r.condition) : [], lane: 'background' });
-      let alert: AlertMail | undefined;
-      if (r.condition) {
-        const check = checkCondition(r.condition, read.result.data, read.money);
-        if (check.holds === null) {
-          // Nothing is known: the state stays as it was, and the next check tries again.
-          await services.db.query('UPDATE dashboard_schedules SET alert_check = $2 WHERE id = $1', [r.id, JSON.stringify(check)]);
-          await fail('figure_failed');
-          continue;
-        }
-        const event = alertEvent(r.condition, r.alert_state, check.holds);
-        if (!event) {
-          await settle(services, r.id, check, false);
-          await record(services, mailer, r.id, 'checked', null);
-          continue;
-        }
-        alert = { event, condition: r.condition, check, sources: sourceNames(read.page.doc) };
-      }
-      const { messages, failedSources, pdfFailed, notice } = await compose(
-        services,
-        who,
-        read,
-        {
-          slug: r.slug,
-          filters: r.filters,
-          attachCsv: r.attach_csv,
-          dataFormat: r.data_format,
-          attachPdf: r.attach_pdf,
-          when: whenOf(r),
-          scheduledBy: r.created_by_name,
-          test: false,
-          ...(alert ? { alert } : {}),
-          summary: r.summary ? { model: ai.model } : null,
-        },
-        to,
-        pdf,
-      );
-      let delivered = 0;
-      for (const m of messages) {
-        try {
-          await mailer.send(m);
-          delivered++;
-        } catch (err) {
-          console.error('[schedules] send', err instanceof Error ? err.message : err);
-        }
-      }
-      // And to the team's channels: the same words, without the files.
-      let posted = 0;
-      for (const channel of channels) if (await postToChannel(services, channel, notice)) posted++;
-      if (!delivered && !posted) {
-        // An alert keeps its state: the next check sends it again.
-        if (alert) await services.db.query('UPDATE dashboard_schedules SET alert_check = $2 WHERE id = $1', [r.id, JSON.stringify(alert.check)]);
-        await fail(messages.length ? 'send_failed' : 'channel_failed');
-        continue;
-      }
-      if (alert) await settle(services, r.id, alert.check, true);
-      sent++;
-      await record(
-        services,
-        mailer,
-        r.id,
-        'sent',
-        delivered < messages.length
-          ? 'send_failed'
-          : posted < channels.length
-            ? 'channel_failed'
-            : channelsOff
-              ? 'channels_off'
-              : failedSources
-                ? 'data_failed'
-                : pdfFailed
-                  ? 'pdf_failed'
-                  : null,
-      );
-    } catch (err) {
-      console.error('[schedules]', err instanceof Error ? err.message : err);
-      await fail('data_failed');
-    }
-  }
-  return { sent, failed };
+  await claimDueSchedules(services, now);
+  const counts = { sent: 0, failed: 0 };
+  await runDueJobs(services.db, services, [deliveryJob(mailer, pdf, ai, counts)]);
+  return counts;
 }
 
 /** What the link to stop a delivery shows: which delivery, for whom, in the team's language. Null for a link that no longer works. */
@@ -1179,17 +1244,32 @@ export async function stopDelivery(services: McpServices, token: string): Promis
 
 /** Looks for due deliveries now and every minute. The timer never keeps the process alive. */
 export function startSchedules(services: McpServices, mailer: Mailer, pdf?: PageRenderer, everyMs = 60_000): NodeJS.Timeout {
-  let running = false;
-  const once = async () => {
-    if (running) return;
-    running = true;
+  const handler = deliveryJob(mailer, pdf, {});
+  let checking = false;
+  let places = 0;
+  // Each place takes the next queued delivery as soon as its own ends, until none is left.
+  const work = async () => {
+    places += 1;
     try {
-      await runDueSchedules(services, mailer, new Date(), pdf);
+      while (await runNextJob(services.db, services, handler));
     } catch (err) {
       console.error('[schedules]', err instanceof Error ? err.message : err);
     } finally {
-      running = false;
+      places -= 1;
     }
+  };
+  const once = async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      await requeueStale(services.db, () => handler.maxAttempts);
+      await claimDueSchedules(services, new Date());
+    } catch (err) {
+      console.error('[schedules]', err instanceof Error ? err.message : err);
+    } finally {
+      checking = false;
+    }
+    while (places < handler.concurrency) void work();
   };
   void once();
   const timer = setInterval(() => void once(), everyMs);

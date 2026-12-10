@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import type { BetaMessage, BetaMessageStreamParams } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { createApp } from '../src/app.js';
-import { createToken, createUser, removeMember, setMember } from '../src/admin.js';
+import { addAreaMember, createArea, createToken, createUser, getConnection, removeAreaMember, removeMember, setMember } from '../src/admin.js';
+import { clearAreaAccess, setAreaAccess } from '../src/connection-access.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import type { ModelCall } from '../src/ai/agent.js';
 import type { AnalysisAnswer } from '../src/ai/analysis.js';
@@ -306,5 +307,68 @@ describe('over HTTP', () => {
     const logged = await world.db.query<{ action: string; target: string }>("SELECT action, target FROM audit_log WHERE action = 'investigation.unsubscribe'");
     expect(logged).toEqual([{ action: 'investigation.unsubscribe', target: 'How did returns go last week, and why?' }]);
     expect((await req('GET', `/unsubscribe/${token}`)).status).toBe(404);
+  });
+});
+
+describe('who its answers go to', () => {
+  it('is only people who read the team’s data as its owner does, when it is set and when it runs', async () => {
+    const ana = who['ana']!;
+    await createArea(world.db, { team: 'demo/spain', name: 'Field', slug: 'field' });
+    await addAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'luis@demo.com' });
+    const replica = await getConnection(world.db, 'demo/spain', 'replica');
+    await setAreaAccess(world.db, world.services.pool.box, { teamId: ana.teamId, conn: replica, area: 'field', access: 'none', by: ana.userId });
+    try {
+      // Luis's area does not read the replica: what Marta reads there would reach him.
+      await expect(of('marta').create({ ...weekly, recipients: ['marta@demo.com', 'luis@demo.com'] })).rejects.toMatchObject({
+        code: 'investigation.reads_otherwise',
+        message: expect.stringMatching(/luis@demo\.com reads some of it with another database user, or not at all/),
+      });
+      const created = await of('marta').create({ ...weekly, recipients: ['marta@demo.com', 'ana@demo.com'] });
+      // Ana joins that area since: the next answer goes to Marta only.
+      await addAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'ana@demo.com' });
+      answers(answer());
+      outbox.length = 0;
+      expect(await runNext(created.id)).toEqual({ sent: 1, quiet: 0, failed: 0 });
+      expect(outbox.map((m) => m.to)).toEqual(['marta@demo.com']);
+      await of('marta').remove(created.id);
+    } finally {
+      await clearAreaAccess(world.db, { teamId: ana.teamId, conn: replica, area: 'field' });
+      await removeAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'luis@demo.com' });
+      await removeAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'ana@demo.com' });
+    }
+  });
+});
+
+describe('many due at once', () => {
+  it('run side by side, each as a job, rather than one after another', async () => {
+    const made = [await of('ana').create({ ...weekly, recipients: ['ana@demo.com'] }), await of('ana').create({ ...weekly, question: 'Which store sold least?', recipients: ['ana@demo.com'] })];
+    const due = new Date(Date.now() - 60_000);
+    await world.db.query('UPDATE analysis_schedules SET next_run_at = $2 WHERE id = ANY($1::uuid[])', [made.map((m) => m.id), due]);
+    // A model that takes a while: run one after another, the second would start only when the first ended.
+    let running = 0;
+    let most = 0;
+    const slow = {
+      model: (): ModelCall => {
+        const call = model();
+        return async (params, on, signal) => {
+          running++;
+          most = Math.max(most, running);
+          await new Promise((r) => setTimeout(r, 1_000));
+          try {
+            return await call(params, on, signal);
+          } finally {
+            running--;
+          }
+        };
+      },
+    };
+    answers(answer());
+    answers(answer());
+    outbox.length = 0;
+    expect(await runDueInvestigations(world.services, mailer, slow, new Date())).toEqual({ sent: 2, quiet: 0, failed: 0 });
+    expect(most).toBe(2);
+    const jobs = await world.db.query<{ state: string }>("SELECT state FROM jobs WHERE kind = 'investigation' AND subject_id = ANY($1::uuid[])", [made.map((m) => m.id)]);
+    expect(jobs.map((j) => j.state)).toEqual(['done', 'done']);
+    for (const m of made) await of('ana').remove(m.id);
   });
 });
