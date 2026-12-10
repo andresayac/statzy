@@ -10,6 +10,7 @@ export const TOOL_KEYS = new Set([
   'list_tables',
   'describe_table',
   'run_query',
+  'compute',
   'list_datasets',
   'save_dataset',
   'run_dataset',

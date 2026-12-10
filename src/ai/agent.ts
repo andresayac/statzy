@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { audit } from '../audit.js';
+import { computeOver } from '../connectors/files.js';
 import { UserError } from '../errors.js';
 import type {
   BetaContentBlock,
@@ -26,6 +27,11 @@ import {
   AnalysisAnswerSchema,
   answerProblems,
   BUDGET_WARNING,
+  COMPUTE,
+  COMPUTE_MS,
+  COMPUTE_ROWS,
+  ComputeSchema,
+  EVIDENCE_ROWS,
   EVIDENCE_TOOLS,
   evidenceFrom,
   MAX_VISUALS_PER_TURN,
@@ -622,7 +628,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   const history = await conversations.messages(conv.id);
   // Many application tools are searched for, not all sent (MCP-8); the platform's own stay loaded.
   let appPlan = toolSearchOn ? appToolsFor(apps, { capabilities, history }) : { tools: apps.tools, note: null };
-  const toolsWith = (appTools: ModelTool[]): ModelTool[] => profile.tools(box.tools, appTools);
+  // A question asked on a schedule does without compute for now: nobody is there to look at how a figure was derived.
+  const toolsWith = (appTools: ModelTool[]): ModelTool[] => profile.tools(box.tools, appTools).filter((t) => !(input.unattended && t.name === COMPUTE));
   const basePrompt = profile.prompt;
   let tools = toolsWith(appPlan.tools);
   let systemPrompt = appPlan.note ? `${basePrompt}\n\n${appPlan.note}` : basePrompt;
@@ -919,6 +926,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
     if (lastCall && use.name !== deliverTool) return { text: `The budget is spent: only ${deliverTool} can run now.`, isError: true };
     if (use.name === SUBMIT_ANALYSIS) return submit(use.input);
     if (use.name === SHOW_VISUAL) return showVisual(use.input);
+    if (use.name === COMPUTE && !input.unattended) return compute(use.input);
     if (apps.has(use.name)) {
       try {
         return await apps.call(use.name, use.input, signal, use.id);
@@ -988,6 +996,38 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
     // Stored with references to the pictures; the model gets the pictures themselves (Conversations.withFiles).
     const content = pictures.length ? ([{ type: 'text', text }, ...pictures.map((id): FileRef => ({ type: 'platform_file', id }))] as unknown as BetaToolResultBlockParam['content']) : text;
     return { type: 'tool_result' as const, tool_use_id: use.id, content, ...(out.isError ? { is_error: true } : {}) };
+  }
+
+  /** SQL over results the conversation already has, in a sandbox; the result becomes evidence (stored by the caller). */
+  async function compute(raw: unknown): Promise<ToolOutput> {
+    const parsed = ComputeSchema.safeParse(raw);
+    if (!parsed.success) return { text: `The call does not have the expected shape: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, isError: true };
+    const { sql, inputs, allow_partial: partial } = parsed.data;
+    const tables = [];
+    let cut = false;
+    for (const id of [...new Set(inputs)]) {
+      let e: Awaited<ReturnType<typeof conversations.evidence>>;
+      try {
+        e = await conversations.evidence(conv.id, id);
+      } catch {
+        return { text: `There is no evidence ${id} in this conversation.`, isError: true };
+      }
+      if (e.truncated && !partial) {
+        return {
+          text: `${id} was cut (only its first rows are kept), so totals over it would be wrong. Aggregate in the database with run_query instead, or call compute again with allow_partial: true and say the result is partial.`,
+          isError: true,
+        };
+      }
+      cut ||= e.truncated;
+      tables.push({ name: id.toLowerCase(), columns: e.columns, rows: e.rows });
+    }
+    try {
+      const result = await computeOver(tables, sql, { timeoutMs: COMPUTE_MS, maxRows: COMPUTE_ROWS, signal });
+      const data = { columns: result.columns, rows: result.rows.slice(0, EVIDENCE_ROWS), truncated: result.truncated || cut || result.rows.length > EVIDENCE_ROWS };
+      return { text: JSON.stringify({ columns: result.columns, rows: result.rows, truncated: data.truncated, ...(cut ? { partial: true } : {}) }), isError: false, evidence: data };
+    } catch (err) {
+      return { text: err instanceof Error ? err.message : String(err), isError: true };
+    }
   }
 
   /** Checks a visual against the conversation's evidence and shows it under the answer. */

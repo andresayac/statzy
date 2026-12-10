@@ -256,6 +256,28 @@ async function runRead(conn: DuckDBConnection, sql: string, options: QueryOption
   }
 }
 
+/**
+ * One read statement over rows already fetched elsewhere, each set a temporary
+ * table, in a fresh in-memory DuckDB with the files' sandbox (no files, no
+ * network, no extensions, settings locked), less memory, one thread and
+ * nothing written to disk. Closed when it returns: the assistant's compute.
+ */
+export async function computeOver(
+  tables: NonNullable<QueryOptions['tables']>,
+  sql: string,
+  options: { timeoutMs: number; maxRows: number; signal?: AbortSignal | undefined },
+): Promise<QueryResult> {
+  const db = await DuckDBInstance.create(':memory:', { ...SANDBOX, max_memory: '256MB', threads: '1', max_temp_directory_size: '0B' });
+  const conn = await db.connect();
+  try {
+    for (const table of tables) await loadTable(conn, table);
+    return await runRead(conn, sql, { timeoutMs: options.timeoutMs, maxRows: options.maxRows, ...(options.signal ? { signal: options.signal } : {}) });
+  } finally {
+    conn.closeSync();
+    db.closeSync();
+  }
+}
+
 /** A value as the appender takes it: DuckDB casts the text to the column's type. Lists and objects go as JSON text. */
 export function asText(value: unknown): string {
   if (typeof value === 'string') return value;

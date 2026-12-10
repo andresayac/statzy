@@ -675,6 +675,7 @@ export const pt: Record<MessageKey, string> = {
   'chat.tool.list_tables': 'Listar tabelas',
   'chat.tool.describe_table': 'Ler as colunas de uma tabela',
   'chat.tool.run_query': 'Executar uma consulta',
+  'chat.tool.compute': 'Calcular sobre os resultados',
   'chat.tool.list_datasets': 'Listar datasets',
   'chat.tool.save_dataset': 'Salvar um dataset',
   'chat.tool.run_dataset': 'Executar um dataset',

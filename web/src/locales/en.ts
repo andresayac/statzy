@@ -693,6 +693,7 @@ export const en = {
   'chat.tool.list_tables': 'List tables',
   'chat.tool.describe_table': 'Read a table\'s columns',
   'chat.tool.run_query': 'Run a query',
+  'chat.tool.compute': 'Work out figures over the results',
   'chat.tool.list_datasets': 'List datasets',
   'chat.tool.save_dataset': 'Save a dataset',
   'chat.tool.run_dataset': 'Run a dataset',

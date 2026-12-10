@@ -431,6 +431,38 @@ describe('a question in the chat', () => {
   });
 });
 
+describe('computing in the chat', () => {
+  it('works figures out over results it read, in a sandbox, and keeps the result as evidence', async () => {
+    const c = (await ana.req('POST', '/api/chat', {})).json.id as string;
+    const byCampaign = 'SELECT campaign, count() AS sales FROM orders GROUP BY campaign';
+    replies.push(
+      { content: [{ type: 'tool_use', id: 'toolu_c1', name: 'run_query', input: { sql: byCampaign } }], stop_reason: 'tool_use' },
+      {
+        content: [
+          { type: 'tool_use', id: 'toolu_c2', name: 'compute', input: { sql: 'SELECT campaign, round(100.0 * sales / sum(sales) OVER (), 1) AS share FROM e1 ORDER BY share DESC', inputs: ['E1'] } },
+        ],
+        stop_reason: 'tool_use',
+      },
+      { content: [{ type: 'tool_use', id: 'toolu_c3', name: 'compute', input: { sql: 'SELECT * FROM e9', inputs: ['E9'] } }], stop_reason: 'tool_use' },
+      { content: [{ type: 'text', text: 'campaign_6 has the largest share.' }], stop_reason: 'end_turn' },
+    );
+    const calls = seen.length;
+    const r = await ana.say(c, 'What share of sales does each campaign have?');
+    expect(r.events.filter((e) => e.type === 'error')).toEqual([]);
+    expect(seen[calls]!.tools!.map((t) => ('name' in t ? t.name : ''))).toContain('compute');
+    const second = JSON.stringify(seen[calls + 2]!.messages.at(-1));
+    expect(second).toContain('Evidence E2: cite it as E2.');
+    expect(second).toContain('share');
+    expect(JSON.stringify(seen[calls + 3]!.messages.at(-1))).toContain('There is no evidence E9');
+    const e2 = await ana.req('GET', `/api/chat/${c}/evidence/E2`);
+    expect(e2.json).toMatchObject({ tool: 'compute', input: { inputs: ['E1'] } });
+    expect(e2.json.columns.map((col: { name: string }) => col.name)).toEqual(['campaign', 'share']);
+    const total = (e2.json.rows as [string, number][]).reduce((n, row) => n + row[1], 0);
+    expect(total).toBeGreaterThan(99);
+    expect(total).toBeLessThan(101);
+  });
+});
+
 describe('the analysis assistant', () => {
   const answer = (evidence: string) => ({
     conclusion: 'campaign_6 sells the most.',

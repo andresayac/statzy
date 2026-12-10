@@ -66,6 +66,8 @@ export const TOOL_POLICY: Record<string, ToolPolicy> = {
   submit_analysis: { alone: true },
   // Draws from evidence the conversation already has: it reads nothing new.
   show_visual: {},
+  // SQL over results already read, in a sandbox: it reads nothing new; the loop keeps its result as evidence itself.
+  compute: { cutAdvice: 'Aggregate, or return fewer columns.' },
   submit_plan: { alone: true },
   submit_proposals: { alone: true },
 };
