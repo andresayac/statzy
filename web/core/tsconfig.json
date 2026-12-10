@@ -1,0 +1,16 @@
+{
+  // The core plugin's sources (built to plugins/core/index.js by vite.core.config.ts). Written as plain JavaScript
+  // first, they are checked against the components' contract without strict types yet: each file can become strict
+  // as it gains its own.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["**/*.ts", "../../src/shared/component-context.ts"]
+}

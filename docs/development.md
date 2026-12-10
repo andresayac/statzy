@@ -79,7 +79,7 @@ TEST_SQLSERVER='sqlserver://sa:Test_pass_2026!@127.0.0.1:14330/?trustServerCerti
 
 `pnpm test` also runs the unit tests of the web app, the frame and the plugins (`test/web/`), in a browser-like document (jsdom) with the API answered by the test: no browser and no server, a few seconds.
 
-`pnpm run test:coverage` runs the tests with coverage of `src/`, `web/` and `plugins/` (report in `coverage/`). `pnpm lint` runs ESLint. `pnpm run typecheck` checks the server, the web app, the end-to-end suite and the core plugin (plain JavaScript, checked against the components' contract by `plugins/tsconfig.json`). `.github/workflows/ci.yml` runs all of it on every push: types, lint, tests, the ClickHouse tests on each of those versions, the end-to-end suite and a Docker build.
+`pnpm run test:coverage` runs the tests with coverage of `src/`, `web/` and `plugins/` (report in `coverage/`). `pnpm lint` runs ESLint. `pnpm run typecheck` checks the server, the web app, the end-to-end suite and the core plugin's sources (`web/core`, against the components' contract). `.github/workflows/ci.yml` runs all of it on every push: types, lint, tests, the ClickHouse tests on each of those versions, the end-to-end suite and a Docker build.
 
 Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run test:e2e` for web changes.
 
@@ -119,6 +119,7 @@ Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run
 | `test/`, `test/web/` | Tests of the server; unit tests of the web app, the frame and the plugins |
 | `e2e/` | End-to-end suite (Playwright) and its server with a scripted assistant |
 | `plugins/` | Plugins that ship with the platform: `core` (the dashboard components), connectors, themes, formats |
+| `web/core/` | The core plugin's sources: `define.ts` (registering a component and checking its columns), `components/` (one file per component, with what only it uses) and `shared/` (what several draw with: DOM, formats, rows, charts, colours, comparisons). `pnpm run build:core` builds them into `plugins/core/index.js`, which is kept in the repository so the plugin folder works as it is; `test/core-build.test.ts` fails when it is not the build of the sources. The frame's tests run the sources |
 | `gallery/` | The project's plugin gallery: its index, zips and sources |
 | `docs/` | Guides for using, running and extending the platform, and the project's requirements (`requirements.md`) |
 | `Dockerfile`, `deploy/` | Image and Docker Compose installation |

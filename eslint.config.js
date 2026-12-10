@@ -89,6 +89,25 @@ export default defineConfig(
     },
   },
   {
+    // The core plugin's sources: built apart into one script the frame loads like any plugin's (vite.core.config.ts).
+    files: ['web/core/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            // Of the rest of the repository, only src/shared: not the server, not the web app (web/src), not the frame.
+            { regex: '^(\\.\\./)+src/(?!shared/)', message: 'The core plugin imports only from src/shared: it is built apart, and uses only the platform it is given.' },
+            { regex: '^(\\.\\./)+frame/', message: 'The core plugin is built apart from the frame: it uses only the platform it is given.' },
+            { regex: '^node:', message: 'The core plugin runs in browsers: no Node modules.' },
+          ],
+        },
+      ],
+      // Written as plain JavaScript first, with ECharts options built as plain objects: any is allowed until a file is typed.
+      '@typescript-eslint/no-explicit-any': 'off',
+    },
+  },
+  {
     files: ['src/**/*.ts'],
     ignores: ['src/shared/**'],
     rules: {

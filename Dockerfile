@@ -7,7 +7,7 @@ WORKDIR /app
 RUN npm install -g pnpm@12.9.1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
-COPY tsconfig.json tsconfig.build.json vite.config.ts vite.frame.config.ts ./
+COPY tsconfig.json tsconfig.build.json vite.config.ts vite.frame.config.ts vite.core.config.ts ./
 COPY src ./src
 COPY web ./web
 RUN pnpm run build

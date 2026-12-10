@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
@@ -24,6 +25,8 @@ export default defineConfig({
       {
         extends: true,
         plugins: [react()],
+        // The core plugin's script is built from web/core (vite.core.config.ts): its tests run the sources.
+        resolve: { alias: [{ find: /^(\.\.\/)+plugins\/core\/index\.js$/, replacement: fileURLToPath(new URL('./web/core/index.ts', import.meta.url)) }] },
         test: {
           name: 'web',
           include: ['test/web/**/*.test.{ts,tsx}'],
@@ -37,7 +40,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts', 'web/**/*.{ts,tsx}', 'plugins/**/*.js'],
-      exclude: ['**/*.d.ts'],
+      // Built from web/core, which is what counts.
+      exclude: ['**/*.d.ts', 'plugins/core/index.js'],
       reporter: ['text-summary', 'text', 'html', 'json-summary'],
       reportsDirectory: 'coverage',
     },

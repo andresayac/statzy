@@ -241,7 +241,7 @@ platform.defineComponent('pt-x-cohort-grid', {
 });
 ```
 
-The whole contract, with each member described, is `src/shared/component-context.ts` (`ComponentContext`, `ComponentImpl`). Plain JavaScript can still be checked against it: the core plugin is, with one JSDoc line on the function that registers its components (`@param {import('../../src/shared/component-context').ComponentImpl} impl`) and `plugins/tsconfig.json` (`checkJs`), run by `pnpm run typecheck`.
+The whole contract, with each member described, is `src/shared/component-context.ts` (`ComponentContext`, `ComponentImpl`). Plain JavaScript can still be checked against it, with a JSDoc line on the function that registers the components (`@param {import('…/component-context').ComponentImpl} impl`) and `checkJs`. The core plugin is written in TypeScript in `web/core` (a file per component, shared helpers in `web/core/shared`) and built into its `index.js` with `pnpm run build:core`.
 
 What render(ctx) gets:
 - ctx.el: the element to draw in (empty). Build with document.createElement and textContent; never innerHTML with values from the data.
