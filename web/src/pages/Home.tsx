@@ -3,7 +3,7 @@ import { AppWindow, ArrowRight, Eye, LayoutDashboard, LayoutGrid, LayoutList, La
 import { api, audienceLabel, chat, errorText, teamSharing, type DashboardSummary, type Me, type ReceivedShare, type SharedTemplate, type TeamTemplate } from '../api';
 import { plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation, useNavigate } from '../router';
-import { areaColor, areasOf, recentDashboards } from '../shell';
+import { areaColor, areasOf } from '../shell';
 import { ErrorText, Icon, initials } from '../ui';
 import { useTabReturns, useTabTitle } from '../tabs';
 import { GettingStarted } from './GettingStarted';
@@ -18,8 +18,14 @@ import { Wireframe } from './Wireframe';
  * and those other teams share, each drawn as the shape of its page.
  */
 
-type Scope = 'all' | 'mine' | 'team' | 'shared' | 'templates' | 'drafts' | 'archived';
-const SCOPES: Scope[] = ['all', 'mine', 'team', 'shared', 'templates', 'drafts', 'archived'];
+/** Whose: the tabs. Templates are a tab of their own, the gallery to start from. */
+type Scope = 'all' | 'mine' | 'shared' | 'templates';
+const SCOPES: Scope[] = ['all', 'mine', 'shared', 'templates'];
+/** In what state, a filter beside the tabs: '' is everything not archived. */
+type State = '' | 'published' | 'drafts' | 'archived';
+const STATES: State[] = ['', 'published', 'drafts', 'archived'];
+/** Addresses from before the state was a filter of its own (?scope=drafts), still opened as they were. */
+const LEGACY_STATE: Record<string, State> = { drafts: 'drafts', archived: 'archived', team: 'published' };
 type View = 'list' | 'gallery';
 const VIEW_KEY = 'library-view';
 
@@ -33,11 +39,12 @@ const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCas
 const hasDraft = (d: DashboardSummary) => d.can_edit && (!d.published || d.unpublished_changes);
 const href = (d: DashboardSummary) => `/d/${encodeURIComponent(d.name)}${d.published && !d.archived ? '' : '?version=draft'}`;
 
+/** Its state where it asks for something: a draft, changes not published, archived. Published as it is says nothing. */
 function Status({ d }: { d: DashboardSummary }) {
   if (d.archived) return <span className="tag">{t('home.card.archived')}</span>;
   if (!d.published) return <span className="tag dot">{t('home.card.draft')}</span>;
   if (d.unpublished_changes && d.can_edit) return <span className="tag accent dot">{t('home.card.changes')}</span>;
-  return <span className="tag good dot">{t('home.status.published')}</span>;
+  return null;
 }
 
 type Ask = 'create' | 'analyze';
@@ -106,7 +113,9 @@ export function Home({ team }: { team: Me['teams'][number] }) {
   const { query } = useLocation();
   const navigate = useNavigate();
   const asked = query.get('scope') ?? '';
+  const askedState = query.get('state') ?? '';
   const scope: Scope = (SCOPES as string[]).includes(asked) ? (asked as Scope) : 'all';
+  const state: State = askedState && (STATES as string[]).includes(askedState) ? (askedState as State) : (LEGACY_STATE[asked] ?? '');
   const area = query.get('area') ?? '';
   const [search, setSearch] = useState(query.get('q') ?? '');
   const [startShown, setStartShown] = useState(false);
@@ -181,11 +190,13 @@ export function Home({ team }: { team: Me['teams'][number] }) {
     }
   };
 
-  const go = (next: { scope?: Scope; area?: string }) => {
+  const go = (next: { scope?: Scope; state?: State; area?: string }) => {
     const params = new URLSearchParams();
     const s = next.scope ?? scope;
+    const st = next.state ?? state;
     const a = next.area ?? area;
     if (s !== 'all') params.set('scope', s);
+    if (st && s !== 'templates') params.set('state', st);
     if (a) params.set('area', a);
     const qs = params.toString();
     navigate(qs ? `/?${qs}` : '/', { replace: true });
@@ -198,29 +209,27 @@ export function Home({ team }: { team: Me['teams'][number] }) {
     const i = areas.findIndex((a) => a.id === id);
     return i >= 0 ? areaColor(i) : 'var(--chart-neutral)';
   };
-  // Archived dashboards are only in their own list.
-  const inScope = (d: Entry, s: Scope) =>
-    s === 'archived'
-      ? d.archived
-      : d.archived
-        ? false
-        : s === 'all'
-          ? true
-          : s === 'drafts'
-            ? hasDraft(d)
-            : s === 'templates'
-              ? d.template !== null
-              : d.scopes.has(s);
+  // Whose (the tab) and in what state (the filter beside it) are asked apart: my drafts, the team's archived ones.
+  const ofTab = (d: Entry, s: Scope) => (s === 'mine' ? d.mine : s === 'shared' ? d.scopes.has('shared') : true);
+  // Archived dashboards show only when asked for.
+  const ofState = (d: Entry, st: State) => (st === 'archived' ? d.archived : !d.archived && (st === '' || (st === 'published' ? d.published : hasDraft(d))));
   const inArea = (d: Entry) => !area || d.area?.id === area;
-  const counts = Object.fromEntries(SCOPES.map((s) => [s, everything.filter((d) => inArea(d) && inScope(d, s)).length])) as Record<Scope, number>;
+  const tab = scope === 'templates' ? 'all' : scope;
+  const counts = Object.fromEntries(SCOPES.map((s) => [s, everything.filter((d) => inArea(d) && ofTab(d, s) && ofState(d, state)).length])) as Record<Scope, number>;
+  counts.templates = everything.filter((d) => inArea(d) && !d.archived && d.template !== null).length;
+  const stateCounts = Object.fromEntries(STATES.map((st) => [st, everything.filter((d) => inArea(d) && ofTab(d, tab) && ofState(d, st)).length])) as Record<State, number>;
   const words = fold(search.trim()).split(/\s+/).filter(Boolean);
-  // Other teams' dashboards have no area of this team: they show while no area is chosen.
-  const fromTeams = area ? [] : received.filter((r) => words.every((w) => fold(`${r.title} ${r.team} ${r.shared_by}`).includes(w)));
-  if (!area) counts.shared += received.length;
+  // Other teams' dashboards have no area of this team, and no draft or archive here: they show while neither is chosen.
+  const others = !area && (state === '' || state === 'published');
+  const fromTeams = others ? received.filter((r) => words.every((w) => fold(`${r.title} ${r.team} ${r.shared_by}`).includes(w))) : [];
+  if (others) counts.shared += received.length;
   if (!area) counts.templates += received.filter((r) => r.mode === 'template').length;
+  // Tabs that would say 0 stay out of the way, unless open.
+  const tabs = SCOPES.filter((s) => s === 'all' || s === 'mine' || counts[s] > 0 || scope === s);
   const shown = everything.filter(
     (d) =>
-      inScope(d, scope) &&
+      ofTab(d, scope) &&
+      ofState(d, state) &&
       inArea(d) &&
       words.every((w) => fold(`${d.title} ${d.owner} ${d.area?.name ?? ''}`).includes(w)),
   );
@@ -238,12 +247,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
   }
   const groups = [...groupMap.values()].sort((a, b) => (a.id === '' ? 1 : b.id === '' ? -1 : a.name.localeCompare(b.name)));
 
-  const recent = recentDashboards(team.id)
-    .map((r) => all.find((d) => d.name === r.name))
-    .filter((d): d is Entry => Boolean(d))
-    .slice(0, 4);
-  // With a short library the recent ones would only repeat it: they earn a row once there are many.
-  const showRecent = scope === 'all' && !area && !words.length && recent.length > 0 && all.length > 8;
+  // The ones opened lately are in the menu (Recent): not repeated here, where the list comes first.
   const myDrafts = all.filter((d) => d.mine && hasDraft(d)).length;
 
   return (
@@ -300,44 +304,41 @@ export function Home({ team }: { team: Me['teams'][number] }) {
 
       <div className="lib-bar">
         <div className="tabs" role="tablist" aria-label={t('home.scopes')}>
-          {SCOPES.map((s) => (
-            <button key={s} type="button" role="tab" aria-selected={scope === s} onClick={() => go({ scope: s })}>
+          {tabs.map((s) => (
+            <button key={s} type="button" role="tab" aria-selected={scope === s} className={s === 'templates' ? 'lib-tab-apart' : undefined} onClick={() => go({ scope: s })}>
               {t(`home.tab.${s}` as MessageKey)}
               {items !== null && <span className="count">{counts[s]}</span>}
             </button>
           ))}
         </div>
-        {areaName && (
-          <button type="button" className="chip-btn on lib-area" onClick={() => go({ area: '' })} aria-label={t('home.clearArea', { area: areaName })}>
-            <span className="area-dot" style={{ background: colorOf(area) }} aria-hidden="true" />
-            {areaName}
-            <Icon icon={X} />
-          </button>
-        )}
+        <div className="lib-filters">
+          {areaName && (
+            <button type="button" className="chip-btn on lib-area" onClick={() => go({ area: '' })} aria-label={t('home.clearArea', { area: areaName })}>
+              <span className="area-dot" style={{ background: colorOf(area) }} aria-hidden="true" />
+              {areaName}
+              <Icon icon={X} />
+            </button>
+          )}
+          {/* Drafts and the archive are a state of any tab's dashboards: mine in draft, the team's archived. */}
+          {scope !== 'templates' && (
+            <select aria-label={t('home.state')} value={state} onChange={(e) => go({ state: e.target.value as State })}>
+              {STATES.map((st) => (
+                <option key={st} value={st}>
+                  {st === '' ? t('home.state.any') : `${t(`home.state.${st}` as MessageKey)} (${stateCounts[st]})`}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
       <ErrorText>{error}</ErrorText>
       {items === null && !error && <p className="muted">{t('app.loading')}</p>}
 
-      {showRecent && (
-        <section className="lib-section" aria-labelledby="lib-recent">
-          <h2 id="lib-recent" className="lib-heading">
-            {t('home.recent')}
-          </h2>
-          <ul className="lib-recent">
-            {recent.map((d) => (
-              <li key={d.name}>
-                <Card d={d} color={colorOf(d.area?.id)} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
       {scope === 'templates' && <Templates gallery={gallery} words={words} area={area} />}
 
       {scope !== 'templates' && items !== null && shown.length === 0 && !(scope === 'shared' && fromTeams.length > 0) && (
-        <Empty scope={scope} team={team.name} search={search} total={all.length} assistant={assistant} quiet={startShown && scope === 'all' && !area} />
+        <Empty scope={scope} state={state} team={team.name} search={search} total={all.length} assistant={assistant} quiet={startShown && scope === 'all' && !state && !area} />
       )}
 
       {scope !== 'templates' && shown.length > 0 && view === 'list' && (
@@ -346,7 +347,6 @@ export function Home({ team }: { team: Me['teams'][number] }) {
             <thead>
               <tr>
                 <th scope="col">{t('home.col.name')}</th>
-                <th scope="col">{t('home.col.status')}</th>
                 <th scope="col">{t('home.col.owner')}</th>
                 <th scope="col">{t('home.col.visible')}</th>
                 <th scope="col">{t('home.col.updated')}</th>
@@ -356,7 +356,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
               <tbody key={g.id}>
                 {!area && (
                   <tr className="group-row">
-                    <th colSpan={5} scope="colgroup">
+                    <th colSpan={4} scope="colgroup">
                       <span className="area-dot" style={{ background: colorOf(g.id || undefined) }} aria-hidden="true" />
                       {g.name} · {g.items.length}
                     </th>
@@ -382,13 +382,12 @@ export function Home({ team }: { team: Me['teams'][number] }) {
                           <Icon icon={LayoutDashboard} />
                           <span>{d.title}</span>
                         </Link>
+                        {/* By its name, only when it asks for something: most are published as they are. */}
+                        <Status d={d} />
                         <button type="button" className="btn btn-icon btn-ghost btn-small lib-open-tab" title={t('tabs.openAnother')} aria-label={`${t('tabs.openAnother')}: ${d.title}`} onClick={() => navigate(href(d), { tab: 'focus' })}>
                           <Icon icon={AppWindow} />
                         </button>
                       </span>
-                    </td>
-                    <td>
-                      <Status d={d} />
                     </td>
                     <td>
                       <span className="lib-owner">
@@ -553,11 +552,13 @@ function Card({ d, color }: { d: Entry; color: string }) {
   );
 }
 
-function Empty({ scope, team, search, total, assistant, quiet }: { scope: Scope; team: string; search: string; total: number; assistant: boolean; quiet: boolean }) {
+function Empty({ scope, state, team, search, total, assistant, quiet }: { scope: Scope; state: State; team: string; search: string; total: number; assistant: boolean; quiet: boolean }) {
   if (search) return <div className="empty">{t('home.empty.search', { query: search })}</div>;
   // The getting-started steps above already lead to the first dashboard: one line, not a second call to action.
   if (total === 0 && quiet) return <p className="muted home-empty-quiet">{t('home.empty.first.quiet')}</p>;
-  if (total === 0 && scope !== 'archived') {
+  // What is empty is said by what was asked: the state first (nothing archived), then whose (nothing of mine).
+  const asked = state === 'archived' || state === 'drafts' ? state : state === 'published' ? 'team' : scope;
+  if (total === 0 && state !== 'archived') {
     return (
       <div className="empty">
         <h2>{t('home.empty.first.title')}</h2>
@@ -576,11 +577,11 @@ function Empty({ scope, team, search, total, assistant, quiet }: { scope: Scope;
       </div>
     );
   }
-  if (scope === 'all') return <div className="empty">{t('home.empty.area')}</div>;
+  if (asked === 'all') return <div className="empty">{t('home.empty.area')}</div>;
   return (
     <div className="empty">
-      <h2>{t(`home.empty.${scope}.title` as MessageKey)}</h2>
-      <p className="muted">{t(`home.empty.${scope}.body` as MessageKey, { team })}</p>
+      <h2>{t(`home.empty.${asked}.title` as MessageKey)}</h2>
+      <p className="muted">{t(`home.empty.${asked}.body` as MessageKey, { team })}</p>
     </div>
   );
 }

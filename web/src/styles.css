@@ -1648,11 +1648,16 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 }
 .ask-hint { flex: 1; min-width: 200px; }
 
-/* Library: recent dashboards, then all of them by area */
+/* Library: every dashboard by area, beside the menu and as wide as settings (up to 1600 px of list) */
+.page.wide.library { max-width: calc(1600px + 2 * var(--space-8)); margin: 0; }
 .library .page-head { align-items: center; }
 .library .head-actions .search-field { width: 260px; max-width: 100%; }
 .lib-bar { display: flex; align-items: flex-end; gap: var(--space-4); border-bottom: 1px solid var(--line); }
 .lib-bar .tabs { flex: 1; min-width: 0; border-bottom: 0; }
+/* Templates are a gallery to start from, not dashboards of someone's: their tab stands apart, at the end. */
+.lib-bar .tabs .lib-tab-apart { margin-left: auto; }
+.lib-filters { flex: none; display: flex; align-items: center; gap: var(--space-2); margin-bottom: 6px; }
+.lib-filters select { min-height: 32px; font-size: 13px; }
 /* One primary action in view: with the menu beside the page, its New dashboard is that action. */
 @media (width >= 768px) and (height >= 560px) {
   .shell[data-menu='shown'] .home-new { display: none; }
@@ -1670,12 +1675,11 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .data-name { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .data-name .tag svg.lucide { width: 12px; height: 12px; }
 .lib-bar .tabs .count { margin-left: 2px; }
-.lib-area { align-self: center; margin-bottom: 6px; }
+.lib-area { align-self: center; }
 .lib-area svg.lucide { width: 14px; height: 14px; }
 .lib-section { display: flex; flex-direction: column; gap: var(--space-3); }
 .lib-groups { display: flex; flex-direction: column; gap: var(--space-6); }
 .lib-heading { display: flex; align-items: center; gap: 4px; margin: 0; font-family: var(--font); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.lib-recent { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 .lib-gallery { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--space-3); }
 .lib-card-wrap { position: relative; height: 100%; }
 .lib-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; height: 100%; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--ink); text-decoration: none; transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease; }
@@ -1691,7 +1695,7 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .lib-table .group-row .area-dot { display: inline-block; margin: 0 8px 0 0; vertical-align: 0; }
 .lib-table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .lib-row { cursor: pointer; }
-.lib-name-cell { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.lib-name-cell { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; max-width: 100%; }
 /* Open in another tab: shown on the hovered card or row, always on touch screens. */
 .lib-open-tab { opacity: 0; transition: opacity 0.12s ease; }
 .lib-card-wrap > .lib-open-tab { position: absolute; top: 14px; right: 14px; background: var(--surface); border-color: var(--line); box-shadow: var(--shadow-sm); }
@@ -1703,15 +1707,18 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .lib-name:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .lib-owner { display: inline-flex; align-items: center; gap: 8px; max-width: 220px; }
 .nowrap { white-space: nowrap; }
-@media (width < 1100px) { .lib-recent { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (width < 768px) {
-  .lib-table thead th:nth-child(4), .lib-table td:nth-child(4), .lib-table thead th:nth-child(3), .lib-table td:nth-child(3) { display: none; }
+  .lib-table thead th:nth-child(2), .lib-table td:nth-child(2), .lib-table thead th:nth-child(3), .lib-table td:nth-child(3) { display: none; }
   .library .head-actions { width: 100%; }
   .library .head-actions .search-field { flex: 1; width: auto; }
 }
 /* Phones: the search gets a row of its own, the buttons share the next one. */
 @media (width < 640px) {
   .library .head-actions .search-field { flex: 1 1 100%; }
+  /* The state goes under the tabs, at the start of its own row. */
+  .lib-bar { flex-wrap: wrap; row-gap: 0; }
+  .lib-bar .tabs { flex: 1 1 100%; }
+  .lib-filters { order: 2; margin: var(--space-2) 0 var(--space-2); }
 }
 /* Phones: the imported-files table keeps its delete buttons in view; the file's name and who imported it go. */
 @media (width < 640px) {
@@ -2194,6 +2201,13 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 
 /* First run, and the steps to a first dashboard */
 .getting-started { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.start-head { align-items: flex-start; }
+/* What is left once the team has dashboards: a line over the list, that can be hidden. */
+.start-strip { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-3); padding: 10px 12px 10px 14px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); }
+.start-strip > svg.lucide { flex: none; width: 16px; height: 16px; margin-top: 7px; color: var(--accent); }
+.start-strip-text { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); padding-top: 5px; }
+.start-strip-text p { margin: 0; }
+.start-strip > .row { flex: none; flex-wrap: nowrap; }
 .start-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; counter-reset: start; }
 .start-steps > li { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 12px 36px; border-top: 1px solid var(--line); position: relative; counter-increment: start; }
 .start-steps > li:first-child { border-top: 0; }

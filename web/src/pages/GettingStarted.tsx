@@ -3,15 +3,26 @@ import { files as filesApi, gettingStarted, type GettingStartedStatus } from '..
 import { t, type MessageKey } from '../i18n';
 import { Link, useNavigate } from '../router';
 import { useTabReturns } from '../tabs';
-import { ErrorText, useAction } from '../ui';
+import { Info, X } from 'lucide-react';
+import { ErrorText, Icon, useAction } from '../ui';
 import { AssistantSettings } from './AdminAssistant';
 import { NewConnection } from './AdminTeam';
 import { FilesPanel } from './FilesPanel';
 
+/** Whether this browser was told to hide the steps of this team. */
+function wasHidden(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * What is left before the team can make its first dashboard: its data, the
  * assistant's key and the dashboard itself. Each step is done right here, by
- * whoever may do it; the list goes away once all three are done.
+ * whoever may do it; the list goes away once all three are done. Once the team
+ * has dashboards, what is left is one line; either can be hidden.
  */
 export function GettingStarted({ onShown }: { onShown?: (shown: boolean) => void } = {}) {
   const navigate = useNavigate();
@@ -27,11 +38,29 @@ export function GettingStarted({ onShown }: { onShown?: (shown: boolean) => void
     void load();
   }, [returns]);
 
-  const shown = Boolean(status) && !(status!.connection && status!.ai && status!.dashboard) && !(!status!.can_connect && !status!.can_set_ai && status!.connection && status!.ai);
+  // Hidden by the person: a team can work without the assistant (pages uploaded, Claude Code), and the steps
+  // would otherwise stay on its home for good.
+  // Read as it draws, so steps hidden before never show for a moment.
+  const hiddenKey = status ? `start-hidden:${status.team}` : '';
+  const [hiddenNow, setHidden] = useState(false);
+  const hidden = hiddenNow || (hiddenKey !== '' && wasHidden(hiddenKey));
+  const hide = () => {
+    setHidden(true);
+    try {
+      localStorage.setItem(hiddenKey, '1');
+    } catch {
+      // Hidden for this visit only.
+    }
+  };
+
+  const pending = Boolean(status) && !(status!.connection && status!.ai && status!.dashboard) && !(!status!.can_connect && !status!.can_set_ai && status!.connection && status!.ai);
+  const shown = pending && !hidden;
+  // A team that has dashboards already is past its first one: what is left is a line, not the page's lead.
+  const compact = Boolean(status?.dashboard);
   // The page around says less while these steps lead the way.
   useEffect(() => {
-    onShown?.(shown);
-  }, [shown, onShown]);
+    onShown?.(shown && !compact);
+  }, [shown, compact, onShown]);
 
   if (!status || !shown) return null;
 
@@ -40,12 +69,75 @@ export function GettingStarted({ onShown }: { onShown?: (shown: boolean) => void
     { key: 'connection' as const, done: status.connection, can: status.can_connect || status.can_import },
     { key: 'ai' as const, done: status.ai, can: status.can_set_ai },
   ];
+  const hideButton = (
+    <button type="button" className="btn btn-icon btn-ghost btn-small" aria-label={t('start.hide')} title={t('start.hide')} onClick={hide}>
+      <Icon icon={X} />
+    </button>
+  );
+
+  if (compact) {
+    const left = steps.filter((s) => !s.done);
+    return (
+      <section className="start-strip" aria-label={t('start.title')}>
+        <Icon icon={Info} />
+        <div className="start-strip-text">
+          {left.map((s) => (
+            <p key={s.key} className="small">
+              {s.can ? t(`start.strip.${s.key}` as MessageKey) : t(`start.${s.key}.ask` as MessageKey)}
+            </p>
+          ))}
+          {open === 'ai' && (
+            <div className="stack">
+              <AssistantSettings org={status.organization} />
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  onClick={() => {
+                    setOpen(null);
+                    void load();
+                  }}
+                >
+                  {t('start.ai.close')}
+                </button>
+              </div>
+            </div>
+          )}
+          {open === 'connection' && (
+            <NewConnection
+              team={status.team}
+              onDone={async () => {
+                setOpen(null);
+                await load();
+              }}
+              onCancel={() => setOpen(null)}
+            />
+          )}
+        </div>
+        {open === null && (
+          <span className="row">
+            {left
+              .filter((s) => s.can && (s.key !== 'connection' || status.can_connect))
+              .map((s) => (
+                <button key={s.key} type="button" className="btn btn-small" onClick={() => setOpen(s.key)}>
+                  {t(`start.${s.key}.go` as MessageKey)}
+                </button>
+              ))}
+            {hideButton}
+          </span>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section className="panel getting-started" aria-label={t('start.title')}>
-      <div className="stack-tight">
-        <h2>{t('start.title')}</h2>
-        <p className="muted small">{t('start.intro')}</p>
+      <div className="row spread start-head">
+        <div className="stack-tight">
+          <h2>{t('start.title')}</h2>
+          <p className="muted small">{t('start.intro')}</p>
+        </div>
+        {hideButton}
       </div>
       <ol className="start-steps">
         {steps.map((s) => (

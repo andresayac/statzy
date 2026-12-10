@@ -368,7 +368,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     void housekeeping(async () => {
       await api.deleteDashboard(name);
       shell.refreshLibrary();
-      navigate('/?scope=archived');
+      navigate('/?state=archived');
       // The dashboard is gone: its tab goes with it.
       workspaceTab?.close();
     });
