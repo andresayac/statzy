@@ -27,9 +27,11 @@ import { useNavigate } from '../router';
 import { hueStyle } from '../shell';
 import { useTabBusy, useTabTitle } from '../tabs';
 import { parseInline, parseMarkdown, webAddress, type MdBlock } from '../markdown';
-import { ArrowUp, History, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users } from 'lucide-react';
+import { ArrowUp, History, Paperclip, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users } from 'lucide-react';
 import { ErrorText, formatUsd, Icon, Popover } from '../ui';
 import { ConversationList } from './chat/ConversationList';
+import { AttachmentTray, useAttachments } from './chat/attachments';
+import { ACCEPTED_FILES } from '../../../src/shared/limits';
 import { draftChatHref, pageChatHref } from './chat/links';
 
 /**
@@ -364,6 +366,7 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
                 {/* A web page is kept as its text, like a spreadsheet: its name tells them apart. */}
                 <span className="tag">{t(/\.html?$/i.test(item.name) ? 'chat.file.page' : (`chat.file.${item.file_kind}` as MessageKey))}</span>
                 <span>{item.name}</span>
+                {item.file_kind === 'image' && item.id && conv && <img className="chat-file-thumb" src={chat.pictureUrl(conv, item.id)} alt={item.name} loading="lazy" />}
               </div>
             );
           case 'plan':
@@ -585,8 +588,35 @@ export function ChatPanel(props: ChatPanelProps) {
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK;
   };
 
+  /**
+   * The open conversation, or a new one made now (a file attached before the
+   * first message needs one): made once, however many ask at the same time.
+   */
+  const creating = useRef<Promise<string> | null>(null);
+  const ensureConversation = useCallback(async (): Promise<string> => {
+    if (convRef.current) return convRef.current;
+    creating.current ??= chat
+      .create(props.dashboard, mode, chosen)
+      .then((r) => {
+        convRef.current = r.id;
+        setConvMode(mode);
+        setConv(r.id);
+        // On the assistant's own page, a reload comes back to this conversation.
+        if (!props.dashboard) navigate(pageChatHref(props.mode === 'analysis' ? 'analysis' : 'assistant', r.id), { silent: true });
+        return r.id;
+      })
+      .finally(() => {
+        creating.current = null;
+      });
+    return creating.current;
+  }, [props.dashboard, props.mode, mode, chosen, navigate]);
+  const attachments = useAttachments(ensureConversation);
+  const picker = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+
   const startNew = () => {
     if (running) return;
+    attachments.discard();
     loadSeq.current++;
     setConv(null);
     setChosen(null);
@@ -624,7 +654,7 @@ export function ChatPanel(props: ChatPanelProps) {
   const send = async (message: string) => {
     const body = message.trim();
     // While the conversation loads, a message would be drawn and then lost.
-    if (!body || running || loading) return;
+    if (!body || running || loading || attachments.busy) return;
     // Whatever was still loading is for an earlier view: this message is what the log shows now.
     loadSeq.current++;
     stick.current = true;
@@ -633,18 +663,15 @@ export function ChatPanel(props: ChatPanelProps) {
     setText('');
     const controller = new AbortController();
     abort.current = controller;
-    let id = conv;
+    let id: string | null = conv;
     const bubble: LiveItem = { kind: 'user', turn: turn.current + 1, text: body };
+    // The files go with the message: shown above it, as the conversation will show them.
+    const files = attachments.ready;
+    const attached: LiveItem[] = files.map((f) => ({ kind: 'file', turn: bubble.turn, id: f.id, name: f.name, media_type: '', file_kind: f.kind }));
     let heard = false;
     try {
-      if (!id) {
-        id = (await chat.create(props.dashboard, mode, chosen)).id;
-        setConvMode(mode);
-        setConv(id);
-        // On the assistant's own page, a reload comes back to this conversation.
-        if (!props.dashboard) navigate(pageChatHref(props.mode === 'analysis' ? 'analysis' : 'assistant', id), { silent: true });
-      }
-      setItems((prev) => [...prev, bubble]);
+      id = await ensureConversation();
+      setItems((prev) => [...prev, ...attached, bubble]);
       const about = props.selection;
       if (about) setAbouts((a) => ({ ...a, [bubble.turn]: about }));
       newBlock.current = true;
@@ -653,10 +680,12 @@ export function ChatPanel(props: ChatPanelProps) {
         body,
         { ...props.context(), language: currentLanguage() },
         (e) => {
+          if (!heard) attachments.clear();
           heard = true;
           onEvent(e);
         },
         controller.signal,
+        files.map((f) => f.id),
       );
     } catch (err) {
       if (controller.signal.aborted) {
@@ -664,7 +693,7 @@ export function ChatPanel(props: ChatPanelProps) {
       } else {
         // Nothing came back: the message was not taken. It goes back in the box, to send again.
         if (!heard) {
-          setItems((prev) => prev.filter((i) => i !== bubble));
+          setItems((prev) => prev.filter((i) => i !== bubble && !attached.includes(i)));
           setText((now) => (now ? now : body));
         }
         setError(errorText(err, t('app.error')));
@@ -814,10 +843,25 @@ export function ChatPanel(props: ChatPanelProps) {
         </div>
       ) : (
       <form
-        className="chat-compose"
+        className={`chat-compose${dragging ? ' is-dropping' : ''}`}
         onSubmit={(e) => {
           e.preventDefault();
           void send(text);
+        }}
+        // Files dragged onto the box go with the next message.
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes('Files') || overLimit) return;
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.files.length) return;
+          e.preventDefault();
+          setDragging(false);
+          attachments.add([...e.dataTransfer.files]);
         }}
       >
         <ErrorText small>{error}</ErrorText>
@@ -837,6 +881,7 @@ export function ChatPanel(props: ChatPanelProps) {
             )}
           </div>
         )}
+        <AttachmentTray files={attachments.pending} onRemove={attachments.remove} />
         <label className="sr-only" htmlFor="chat-input">
           {t('chat.placeholder')}
         </label>
@@ -848,6 +893,13 @@ export function ChatPanel(props: ChatPanelProps) {
           placeholder={t(props.selection ? 'chat.placeholderSelection' : analysis ? 'ana.placeholder' : props.dashboard ? 'chat.placeholder' : 'chat.placeholderNew')}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
+          // A picture pasted (a screenshot) goes with the next message.
+          onPaste={(e) => {
+            const pasted = [...e.clipboardData.files];
+            if (!pasted.length) return;
+            e.preventDefault();
+            attachments.add(pasted);
+          }}
           disabled={overLimit}
           maxLength={20000}
         />
@@ -868,6 +920,27 @@ export function ChatPanel(props: ChatPanelProps) {
             ) : (
               <span className="muted small">{t(analysis ? 'chat.foot.analysis' : 'chat.foot.build')}</span>
             )}
+            <button
+              type="button"
+              className="btn btn-icon btn-ghost btn-small"
+              aria-label={t('attach.add')}
+              title={t('attach.add')}
+              disabled={running || overLimit || shared !== null}
+              onClick={() => picker.current?.click()}
+            >
+              <Icon icon={Paperclip} />
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              accept={ACCEPTED_FILES}
+              onChange={(e) => {
+                attachments.add([...(e.target.files ?? [])]);
+                e.target.value = '';
+              }}
+            />
             <ModelPicker choices={choices} role={analysis ? 'analysis' : 'build'} value={chosen} onChange={choose} disabled={running} />
           </div>
           {running ? (
@@ -876,7 +949,7 @@ export function ChatPanel(props: ChatPanelProps) {
               {t('chat.stop')}
             </button>
           ) : (
-            <button type="submit" className="btn btn-small btn-primary" disabled={!text.trim() || overLimit || loading}>
+            <button type="submit" className="btn btn-small btn-primary" disabled={!text.trim() || overLimit || loading || attachments.busy}>
               <Icon icon={ArrowUp} />
               {t('chat.send')}
             </button>

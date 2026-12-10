@@ -28,6 +28,7 @@ import { StepMark, toolLabel } from './chat/steps';
 import { LookPicker, useDesignChoices } from './LookPicker';
 import { PlanCard, ProposalList } from './PlanCard';
 import { draftChatHref, pageChatHref } from './chat/links';
+import { ACCEPTED_FILES, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from '../../../src/shared/limits';
 
 /**
  * Creating a dashboard, step by step: how to start, where the data comes
@@ -42,9 +43,10 @@ const START_KINDS: Start[] = ['describe', 'report', 'template', 'explore'];
 /** A dashboard of the team, a template another team shares with it, or a common layout. */
 type Template = { dashboard: string; title: string } | { shared: string; title: string; team: string } | { starter: string };
 
-const ACCEPT = '.xlsx,.csv,.pdf,.html,.htm,image/png,image/jpeg,image/gif,image/webp';
-const MAX_FILE = 10 * 1024 * 1024;
-const MAX_IMAGE = 5 * 1024 * 1024;
+/** What the server reads, written once (src/shared/limits.ts). */
+const ACCEPT = ACCEPTED_FILES;
+const MAX_FILE = MAX_UPLOAD_BYTES;
+const MAX_IMAGE = MAX_IMAGE_BYTES;
 /** Kept per conversation, in this browser tab; signing out forgets them all. */
 const store = (conv: string) => `create-wizard:${conv}`;
 

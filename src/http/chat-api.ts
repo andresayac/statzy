@@ -22,6 +22,7 @@ import { cleanLook, DATE_PRESETS, isIsoDate, todayIn } from '../shared/template.
 import { teamRegion, Workspace } from '../workspace.js';
 import { claimTurn, isTurnRunning, type RunningTurn } from '../turns.js';
 import { decideAction } from '../apps/actions.js';
+import { MAX_FILES_PER_CONVERSATION } from '../shared/limits.js';
 
 /**
  * The assistant next to the dashboard. A turn streams to the browser as
@@ -60,9 +61,6 @@ function rowFrom(value: unknown): Record<string, unknown> | undefined {
   }
   return out;
 }
-
-/** Files one conversation may hold. */
-const MAX_FILES_PER_CONVERSATION = 12;
 
 const shortText = (value: unknown, max: number) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined);
 
@@ -432,6 +430,20 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
   });
 
   /** A picture of a conversation (attached, or taken by the assistant to look at a dashboard), for the person who owns it. */
+  /** Takes back a file uploaded to one of the person's conversations that no message has sent yet. */
+  app.delete('/api/chat/:id/files/:file', async (c) => {
+    const ctx = withTeam(c);
+    if (ctx instanceof Response) return ctx;
+    try {
+      const conversations = new Conversations(db, ctx.who);
+      const conv = await conversations.get(c.req.param('id'));
+      await conversations.removeFile(conv.id, c.req.param('file') ?? '');
+      return c.json({ ok: true });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
   app.get('/api/chat/:id/files/:file', async (c) => {
     const ctx = withTeam(c);
     if (ctx instanceof Response) return ctx;

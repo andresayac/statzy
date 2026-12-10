@@ -107,6 +107,43 @@ describe('ChatPanel', () => {
     expect(server.to('PATCH /api/chat/c1')[0]!.body).toEqual({ model_id: null });
   });
 
+  it('attaches files with the clip or by pasting, sends them with the message, and takes back one removed', async () => {
+    let n = 0;
+    const server = fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'POST /api/chat': () => ({ id: 'c1' }),
+      'POST /api/chat/c1/files': (r) => ({ id: `f${++n}`, name: r.query.get('name'), kind: (r.query.get('name') ?? '').endsWith('.png') ? 'image' : 'text', size: 10 }),
+      'DELETE /api/chat/c1/files/f2': () => ({ ok: true }),
+      'POST /api/chat/c1/messages': () => eventStream([{ type: 'turn', turn: 1, conversation: 'c1' }, { type: 'done', turn: 1 }]),
+    });
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:preview', revokeObjectURL: () => undefined }));
+    const { container } = render(<ChatPanel dashboard="sales" usage={usage} context={() => ({})} />);
+    const user = userEvent.setup({ delay: null });
+    const input = container.querySelector('input[type=file]') as HTMLInputElement;
+    await user.upload(input, new File(['region,sales'], 'sales.csv', { type: 'text/csv' }));
+    // The conversation is made for the first file, once.
+    await waitFor(() => expect(server.to('POST /api/chat/c1/files')).toHaveLength(1));
+    expect(server.to('POST /api/chat')).toHaveLength(1);
+    // A pasted screenshot, then taken out again.
+    await user.click(screen.getByRole('textbox'));
+    await user.paste({ files: [new File(['png'], 'shot.png', { type: 'image/png' })] } as unknown as DataTransfer);
+    await waitFor(() => expect(server.to('POST /api/chat/c1/files')).toHaveLength(2));
+    await user.click(screen.getByRole('button', { name: t('attach.remove', { name: 'shot.png' }) }));
+    await waitFor(() => expect(server.to('DELETE /api/chat/c1/files/f2')).toHaveLength(1));
+    // Too large is said at once, and nothing is uploaded.
+    const big = new File([new Uint8Array(6 * 1024 * 1024)], 'huge.png', { type: 'image/png' });
+    await user.upload(input, big);
+    expect(screen.getByText(t('attach.tooLarge', { max: '5 MB' }))).toBeTruthy();
+    expect(server.to('POST /api/chat/c1/files')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: t('attach.remove', { name: 'huge.png' }) }));
+    await ask('What does this file say?');
+    await waitFor(() => expect(server.to('POST /api/chat/c1/messages')).toHaveLength(1));
+    expect(server.to('POST /api/chat/c1/messages')[0]!.body).toMatchObject({ text: 'What does this file say?', files: ['f1'] });
+    expect(within(log()).getByText('sales.csv')).toBeTruthy();
+    // The tray is empty again, for the next message.
+    expect(screen.queryByRole('list', { name: t('attach.title') })).toBeNull();
+  });
+
   it('shows no model picker when there is nothing to choose', async () => {
     fakeServer({
       'GET /api/ai/models': () => ({ models: [{ id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' }], defaults: { build: { id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' } } }),

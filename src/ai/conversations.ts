@@ -114,7 +114,7 @@ export type ChatItem =
   | { kind: 'tool'; turn: number; id: string; name: string; ok: boolean | null; evidence?: string; images?: string[] }
   /** rating: what readers thought of it (added when the conversation is read). */
   | { kind: 'analysis'; turn: number; answer: AnalysisAnswer; rating?: RatingSummary }
-  | { kind: 'file'; turn: number; name: string; media_type: string; file_kind: FileKind }
+  | { kind: 'file'; turn: number; id: string; name: string; media_type: string; file_kind: FileKind }
   | { kind: 'plan'; turn: number; plan: PlanView }
   | { kind: 'proposals'; turn: number; proposals: Proposals }
   | ({ kind: 'change'; turn: number } & TurnChange)
@@ -421,6 +421,15 @@ export class Conversations {
       ]);
     });
     return { id: fileId, name: file.name, kind: file.kind, size: file.size };
+  }
+
+  /** Deletes a file uploaded to this conversation that no message has sent: sent ones stay, the conversation reads them again. */
+  async removeFile(id: string, fileId: string): Promise<void> {
+    if (!/^[0-9a-f-]{36}$/i.test(fileId)) throw new UserError('This file does not exist.', 'not_found', 'chat.no_file');
+    const sent = await this.#db.query('SELECT 1 FROM conversation_messages WHERE conversation_id = $1 AND content LIKE $2 LIMIT 1', [id, `%"${fileId.toLowerCase()}"%`]);
+    if (sent.length) throw new UserError('This file was sent with a message: it stays in the conversation.', 'invalid', 'file.sent');
+    const gone = await this.#db.query('DELETE FROM conversation_files WHERE conversation_id = $1 AND id = $2 RETURNING 1', [id, fileId]);
+    if (!gone.length) throw new UserError('This file does not exist.', 'not_found', 'chat.no_file');
   }
 
   /** Files of this conversation by id, without their content. */
@@ -740,7 +749,7 @@ export class Conversations {
       for (const b of blocks) {
         if (b.type === 'platform_file') {
           const f = files.get(b.id);
-          if (f) items.push({ kind: 'file', turn: r.turn, name: f.name, media_type: f.media_type, file_kind: f.kind });
+          if (f) items.push({ kind: 'file', turn: r.turn, id: b.id, name: f.name, media_type: f.media_type, file_kind: f.kind });
           continue;
         }
         if (r.role === 'user') {

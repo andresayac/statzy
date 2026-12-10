@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { Conversations } from '../src/ai/conversations.js';
 import { claimTurn, type RunningTurn } from '../src/turns.js';
+import { readUpload } from '../src/files.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 import { TestClient } from './support/http.js';
 
@@ -128,5 +129,24 @@ describe('a conversation of the list', () => {
     await expect(mine.remove(id)).rejects.toMatchObject({ code: 'chat.is_reference' });
     await mine.setReference(id, false);
     await mine.remove(id);
+  });
+});
+
+describe('files of a conversation', () => {
+  it('takes back a file not yet sent, keeps one sent, and names each in the transcript', async () => {
+    const browser = await signIn('ana@demo.com');
+    const conv = await mine.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'build' });
+    const csv = (name: string) => readUpload(name, new TextEncoder().encode('region,sales\nNorth,10\n'));
+    const unsent = await mine.addFile(conv.id, csv('draft.csv'));
+    const sent = await mine.addFile(conv.id, csv('sales.csv'));
+    await mine.append(conv.id, 1, [{ role: 'user', content: [{ type: 'platform_file', id: sent.id } as never, { type: 'text', text: 'Read this' }] }]);
+    expect((await browser.req('DELETE', `/api/chat/${conv.id}/files/${unsent.id}`)).json).toEqual({ ok: true });
+    expect((await browser.req('DELETE', `/api/chat/${conv.id}/files/${unsent.id}`)).status).toBe(404);
+    expect((await browser.req('DELETE', `/api/chat/${conv.id}/files/${sent.id}`)).json.code).toBe('file.sent');
+    const items = (await browser.req('GET', `/api/chat/${conv.id}`)).json.items as { kind: string; id?: string; name?: string }[];
+    expect(items.find((i) => i.kind === 'file')).toMatchObject({ id: sent.id, name: 'sales.csv' });
+    // Somebody else's conversation is not theirs to change.
+    const luis = await signIn('luis@demo.com');
+    expect((await luis.req('DELETE', `/api/chat/${conv.id}/files/${sent.id}`)).status).toBe(404);
   });
 });

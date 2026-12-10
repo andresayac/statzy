@@ -81,7 +81,8 @@ export type ChatItem =
   | { kind: 'tool'; turn: number; id: string; name: string; ok: boolean | null; evidence?: string; images?: string[] }
   /** rating: what the people who read it thought of it. */
   | { kind: 'analysis'; turn: number; answer: AnalysisAnswer; rating?: RatingSummary }
-  | { kind: 'file'; turn: number; name: string; media_type: string; file_kind: 'image' | 'pdf' | 'text' }
+  /** id: to show a picture; a file just sent has no media type yet. */
+  | { kind: 'file'; turn: number; id?: string; name: string; media_type: string; file_kind: 'image' | 'pdf' | 'text' }
   | { kind: 'plan'; turn: number; plan: Plan }
   | { kind: 'proposals'; turn: number; proposals: Proposal[] }
   | ({ kind: 'change'; turn: number; undoable: boolean; undone: boolean } & ChatChange)
@@ -335,6 +336,8 @@ export const chat = {
   upload: (id: string, file: File) =>
     request<UploadedFile>('POST', `/api/chat/${enc(id)}/files?name=${enc(file.name)}`, file, { headers: { 'content-type': file.type || 'application/octet-stream' } }),
   remove: (id: string) => request<{ ok: true }>('DELETE', `/api/chat/${enc(id)}`),
+  /** Takes back a file uploaded to a conversation and not sent with a message. */
+  removeFile: (id: string, file: string) => request<{ ok: true }>('DELETE', `/api/chat/${enc(id)}/files/${enc(file)}`),
   undo: (id: string, turn: number, dashboard: string) => request<{ dashboard: string; version: number }>('POST', `/api/chat/${enc(id)}/undo`, { turn, dashboard }),
   /** Confirms (runs) or rejects an action the assistant proposed. */
   decideAction: (id: string, action: string, decision: 'confirm' | 'reject') =>

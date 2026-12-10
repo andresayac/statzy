@@ -11,13 +11,11 @@ import { readSheets, type Sheet } from './xlsx.js';
  * nothing of it is run, drawn or fetched.
  */
 
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-/** The API reads images up to this size. */
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+import { MAX_FILES_PER_MESSAGE, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from './shared/limits.js';
+
+export { MAX_FILES_PER_MESSAGE, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES };
 /** Text of a spreadsheet or a web page the model reads at most. */
 export const MAX_TEXT_CHARS = 60_000;
-/** Files attached to one message at most. */
-export const MAX_FILES_PER_MESSAGE = 3;
 /**
  * What the files of one conversation may add to every request to the model,
  * as sent: images and PDFs as base64 (a third more than the file), workbooks

@@ -33,3 +33,12 @@ export const SESSION_IDLE_HOURS = 168;
 export const SESSION_IDLE_CHOICES = [1, 8, 24, 72, SESSION_IDLE_HOURS] as const;
 /** Days a personal token may last at most; null: as long as its owner chooses, or until revoked. */
 export const TOKEN_MAX_CHOICES = [30, 90, 365, null] as const;
+
+/** A file for the assistant: at most this large; a picture smaller still, the most the model's API reads. */
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Files attached to one message, and kept in one conversation, at most. */
+export const MAX_FILES_PER_MESSAGE = 3;
+export const MAX_FILES_PER_CONVERSATION = 12;
+/** What a file for the assistant may be, as a file picker's filter: pictures, PDFs, Excel and CSV, web pages and text. */
+export const ACCEPTED_FILES = '.xlsx,.csv,.tsv,.txt,.pdf,.html,.htm,image/png,image/jpeg,image/gif,image/webp';
