@@ -10,7 +10,7 @@ import { allowResetRequest, createInvitation, acceptInvitation } from '../src/ac
 import { authenticate } from '../src/auth.js';
 import { loadConfig } from '../src/config.js';
 import { connectionProblem } from '../src/http/routes/admin/data.js';
-import { toCsv } from '../src/http/csv.js';
+import { toCsv } from '../src/shared/csv.js';
 import { readUpload } from '../src/files.js';
 import { readTable } from '../src/imports.js';
 import { sweep } from '../src/housekeeping.js';

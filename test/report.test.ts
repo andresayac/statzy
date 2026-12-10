@@ -7,7 +7,7 @@ import { Dashboards } from '../src/dashboards/service.js';
 import { Workspace } from '../src/workspace.js';
 import { authenticate } from '../src/auth.js';
 import { createApp } from '../src/app.js';
-import { toCsv } from '../src/http/csv.js';
+import { toCsv } from '../src/shared/csv.js';
 import type { ParamDef } from '../src/params.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 

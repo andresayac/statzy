@@ -6,7 +6,7 @@ import { numberNodes } from '../dashboards/nodes.js';
 import { Dashboards, MAX_SEARCH, type FilterState, type FilterValues } from '../dashboards/service.js';
 import type { DashboardDoc } from '../dashboards/validate.js';
 import { UserError } from '../errors.js';
-import { csvFileName, dataFileName, toCsv } from '../http/csv.js';
+import { csvFileName, dataFileName, toCsv } from '../shared/csv.js';
 import { Limiter } from '../limiter.js';
 import { chosenLanguages, type MailAttachment, type Mailer, type MailMessage } from '../mail.js';
 import type { McpServices } from '../mcp.js';

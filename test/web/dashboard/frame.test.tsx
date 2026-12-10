@@ -206,6 +206,17 @@ describe('DashboardFrame', () => {
     expect(f.onError.mock.calls).toEqual([['z'.repeat(300)], ['an error in the page'], [null]]);
   });
 
+  it('passes on what a component shows to download, with plain cells only', () => {
+    const f = setup();
+    f.fromFrame({ type: 'download', source: 'sales', view: { columns: ['campaign', 'leads'], headers: ['Campaign'], rows: [['Alpha', 10], ['Beta', { sneaky: true }], 'not a row'] } });
+    f.fromFrame({ type: 'download', source: 'sales', view: { columns: 'campaign', rows: [] } });
+    expect(f.onRequest.mock.calls).toEqual([
+      [{ type: 'download', source: 'sales', view: { columns: ['campaign', 'leads'], headers: ['Campaign', 'leads'], rows: [['Alpha', 10], ['Beta', null], [null, null]] } }],
+      // A view that is not one: the whole source.
+      [{ type: 'download', source: 'sales' }],
+    ]);
+  });
+
   it('passes on a download or a detail list right after a click in the page, checked', () => {
     const f = setup();
     f.fromFrame({ type: 'download', source: 'sales' });

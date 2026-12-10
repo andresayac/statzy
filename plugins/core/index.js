@@ -1605,6 +1605,15 @@
       wrap.className = ctx.bool('dense', false) ? 'pt-table pt-dense' : 'pt-table';
       ctx.el.appendChild(wrap);
 
+      // The download is what the table shows: every row its search keeps, in its order, with its columns and headers.
+      function downloadShown() {
+        ctx.download(ctx.attr('data'), {
+          columns: columns,
+          headers: columns.map(function (col, i) { return headers[i] || col; }),
+          rows: state.view || bodyRows,
+        });
+      }
+
       var searchTimer = 0;
       var withSearch = ctx.bool('search', false);
       var withDownload = ctx.bool('download', false);
@@ -1635,7 +1644,7 @@
           dl.type = 'button';
           dl.className = 'pt-link';
           dl.textContent = ctx.t('table.download');
-          dl.addEventListener('click', function () { ctx.download(ctx.attr('data')); });
+          dl.addEventListener('click', downloadShown);
           tools.appendChild(dl);
         }
         wrap.appendChild(tools);
@@ -1677,7 +1686,7 @@
       csv.type = 'button';
       csv.className = 'pt-link';
       csv.textContent = ctx.t('table.download');
-      csv.addEventListener('click', function () { ctx.download(ctx.attr('data')); });
+      csv.addEventListener('click', downloadShown);
       paging.appendChild(pagingText);
       paging.appendChild(more);
       paging.appendChild(csv);
@@ -1764,6 +1773,8 @@
             return String(x).localeCompare(String(y), ctx.locale) * state.dir;
           });
         }
+        // What a download gives: all the rows found, not only those drawn so far.
+        state.view = rows;
         var shown = rows.slice(0, state.limit);
         // The longest bar of each column is its largest value shown.
         var barMax = Object.create(null);

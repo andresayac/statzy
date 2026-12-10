@@ -188,8 +188,12 @@ export interface ComponentContext {
    * language. A row that does not exist yet is added.
    */
   saveEdit(name: string, key: Record<string, unknown>, values: Record<string, unknown>): Promise<void>;
-  /** Asks the platform to download a data source of the page as CSV. */
-  download(source: string): void;
+  /**
+   * Asks the platform to download a data source of the page as CSV: the whole
+   * source, or with a view, what the component shows of it (its rows, in its
+   * order, with its columns and their headers).
+   */
+  download(source: string, view?: DownloadView): void;
   /** Interface text in the page's language. Plugins pass a fallback for keys the platform does not know. */
   t(key: string, vars?: Record<string, string | number>, fallback?: string): string;
   /** Says which data a part of the component shows (a cell, a bar), so a person can select it. */
@@ -1209,6 +1213,26 @@ function translate(key: string, vars: Record<string, string | number> = {}, fall
     .replace(/\{(\w+)\}/g, (_m, name: string) => String(vars[name] ?? `{${name}}`));
 }
 
+/** What a component shows of a data source, to download as it is: column names, their headers, and the rows. */
+export interface DownloadView {
+  columns: string[];
+  headers?: string[];
+  rows: Record<string, unknown>[];
+}
+
+/** Rows and columns a view sent to the page carries at most: a table reads 5,000 rows of a source. */
+const VIEW_ROWS = 5_000;
+const VIEW_COLUMNS = 100;
+
+/** A view as the page gets it: plain values, in arrays, within bounds. */
+function viewOf(view: DownloadView): { columns: string[]; headers: string[]; rows: unknown[][] } {
+  const columns = (Array.isArray(view.columns) ? view.columns : []).slice(0, VIEW_COLUMNS).map(String);
+  const headers = columns.map((c, i) => String(view.headers?.[i] ?? c));
+  const plain = (v: unknown) => (v === null || v === undefined || typeof v === 'number' || typeof v === 'boolean' ? (v ?? null) : String(v));
+  const rows = (Array.isArray(view.rows) ? view.rows : []).slice(0, VIEW_ROWS).map((r) => columns.map((c) => plain(r?.[c])));
+  return { columns, headers, rows };
+}
+
 function toParent(message: Record<string, unknown>) {
   window.parent.postMessage(message, '*');
 }
@@ -1831,7 +1855,7 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     setFilters: (values, tab) => openFiltered(values, tab),
     editable: (name) => (Object.hasOwn(edits, name) ? { key: [...edits[name]!.key], columns: [...edits[name]!.columns] } : undefined),
     saveEdit: (name, key, values) => askEdit(name, key, values),
-    download: (source) => toParent({ type: 'download', source }),
+    download: (source, view) => toParent({ type: 'download', source, ...(view ? { view: viewOf(view) } : {}) }),
     t: translate,
     mark: (part, point) => {
       if (part instanceof Element && point && typeof point === 'object') marks.set(part, point);

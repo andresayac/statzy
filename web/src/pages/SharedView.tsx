@@ -13,7 +13,7 @@ import { DashboardFrame, type FrameCommand, type FrameRequest } from './dashboar
 import { PresentBar, presentOptions, presentParams, usePresentation } from './dashboard/present';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { frameWrapClass, own, useFramePayload, type PageData } from './dashboard/payload';
-import { downloadDataUrl, exportName } from './exportPage';
+import { downloadDataUrl, downloadShown, exportName } from './exportPage';
 
 /**
  * A dashboard shared read-only: the published version, with its filters,
@@ -232,7 +232,10 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
   /** What the page asks for: a download, a detail list, or (a click) filters and a tab. */
   const onRequest = (r: FrameRequest) => {
     if (!dash || typeof dash !== 'object' || !('doc' in dash)) return;
-    if (r.type === 'download') downloadCsv(r.source);
+    if (r.type === 'download') {
+      if (r.view) downloadShown(r.view, `${dash.title}-${r.source}`, dash.locale);
+      else downloadCsv(r.source);
+    }
     else if (r.type === 'drill') {
       if (own(dash.doc.drill, r.name)) setDrill(r);
     } else {

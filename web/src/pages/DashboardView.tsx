@@ -7,7 +7,7 @@ import { AccessPanel } from './dashboard/AccessPanel';
 import { ComponentControls, contextOf, useComponentSpecs } from './dashboard/ComponentControls';
 import { SchedulePanel } from './dashboard/SchedulePanel';
 import { TeamSharePanel } from './dashboard/TeamSharePanel';
-import { downloadDataUrl, exportName, printPage } from './exportPage';
+import { downloadDataUrl, downloadShown, exportName, printPage } from './exportPage';
 import { LookPicker, useDesignChoices } from './LookPicker';
 import { SelectionCard, selectionLabel } from './SelectionCard';
 import { HistoryPanel } from './HistoryPanel';
@@ -465,7 +465,11 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   };
 
   const onFrameRequest = (r: FrameRequest) => {
-    if (r.type === 'download') download(r.source);
+    if (r.type === 'download') {
+      // What a table shows (its search, sort and columns) is written here, as it is; the whole source by the server.
+      if (r.view) downloadShown(r.view, `${dash.doc.title}-${r.source}`, dash.locale);
+      else download(r.source);
+    }
     else if (r.type === 'drill') {
       if (own(dash.doc.drill, r.name)) setDrill(r);
     } else {

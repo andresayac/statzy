@@ -1,4 +1,4 @@
-/** CSV files that spreadsheets open right in each locale. */
+/** CSV files that spreadsheets open right in each locale: written by the server for downloads and deliveries, and by the web app for a table as it is shown. */
 
 export function usesDecimalComma(locale: string): boolean {
   try {

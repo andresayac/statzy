@@ -579,13 +579,36 @@ describe('pt-table', () => {
     const csv = many.querySelector<HTMLButtonElement>('.pt-table-paging .pt-link')!;
     expect(csv.hidden).toBe(false);
     click(csv);
-    expect(sent('download')).toEqual([{ type: 'download', source: 'r' }]);
+    // What the table has, all of it: not only the rows drawn so far.
+    expect(sent('download')).toMatchObject([{ type: 'download', source: 'r', view: { columns: ['n'], headers: ['n'] } }]);
+    expect((sent('download')[0] as { view: { rows: unknown[][] } }).view.rows).toHaveLength(1100);
   });
 
   it('offers its data as CSV when asked to', () => {
     const el = show('<pt-table data="camp" download="true"></pt-table>', { camp });
     click(el.querySelector('.pt-table-tools .pt-link'));
-    expect(sent('download')).toEqual([{ type: 'download', source: 'camp' }]);
+    expect(sent('download')).toMatchObject([{ type: 'download', source: 'camp' }]);
+  });
+
+  it('downloads what it shows: the rows its search keeps, in its order, with its columns and headers', () => {
+    vi.useFakeTimers();
+    const el = show('<pt-table data="camp" columns="campaign,leads" headers="Campaign,Leads" where="is_total == 0" search="true" download="true"></pt-table>', { camp });
+    // Sorted by leads, fewest first (a number column sorts from the largest on the first click).
+    const leads = [...el.querySelectorAll<HTMLButtonElement>('thead button')].find((b) => b.textContent?.startsWith('Leads'))!;
+    click(leads);
+    click(leads);
+    click(el.querySelector('.pt-table-tools .pt-link'));
+    expect(sent('download').at(-1)).toEqual({
+      type: 'download',
+      source: 'camp',
+      view: { columns: ['campaign', 'leads'], headers: ['Campaign', 'Leads'], rows: [['Beta', 0], ['Alpha', 10]] },
+    });
+    const input = el.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'alp';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(150);
+    click(el.querySelector('.pt-table-tools .pt-link'));
+    expect((sent('download').at(-1) as { view: { rows: unknown[][] } }).view.rows).toEqual([['Alpha', 10]]);
   });
 
   it('opens a detail list from the figures of some columns, with inputs from the row', () => {

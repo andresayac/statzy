@@ -12,7 +12,7 @@ import type { PageRenderer } from '../../render.js';
 import { toLanguage } from '../../shared/languages.js';
 import type { ChatApiOptions } from './chat.js';
 import { memberOf, type Ctx } from '../kit.js';
-import { dataFileName, toCsv } from '../csv.js';
+import { dataFileName, toCsv } from '../../shared/csv.js';
 import { filterDependencies, type DashboardDoc } from '../../dashboards/validate.js';
 
 /** A frame's script of the team's own components; none when the team has none. Never cached: approvals change it. */

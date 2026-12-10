@@ -5,9 +5,29 @@ import { t } from '../../i18n';
 import type { FramePayload } from './payload';
 
 /** What the page inside the frame may ask for. Everything else it sends is ignored. */
+/** What a component shows of a data source, to download as it is. */
+export interface DownloadView {
+  columns: string[];
+  headers: string[];
+  rows: unknown[][];
+}
+
+/** A view the frame sent, checked: names and headers as text, cells as plain values, within bounds; anything else is none. */
+function downloadView(value: unknown): DownloadView | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const v = value as Record<string, unknown>;
+  if (!Array.isArray(v['columns']) || !Array.isArray(v['rows']) || !Array.isArray(v['headers'])) return undefined;
+  const columns = v['columns'].slice(0, 100).map((c) => String(c));
+  const headers = columns.map((c, i) => (typeof (v['headers'] as unknown[])[i] === 'string' ? ((v['headers'] as string[])[i] as string) : c));
+  const plain = (x: unknown) => (x === null || typeof x === 'number' || typeof x === 'boolean' ? x : typeof x === 'string' ? x : null);
+  const rows = v['rows'].slice(0, 5000).map((r) => (Array.isArray(r) ? columns.map((_c, i) => plain(r[i])) : columns.map(() => null)));
+  return { columns, headers, rows };
+}
+
 export type FrameRequest =
   | { type: 'drill'; name: string; inputs: Record<string, string>; title?: string }
-  | { type: 'download'; source: string }
+  /** A data source to download: whole, or as a component shows it (view). */
+  | { type: 'download'; source: string; view?: DownloadView }
   /** Set the page's filters to these values (by filter name) and, with a tab, open it. */
   | { type: 'filter'; values: Record<string, string>; tab?: string };
 
@@ -102,7 +122,10 @@ function frameEdit(value: unknown): TouchEdit | null {
 export function frameRequest(msg: unknown): FrameRequest | null {
   if (!msg || typeof msg !== 'object') return null;
   const m = msg as Record<string, unknown>;
-  if (m['type'] === 'download' && typeof m['source'] === 'string') return { type: 'download', source: m['source'] };
+  if (m['type'] === 'download' && typeof m['source'] === 'string') {
+    const view = downloadView(m['view']);
+    return { type: 'download', source: m['source'], ...(view ? { view } : {}) };
+  }
   if (m['type'] === 'drill' && typeof m['name'] === 'string') {
     const inputs: Record<string, string> = {};
     if (m['inputs'] && typeof m['inputs'] === 'object') {

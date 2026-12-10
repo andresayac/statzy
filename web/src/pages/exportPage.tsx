@@ -1,5 +1,7 @@
 import { Download, FileImage, FileSpreadsheet, FileText, LoaderCircle, Mail } from 'lucide-react';
 import { t } from '../i18n';
+import { toCsv } from '../../../src/shared/csv';
+import type { DownloadView } from './dashboard/frame';
 import { Icon, Popover } from '../ui';
 
 /**
@@ -55,6 +57,22 @@ export async function printPage() {
   setTimeout(restore, 60_000);
   if (frames.length) await settled(frames);
   window.print();
+}
+
+/**
+ * What a component shows of a data source (a table with its search, sort and
+ * columns), saved as CSV in this browser with the server's writer: the file
+ * matches the screen.
+ */
+export function downloadShown(view: DownloadView, name: string, locale: string) {
+  const text = toCsv(
+    view.headers.map((h) => ({ name: h })),
+    view.rows,
+    locale,
+  );
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  downloadDataUrl(url, exportName(name, 'csv'));
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export function downloadDataUrl(url: string, filename: string) {
