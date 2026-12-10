@@ -36,6 +36,26 @@ function ShareLinksRow({ org, enabled, active, reload }: { org: string; enabled:
   );
 }
 
+/** Whether the organization's teams may post outside the platform: Slack, Teams, a webhook. Off until turned on. */
+function ChannelsRow({ org, allowed, reload }: { org: string; allowed: boolean; reload: () => Promise<void> | void }) {
+  const action = useAction();
+  const toggle = () =>
+    void action.run(async () => {
+      await admin.setChannelsAllowed(org, !allowed);
+      await reload();
+    });
+  return (
+    <SettingRow
+      id="channels"
+      label={t('org.channels.title')}
+      description={t('org.channels.desc')}
+      control={<Switch id="channels" checked={allowed} disabled={action.busy} describedBy="channels-desc" onChange={toggle} />}
+    >
+      <ErrorText>{action.error}</ErrorText>
+    </SettingRow>
+  );
+}
+
 /** Two-step sign-in required of the organization's members who sign in with a password: they set it up at their next sign-in. */
 function TwoFactorRow({ org, required, reload }: { org: string; required: boolean; reload: () => Promise<void> | void }) {
   const action = useAction();
@@ -522,6 +542,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
           </SettingsSection>
           <SettingsSection title={t('sec.share.title')}>
             <ShareLinksRow org={org} enabled={data.share_links} active={data.active_share_links} reload={reload} />
+            <ChannelsRow org={org} allowed={data.channels} reload={reload} />
           </SettingsSection>
         </>
       )}

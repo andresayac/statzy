@@ -28,6 +28,7 @@ const schedule = (over: Partial<Schedule> = {}): Schedule => ({
     { email: 'luis@demo.com', name: 'Luis' },
   ],
   outside: [],
+  channels: [],
   created_by: 'Ana',
   mine: true,
   can_change: true,
@@ -56,6 +57,7 @@ const page = (over: Partial<DashboardSchedules> = {}): DashboardSchedules => ({
   filters: [{ name: 'period', label: 'Period', type: 'date_range', default: 'last_30_days' }],
   presets: ['today', 'yesterday', 'last_7_days', 'last_30_days', 'this_month', 'last_month', 'this_year'],
   outside_domains: [],
+  channels: [],
   figures: [salesFigure],
   sources: [
     { name: 'sales', label: 'sales' },

@@ -65,6 +65,8 @@ export interface Schedule {
   attach_pdf: boolean;
   paused: boolean;
   recipients: { email: string; name: string }[];
+  /** The team's channels it is also posted to. */
+  channels: { id: string; name: string; kind: string }[];
   /** Addresses outside the team; one whose domain the organization no longer approves is skipped. */
   outside: { email: string; allowed: boolean }[];
   created_by: string;
@@ -112,6 +114,8 @@ export interface DashboardSchedules {
   /** Its data sources, for an alert on another figure. */
   sources: { name: string; label: string }[];
   schedules: Schedule[];
+  /** The team's channels a delivery may also go to; none where the organization does not allow them. */
+  channels: { id: string; name: string; kind: string }[];
 }
 
 export interface ScheduleInput {
@@ -125,6 +129,8 @@ export interface ScheduleInput {
   data_format?: string;
   attach_pdf: boolean;
   condition: AlertCondition | null;
+  /** The team's channels it is also posted to, by id. */
+  channels?: string[];
 }
 
 /** What inviting someone returns: the link only when no email was sent. */

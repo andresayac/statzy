@@ -318,6 +318,8 @@ function ScheduleForm(props: {
   const formats = installationExtras().formats;
   const [dataFormat, setDataFormat] = useState(schedule?.data_format ?? 'csv');
   const [pdf, setPdf] = useState(schedule?.attach_pdf ?? false);
+  /** The team's channels it is also posted to. */
+  const [channels, setChannels] = useState<Set<string>>(() => new Set((schedule?.channels ?? []).map((c) => c.id)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -339,7 +341,7 @@ function ScheduleForm(props: {
       setError(t('alert.incomplete'));
       return;
     }
-    if (!recipients.size && !guests.length) {
+    if (!recipients.size && !guests.length && !channels.size) {
       setError(t('schedule.form.noRecipients'));
       return;
     }
@@ -357,6 +359,7 @@ function ScheduleForm(props: {
         ...(formats.length || dataFormat !== 'csv' ? { data_format: dataFormat } : {}),
         attach_pdf: pdf,
         condition,
+        ...(page.channels.length || channels.size ? { channels: [...channels] } : {}),
       });
     } catch (err) {
       setError(errorText(err, t('app.error')));
@@ -477,6 +480,31 @@ function ScheduleForm(props: {
         </div>
       ) : (
         <p className="muted small hint">{t('schedule.form.outsideOff')}</p>
+      )}
+      {page.channels.length > 0 && (
+        <fieldset className="stack-tight">
+          <legend>{t('schedule.form.channels')}</legend>
+          <div className="schedule-people">
+            {page.channels.map((c) => (
+              <label key={c.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={channels.has(c.id)}
+                  onChange={() => {
+                    const next = new Set(channels);
+                    if (next.has(c.id)) next.delete(c.id);
+                    else next.add(c.id);
+                    setChannels(next);
+                  }}
+                />
+                <span>
+                  {c.name} <span className="muted small">{t(`channels.kind.${c.kind as 'slack' | 'teams' | 'webhook'}`)}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <span className="muted small">{t('schedule.form.channelsHint')}</span>
+        </fieldset>
       )}
       <div className="stack-tight">
         {/* Where no PDF can be made, a delivery that has it can still drop it. */}

@@ -222,6 +222,20 @@ export interface TeamDataset {
 /** append: each run's rows added with its time (a history); replace: the table is the last run (a copy). */
 export type ExtractMode = 'append' | 'replace';
 
+/** Where a channel posts: a Slack incoming webhook, a Microsoft Teams Workflows webhook, or a signed JSON post. */
+export type ChannelKind = 'slack' | 'teams' | 'webhook';
+
+/** A team's channel outside the platform: its host only (the address is a secret), and how it last went. */
+export interface TeamChannel {
+  id: string;
+  name: string;
+  kind: ChannelKind;
+  host: string;
+  created_by: string | null;
+  last_ok_at: string | null;
+  last_error: string | null;
+}
+
 /** How a scheduled thing runs and how it last went. */
 interface ScheduledRun {
   id: string;
@@ -457,6 +471,8 @@ export interface OrganizationAdmin {
   teams: { id: string; name: string; members: number; leads: string[] }[];
   /** Whether people may create share links, and how many work now. */
   share_links: boolean;
+  /** Its teams may post outside the platform (Slack, Teams, a webhook). */
+  channels: boolean;
   /** Members who sign in with a password also need a code from an app. */
   require_two_factor?: boolean;
   /** How long a session may go unused and a personal token may last. */
@@ -734,6 +750,13 @@ export const admin = {
   /** The area queries the connection with the team's database user again. */
   clearAreaAccess: (team: string, conn: string, area: string) => request<{ ok: true }>('DELETE', `${teamPath(team)}/connections/${enc(conn)}/access/${enc(area)}`),
   setShareLinks: (org: string, enabled: boolean) => request<{ enabled: boolean }>('PUT', `/api/admin/orgs/${enc(org)}/share-links`, { enabled }),
+  setChannelsAllowed: (org: string, allowed: boolean) => request<{ allowed: boolean }>('PUT', `/api/admin/orgs/${enc(org)}/channels`, { allowed }),
+  /** The team's channels outside the platform, and whether its organization allows them. */
+  channels: (team: string) => request<{ allowed: boolean; channels: TeamChannel[] }>('GET', `${teamPath(team)}/channels`),
+  createChannel: (team: string, input: { name: string; kind: ChannelKind; url: string }) =>
+    request<{ id: string; name: string; kind: ChannelKind; host: string; signing_key?: string }>('POST', `${teamPath(team)}/channels`, input),
+  deleteChannel: (team: string, id: string) => request<{ id: string }>('DELETE', `${teamPath(team)}/channels/${enc(id)}`),
+  testChannel: (team: string, id: string) => request<{ ok: boolean; error?: string | null }>('POST', `${teamPath(team)}/channels/${enc(id)}/test`, {}),
   setTwoFactorRequired: (org: string, required: boolean) => request<{ required: boolean }>('PUT', `/api/admin/orgs/${enc(org)}/two-factor`, { required }),
   setRetention: (org: string, retention: Partial<Retention>) => request<Retention>('PUT', `/api/admin/orgs/${enc(org)}/retention`, retention),
   /** Changes either limit; a token limit shortens the tokens that last longer (how many it shortened comes back). */

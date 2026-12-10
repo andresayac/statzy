@@ -436,6 +436,29 @@ function alertHeading(a: AlertMail, l: MailLocale): string {
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+/**
+ * What a delivery says in a channel (Slack, Teams, a webhook): its title, its
+ * periods and when its data is from, an alert's sentence, its key figures and
+ * a link, as its email says them, in the team's language. Never its files.
+ */
+export function deliveryNotice(d: Omit<Delivery, 'to' | 'stopUrl' | 'outside'>, l: MailLocale) {
+  const mail = deliveryMail({ ...d, to: '', outside: false, stopUrl: null }, l);
+  const lang = mailLanguage(l);
+  const T = TEXT[lang];
+  const alert = d.alert ?? null;
+  const periods = d.periods.map((p) => (d.periods.length > 1 ? `${p.label}: ` : '') + periodText(p, l));
+  const shown = (f: Figure) => (f.failed ? T.failed : f.mixed ? T.mixed : f.value);
+  return {
+    event: d.test ? ('test' as const) : alert ? (alert.event === 'firing' || alert.event === 'resolved' ? (`alert.${alert.event}` as const) : ('alert' as const)) : ('delivery' as const),
+    title: mail.subject,
+    lines: [...periods, `${T.asOf} ${moment(d.loadedAt, l, d.timeZone)}`, ...(alert ? [alertHeading(alert, l), ...alertLines(alert, l)] : [])],
+    figures: d.figures.map((f) => ({ label: f.label, value: shown(f), ...(f.change ? { change: `${f.change.text} ${f.change.against === 'first' ? T.first : T.previous}` } : {}) })),
+    url: d.url,
+    open: T.open,
+    footer: `${d.scheduledBy} · ${d.team}`,
+  };
+}
+
 export function deliveryMail(d: Delivery, l: MailLocale): MailMessage {
   const lang = mailLanguage(l);
   const T = TEXT[lang];

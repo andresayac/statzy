@@ -1,5 +1,5 @@
 import { useCallback, useState, type FormEvent } from 'react';
-import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, FlaskConical, History, Network, Plug, Plus, Puzzle, Settings2, Shapes, Trash2, Users, type LucideIcon } from 'lucide-react';
+import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, FlaskConical, History, Network, Plug, Plus, Puzzle, Settings2, Shapes, Trash2, Users, type LucideIcon, Send } from 'lucide-react';
 import { admin, installationExtras, type DatabaseAgent, type Me, type TeamAdmin } from '../api';
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
@@ -16,6 +16,7 @@ import { OwnComponents } from './AdminComponents';
 import { Apps } from './AdminApps';
 import { Extracts } from './AdminExtracts';
 import { Scheduled } from './AdminScheduled';
+import { Channels } from './AdminChannels';
 import { AdminPages } from './AdminPages';
 import { AgentsPanel } from './AdminAgents';
 import { Areas, Members } from './TeamPeople';
@@ -199,7 +200,7 @@ function AssistantUsageRow({ usage }: { usage: TeamAdmin['ai'] }) {
   );
 }
 
-const TABS = ['general', 'members', 'areas', 'connections', 'agents', 'datasets', 'extracts', 'plugins', 'components', 'pages', 'guides', 'apps', 'evals', 'scheduled', 'activity'] as const;
+const TABS = ['general', 'channels', 'members', 'areas', 'connections', 'agents', 'datasets', 'extracts', 'plugins', 'components', 'pages', 'guides', 'apps', 'evals', 'scheduled', 'activity'] as const;
 type Tab = (typeof TABS)[number];
 
 /** Sections whose count is what waits for a lead's review, not a total. */
@@ -207,7 +208,7 @@ const WAITING = new Set<Tab>(['components', 'apps', 'pages']);
 
 /** The sections, grouped the way people look for them, each with its icon. */
 const GROUPS: { key: string; tabs: { tab: Tab; icon: LucideIcon }[] }[] = [
-  { key: 'team', tabs: [{ tab: 'general', icon: Settings2 }] },
+  { key: 'team', tabs: [{ tab: 'general', icon: Settings2 }, { tab: 'channels', icon: Send }] },
   { key: 'people', tabs: [{ tab: 'members', icon: Users }, { tab: 'areas', icon: Shapes }] },
   { key: 'data', tabs: [{ tab: 'connections', icon: Plug }, { tab: 'agents', icon: Network }, { tab: 'datasets', icon: Database }, { tab: 'extracts', icon: CalendarClock }] },
   { key: 'dashboards', tabs: [{ tab: 'plugins', icon: Puzzle }, { tab: 'components', icon: Blocks }, { tab: 'pages', icon: FileCode2 }] },
@@ -336,6 +337,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
           {tab === 'datasets' && <Datasets team={team} data={data} reload={reload} />}
           {tab === 'extracts' && <Extracts team={team} datasets={data.datasets.map((d) => d.name)} />}
           {tab === 'scheduled' && <Scheduled team={team} />}
+          {tab === 'channels' && <Channels team={team} />}
           {tab === 'apps' && <Apps team={team} reload={reload} />}
           {tab === 'plugins' && <Plugins team={team} data={data} reload={reload} />}
           {tab === 'components' && <OwnComponents team={team} data={data} reload={reload} />}

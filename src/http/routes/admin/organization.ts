@@ -32,6 +32,8 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
         invitations: await listInvitations(db, { organizationId: org.id }),
         mail: Boolean(options.mailer),
         share_links: await shareLinksEnabled(db, org.id),
+        // Whether its teams may post outside the platform (Slack, Teams, a webhook).
+        channels: (await db.query<{ allowed: boolean }>('SELECT channels_allowed AS allowed FROM organizations WHERE id = $1', [org.id]))[0]?.allowed ?? false,
         // How long it keeps assistant conversations, the query log and the activity log.
         retention: await retentionOf(db, org.id),
         // Members who sign in with a password also need a code from an app.
@@ -229,6 +231,18 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
       const enabled = (await body(c))['enabled'] === true;
       await db.query('UPDATE organizations SET share_links = $2 WHERE id = $1', [org.id, enabled]);
       return c.json({ enabled });
+    }),
+  );
+
+  // Channels outside the platform: off until an organization admin lets its teams post there.
+  app.put(
+    '/api/admin/orgs/:org/channels',
+    audited('org.channels'),
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const allowed = (await body(c))['allowed'] === true;
+      await db.query('UPDATE organizations SET channels_allowed = $2 WHERE id = $1', [org.id, allowed]);
+      return c.json({ allowed });
     }),
   );
 

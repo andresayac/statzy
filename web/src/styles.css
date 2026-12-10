@@ -2475,3 +2475,6 @@ html[data-present] .edit-tips { display: none !important; }
 
 /* A detail list a page at a time. */
 .drill-pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-3); }
+
+/* A team's channels: the form to add one on one line where there is room. */
+.channel-form { align-items: flex-end; flex-wrap: wrap; gap: var(--space-3); }

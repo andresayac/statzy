@@ -1,5 +1,6 @@
 import { addAreaMember, createArea, deleteArea, findTeam, removeAreaMember, removeMember, renameArea, ROLES, setMember, setPluginEnabled, teamAdminView, type Role } from '../../../admin.js';
 import { canManageOrganization, createInvitation, listInvitations, renewInvitation, revokeInvitation } from '../../../access.js';
+import { channelsAllowed, createChannel, listChannels, postToChannel, removeChannel } from '../../../channels.js';
 import { removeScheduled, setScheduledPaused, teamScheduled } from '../../../scheduled.js';
 import { teamUsage } from '../../../ai/settings.js';
 import { UserError } from '../../../errors.js';
@@ -505,6 +506,59 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
       const team = await managedTeam(c, s.userId);
       await removeAreaMember(db, { team: teamRef(team), area: c.req.param('area') ?? '', email: c.req.param('email') ?? '' });
       return c.json({ ok: true });
+    }),
+  );
+
+  // ---------------------------------------------------------------- channels
+
+  /** The team's channels outside the platform, and whether its organization allows them. */
+  app.get(
+    '/api/admin/teams/:org/:team/channels',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json({ allowed: await channelsAllowed(db, team.id), channels: await listChannels(db, team.id) });
+    }),
+  );
+
+  // Its address is a credential: the activity log keeps its kind and host, never the address.
+  app.post(
+    '/api/admin/teams/:org/:team/channels',
+    audited('channel.create', (r) => ({ details: { kind: r['kind'], host: r['host'] } })),
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      return c.json(await createChannel(services, team.id, s.userId, { name: b['name'], kind: b['kind'], url: b['url'] }));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/teams/:org/:team/channels/:id',
+    audited('channel.delete'),
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await removeChannel(db, team.id, c.req.param('id') ?? ''));
+    }),
+  );
+
+  /** Posts a test to a channel: whether it got there. */
+  app.post(
+    '/api/admin/teams/:org/:team/channels/:id/test',
+    audited('channel.test'),
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const id = c.req.param('id') ?? '';
+      if (!(await listChannels(db, team.id)).some((ch) => ch.id === id)) throw new UserError('There is no such channel in this team.', 'not_found', 'channel.not_found');
+      const ok = await postToChannel(services, id, {
+        event: 'test',
+        title: `Statzy · ${team.name}`,
+        lines: ['A test from the team’s settings: deliveries and alerts posted here look like this.'],
+        figures: [{ label: 'Example', value: '1,234', change: '▲ 5% vs previous period' }],
+        url: `${options.publicUrl}/admin/t/${teamRef(team)}?tab=channels`,
+        open: 'Open the team’s channels',
+        footer: s.name,
+        team: teamRef(team),
+      });
+      return c.json({ ok, ...(ok ? {} : { error: (await listChannels(db, team.id)).find((ch) => ch.id === id)?.last_error ?? null }) });
     }),
   );
 

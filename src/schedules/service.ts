@@ -15,9 +15,10 @@ import { DATE_PRESETS, type DatePreset, type DateRange } from '../shared/templat
 import { investigationStopLink } from '../investigations/service.js';
 import { teamRegion } from '../workspace.js';
 import { recordRun, sendNotice } from '../scheduled.js';
+import { channelsAllowed, listChannels, postToChannel, teamChannelIds, type ChannelNotice } from '../channels.js';
 import { alertEvent, checkCondition, conditionSources, figuresIn, pageFigures, parseCondition, type AlertCondition, type Check } from './alerts.js';
 import { figuresOf } from './figures.js';
-import { deliveryMail, pdfText, type AlertMail } from './mail.js';
+import { deliveryMail, deliveryNotice, pdfText, type AlertMail } from './mail.js';
 import { deliveryDomains, domainOf, isEmail } from './outside.js';
 import { nextRun, parseWhen, type Frequency, type When } from './when.js';
 
@@ -54,7 +55,7 @@ const TEST_BRAKE = new Limiter('schedule-test', 5, 10 * 60_000);
 const RELATIVE_PRESETS = DATE_PRESETS.filter((p) => p !== 'custom');
 
 /** Why the last delivery failed: the web app says it in the person's language. */
-export type ScheduleError = 'owner_left' | 'no_access' | 'unpublished' | 'no_recipients' | 'send_failed' | 'data_failed' | 'pdf_failed' | 'figure_failed';
+export type ScheduleError = 'owner_left' | 'no_access' | 'unpublished' | 'no_recipients' | 'send_failed' | 'data_failed' | 'pdf_failed' | 'figure_failed' | 'channel_failed';
 
 interface ScheduleRow {
   id: string;
@@ -141,6 +142,8 @@ export interface ScheduleInput {
   paused?: unknown;
   /** An alert's condition (alerts.ts); null for a plain delivery. */
   condition?: unknown;
+  /** The team's channels it is also posted to (Slack, Teams, a webhook), by id. */
+  channels?: unknown;
 }
 
 /** The filters a delivery sets: a relative period for each date filter, values for list filters. */
@@ -232,7 +235,7 @@ async function compose(
   input: { slug: string; filters: FilterValues; attachCsv: boolean; dataFormat?: string | null; attachPdf: boolean; when: When; scheduledBy: string; test: boolean; alert?: AlertMail },
   to: Addressee[],
   pdf: PageRenderer | undefined,
-): Promise<{ messages: MailMessage[]; failedSources: number; pdfFailed: boolean }> {
+): Promise<{ messages: MailMessage[]; failedSources: number; pdfFailed: boolean; notice: ChannelNotice }> {
   const { dashboards, page, result, region } = read;
   const sources = Object.entries(result.data);
   const failedSources = sources.filter(([, s]) => 'error' in s).length;
@@ -325,7 +328,9 @@ async function compose(
       { locale: region.locale, timeZone: region.timeZone, language: languages.get(r.email.toLowerCase()) },
     ),
   );
-  return { messages, failedSources, pdfFailed };
+  // What a channel gets: the same words, in the team's language, without the files.
+  const notice = { ...deliveryNotice(content, { locale: region.locale, timeZone: region.timeZone }), team: runAs.teamName, dashboard: input.slug };
+  return { messages, failedSources, pdfFailed, notice };
 }
 
 export class Schedules {
@@ -364,9 +369,16 @@ export class Schedules {
   }
 
   /** Who each delivery goes to: members by name, and addresses outside the team. */
-  async #peopleOf(ids: string[]): Promise<Map<string, { members: { email: string; name: string }[]; outside: string[] }>> {
-    const out = new Map(ids.map((id) => [id, { members: [] as { email: string; name: string }[], outside: [] as string[] }]));
+  async #peopleOf(ids: string[]): Promise<Map<string, { members: { email: string; name: string }[]; outside: string[]; channels: { id: string; name: string; kind: string }[] }>> {
+    const out = new Map(ids.map((id) => [id, { members: [] as { email: string; name: string }[], outside: [] as string[], channels: [] as { id: string; name: string; kind: string }[] }]));
     if (!ids.length) return out;
+    // The team's channels it is also posted to.
+    const channels = await this.#s.db.query<{ schedule_id: string; id: string; name: string; kind: string }>(
+      `SELECT l.schedule_id, c.id, c.name, c.kind FROM dashboard_schedule_channels l JOIN team_channels c ON c.id = l.channel_id
+        WHERE l.schedule_id = ANY($1::uuid[]) ORDER BY lower(c.name)`,
+      [ids],
+    );
+    for (const c of channels) out.get(c.schedule_id)!.channels.push({ id: c.id, name: c.name, kind: c.kind });
     const rows = await this.#s.db.query<{ schedule_id: string; email: string; name: string }>(
       `SELECT r.schedule_id, u.email, u.name FROM dashboard_schedule_recipients r JOIN users u ON u.id = r.user_id
         WHERE r.schedule_id = ANY($1::uuid[]) ORDER BY lower(u.name), u.email`,
@@ -381,7 +393,7 @@ export class Schedules {
     return out;
   }
 
-  #view(r: ScheduleRow, people: { members: { email: string; name: string }[]; outside: string[] }, manageAll: boolean, domains: string[]) {
+  #view(r: ScheduleRow, people: { members: { email: string; name: string }[]; outside: string[]; channels?: { id: string; name: string; kind: string }[] }, manageAll: boolean, domains: string[]) {
     const mine = r.created_by === this.#who.userId;
     return {
       id: r.id,
@@ -395,6 +407,8 @@ export class Schedules {
       attach_pdf: r.attach_pdf,
       paused: r.paused,
       recipients: people.members,
+      // The team's channels it is also posted to.
+      channels: people.channels ?? [],
       // An address whose domain the organization no longer approves is kept, and skipped while it is not.
       outside: people.outside.map((email) => ({ email, allowed: domains.includes(domainOf(email)) })),
       created_by: r.created_by_name,
@@ -528,6 +542,8 @@ export class Schedules {
       sources: doc ? Object.entries(sourceNames(doc)).map(([n, label]) => ({ name: n, label })) : [],
       // Email domains outside the team a delivery may go to; none: members only.
       outside_domains: domains,
+      // The team's channels a delivery may also go to, where its organization allows them.
+      channels: (await channelsAllowed(this.#s.db, this.#who.teamId)) ? (await listChannels(this.#s.db, this.#who.teamId)).map(({ id, name, kind }) => ({ id, name, kind })) : [],
       schedules: rows.map((r) => this.#view(r, people.get(r.id)!, d.can_manage_all, domains)),
     };
   }
@@ -616,7 +632,9 @@ export class Schedules {
     const doc = (await dashboards.get(name, 'published')).doc;
     const filters = parseFilters(doc, input.filters);
     const condition = await this.#condition(name, doc, input.condition, filters, when);
-    const recipients = await this.#recipients(name, input.recipients);
+    const channels = await teamChannelIds(this.#s.db, this.#who.teamId, input.channels);
+    // Posted to channels only, it may go to nobody by email.
+    const recipients = channels.length && Array.isArray(input.recipients) && input.recipients.length === 0 ? { members: [], outside: [] } : await this.#recipients(name, input.recipients);
     const attachPdf = await this.#attachPdf(input.attach_pdf, false);
     const region = await teamRegion(this.#s, this.#who.teamId);
     const id = randomUUID();
@@ -647,6 +665,7 @@ export class Schedules {
         ],
       );
       await saveRecipients(tx, id, recipients);
+      for (const channel of channels) await tx.query('INSERT INTO dashboard_schedule_channels (schedule_id, channel_id) VALUES ($1, $2)', [id, channel]);
     });
     return this.#one(id);
   }
@@ -695,7 +714,7 @@ export class Schedules {
   /** Changes a delivery: its schedule, filters, recipients, attachments, or pauses it. */
   async update(id: string, input: ScheduleInput) {
     const { r } = await this.#changeable(id);
-    if (r.personal && (input.recipients !== undefined || input.condition !== undefined)) {
+    if (r.personal && (input.recipients !== undefined || input.condition !== undefined || input.channels !== undefined)) {
       throw new UserError('A delivery to yourself goes to you only, with the whole page.', 'invalid', 'schedule.personal_only');
     }
     const attachPdf = await this.#attachPdf(input.attach_pdf, r.attach_pdf);
@@ -708,7 +727,13 @@ export class Schedules {
       input.condition !== undefined || input.filters !== undefined || timing ? await this.#condition(r.slug, doc!, input.condition === undefined ? r.condition : input.condition, filters, when) : r.condition;
     // Checking something else starts over: the first check says how it stands.
     const fresh = JSON.stringify(condition) !== JSON.stringify(r.condition) || JSON.stringify(filters) !== JSON.stringify(r.filters);
-    const recipients = input.recipients !== undefined ? await this.#recipients(r.slug, input.recipients) : null;
+    const channels = input.channels !== undefined ? await teamChannelIds(this.#s.db, r.team_id, input.channels) : null;
+    const recipients =
+      input.recipients !== undefined
+        ? channels?.length && Array.isArray(input.recipients) && input.recipients.length === 0
+          ? { members: [], outside: [] }
+          : await this.#recipients(r.slug, input.recipients)
+        : null;
     if (input.paused !== undefined && typeof input.paused !== 'boolean') throw new UserError('paused must be true or false.', 'invalid', 'schedule.bad_paused');
     const paused = input.paused ?? r.paused;
     // A new time, or a delivery started again, counts from now: what was missed meanwhile is not sent.
@@ -737,6 +762,10 @@ export class Schedules {
         ],
       );
       if (recipients) await saveRecipients(tx, id, recipients);
+      if (channels) {
+        await tx.query('DELETE FROM dashboard_schedule_channels WHERE schedule_id = $1', [id]);
+        for (const channel of channels) await tx.query('INSERT INTO dashboard_schedule_channels (schedule_id, channel_id) VALUES ($1, $2)', [id, channel]);
+      }
     });
     return this.#one(id);
   }
@@ -898,7 +927,8 @@ export async function runDueSchedules(services: McpServices, mailer: Mailer, now
           .filter((g) => domains.includes(domainOf(g.email)) && (!joined.has(g.email) || sees.has(g.email)) && !already.has(g.email))
           .map((g) => ({ email: g.email, stop: g.token, outside: true })),
       ];
-      if (!to.length) {
+      const channels = (await services.db.query<{ channel_id: string }>('SELECT channel_id FROM dashboard_schedule_channels WHERE schedule_id = $1', [r.id])).map((c) => c.channel_id);
+      if (!to.length && !channels.length) {
         await fail('no_recipients');
         continue;
       }
@@ -920,7 +950,7 @@ export async function runDueSchedules(services: McpServices, mailer: Mailer, now
         }
         alert = { event, condition: r.condition, check, sources: sourceNames(read.page.doc) };
       }
-      const { messages, failedSources, pdfFailed } = await compose(
+      const { messages, failedSources, pdfFailed, notice } = await compose(
         services,
         who,
         read,
@@ -937,15 +967,24 @@ export async function runDueSchedules(services: McpServices, mailer: Mailer, now
           console.error('[schedules] send', err instanceof Error ? err.message : err);
         }
       }
-      if (!delivered) {
+      // And to the team's channels: the same words, without the files.
+      let posted = 0;
+      for (const channel of channels) if (await postToChannel(services, channel, notice)) posted++;
+      if (!delivered && !posted) {
         // An alert keeps its state: the next check sends it again.
         if (alert) await services.db.query('UPDATE dashboard_schedules SET alert_check = $2 WHERE id = $1', [r.id, JSON.stringify(alert.check)]);
-        await fail('send_failed');
+        await fail(messages.length ? 'send_failed' : 'channel_failed');
         continue;
       }
       if (alert) await settle(services, r.id, alert.check, true);
       sent++;
-      await record(services, mailer, r.id, 'sent', delivered < messages.length ? 'send_failed' : failedSources ? 'data_failed' : pdfFailed ? 'pdf_failed' : null);
+      await record(
+        services,
+        mailer,
+        r.id,
+        'sent',
+        delivered < messages.length ? 'send_failed' : posted < channels.length ? 'channel_failed' : failedSources ? 'data_failed' : pdfFailed ? 'pdf_failed' : null,
+      );
     } catch (err) {
       console.error('[schedules]', err instanceof Error ? err.message : err);
       await fail('data_failed');
