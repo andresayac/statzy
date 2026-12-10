@@ -896,6 +896,15 @@ export function initials(name: string): string {
 }
 
 /**
+ * What a panel holds that is drawn: a menu may keep items only a narrow screen shows (a dashboard's More holds
+ * Comments and Share when its header has no room for them), and the keyboard never stops on one hidden.
+ * A browser without checkVisibility counts them all.
+ */
+function shownIn(root: HTMLElement | null, selector: string): HTMLElement[] {
+  return Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? []).filter((el) => (typeof el.checkVisibility === 'function' ? el.checkVisibility() : true));
+}
+
+/**
  * A button that opens a floating panel (a menu, a small form). The panel closes with Esc,
  * a click outside it, or when an item asks to; focus goes back to the button.
  */
@@ -947,7 +956,7 @@ export function Popover(props: {
     document.addEventListener('keydown', onKey);
     window.addEventListener('blur', onBlur);
     // The first item takes the focus, so the keyboard can go on from there.
-    requestAnimationFrame(() => wrap.current?.querySelector<HTMLElement>('.pop-panel [role^="menuitem"], .pop-panel input, .pop-panel button')?.focus());
+    requestAnimationFrame(() => shownIn(wrap.current, '.pop-panel [role^="menuitem"], .pop-panel input, .pop-panel button')[0]?.focus());
     return () => {
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
@@ -957,7 +966,7 @@ export function Popover(props: {
 
   const onPanelKey = (e: ReactKeyboardEvent) => {
     if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
-    const items = Array.from(wrap.current?.querySelectorAll<HTMLElement>('.pop-panel [role^="menuitem"]') ?? []);
+    const items = shownIn(wrap.current, '.pop-panel [role^="menuitem"]');
     const at = items.indexOf(document.activeElement as HTMLElement);
     const next = items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
     next?.focus();

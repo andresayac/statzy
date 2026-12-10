@@ -224,6 +224,37 @@ describe('Popover', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }));
     expect(screen.queryByRole('menu')).toBeNull();
   });
+
+  it('starts on the first item drawn and goes past those the screen hides (Comments in a wide header’s More)', async () => {
+    // jsdom draws nothing: the items marked narrow are the ones a wide screen hides.
+    const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+    proto['checkVisibility'] = function (this: HTMLElement) {
+      return !this.classList.contains('narrow');
+    };
+    try {
+      render(
+        <Popover label="More">
+          {() =>
+            ['Comments', 'Versions', 'Archive'].map((x) => (
+              <button key={x} type="button" role="menuitem" className={x === 'Comments' ? 'narrow' : undefined}>
+                {x}
+              </button>
+            ))
+          }
+        </Popover>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'More' }));
+      await waitFor(() => expect(document.activeElement!.textContent).toBe('Versions'));
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+      expect(document.activeElement!.textContent).toBe('Archive');
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+      expect(document.activeElement!.textContent).toBe('Versions');
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+      expect(document.activeElement!.textContent).toBe('Archive');
+    } finally {
+      delete proto['checkVisibility'];
+    }
+  });
 });
 
 describe('router', () => {
