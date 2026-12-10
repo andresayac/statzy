@@ -7,7 +7,7 @@ import { componentGuide } from './plugin-contract.js';
 import { parseManifest, PLATFORM_CONTRACT, pluginFrom, PluginRegistry, type Plugin } from './plugins.js';
 import { createPageRenderer } from './render.js';
 import { ServerPlugins } from './server-plugins.js';
-import { PluginSampleSchema, type Sample } from './team-components.js';
+import { PluginSampleSchema, SAMPLE_FILE, type Sample } from './team-components.js';
 
 /**
  * The plugin kit: what a developer needs to write a plugin outside the
@@ -18,7 +18,7 @@ import { PluginSampleSchema, type Sample } from './team-components.js';
  */
 
 const NAME = /^[a-z][a-z0-9-]{1,40}$/;
-export const SAMPLE_FILE = 'sample-data.json';
+export { SAMPLE_FILE };
 
 /** Writes a new plugin folder with one working component; refuses to overwrite one. */
 export function newPlugin(o: { name: string; dir: string }): string[] {

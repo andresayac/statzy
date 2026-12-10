@@ -452,6 +452,40 @@ test('editing by touching saves drafts that undo and redo, with the buttons and 
   await expectSampleDrawn(page);
 });
 
+test('a block is added by hand from the library: drawn with sample data first, then on the page’s data, its settings beside it', async () => {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1600, height: 900 });
+  try {
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const outline = page.getByRole('complementary', { name: 'Outline' });
+    // The palette's tiles: a component opens the library on it.
+    await outline.locator('.block-tile', { hasText: 'Bar chart' }).click();
+    const library = page.getByRole('dialog', { name: 'Components' });
+    // The component in focus is drawn with its sample data, in the dashboard's frame.
+    await expect(library.frameLocator('iframe.block-library-preview').locator('.pt-chart canvas, .pt-chart svg').first()).toBeVisible();
+    await library.getByRole('textbox', { name: 'Block name' }).fill('Sales by store');
+    await library.getByRole('combobox', { name: 'Data' }).selectOption('source:stores');
+    await library.getByRole('button', { name: 'Add to the page' }).click();
+    await expect(library).toBeHidden();
+    await expect(page.locator('.edit-status')).toHaveText(/Saved as version \d+/);
+    await expect(outline.getByRole('button', { name: /Sales by store/ })).toBeVisible();
+    // It is picked, its settings open beside it, and it draws on the page's data.
+    await expect(page.getByRole('tabpanel', { name: 'Block' })).toBeVisible();
+    await expect(frameOf(page).locator('section[data-block="Sales by store"]').locator('.pt-chart canvas, .pt-chart svg').first()).toBeVisible();
+    // A text block goes in with one click, to type over.
+    await outline.locator('.block-tile', { hasText: 'Text' }).click();
+    await expect(outline.locator('.outline-label', { hasText: /^Text$/ })).toBeVisible();
+    // Undo takes them away again, one at a time.
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(outline.getByRole('button', { name: /Sales by store/ })).toBeHidden();
+    await page.getByRole('button', { name: 'Done' }).click();
+  } finally {
+    await page.setViewportSize(size);
+  }
+  await expectSampleDrawn(page);
+});
+
 test('with no room for three columns (a 1024 px window), the studio folds its outline and floats the block’s properties beside the canvas', async () => {
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1024, height: 768 });

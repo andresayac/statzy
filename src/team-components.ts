@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { Role } from './admin.js';
 import { audit } from './audit.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
-import { componentProblems, ComponentSpecSchema, type AttributeSpec, type ComponentSpec } from './plugins.js';
+import { componentProblems, ComponentSpecSchema, type AttributeSpec, type ComponentSpec, type PluginRegistry } from './plugins.js';
 
 /**
  * A team's own components: when no plugin's component fits, the assistant
@@ -44,6 +45,27 @@ export const SampleSchema = sampleSchema(10);
 /** A plugin's sample-data.json: one file for all its components' examples. */
 export const PluginSampleSchema = sampleSchema(40);
 export type Sample = z.infer<typeof SampleSchema>;
+
+/** The file of a plugin with data to try its components with. */
+export const SAMPLE_FILE = 'sample-data.json';
+const pluginSamples = new Map<string, Sample>();
+
+/** A plugin's sample data, read once: what the studio's library draws its examples with. Empty when it has none, or none that reads. */
+export function pluginSample(plugins: PluginRegistry, name: string): Sample {
+  const file = plugins.file(name, SAMPLE_FILE);
+  if (!file) return {};
+  let sample = pluginSamples.get(file);
+  if (!sample) {
+    try {
+      const read = PluginSampleSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+      sample = read.success ? read.data : {};
+    } catch {
+      sample = {};
+    }
+    pluginSamples.set(file, sample);
+  }
+  return sample;
+}
 
 export const ProposalSchema = z.object({
   tag: z.string().regex(CUSTOM_TAG, 'A team’s component is named pt-x-, then lowercase letters, digits and hyphens: pt-x-cohort-grid.'),

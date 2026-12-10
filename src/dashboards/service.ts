@@ -6,7 +6,7 @@ import { resolveDesign, type ResolvedDesign } from '../design-systems.js';
 import { UserError } from '../errors.js';
 import type { ComponentSpec, PluginRegistry } from '../plugins.js';
 import type { ServerPlugins } from '../server-plugins.js';
-import { TeamComponents, type DrawMode } from '../team-components.js';
+import { pluginSample, TeamComponents, type DrawMode } from '../team-components.js';
 import { PLATFORM_SYSTEM } from '../shared/design.js';
 import { DATE_PRESETS, DATE_RANGE_FIELDS, isIsoDate, resolveDateRange, todayIn, type DatePreset, type DateRange } from '../shared/template.js';
 import { pinOf, teamRegion, Workspace, type DatasetPins, type Region, type Services } from '../workspace.js';
@@ -207,6 +207,21 @@ export const MIN_REFRESH_SECONDS = 10;
 /** A window that has not said it is still there for this long no longer counts as present. */
 export const PRESENCE_SECONDS = 30;
 
+/**
+ * A page with the data source a block added by hand reads: a new one on a
+ * dataset of the team (its parameters at their defaults), or one it has
+ * already on that dataset. Saving checks the dataset exists.
+ */
+function withSource(doc: DashboardDoc, source: { name: string; dataset: string } | undefined): DashboardDoc {
+  if (!source) return doc;
+  const had = doc.data?.[source.name];
+  if (had) {
+    if (had.dataset === source.dataset) return doc;
+    throw new UserError(`The page reads another dataset as "${source.name}". Choose another name for this one.`, 'invalid', 'dashboard.source_taken', { p1: source.name });
+  }
+  return { ...doc, data: { ...(doc.data ?? {}), [source.name]: { dataset: source.dataset } } };
+}
+
 export class Dashboards {
   readonly #s: PlatformServices;
   readonly #who: Principal;
@@ -312,6 +327,16 @@ export class Dashboards {
 
   async components() {
     return [...(await this.#componentMap()).values()];
+  }
+
+  /** Every component with its example and the sample data that example reads: what the studio's library draws. */
+  async componentExamples() {
+    const own = new Map((await this.#own.active('draft')).map((c) => [c.tag, c.spec.sample]));
+    return (await this.components()).map((spec) => {
+      const sample = own.get(spec.tag) ?? pluginSample(this.#s.plugins, spec.plugin);
+      const reads = new Set([...(spec.example ?? '').matchAll(/\bdata="([^"]+)"/g)].map((m) => m[1]!));
+      return { ...spec, sample: Object.fromEntries(Object.entries(sample).filter(([source]) => reads.has(source))) };
+    });
   }
 
   /** Plugin scripts the dashboard frame must load for this team. */
@@ -944,8 +969,9 @@ export class Dashboards {
       const keep = (current.doc.assumptions ?? []).filter((a) => edit.keep.includes(a));
       return this.save({ name, doc: keep.length ? { ...rest, assumptions: keep } : rest, source: 'web', baseVersion });
     }
-    const html = applyTouchEdit(current.doc.html, edit, copyLabel);
-    return this.save({ name, doc: { ...current.doc, html }, source: 'web', baseVersion });
+    const page = edit.op === 'insert' ? withSource(current.doc, edit.source) : current.doc;
+    const html = applyTouchEdit(page.html, edit, copyLabel);
+    return this.save({ name, doc: { ...page, html }, source: 'web', baseVersion });
   }
 
   /** A touch made on an older draft, made on the newest one when it touches nothing changed since. */
@@ -961,7 +987,8 @@ export class Dashboards {
     }
     const done = rebaseTouchEdit(edit, base.html, current.html, copyLabel, force);
     if ('conflict' in done) throw await this.#conflict(name, baseVersion, now, done.conflict.block, done.conflict.gone);
-    return this.save({ name, doc: { ...current, html: done.html }, source: 'web', baseVersion: now });
+    const doc = edit.op === 'insert' ? withSource(current, edit.source) : current;
+    return this.save({ name, doc: { ...doc, html: done.html }, source: 'web', baseVersion: now });
   }
 
   /**

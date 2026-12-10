@@ -59,6 +59,19 @@ describe('editing the page source', () => {
     expect(() => applyTouchEdit(PAGE, { op: 'width', block: 'Nope', width: 'full' }, 'copy')).toThrow(/no block "Nope"/);
   });
 
+  it('adds a block after another, taking its tab, or last; never inside a block, never under a taken name', () => {
+    const chart = '<pt-bar-chart data="sales" x="campaign" y="sales"></pt-bar-chart>';
+    const after = applyTouchEdit(PAGE, { op: 'insert', block: 'Top campaigns', after: 'Summary', width: 'half', html: chart }, 'copy');
+    expect(names(after)).toEqual(['Summary', 'Top campaigns', 'By campaign', 'Detail']);
+    expect(after).toContain(`<section data-block="Top campaigns" data-width="half">\n  ${chart}\n</section>`);
+    expect(names(applyTouchEdit(PAGE, { op: 'insert', block: 'Last', after: null, width: 'full', html: chart }, 'copy')).at(-1)).toBe('Last');
+    const tabbed = '<section data-block="A" data-tab="sales"><p>a</p></section>\n<section data-block="B" data-tab="costs"><p>b</p></section>';
+    expect(applyTouchEdit(tabbed, { op: 'insert', block: 'C', after: 'A', width: 'third', html: chart }, 'copy')).toContain('<section data-block="C" data-width="third" data-tab="sales">');
+    expect(() => applyTouchEdit(PAGE, { op: 'insert', block: 'Detail', after: null, width: 'full', html: chart }, 'copy')).toThrow(/already a block "Detail"/);
+    expect(() => applyTouchEdit(PAGE, { op: 'insert', block: 'X', after: null, width: 'full', html: '<div><section data-block="Y"></section></div>' }, 'copy')).toThrow(/not inside another block/);
+    expect(() => applyTouchEdit(PAGE, { op: 'insert', block: 'X', after: 'Nope', width: 'full', html: chart }, 'copy')).toThrow(/no block "Nope"/);
+  });
+
   it("sets and takes out a component's attributes, keeping the rest of its tag", () => {
     const node = kpiNode(PAGE);
     const next = applyTouchEdit(PAGE, { op: 'attrs', node, attrs: { format: 'money', aggregate: null, note: 'Sales "net" & <taxes>' } }, 'copy');
@@ -205,6 +218,55 @@ describe('editing in the web app', () => {
     // Only what the controls need: the examples stay with the assistant.
     expect(kpi.example).toBeUndefined();
     expect((await req('GET', '/api/components', undefined, '')).status).toBe(401);
+  });
+
+  it('gives the library each component with its example and the sample data it reads', async () => {
+    const r = await req('GET', '/api/components?examples=1');
+    const bar = r.json.components.find((c: { tag: string }) => c.tag === 'pt-bar-chart');
+    expect(bar.example).toContain('<pt-bar-chart data="by_campaign"');
+    expect(Object.keys(bar.sample)).toEqual(['by_campaign']);
+    expect(bar.sample.by_campaign.rows.length).toBeGreaterThan(0);
+    const kpi = r.json.components.find((c: { tag: string }) => c.tag === 'pt-kpi');
+    expect(Object.keys(kpi.sample)).toEqual(['totals']);
+  });
+
+  it('adds a block by hand, on a source of the page or on a new one that reads a dataset, checked like any draft', async () => {
+    const d = await draft();
+    const added = await req('POST', '/api/dashboards/sales/edit', {
+      edit: { op: 'insert', block: 'Campaigns', after: 'Summary', width: 'half', html: '<pt-table data="sales" columns="campaign,sales"></pt-table>' },
+      base_version: d.version.number,
+    });
+    expect(added.status).toBe(200);
+    expect((await draft()).doc.html).toContain('<section data-block="Campaigns" data-width="half">');
+    // A new data source on a dataset of the team.
+    const now = (await draft()).version.number;
+    const fresh = await req('POST', '/api/dashboards/sales/edit', {
+      edit: { op: 'insert', block: 'Totals', after: null, width: 'full', html: '<pt-kpi label="Sales" data="totals" value="sales" aggregate="sum"></pt-kpi>', source: { name: 'totals', dataset: DATASET.name } },
+      base_version: now,
+    });
+    expect(fresh.status).toBe(200);
+    const page = await draft();
+    expect(page.doc.data.totals).toEqual({ dataset: DATASET.name });
+    // What the validator refuses is not saved, with its reason: a column the source does not have.
+    const wrong = await req('POST', '/api/dashboards/sales/edit', {
+      edit: { op: 'insert', block: 'Wrong', after: null, width: 'full', html: '<pt-kpi label="X" data="sales" value="nope"></pt-kpi>' },
+      base_version: page.version.number,
+    });
+    expect(wrong.status).toBe(400);
+    expect(wrong.json.error).toMatch(/column "nope" is not in data source "sales"/);
+    // A source name the page uses for another dataset.
+    const taken = await req('POST', '/api/dashboards/sales/edit', {
+      edit: { op: 'insert', block: 'Other', after: null, width: 'full', html: '<p>x</p>', source: { name: 'sales', dataset: 'another_one' } },
+      base_version: page.version.number,
+    });
+    expect(taken.json).toMatchObject({ code: 'dashboard.source_taken' });
+    // A dataset the team does not have.
+    const missing = await req('POST', '/api/dashboards/sales/edit', {
+      edit: { op: 'insert', block: 'Missing', after: null, width: 'full', html: '<pt-kpi label="X" data="gone" value="sales"></pt-kpi>', source: { name: 'gone', dataset: 'no_such_dataset' } },
+      base_version: page.version.number,
+    });
+    expect(missing.status).toBe(400);
+    expect((await draft()).version.number).toBe(page.version.number);
   });
 
   it("sets a component's attributes from the controls, checked against its manifest", async () => {

@@ -34,6 +34,7 @@ import { frameWrapClass, own, useFramePayload } from './dashboard/payload';
 import { PublishPopover } from './dashboard/PublishPopover';
 import { StatusStrip } from './dashboard/StatusStrip';
 import { StudioOutline } from './dashboard/StudioOutline';
+import type { BlockInsert } from './dashboard/BlockLibrary';
 import { shownVersionOf, useDashboardData, versionQuery } from './dashboard/useDashboardData';
 import { useDashboardDoc } from './dashboard/useDashboardDoc';
 import { useDraftHistory } from './dashboard/useDraftHistory';
@@ -286,6 +287,16 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   useTabTitle(page ? page.title : dash === 'missing' ? t('notFound.title') : null);
 
   const outline = useMemo(() => (page ? outlineOf(page.doc.html) : []), [page]);
+
+  /** A block just added by hand: picked once the draft that has it is on screen. */
+  const [inserted, setInserted] = useState<string | null>(null);
+  useEffect(() => {
+    if (!inserted || !outline.some((b) => b.name === inserted)) return;
+    setInserted(null);
+    pick(inserted, true);
+    // pick is a new function on each draw; the block appearing is what this waits for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inserted, outline]);
 
   const pick = (block: string, scroll: boolean) => {
     setPicked(block);
@@ -618,8 +629,28 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     body = <AssumptionsBody assumptions={assumptions} busy={drafts.busy} onChecked={(keep) => drafts.applyEdit({ op: 'assumptions', keep })} />;
   }
 
+  /** A block added by hand: after the one picked (or the tab's last), then picked, its settings open beside it. */
+  const insert = (block: BlockInsert) => {
+    const after = picked && pageBlocks.some((b) => b.name === picked) ? picked : (pageBlocks.at(-1)?.name ?? null);
+    drafts.applyEdit({ op: 'insert', ...block, after, ...(after === null && activeTab ? { tab: activeTab } : {}) });
+    setInserted(block.block);
+  };
+
   const outlinePanel = (
-    <StudioOutline blocks={pageBlocks} picked={picked} onPick={(block) => pick(block, true)} canAsk={Boolean(aiUsage?.enabled)} onPrepare={prepare} folds={outlineFolds} />
+    <StudioOutline
+      blocks={pageBlocks}
+      picked={picked}
+      onPick={(block) => pick(block, true)}
+      canAsk={Boolean(aiUsage?.enabled)}
+      onPrepare={prepare}
+      onInsert={insert}
+      sources={(dash.doc.data ?? {}) as Record<string, { dataset: string }>}
+      names={outline.map((b) => b.name)}
+      plugins={dash.frame_plugins}
+      components={dash.frame_components}
+      locale={dash.locale}
+      folds={outlineFolds}
+    />
   );
 
   return (

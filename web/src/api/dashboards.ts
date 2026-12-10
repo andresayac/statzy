@@ -227,7 +227,17 @@ export type TouchEdit =
   /** What a block measures and how to read it; empty takes it out. */
   | { op: 'describe'; block: string; text: string }
   /** A rule of the page switched off, or on again. */
-  | { op: 'rule'; node: number; rule: 'if' | 'when'; on: boolean };
+  | { op: 'rule'; node: number; rule: 'if' | 'when'; on: boolean }
+  /** A block added by hand from the library: after a block (or last), on a source of the page or a new one on a dataset. */
+  | {
+      op: 'insert';
+      block: string;
+      after: string | null;
+      width: 'full' | 'two-thirds' | 'half' | 'third' | 'quarter';
+      tab?: string;
+      html: string;
+      source?: { name: string; dataset: string };
+    };
 
 /** An attribute of a component, as its plugin's manifest describes it. */
 export interface ComponentAttribute {
@@ -259,6 +269,12 @@ export interface ComponentSpec {
   title: string;
   description: string;
   attributes: Record<string, ComponentAttribute>;
+}
+
+/** A component with its example and the sample data that example reads, to draw it in the library. */
+export interface ComponentExample extends ComponentSpec {
+  example: string;
+  sample: Record<string, { columns: { name: string; type: string }[]; rows: unknown[][] }>;
 }
 
 /** Where a data source of a dashboard comes from. */
@@ -346,6 +362,8 @@ export const api = {
   designSystems: () => request<DesignChoices>('GET', '/api/design-systems'),
   /** The components the team's dashboards can use, with their attributes: the controls to set them by hand. */
   components: () => request<{ components: ComponentSpec[] }>('GET', '/api/components'),
+  /** The same, each with its example and the sample data it reads: what the studio's library draws. */
+  componentExamples: () => request<{ components: ComponentExample[] }>('GET', '/api/components?examples=1'),
   /** Where the team's data comes from: its connections and datasets, for everyone in the team. */
   teamData: () => request<TeamData>('GET', '/api/data'),
   /** Saves an earlier version as the new draft (undo and redo). */

@@ -245,6 +245,12 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
   /** The components this team's dashboards can use, with their attributes: the controls to set them by hand. */
   app.get('/api/components', async (c) => {
     const ctx = withTeam(c);
+    // With ?examples=1, each one's example and the sample data it reads, for the studio's library to draw.
+    if (c.req.query('examples') === '1') {
+      return c.json({
+        components: (await ctx.dashboards.componentExamples()).map(({ tag, title, description, attributes, example, sample }) => ({ tag, title, description, attributes, example: example ?? '', sample })),
+      });
+    }
     return c.json({
       components: (await ctx.dashboards.components()).map((spec) => ({ tag: spec.tag, title: spec.title, description: spec.description, attributes: spec.attributes })),
     });

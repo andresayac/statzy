@@ -9,7 +9,7 @@ import { MAX_BLOCK_DESCRIPTION, splitBlocks } from './validate.js';
 
 /**
  * Edits a person makes by touching the dashboard, without AI: type over a
- * text, move, widen, duplicate or remove a block, or set a component's
+ * text, move, widen, duplicate, add or remove a block, or set a component's
  * attributes with the controls its manifest describes. Each one is a small
  * change to the page's source, so everything else stays exactly as written.
  */
@@ -40,6 +40,17 @@ export const TouchEditSchema = z.discriminatedUnion('op', [
   // The assumptions still to check: a person removes the ones they checked, never adds.
   z.object({ op: z.literal('assumptions'), keep: z.array(z.string().max(300)).max(12) }),
   // A component's attributes set by hand: each one to a value, or taken out (null). Saving checks them against its manifest.
+  // A block added by hand from the studio's library: a component on a data source of the page, or on a new one
+  // that reads a dataset of the team. It goes after a block (taking its tab), or last; saving checks it like any page.
+  z.object({
+    op: z.literal('insert'),
+    block: z.string().trim().min(1).max(60),
+    after: z.string().min(1).max(60).nullable(),
+    width: z.enum(WIDTH_NAMES),
+    tab: z.string().min(1).max(60).optional(),
+    html: z.string().trim().min(1).max(20_000),
+    source: z.object({ name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/), dataset: z.string().min(1).max(64) }).optional(),
+  }),
   z.object({
     op: z.literal('attrs'),
     node: z.number().int().min(0),
@@ -211,6 +222,23 @@ export function applyTouchEdit(html: string, edit: HtmlTouchEdit, copyLabel: str
       }
       return withAttributes(html, element, edit.attrs);
     }
+    case 'insert': {
+      const name = edit.block.replace(/\s+/g, ' ').trim();
+      if (splitBlocks(html).some((b) => b.name === name)) {
+        throw new UserError(`There is already a block "${name}". Give the new one another name.`, 'invalid', 'dashboard.block_exists', { p1: name });
+      }
+      // One block: what goes in it never opens another.
+      if (parse(edit.html).children.some(function nested(n): boolean {
+        return isTag(n) && (n.attribs['data-block'] !== undefined || n.children.some(nested));
+      })) {
+        throw new UserError('A block goes in the page, not inside another block.', 'invalid', 'dashboard.nested_block');
+      }
+      const after = edit.after === null ? null : blockElement(html, edit.after);
+      const tab = edit.tab ?? after?.attribs['data-tab'];
+      const section = `<section data-block="${escapeAttr(name)}" data-width="${edit.width}"${tab ? ` data-tab="${escapeAttr(tab)}"` : ''}>\n  ${edit.html}\n</section>`;
+      if (!after) return `${html.replace(/\s+$/, '')}\n${section}\n`;
+      return html.slice(0, after.endIndex! + 1) + '\n' + section + html.slice(after.endIndex! + 1);
+    }
     case 'move': {
       if (edit.block === edit.target) return html;
       const block = blockElement(html, edit.block);
@@ -269,6 +297,10 @@ export function rebaseTouchEdit(
     }
     case 'move':
       for (const block of [edit.block, edit.target]) if (!now.has(block)) return { conflict: { block, gone: true } };
+      return { html: applyTouchEdit(currentHtml, edit, copyLabel) };
+    case 'insert':
+      // After a block someone removed since: there is no place for it.
+      if (edit.after !== null && !now.has(edit.after)) return { conflict: { block: edit.after, gone: true } };
       return { html: applyTouchEdit(currentHtml, edit, copyLabel) };
     case 'remove':
       // Removed already: nothing is left to do.
