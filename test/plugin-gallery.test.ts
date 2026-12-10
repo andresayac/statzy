@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,7 +9,7 @@ import type { Hono } from 'hono';
 import { setInstallationAdmin } from '../src/access.js';
 import { createApp } from '../src/app.js';
 import { listAudit } from '../src/audit.js';
-import { installedOnDisk, installedRecords, installPlugin, packPlugin, readGallery, removePlugin, type Gallery } from '../src/plugin-gallery.js';
+import { applyPendingPlugins, installedOnDisk, installedRecords, installPlugin, packPlugin, readGallery, removePlugin, type Gallery } from '../src/plugin-gallery.js';
 import { PluginRegistry } from '../src/plugins.js';
 import { zipFiles } from '../src/zip.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
@@ -103,16 +103,30 @@ describe('installing from a gallery', () => {
     expect(registry.get('core')).toMatchObject({ source: 'shipped' });
     await expect(installPlugin({ gallery: g, name: 'dials', shippedDir: SHIPPED, installedDir: installed })).rejects.toMatchObject({ code: 'gallery.installed' });
 
-    // A new version replaces it when asked to.
+    // A new version replaces it when asked to, at the next start: until then the running server sends the files it loaded.
     const next = await readGallery(gallery([{ folder: writePlugin(temp('src-'), 'dials', '1.1.0') }]));
     expect(await installPlugin({ gallery: next, name: 'dials', shippedDir: SHIPPED, installedDir: installed, upgrade: true })).toMatchObject({ version: '1.1.0', replaced: '1.0.0' });
-    expect(readFileSync(join(installed, 'dials', 'index.js'), 'utf8')).toContain("'1.1.0'");
+    expect(readFileSync(registry.file('dials', 'index.js')!, 'utf8')).toContain("'1.0.0'");
     expect(installedOnDisk(installed)).toEqual(['dials']);
+    applyPendingPlugins(installed);
+    expect(readFileSync(join(installed, 'dials', 'index.js'), 'utf8')).toContain("'1.1.0'");
+    expect(PluginRegistry.load([SHIPPED, installed], () => undefined).get('dials')).toMatchObject({ version: '1.1.0' });
 
+    // Removed: gone from what the next start loads, while the running server still sends its files.
     removePlugin({ name: 'dials', installedDir: installed });
     expect(installedOnDisk(installed)).toEqual([]);
     expect(installedRecords(installed)).toEqual([]);
+    expect(registry.file('dials', 'index.js')).toBeDefined();
     expect(() => removePlugin({ name: 'dials', installedDir: installed })).toThrow(/was not installed from a gallery/);
+    // Installed again before the server starts again: it stays, in the version installed.
+    expect(await installPlugin({ gallery: g, name: 'dials', shippedDir: SHIPPED, installedDir: installed })).toMatchObject({ version: '1.0.0' });
+    expect(installedOnDisk(installed)).toEqual(['dials']);
+    applyPendingPlugins(installed);
+    expect(readFileSync(join(installed, 'dials', 'index.js'), 'utf8')).toContain("'1.0.0'");
+    removePlugin({ name: 'dials', installedDir: installed });
+    applyPendingPlugins(installed);
+    expect(existsSync(join(installed, 'dials'))).toBe(false);
+    expect(readdirSync(installed)).toEqual(['.installed.json']);
   });
 
   it('refuses a plugin that is not what the gallery says, or that does not belong', async () => {

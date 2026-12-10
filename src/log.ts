@@ -38,7 +38,14 @@ export function requestIdFrom(given: string | undefined, trusted: boolean): stri
   return randomBytes(8).toString('hex');
 }
 
-const settings = { format: process.env['LOG_FORMAT'] === 'json' ? 'json' : 'text', level: (process.env['LOG_LEVEL'] as Level | undefined) ?? 'info' };
+/** LOG_FORMAT and LOG_LEVEL as an environment sets them; what is not set, or not known, is left out. */
+export function logSettingsFrom(env: NodeJS.ProcessEnv): Partial<{ format: 'text' | 'json'; level: Level }> {
+  const format = env['LOG_FORMAT'];
+  const level = env['LOG_LEVEL'] as Level | undefined;
+  return { ...(format === 'json' || format === 'text' ? { format } : {}), ...(level && RANK[level] ? { level } : {}) };
+}
+
+const settings: { format: 'text' | 'json'; level: Level } = { format: 'text', level: 'info', ...logSettingsFrom(process.env) };
 
 /** Changes where and how the log writes (tests, and the start-up from the configuration). */
 export function configureLog(next: Partial<{ format: 'text' | 'json'; level: Level }>): void {
@@ -52,7 +59,7 @@ function errorFields(err: unknown): Record<string, unknown> {
 }
 
 function write(level: Level, scope: string, message: string, fields: Record<string, unknown> = {}): void {
-  if (RANK[level] < (RANK[settings.level as Level] ?? RANK.info)) return;
+  if (RANK[level] < RANK[settings.level]) return;
   const ctx = context.getStore();
   const all = { ...(ctx ? { request: ctx.requestId, ...(ctx.userId ? { user: ctx.userId } : {}), ...(ctx.teamId ? { team: ctx.teamId } : {}) } : {}), ...fields };
   const out = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;

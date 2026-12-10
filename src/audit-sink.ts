@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { webhookSignature } from './channels.js';
+import type { Db } from './db.js';
 import type { McpServices } from './mcp.js';
 import { outboundFetch } from './outbound.js';
 import { UserError } from './errors.js';
@@ -10,7 +11,9 @@ export type { AuditSinkStatus } from './shared/api/admin.js';
  * An organization's activity log, sent as it grows to an address of its own (PLAT-13): its entries in id order, in
  * batches of JSON lines, each batch signed like a webhook channel's posts (x-statzy-signature: t=…,v1=HMAC-SHA256
  * of "t.body"). The cursor moves only when the receiver answers 2xx, so one that is down loses nothing: what it has
- * not taken is kept past the organization's retention until it does (retention.ts).
+ * not taken is kept past the organization's retention until it does (retention.ts). Ids are taken when an entry is
+ * written and entries commit in any order, so only entries up to the highest settled id are sent (settledId): one
+ * still being written below the cursor would never be sent.
  */
 
 /** Entries in one post, and posts in one round per organization. */
@@ -82,21 +85,42 @@ interface Line {
 }
 
 /**
+ * The highest id of the log below which no entry is still being written, or null when one is. A share lock on the
+ * table is granted only once no transaction that wrote to it is open; NOWAIT keeps it from queuing ahead of
+ * writers (who would then wait for it): when one is open the log is sent at the next round instead.
+ */
+export async function settledId(db: Db): Promise<number | null> {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.query('LOCK TABLE audit_log IN SHARE MODE NOWAIT');
+      const [row] = await tx.query<{ id: number | string | null }>('SELECT max(id) AS id FROM audit_log');
+      return Number(row?.id ?? 0);
+    });
+  } catch (err) {
+    if ((err as { code?: unknown }).code === '55P03') return null;
+    throw err;
+  }
+}
+
+/**
  * Sends what each organization's receiver has not taken yet. An organization is claimed for a while first, so two
  * server processes never send the same entries twice. Returns the entries sent.
  */
 export async function sendAuditSinks(services: McpServices): Promise<number> {
   const db = services.db;
+  const settled = await settledId(db);
+  if (settled === null) return 0;
   const due = await db.query<{ organization_id: string }>(
     `UPDATE organization_audit_sinks s SET sending_until = now() + interval '2 minutes'
       WHERE (s.sending_until IS NULL OR s.sending_until < now())
-        AND EXISTS (SELECT 1 FROM audit_log a WHERE a.organization_id = s.organization_id AND a.id > s.last_sent_id)
+        AND EXISTS (SELECT 1 FROM audit_log a WHERE a.organization_id = s.organization_id AND a.id > s.last_sent_id AND a.id <= $1)
       RETURNING s.organization_id`,
+    [settled],
   );
   let sent = 0;
   for (const { organization_id: org } of due) {
     try {
-      sent += await sendOne(services, org);
+      sent += await sendOne(services, org, settled);
     } finally {
       await db.query('UPDATE organization_audit_sinks SET sending_until = NULL WHERE organization_id = $1', [org]);
     }
@@ -104,7 +128,7 @@ export async function sendAuditSinks(services: McpServices): Promise<number> {
   return sent;
 }
 
-async function sendOne(services: McpServices, organizationId: string): Promise<number> {
+async function sendOne(services: McpServices, organizationId: string, settled: number): Promise<number> {
   const db = services.db;
   const [sink] = await db.query<{ secret: string; last_sent_id: number | string }>('SELECT secret, last_sent_id FROM organization_audit_sinks WHERE organization_id = $1', [organizationId]);
   if (!sink) return 0;
@@ -119,9 +143,9 @@ async function sendOne(services: McpServices, organizationId: string): Promise<n
          JOIN organizations o ON o.id = a.organization_id
          LEFT JOIN users u ON u.id = a.actor_id
          LEFT JOIN teams t ON t.id = a.team_id
-        WHERE a.organization_id = $1 AND a.id > $2
+        WHERE a.organization_id = $1 AND a.id > $2 AND a.id <= $4
         ORDER BY a.id LIMIT $3`,
-      [organizationId, cursor, SINK_BATCH],
+      [organizationId, cursor, SINK_BATCH, settled],
     );
     if (!rows.length) break;
     const lines: Line[] = rows.map((r) => ({

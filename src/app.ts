@@ -68,6 +68,11 @@ const IMPORT_PATH = /^\/api\/files$/;
 const GUIDE_IMPORT_PATH = /^\/api\/admin\/teams\/[^/]+\/[^/]+\/guides\/import$/;
 /** Where a page made outside the platform is uploaded: its files as base64 in JSON. */
 const PAGE_UPLOAD_PATH = /^\/api\/pages$/;
+/**
+ * Asked by load balancers, orchestrators and scrapers, which may name the server by its IP or an internal
+ * name: they carry no cookie and change nothing (/metrics asks for its token), so no Host check stands before them.
+ */
+const PROBE_PATHS = new Set(['/health', '/health/ready', '/metrics']);
 
 /** HTTP entry point: the MCP endpoint (personal tokens), the web API (sessions), the web app and the dashboard frame. */
 export function createApp(input: McpServices, options: AppOptions) {
@@ -107,15 +112,12 @@ export function createApp(input: McpServices, options: AppOptions) {
     if (!c.res.headers.has('cache-control')) c.header('cache-control', 'no-store');
     if (!c.res.headers.has('x-content-type-options')) c.header('x-content-type-options', 'nosniff');
   });
-  // DNS rebinding protection for everything; browser Origin checks only for
+  // DNS rebinding protection for everything but the probes; browser Origin checks only for
   // the MCP endpoint (the dashboard frame fetches fonts with Origin: null).
-  if (options.allowedHosts) {
-    app.use('*', hostHeaderValidation(options.allowedHosts));
-    app.use('/mcp', originValidation(options.allowedHosts));
-  } else if (local) {
-    app.use('*', localhostHostValidation());
-    app.use('/mcp', localhostOriginValidation());
-  }
+  const hostCheck = options.allowedHosts ? hostHeaderValidation(options.allowedHosts) : local ? localhostHostValidation() : undefined;
+  if (hostCheck) app.use('*', (c, next) => (PROBE_PATHS.has(c.req.path) ? next() : hostCheck(c, next)));
+  if (options.allowedHosts) app.use('/mcp', originValidation(options.allowedHosts));
+  else if (local) app.use('/mcp', localhostOriginValidation());
   // Bodies are read whole into memory: a cap keeps one request from exhausting it.
   // MCP carries whole dashboard documents; the web API only small inputs.
   const tooLarge = (max: string) => (c: Context) =>

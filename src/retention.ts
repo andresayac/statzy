@@ -1,4 +1,4 @@
-import type { Db } from './db.js';
+import { deleteInBatches, type Db } from './db.js';
 import { UserError } from './errors.js';
 
 /**
@@ -57,39 +57,46 @@ export async function setRetention(db: Db, organizationId: string, input: Record
  * logged and activity recorded before then.
  */
 export async function sweepRetention(db: Db): Promise<{ conversations: number; query_log: number; app_calls: number; audit_log: number; dashboard_opens: number; notifications: number }> {
-  const count = async (sql: string) => (await db.query(`${sql} RETURNING 1`)).length;
+  // In batches: the first sweep after an organization shortens how long it keeps something deletes its whole backlog.
   return {
-    conversations: await count(
-      `DELETE FROM conversations c USING teams t, organizations o
-        WHERE t.id = c.team_id AND o.id = t.organization_id AND o.keep_conversations_days IS NOT NULL
+    conversations: await deleteInBatches(
+      db,
+      'conversations',
+      `SELECT c.ctid FROM conversations c JOIN teams t ON t.id = c.team_id JOIN organizations o ON o.id = t.organization_id
+        WHERE o.keep_conversations_days IS NOT NULL
           AND c.updated_at < now() - make_interval(days => o.keep_conversations_days)
           AND NOT EXISTS (SELECT 1 FROM running_turns r WHERE r.conversation_id = c.id)`,
     ),
-    query_log: await count(
-      `DELETE FROM query_log q USING teams t, organizations o
-        WHERE t.id = q.team_id AND o.id = t.organization_id
-          AND q.created_at < now() - make_interval(days => o.keep_query_log_days)`,
+    query_log: await deleteInBatches(
+      db,
+      'query_log',
+      `SELECT q.ctid FROM query_log q JOIN teams t ON t.id = q.team_id JOIN organizations o ON o.id = t.organization_id
+        WHERE q.created_at < now() - make_interval(days => o.keep_query_log_days)`,
     ),
     // Calls to the applications' tools are kept as long as the queries.
-    app_calls: await count(
-      `DELETE FROM app_calls a USING teams t, organizations o
-        WHERE t.id = a.team_id AND o.id = t.organization_id
-          AND a.created_at < now() - make_interval(days => o.keep_query_log_days)`,
+    app_calls: await deleteInBatches(
+      db,
+      'app_calls',
+      `SELECT a.ctid FROM app_calls a JOIN teams t ON t.id = a.team_id JOIN organizations o ON o.id = t.organization_id
+        WHERE a.created_at < now() - make_interval(days => o.keep_query_log_days)`,
     ),
-    audit_log: await count(
-      `DELETE FROM audit_log a USING organizations o
-        WHERE o.id = a.organization_id AND o.keep_activity_days IS NOT NULL
+    audit_log: await deleteInBatches(
+      db,
+      'audit_log',
+      `SELECT a.ctid FROM audit_log a JOIN organizations o ON o.id = a.organization_id
+        WHERE o.keep_activity_days IS NOT NULL
           AND a.created_at < now() - make_interval(days => o.keep_activity_days)
           -- What the organization's receiver has not taken yet stays until it does (audit-sink.ts).
           AND NOT EXISTS (SELECT 1 FROM organization_audit_sinks s WHERE s.organization_id = a.organization_id AND a.id > s.last_sent_id)`,
     ),
     // The bell keeps 90 days, read or not.
-    notifications: await count(`DELETE FROM notifications WHERE created_at < now() - interval '90 days'`),
+    notifications: await deleteInBatches(db, 'notifications', `SELECT ctid FROM notifications WHERE created_at < now() - interval '90 days'`),
     // Who read what goes with the activity log.
-    dashboard_opens: await count(
-      `DELETE FROM dashboard_opens v USING dashboards d, teams t, organizations o
-        WHERE d.id = v.dashboard_id AND t.id = d.team_id AND o.id = t.organization_id AND o.keep_activity_days IS NOT NULL
-          AND v.day < current_date - o.keep_activity_days`,
+    dashboard_opens: await deleteInBatches(
+      db,
+      'dashboard_opens',
+      `SELECT v.ctid FROM dashboard_opens v JOIN dashboards d ON d.id = v.dashboard_id JOIN teams t ON t.id = d.team_id JOIN organizations o ON o.id = t.organization_id
+        WHERE o.keep_activity_days IS NOT NULL AND v.day < current_date - o.keep_activity_days`,
     ),
   };
 }

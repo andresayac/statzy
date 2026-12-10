@@ -16,6 +16,23 @@ export interface Db {
   close(): Promise<void>;
 }
 
+/** Rows one statement of a sweep deletes at most: the first sweep after a long wait never holds one huge delete. */
+export const DELETE_BATCH = 5_000;
+
+/**
+ * Deletes the rows that `rows` selects (a query of the rows' ctid of `table`, without LIMIT), a batch at a time,
+ * and says how many: one number per batch comes back, never one row per record deleted.
+ */
+export async function deleteInBatches(db: Db, table: string, rows: string, batch = DELETE_BATCH): Promise<number> {
+  let total = 0;
+  for (;;) {
+    const [done] = await db.query<{ n: number }>(`WITH d AS (DELETE FROM ${table} WHERE ctid = ANY(ARRAY(${rows} LIMIT ${batch})) RETURNING 1) SELECT count(*)::int AS n FROM d`);
+    const n = done?.n ?? 0;
+    total += n;
+    if (n < batch) return total;
+  }
+}
+
 export interface DbOptions {
   /** postgres:// URL. When absent, an embedded PostgreSQL (PGlite) is used. */
   url?: string;

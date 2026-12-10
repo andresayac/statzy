@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Db } from './db.js';
+import { deleteInBatches, type Db } from './db.js';
 import { metrics } from './metrics.js';
 import { PROCESS_ID } from './turns.js';
 
@@ -163,5 +163,5 @@ export async function jobRuns(db: Db, kind: string, subjectId: string, limit = 1
 
 /** Finished jobs past KEEP_DAYS (housekeeping). */
 export async function trimJobs(db: Db): Promise<number> {
-  return (await db.query(`DELETE FROM jobs WHERE state IN ('done', 'failed', 'dead') AND finished_at < now() - make_interval(days => ${KEEP_DAYS}) RETURNING 1`)).length;
+  return deleteInBatches(db, 'jobs', `SELECT ctid FROM jobs WHERE state IN ('done', 'failed', 'dead') AND finished_at < now() - make_interval(days => ${KEEP_DAYS})`);
 }

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { canonicalLocale, isCurrency } from './shared/template.js';
+import { configureLog, logSettingsFrom } from './log.js';
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
@@ -99,13 +100,17 @@ export interface Config {
 /** A metrics token shorter than this is too easy to guess. */
 export const MIN_METRICS_TOKEN = 24;
 
-/** Loads `.env` if present. Variables already set in the environment win. */
-export function loadDotEnv(): void {
+/**
+ * Loads `.env` if present. Variables already set in the environment win. The log was set up when its
+ * module loaded, before this ran: it reads LOG_FORMAT and LOG_LEVEL again, so a `.env` can set them too.
+ */
+export function loadDotEnv(path = '.env'): void {
   try {
-    process.loadEnvFile();
+    process.loadEnvFile(path);
   } catch {
     // No .env file: use the environment as is.
   }
+  configureLog(logSettingsFrom(process.env));
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

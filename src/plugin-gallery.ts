@@ -4,6 +4,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { UserError } from './errors.js';
+import { log } from './log.js';
 import { parseManifest, PLATFORM_CONTRACT, pluginFrom, PluginRegistry, type Plugin } from './plugins.js';
 import { ZipReader, zipFiles } from './zip.js';
 
@@ -246,7 +247,8 @@ export async function installPlugin(o: {
   }
   const target = join(o.installedDir, entry.name);
   const before = installedRecords(o.installedDir).find((r) => r.name === entry.name);
-  if (existsSync(target) && !o.upgrade) {
+  // Removed since the server started: installing it again is not installing over it.
+  if (existsSync(target) && !existsSync(removalOf(o.installedDir, entry.name)) && !o.upgrade) {
     throw new UserError(`"${entry.name}" is already installed${before ? ` (${before.version})` : ''}.`, 'invalid', 'gallery.installed', { p1: entry.name, p2: before?.version ?? '' });
   }
 
@@ -293,10 +295,12 @@ export async function installPlugin(o: {
     throw new UserError(`The plugin "${entry.name}" would clash with what is installed: ${clash.join('; ')}.`, 'invalid', 'gallery.clash', { p1: entry.name, p2: clash.join('; ') });
   }
 
-  // Written beside the folder, then put in its place: a failure leaves the plugin as it was.
+  // Written beside the folder, then put in its place: a failure leaves the plugin as it was. Over a plugin already in
+  // its folder, the new version waits beside it until the server starts again (applyPendingPlugins): the running
+  // server keeps sending browsers the files of the version it loaded.
   mkdirSync(o.installedDir, { recursive: true });
   const staging = join(o.installedDir, `.staging-${randomBytes(6).toString('hex')}`);
-  const old = join(o.installedDir, `.old-${randomBytes(6).toString('hex')}`);
+  const next = nextOf(o.installedDir, entry.name);
   try {
     for (const [path, data] of files) {
       const full = resolve(staging, path);
@@ -304,11 +308,13 @@ export async function installPlugin(o: {
       mkdirSync(dirname(full), { recursive: true });
       writeFileSync(full, data);
     }
-    if (existsSync(target)) renameSync(target, old);
-    renameSync(staging, target);
+    if (existsSync(target)) {
+      rmSync(next, { recursive: true, force: true });
+      renameSync(staging, next);
+      rmSync(removalOf(o.installedDir, entry.name), { force: true });
+    } else renameSync(staging, target);
   } finally {
     rmSync(staging, { recursive: true, force: true });
-    rmSync(old, { recursive: true, force: true });
   }
   const records = installedRecords(o.installedDir).filter((r) => r.name !== entry.name);
   records.push({ name: entry.name, version: entry.version, sha256: entry.sha256, gallery: o.gallery.url, installed_at: new Date().toISOString() });
@@ -316,23 +322,59 @@ export async function installPlugin(o: {
   return { name: entry.name, version: entry.version, replaced: before && before.version !== entry.version ? before.version : null, server: entry.server };
 }
 
-/** Removes a plugin installed from a gallery; the platform's own are not removed. It goes when the server starts again. */
+const PLUGIN_NAME = /^[a-z][a-z0-9-]{1,40}$/;
+/** The mark that a plugin goes at the next start, beside its folder. */
+const removalOf = (dir: string, name: string) => join(dir, `.remove-${name}`);
+/** The version of a plugin that takes its place at the next start. */
+const nextOf = (dir: string, name: string) => join(dir, `.next-${name}`);
+
+/**
+ * Removes a plugin installed from a gallery; the platform's own are not removed. It goes when the server starts again:
+ * until then its folder stays, so the running server keeps sending its files to the dashboards that draw it.
+ */
 export function removePlugin(o: { name: string; installedDir: string }): void {
   const target = join(o.installedDir, o.name);
-  if (!/^[a-z][a-z0-9-]{1,40}$/.test(o.name) || !existsSync(target)) {
+  if (!PLUGIN_NAME.test(o.name) || !existsSync(target) || existsSync(removalOf(o.installedDir, o.name))) {
     throw new UserError(`"${o.name}" was not installed from a gallery.`, 'not_found', 'gallery.not_installed', { p1: o.name });
   }
-  rmSync(target, { recursive: true, force: true });
+  rmSync(nextOf(o.installedDir, o.name), { recursive: true, force: true });
+  writeFileSync(removalOf(o.installedDir, o.name), '');
   saveRecords(
     o.installedDir,
     installedRecords(o.installedDir).filter((r) => r.name !== o.name),
   );
 }
 
-/** Plugins on disk in the installed folder, by name: what the server loads when it starts again. */
+/** Plugins in the installed folder, by name: what the server loads when it starts again. */
 export function installedOnDisk(dir: string): string[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((n) => !n.startsWith('.') && existsSync(join(dir, n, 'plugin.json')));
+  return readdirSync(dir).filter((n) => !n.startsWith('.') && existsSync(join(dir, n, 'plugin.json')) && !existsSync(removalOf(dir, n)));
+}
+
+/**
+ * What was removed or installed over since the server last started takes effect, before its plugins load: removed
+ * folders go and new versions take their place. Left-overs of an install that stopped half-way go too.
+ */
+export function applyPendingPlugins(dir: string): void {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    try {
+      const removed = /^\.remove-(.+)$/.exec(entry)?.[1];
+      const next = /^\.next-(.+)$/.exec(entry)?.[1];
+      if (removed && PLUGIN_NAME.test(removed)) {
+        rmSync(join(dir, removed), { recursive: true, force: true });
+        rmSync(full, { force: true });
+      } else if (next && PLUGIN_NAME.test(next)) {
+        const old = join(dir, `.old-${randomBytes(6).toString('hex')}`);
+        if (existsSync(join(dir, next))) renameSync(join(dir, next), old);
+        renameSync(full, join(dir, next));
+        rmSync(old, { recursive: true, force: true });
+      } else if (/^\.(staging|old)-/.test(entry)) rmSync(full, { recursive: true, force: true });
+    } catch (err) {
+      log.warn('plugins', `could not apply ${entry} in the installed plugins`, { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
 }
 
 /**

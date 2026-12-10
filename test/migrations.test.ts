@@ -66,4 +66,21 @@ describe('the platform’s migrations', () => {
       await db.close();
     }
   });
+
+  it('index every key to a conversation, so deleting one never reads a whole table', async () => {
+    const db = await openDb({ dataDir: 'memory' });
+    try {
+      const unindexed = await db.query<{ key: string }>(
+        `SELECT c.conrelid::regclass::text || '.' || a.attname AS key
+           FROM pg_constraint c
+           JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+          WHERE c.contype = 'f' AND c.confrelid = 'conversations'::regclass
+            AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1])
+          ORDER BY 1`,
+      );
+      expect(unindexed).toEqual([]);
+    } finally {
+      await db.close();
+    }
+  });
 });

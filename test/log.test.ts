@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
-import { configureLog, log, requestIdFrom, withLogContext } from '../src/log.js';
+import { loadDotEnv } from '../src/config.js';
+import { configureLog, log, logSettingsFrom, requestIdFrom, withLogContext } from '../src/log.js';
 import { buildWorld } from './helpers.js';
 
 /** The server's log: one line per event, with the request it belongs to, as text or as JSON. */
@@ -26,6 +30,32 @@ describe('the log', () => {
     configureLog({ level: 'warn' });
     log.info('extracts', 'hidden');
     expect(lines).toHaveLength(2);
+  });
+
+  it('takes LOG_FORMAT and LOG_LEVEL from a .env file too, which loads after the log', () => {
+    expect(logSettingsFrom({ LOG_FORMAT: 'json', LOG_LEVEL: 'warn' })).toEqual({ format: 'json', level: 'warn' });
+    expect(logSettingsFrom({ LOG_FORMAT: 'xml', LOG_LEVEL: 'loud' })).toEqual({});
+    const before = { format: process.env['LOG_FORMAT'], level: process.env['LOG_LEVEL'] };
+    delete process.env['LOG_FORMAT'];
+    delete process.env['LOG_LEVEL'];
+    const dir = mkdtempSync(join(tmpdir(), 'statzy-env-'));
+    try {
+      writeFileSync(join(dir, '.env'), 'LOG_FORMAT=json\nLOG_LEVEL=warn\n');
+      loadDotEnv(join(dir, '.env'));
+      const lines: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((l: string) => void lines.push(l));
+      vi.spyOn(console, 'warn').mockImplementation((l: string) => void lines.push(l));
+      log.info('start', 'hidden');
+      log.warn('start', 'shown');
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0]!)).toMatchObject({ level: 'warn', scope: 'start', message: 'shown' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      for (const [name, value] of [['LOG_FORMAT', before.format], ['LOG_LEVEL', before.level]] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 
   it("takes a proxy's request id only when the proxy is trusted and the id is a plain token", () => {

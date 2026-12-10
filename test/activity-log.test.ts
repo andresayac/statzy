@@ -27,6 +27,7 @@ const { sendAuditSinks, SINK_BATCH } = await import('../src/audit-sink.js');
 const { sweepRetention } = await import('../src/retention.js');
 const { buildWorld, PASSWORD } = await import('./helpers.js');
 const { TestClient } = await import('./support/http.js');
+const { TEST_DATABASE } = await import('./support/pg.js');
 
 let world: Awaited<ReturnType<typeof buildWorld>>;
 let app: Hono;
@@ -143,5 +144,32 @@ describe('the activity log', () => {
     // Removing the receiver leaves the log as it is.
     expect((await admin.req('DELETE', '/api/admin/orgs/demo/audit-sink')).status).toBe(200);
     expect((await admin.req('GET', '/api/admin/orgs/demo/audit-sink')).json.sink).toBeNull();
+  });
+
+  // Two connections at once: only a PostgreSQL server has them.
+  it.skipIf(!TEST_DATABASE)('sends an entry that commits after a later one, never skipping it', async () => {
+    answer = 200;
+    expect((await admin.req('PUT', '/api/admin/orgs/demo/audit-sink', { url: 'https://logs.example.com/in' })).status).toBe(200);
+    await sendAuditSinks(world.services);
+    posted.length = 0;
+    let finish = () => {};
+    const open = new Promise<void>((resolve) => (finish = resolve));
+    let written = () => {};
+    const slowWritten = new Promise<void>((resolve) => (written = resolve));
+    // The slow one takes its id first and commits last.
+    const slow = world.db.transaction(async (tx) => {
+      await audit(tx, { organizationId: org, actorId: ana, action: 'member.add', target: 'slow@demo.com' });
+      written();
+      await open;
+    });
+    await slowWritten;
+    await audit(world.db, { organizationId: org, actorId: ana, action: 'member.add', target: 'quick@demo.com' });
+    // While the slow one is being written, nothing is sent: not even the quick one past it.
+    expect(await sendAuditSinks(world.services)).toBe(0);
+    finish();
+    await slow;
+    expect(await sendAuditSinks(world.services)).toBe(2);
+    const targets = posted.flatMap((p) => p.body.trim().split('\n').map((l) => (JSON.parse(l) as { target: string }).target));
+    expect(targets).toEqual(['slow@demo.com', 'quick@demo.com']);
   });
 });

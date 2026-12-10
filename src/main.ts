@@ -14,11 +14,14 @@ import { startDatasetHealth } from './dataset-health.js';
 import { releaseProcessTurns } from './turns.js';
 import { setOutboundPolicy } from './outbound.js';
 import { startAuditSinks } from './audit-sink.js';
+import { applyPendingPlugins } from './plugin-gallery.js';
 
 loadDotEnv();
 const config = loadConfig();
 // Applications, identity providers and model APIs: on this machine and private networks too, unless OUTBOUND_PRIVATE_NETWORKS=off.
 setOutboundPolicy({ privateNetworks: config.outboundPrivateNetworks });
+// Plugins removed or installed over from the gallery since the last start: now, before they load.
+applyPendingPlugins(config.installedPluginsDir);
 const runtime = await openRuntime(config);
 const mailer = config.mail ? countedMailer(createSmtpMailer(config.mail)) : undefined;
 // A headless browser draws dashboards on the server: PDFs for scheduled deliveries (so only with

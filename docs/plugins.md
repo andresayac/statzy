@@ -153,7 +153,9 @@ before anything is written:
 It goes in `DATA_DIR/plugins`, kept with the rest of the data (a Docker
 volume), and loads when the server starts again. Team leads then turn on its
 components; its server code, if any, runs only if `SERVER_PLUGINS` names it.
-**Remove** (`plugin remove <name>`) takes it out at the next start. Installing
+**Remove** (`plugin remove <name>`) takes it out at the next start. A removed
+plugin's folder, and the version an update replaces, stay until then: the running
+server keeps sending dashboards the files of the plugins it loaded. Installing
 and removing are in every organization's activity log.
 
 ### What a gallery is trusted with

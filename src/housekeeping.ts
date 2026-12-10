@@ -1,4 +1,4 @@
-import type { Db } from './db.js';
+import { deleteInBatches, type Db } from './db.js';
 import { sweepQuerySlots } from './connectors/slots.js';
 import { trimResults } from './results.js';
 import { sweepRetention } from './retention.js';
@@ -21,19 +21,19 @@ import { SESSION_IDLE_DAYS } from './sessions.js';
  */
 
 export async function sweep(db: Db): Promise<Record<string, number>> {
-  const run = async (sql: string) => (await db.query(`${sql} RETURNING 1`)).length;
+  const run = (table: string, where: string) => deleteInBatches(db, table, `SELECT ctid FROM ${table} WHERE ${where}`);
   const deleted = {
-    sessions: await run(`DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now() - make_interval(days => ${SESSION_IDLE_DAYS})`),
-    password_resets: await run(`DELETE FROM password_resets WHERE expires_at < now() - interval '7 days'`),
+    sessions: await run('sessions', `expires_at < now() OR last_seen_at < now() - make_interval(days => ${SESSION_IDLE_DAYS})`),
+    password_resets: await run('password_resets', `expires_at < now() - interval '7 days'`),
     invitations: await run(
-      `DELETE FROM invitations
-        WHERE (accepted_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at < now())
-          AND GREATEST(created_at, expires_at, COALESCE(accepted_at, created_at), COALESCE(revoked_at, created_at)) < now() - interval '90 days'`,
+      'invitations',
+      `(accepted_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at < now())
+        AND GREATEST(created_at, expires_at, COALESCE(accepted_at, created_at), COALESCE(revoked_at, created_at)) < now() - interval '90 days'`,
     ),
-    rate_limits: await run('DELETE FROM rate_limits WHERE window_end < now()'),
-    share_unlocks: await run('DELETE FROM share_unlocks WHERE expires_at < now()'),
+    rate_limits: await run('rate_limits', 'window_end < now()'),
+    share_unlocks: await run('share_unlocks', 'expires_at < now()'),
     // Single sign-ons that never came back from the provider (each lasts ten minutes).
-    sso_states: await run(`DELETE FROM sso_states WHERE created_at < now() - interval '1 hour'`),
+    sso_states: await run('sso_states', `created_at < now() - interval '1 hour'`),
     running_turns: await sweepStaleTurns(db),
     dataset_results: await trimResults(db),
     query_slots: await sweepQuerySlots(db),

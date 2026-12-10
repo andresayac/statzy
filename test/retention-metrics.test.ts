@@ -5,6 +5,7 @@ import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { recordUsage } from '../src/ai/settings.js';
 import { loadConfig } from '../src/config.js';
+import { deleteInBatches } from '../src/db.js';
 import { sweep } from '../src/housekeeping.js';
 import { countedMailer } from '../src/mail.js';
 import { Counter, Histogram, metrics, renderMetrics } from '../src/metrics.js';
@@ -107,6 +108,19 @@ describe('how long data is kept', () => {
     expect(await world.db.query('SELECT conversation_id, cost_usd FROM ai_usage')).toEqual([{ conversation_id: null, cost_usd: 0.25 }]);
     expect(metrics.housekeeping.value({ table: 'conversations' })).toBeGreaterThanOrEqual(1);
   });
+
+  it('deletes a long backlog a batch at a time, and counts it without reading each row back', async () => {
+    await world.db.query(
+      `INSERT INTO rate_limits (key_hash, window_start, window_end, count)
+       SELECT 'backlog-' || i, now() - interval '2 hours', now() - interval '1 hour', 1 FROM generate_series(1, 12) i`,
+    );
+    const statements: string[] = [];
+    const counted = { ...world.db, query: <T,>(sql: string, params?: unknown[]) => (statements.push(sql), world.db.query<T>(sql, params)) };
+    expect(await deleteInBatches(counted, 'rate_limits', `SELECT ctid FROM rate_limits WHERE key_hash LIKE 'backlog-%'`, 5)).toBe(12);
+    // 5, 5 and 2: the last batch was not full, so nothing is left.
+    expect(statements).toHaveLength(3);
+    expect(await exists('rate_limits', `key_hash LIKE 'backlog-%'`, [])).toBe(false);
+  });
 });
 
 describe('/metrics', () => {
@@ -135,6 +149,17 @@ describe('/metrics', () => {
     const off = createApp(world.services, { host: '127.0.0.1', locale: 'en-US' }).app as unknown as Hono;
     expect((await off.request(`${ORIGIN}/metrics`, { headers: { host: 'localhost', authorization: `Bearer ${TOKEN}` } })).status).toBe(404);
     expect(() => loadConfig({ METRICS_TOKEN: 'short', NODE_ENV: 'test' } as NodeJS.ProcessEnv)).toThrow(/at least 24 characters/);
+  });
+
+  it('answers probes and scrapers that name the server by its IP, while everything else keeps to the allowed hosts', async () => {
+    const listed = createApp(world.services, { host: '0.0.0.0', allowedHosts: ['dash.example.com'], locale: 'en-US', metricsToken: TOKEN }).app as unknown as Hono;
+    const at = (path: string, headers: Record<string, string> = {}) => listed.request(`http://10.0.0.5:3000${path}`, { headers: { host: '10.0.0.5:3000', ...headers } });
+    expect((await at('/health')).status).toBe(200);
+    expect((await at('/health/ready')).status).toBe(200);
+    expect((await at('/metrics', { authorization: `Bearer ${TOKEN}` })).status).toBe(200);
+    expect((await at('/metrics')).status).toBe(401);
+    expect((await at('/api/me')).status).toBe(403);
+    expect((await at('/health/other')).status).toBe(403);
   });
 
   it('says how the server is doing: requests, queries, the cache, the assistant and emails', async () => {

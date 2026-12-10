@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { openDb } from '../src/db.js';
+import { deleteInBatches, openDb } from '../src/db.js';
+import { sweep } from '../src/housekeeping.js';
 import { loadMigrations } from '../src/migrations.js';
 import { admin, PREFIX, TEST_DATABASE, withDatabase } from './support/pg.js';
 
@@ -25,6 +26,23 @@ describe.skipIf(!TEST_DATABASE)('on a PostgreSQL server', () => {
       await a.close();
       await b.close();
     } finally {
+      await fresh.drop();
+    }
+  });
+
+  it('sweeps a backlog a batch at a time', async () => {
+    const fresh = await empty();
+    const db = await openDb({ url: fresh.url });
+    try {
+      const backlog = (n: number) =>
+        db.query(`INSERT INTO rate_limits (key_hash, window_start, window_end, count)
+                  SELECT 'backlog-' || i, now() - interval '2 hours', now() - interval '1 hour', 1 FROM generate_series(1, ${n}) i`);
+      await backlog(12);
+      expect(await deleteInBatches(db, 'rate_limits', 'SELECT ctid FROM rate_limits', 5)).toBe(12);
+      await backlog(3);
+      expect(await sweep(db)).toMatchObject({ rate_limits: 3, conversations: 0, query_log: 0, audit_log: 0, dashboard_opens: 0 });
+    } finally {
+      await db.close();
       await fresh.drop();
     }
   });
