@@ -8,6 +8,8 @@ import { UserError } from './errors.js';
 import { addressKey, clearSubject, Limiter, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH, normalizeAddress } from './limiter.js';
 import { issueTicket, secondStep } from './two-factor.js';
 import { idleHoursSql, SESSION_IDLE_HOURS } from './session-limits.js';
+import type { OpenSession } from './shared/api/access.js';
+export type { OpenSession } from './shared/api/access.js';
 
 /** Web sign-in: password hashes, session cookies and the active team. */
 
@@ -269,16 +271,6 @@ export async function switchTeam(db: Db, session: Session, ref: string): Promise
   await db.query('UPDATE sessions SET active_team_id = $2 WHERE id = $1', [session.sessionId, team.id]);
   await db.query('UPDATE users SET last_team_id = $2 WHERE id = $1', [session.userId, team.id]);
   return true;
-}
-
-/** A person's open session, as they see it: where and when it was opened, and when it was last used. */
-export interface OpenSession {
-  id: string;
-  current: boolean;
-  device: string;
-  address: string | null;
-  created_at: string;
-  last_seen_at: string;
 }
 
 /** The browser and system a user agent names, in a few words ("Chrome · Windows"); empty when it names neither. */

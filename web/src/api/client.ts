@@ -1,7 +1,7 @@
 /** How the web app calls the server: the session, the active team, errors in the person's language, downloads. */
 
-import type { PluginTexts } from '../i18n';
 import { translateError } from '../i18n';
+export type { DataFormat } from '../../../src/shared/api/session';
 
 /** Calls to the platform API. Session cookies travel automatically. */
 
@@ -182,15 +182,6 @@ async function saveResponse(res: Response, fallbackName: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
-/** A file format a plugin adds to download data in (xlsx), besides CSV. */
-export interface DataFormat {
-  id: string;
-  title: string;
-  extension: string;
-  /** Its title in other languages (localized). */
-  texts?: PluginTexts<'title'>;
 }
 
 export const enc = encodeURIComponent;

@@ -1,4 +1,7 @@
 import { UserError } from '../errors.js';
+import { FREQUENCIES, type Frequency } from '../shared/api/schedules.js';
+export { FREQUENCIES } from '../shared/api/schedules.js';
+export type { Frequency } from '../shared/api/schedules.js';
 
 /**
  * When a scheduled delivery goes out: every day, on weekdays (Monday to
@@ -6,9 +9,6 @@ import { UserError } from '../errors.js';
  * zone. Days of the month stop at 28 so that every month has them. An alert
  * may also be checked every hour, at the start of each hour.
  */
-
-export const FREQUENCIES = ['hourly', 'daily', 'weekdays', 'weekly', 'monthly'] as const;
-export type Frequency = (typeof FREQUENCIES)[number];
 
 export interface When {
   frequency: Frequency;

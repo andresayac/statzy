@@ -21,14 +21,14 @@ import { COMBINE_ROW_LIMIT, teamRegion, Workspace, type Services } from './works
 
 export { EXTRACT_EVERY, EXTRACT_KEEP } from './shared/limits.js';
 import { EXTRACT_EVERY, EXTRACT_KEEP } from './shared/limits.js';
+import type { ExtractMode } from './shared/api/admin.js';
+export type { ExtractMode } from './shared/api/admin.js';
 /** Rows an extract's table holds at most; past it, a run is refused. */
 export const MAX_EXTRACT_ROWS = 1_000_000;
 /** The column with the time of each run. */
 export const STAMP_COLUMN = 'extracted_at';
 /** A run that stopped halfway is taken as over after this long. */
 export const RUN_LIMIT_MS = 15 * 60_000;
-
-export type ExtractMode = 'append' | 'replace';
 
 interface ExtractRow {
   id: string;

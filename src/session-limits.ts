@@ -11,11 +11,8 @@ import { UserError } from './errors.js';
 
 export { SESSION_IDLE_CHOICES, SESSION_IDLE_HOURS, TOKEN_MAX_CHOICES } from './shared/limits.js';
 import { SESSION_IDLE_CHOICES, SESSION_IDLE_HOURS, TOKEN_MAX_CHOICES } from './shared/limits.js';
-
-export interface SessionLimits {
-  idle_hours: number;
-  token_max_days: number | null;
-}
+import type { SessionLimits } from './shared/api/access.js';
+export type { SessionLimits } from './shared/api/access.js';
 
 /**
  * SQL for the hours a person's session may go unused: the fewest any of their

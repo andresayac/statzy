@@ -5,6 +5,8 @@ import { isEmail, MAX_NAME_LENGTH } from './admin.js';
 import { MarkupTooDeep, parseMarkup } from './markup.js';
 import { UserError } from './errors.js';
 import { outboundFetch } from './outbound.js';
+import type { ServiceProvider } from './shared/api/access.js';
+export type { ServiceProvider } from './shared/api/access.js';
 
 /**
  * Single sign-on with SAML 2.0 (AUT-4), for identity providers that do not
@@ -46,13 +48,6 @@ const NAMEID_TRANSIENT = 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient';
 const BINDING_REDIRECT = 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect';
 
 const fail = (message: string, code: string, params?: Record<string, string | number>) => new UserError(message, 'invalid', code, params);
-
-/** What the installation is, as a service provider: what an organization admin gives their provider. */
-export interface ServiceProvider {
-  entity_id: string;
-  acs_url: string;
-  metadata_url: string;
-}
 
 export function serviceProvider(publicUrl: string): ServiceProvider {
   return { entity_id: `${publicUrl}${SAML_METADATA_PATH}`, acs_url: `${publicUrl}${SAML_ACS_PATH}`, metadata_url: `${publicUrl}${SAML_METADATA_PATH}` };

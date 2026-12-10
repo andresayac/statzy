@@ -23,6 +23,8 @@ import {
   type AiProvider,
   type ModelPrice,
 } from './settings.js';
+import type { ModelChoice } from '../shared/api/chat.js';
+export type { ModelChoice } from '../shared/api/chat.js';
 
 /**
  * Where an organization's models run and which model does what. An
@@ -161,12 +163,6 @@ export async function resolveModel(
 /** The main model (the one that builds), or null when the organization has none. */
 export function aiCredentials(db: Db, box: SecretBox, organizationId: string): Promise<ResolvedModel | null> {
   return resolveModel(db, box, { organizationId, role: 'build' });
-}
-
-export interface ModelChoice {
-  id: string;
-  label: string;
-  provider: string;
 }
 
 /**

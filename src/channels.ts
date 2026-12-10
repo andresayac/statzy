@@ -3,6 +3,9 @@ import type { Db } from './db.js';
 import { UserError } from './errors.js';
 import type { McpServices } from './mcp.js';
 import { outboundFetch } from './outbound.js';
+import { CHANNEL_KINDS, type ChannelKind, type TeamChannel } from './shared/api/admin.js';
+export { CHANNEL_KINDS } from './shared/api/admin.js';
+export type { ChannelKind, TeamChannel } from './shared/api/admin.js';
 
 /**
  * A team's channels: places outside the platform where its deliveries and
@@ -15,8 +18,6 @@ import { outboundFetch } from './outbound.js';
  * link), never its files.
  */
 
-export const CHANNEL_KINDS = ['slack', 'teams', 'webhook'] as const;
-export type ChannelKind = (typeof CHANNEL_KINDS)[number];
 /** Channels one team keeps. */
 export const MAX_CHANNELS = 20;
 const TRIES = 3;
@@ -39,17 +40,6 @@ interface Sealed {
   url: string;
   /** A webhook's signing key: the receiver checks X-Statzy-Signature with it. */
   key?: string;
-}
-
-export interface TeamChannel {
-  id: string;
-  name: string;
-  kind: ChannelKind;
-  /** Where it posts, its host only: the address itself is a secret. */
-  host: string;
-  created_by: string | null;
-  last_ok_at: string | null;
-  last_error: string | null;
 }
 
 const cleanName = (value: unknown) => {

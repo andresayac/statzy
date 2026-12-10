@@ -1,8 +1,8 @@
 /** Administration of the installation, organizations and teams. */
-
 import type { AiRole, ProbeCheck, ServerKind } from '../../../src/shared/ai';
 import type { DesignTokens } from '../../../src/shared/design';
 import type { GuideFileProblem, GuideReadMode } from '../../../src/shared/skill';
+
 import type { PluginTexts } from '../i18n';
 import { type SessionLimits } from './account';
 import { type AiUsage } from './chat';
@@ -11,8 +11,12 @@ import { type OwnComponentSummary, type OwnComponentVersion } from './dashboards
 import { type DesignChoices, type DesignSuggestion, type DesignSystem } from './design';
 import { type Delivery } from './schedules';
 import { type PendingPage } from './sharing';
-
-export type Role = 'lead' | 'editor' | 'viewer';
+import type { Role, SsoProtocol, SsoRule, ServiceProvider, Retention } from '../../../src/shared/api/access';
+import type { AiProvider, ChannelKind, TeamChannel, ExtractMode } from '../../../src/shared/api/admin';
+import type { PluginConnectionKind } from '../../../src/shared/api/session';
+export type { PluginConnectionKind } from '../../../src/shared/api/session';
+export type { AiProvider, ChannelKind, TeamChannel, ExtractMode } from '../../../src/shared/api/admin';
+export type { Role, SsoProtocol, SsoRule, ServiceProvider, Retention } from '../../../src/shared/api/access';
 
 export interface Invitation {
   id: string;
@@ -219,23 +223,6 @@ export interface TeamDataset {
   base_of: string[];
 }
 
-/** append: each run's rows added with its time (a history); replace: the table is the last run (a copy). */
-export type ExtractMode = 'append' | 'replace';
-
-/** Where a channel posts: a Slack incoming webhook, a Microsoft Teams Workflows webhook, or a signed JSON post. */
-export type ChannelKind = 'slack' | 'teams' | 'webhook';
-
-/** A team's channel outside the platform: its host only (the address is a secret), and how it last went. */
-export interface TeamChannel {
-  id: string;
-  name: string;
-  kind: ChannelKind;
-  host: string;
-  created_by: string | null;
-  last_ok_at: string | null;
-  last_error: string | null;
-}
-
 /** How a scheduled thing runs and how it last went. */
 interface ScheduledRun {
   id: string;
@@ -350,9 +337,6 @@ export interface GuideImport {
   skipped: { path: string; reason: GuideFileProblem }[];
 }
 
-/** Claude through Anthropic's API, or a model behind an OpenAI-compatible API. */
-export type AiProvider = 'anthropic' | 'openai';
-
 export interface OrganizationAi {
   configured: boolean;
   key_hint: string | null;
@@ -455,13 +439,6 @@ export interface AreaConnectionAccess {
   username: string | null;
 }
 
-/** How long an organization keeps what its people asked and did, in days; null: as long as it exists. */
-export interface Retention {
-  conversations: number | null;
-  query_log: number;
-  activity: number | null;
-}
-
 export interface OrganizationAdmin {
   id: string;
   name: string;
@@ -517,20 +494,6 @@ export interface ScimStatus {
   ready: boolean;
 }
 
-/** A kind of database a plugin adds: the address schemes that pick it, and whether it takes a user and password. */
-export interface PluginConnectionKind {
-  kind: string;
-  title: string;
-  description: string;
-  schemes: string[];
-  example: string;
-  credentials: boolean;
-  /** The port of its addresses, when it reaches a server over the network: a database agent can reach it then. */
-  port?: number;
-  /** Its title and description in other languages (localized). */
-  texts?: PluginTexts<'title' | 'description'>;
-}
-
 /** A theme a plugin offers, to add as a design system of the organization. */
 export interface PluginTheme {
   plugin: string;
@@ -542,23 +505,6 @@ export interface PluginTheme {
   /** Its name and description, and its plugin's title, in other languages (localized). */
   texts?: PluginTexts<'name' | 'description'>;
   plugin_texts?: PluginTexts<'title' | 'description'>;
-}
-
-/** A rule of single sign-on: people in this group of the provider ("*": everyone) get this team and role. */
-export interface SsoRule {
-  group: string;
-  team: string;
-  role: Role;
-}
-
-/** An organization's identity provider (OpenID Connect), as its admins see it: the secret never comes back. */
-export type SsoProtocol = 'oidc' | 'saml';
-
-/** The installation as a SAML service provider: what an admin gives their provider. */
-export interface ServiceProvider {
-  entity_id: string;
-  acs_url: string;
-  metadata_url: string;
 }
 
 export interface SsoSettings {

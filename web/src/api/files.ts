@@ -2,26 +2,8 @@
 
 import { currentLanguage } from '../i18n';
 import { enc, request } from './client';
-
-/** A file the team imported as a table. */
-export interface ImportedTable {
-  name: string;
-  file_name: string;
-  rows: number;
-  columns: { name: string; type: string }[];
-  imported_by: string | null;
-  imported_at: string;
-}
-
-/** Values of a column the import could not read as its type, left empty. */
-export interface ImportWarning {
-  column: string;
-  count: number;
-  example: string;
-  message: string;
-  code: string;
-  params: Record<string, string | number>;
-}
+import type { ImportedTable, ImportWarning } from '../../../src/shared/api/admin';
+export type { ImportedTable, ImportWarning } from '../../../src/shared/api/admin';
 
 export interface FilesState {
   available: boolean;

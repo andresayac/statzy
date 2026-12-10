@@ -3,6 +3,8 @@ import { redact } from '../audit.js';
 import { Silence } from '../connectors/pool.js';
 import type { Db } from '../db.js';
 import { metrics } from '../metrics.js';
+import type { ActionStatus } from '../shared/api/chat.js';
+export type { ActionStatus } from '../shared/api/chat.js';
 
 /**
  * What every call to an application's tool shares, whether the assistant
@@ -112,8 +114,6 @@ export async function callsToday(db: Db, appId: string, tool: string): Promise<n
 
 /** How long a proposed action waits for the person. */
 export const ACTION_TTL_MS = 60 * 60_000;
-
-export type ActionStatus = 'pending' | 'running' | 'done' | 'failed' | 'rejected' | 'expired';
 
 export interface ActionRow {
   id: string;

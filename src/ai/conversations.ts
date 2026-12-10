@@ -50,13 +50,6 @@ export interface ConversationRow {
   forked_at_turn?: number | null;
 }
 
-/** An earlier investigation an analysis builds on. */
-export interface Crossed {
-  id: string;
-  title: string;
-  owner: string;
-}
-
 /** Where a piece of evidence carried from an earlier investigation came from. */
 export interface EvidenceOrigin {
   conversation: string;
@@ -71,15 +64,10 @@ export interface EvidenceOrigin {
 /** Earlier investigations one analysis may build on, and the evidence carried from each. */
 export { MAX_CROSSED } from '../shared/limits.js';
 import { MAX_CROSSED } from '../shared/limits.js';
+import { CONVERSATION_MODES, type ConversationMode, type Crossed, type RatingSummary, type ConversationListItem } from '../shared/api/chat.js';
+export { CONVERSATION_MODES } from '../shared/api/chat.js';
+export type { ConversationMode, Crossed, RatingSummary, ConversationListItem } from '../shared/api/chat.js';
 export const MAX_CARRIED = 10;
-
-/** What readers thought of one answer: how many found it useful or not, this person's own word, and the notes. */
-export interface RatingSummary {
-  up: number;
-  down: number;
-  mine: { rating: 1 | -1; note: string | null } | null;
-  notes: { name: string; rating: 1 | -1; note: string }[];
-}
 
 const NO_RATINGS: RatingSummary = { up: 0, down: 0, mine: null, notes: [] };
 
@@ -97,9 +85,6 @@ export function questionOf(content: string | null): string | null {
 }
 
 export type StoredRole = 'user' | 'assistant' | 'system';
-/** build: the assistant next to a dashboard. analysis: read-only questions. create: started in the creation wizard. */
-export const CONVERSATION_MODES = ['build', 'analysis', 'create'] as const;
-export type ConversationMode = (typeof CONVERSATION_MODES)[number];
 
 export interface Evidence extends EvidenceData {
   id: string;
@@ -161,23 +146,6 @@ export interface TurnEnd {
   error: { code: string; message: string; params?: Record<string, string | number> } | null;
   model: string | null;
   usd: number;
-}
-
-/** A conversation in its owner's list. */
-export interface ConversationListItem {
-  id: string;
-  title: string;
-  /** The dashboard it is about, while it exists. */
-  dashboard: string | null;
-  mode: ConversationMode;
-  updated_at: string;
-  pinned: boolean;
-  /** An investigation shared with the team. */
-  shared: boolean;
-  /** The assistant is answering in it now. */
-  running: boolean;
-  /** Branched from another conversation. */
-  forked: boolean;
 }
 
 /** Conversations per page of the list. */

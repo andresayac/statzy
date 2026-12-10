@@ -19,6 +19,8 @@ import { todayIn } from '../shared/template.js';
 import { claimTurn } from '../turns.js';
 import { teamRegion } from '../workspace.js';
 import { attentionOf, investigationMail, shortQuestion } from './mail.js';
+import type { InvestigationError } from '../shared/api/schedules.js';
+export type { InvestigationError } from '../shared/api/schedules.js';
 
 /**
  * Scheduled investigations: a question for the analysis assistant, asked
@@ -47,9 +49,6 @@ export const MAX_RECIPIENTS = 20;
 const RUN_LIMIT_MS = (ANALYSIS_BUDGET.seconds + 90) * 1000;
 /** A run that found the person running the most answers at once is tried again this much later. */
 const RETRY_MS = 5 * 60_000;
-
-/** Why a run failed: the web app says it in the person's language. */
-export type InvestigationError = 'owner_left' | 'no_ai' | 'no_recipients' | 'budget' | 'no_answer' | 'failed' | 'send_failed';
 
 interface Row {
   id: string;

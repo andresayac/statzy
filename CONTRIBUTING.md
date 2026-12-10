@@ -24,6 +24,7 @@ pnpm dev:web    # the web app with hot reload, in a second terminal
 - Examples stay neutral: no company, customer or person names, and nothing that only fits one business.
 - Comments explain why, in plain words. Keep functions small and follow the naming around them.
 - The web app and the frame run in browsers: of the server's code they import only `src/shared`, which imports nothing but itself. The lint refuses any other import across those lines.
+- A type both the server and the web app use (what an endpoint answers, what a request sends) is written once in `src/shared/api/`, not on each side. A server answer built in place can say so: `c.json({ … } satisfies Me)`.
 
 - A change people will notice adds a file to [changes/](changes/README.md) saying what changes for them; `CHANGELOG.md` is written from those files when a version is released (`pnpm run release <version>`).
 

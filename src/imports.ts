@@ -5,6 +5,8 @@ import { UserError } from './errors.js';
 import { readFirstSheet } from './xlsx.js';
 import { FILES_DATABASE, FILES_URL_PREFIX, STAGING_PREFIX, type FileStore } from './connectors/files.js';
 import type { ConnectorPool } from './connectors/pool.js';
+import type { ImportedTable } from './shared/api/admin.js';
+export type { ImportedTable } from './shared/api/admin.js';
 
 /**
  * Files as data: a CSV, Excel or JSON file becomes a table the team's datasets
@@ -19,15 +21,6 @@ export const MAX_TABLES_PER_TEAM = 50;
 export const TABLE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 /** The connection a team's imported files appear under. */
 export const FILES_CONNECTION = 'files';
-
-export interface ImportedTable {
-  name: string;
-  file_name: string;
-  rows: number;
-  columns: { name: string; type: string }[];
-  imported_by: string | null;
-  imported_at: string;
-}
 
 /**
  * Values of a column that were in the file but could not be read as the

@@ -113,4 +113,21 @@ export default defineConfig(
       ],
     },
   },
+  {
+    // The API's contract, one folder down: it may take what src/shared has, and nothing above it.
+    files: ['src/shared/api/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { regex: '^\\.\\./\\.\\./', message: 'src/shared runs in browsers and on the server: it imports only from src/shared.' },
+            { regex: '^\\.\\./[^/]+/', message: 'src/shared/api takes from src/shared itself, not from its other folders.' },
+            { regex: '^node:', message: 'src/shared runs in browsers too: no Node modules.' },
+            { regex: '^[^./]', message: 'src/shared imports no package: the frame and the web app would carry it.' },
+          ],
+        },
+      ],
+    },
+  },
 );

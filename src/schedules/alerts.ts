@@ -1,7 +1,10 @@
 import type { DashboardDoc } from '../dashboards/validate.js';
 import { UserError } from '../errors.js';
-import { AGGREGATES, aggregate, formatValue, isAggregate, parseCondition as parseRowCondition, parseFormatSpec, rowFilter, toNumber, type Aggregate } from '../shared/template.js';
+import { AGGREGATES, aggregate, formatValue, isAggregate, parseCondition as parseRowCondition, parseFormatSpec, rowFilter, toNumber } from '../shared/template.js';
 import { figureElements, formatted, inOrder, objects, plain, type SourceData } from './figures.js';
+import { ALERT_OPERATORS as OPERATORS, type AlertOperator as Operator, type FigureRef, type AlertCondition, type FigureValue } from '../shared/api/schedules.js';
+export { ALERT_OPERATORS as OPERATORS } from '../shared/api/schedules.js';
+export type { AlertOperator as Operator, FigureRef, AlertCondition, FigureProblem, FigureValue } from '../shared/api/schedules.js';
 
 /**
  * Alerts: a scheduled delivery that goes out only when a condition on the
@@ -14,50 +17,7 @@ import { figureElements, formatted, inOrder, objects, plain, type SourceData } f
  * again at every check while it holds, and once when it stops.
  */
 
-export const OPERATORS = ['above', 'at_least', 'below', 'at_most', 'equals', 'not_equals'] as const;
-export type Operator = (typeof OPERATORS)[number];
 export const TOLERANCE_UNITS = ['percent', 'absolute'] as const;
-
-/** A figure of the dashboard's data: an aggregate of a column of one of its sources. */
-export interface FigureRef {
-  source: string;
-  /** Null to count the rows. */
-  column: string | null;
-  aggregate: Aggregate;
-  /** The name people see: the page's label for one of its key figures. */
-  label: string | null;
-  /** The figure's format on the page, such as money:EUR. */
-  format: string | null;
-  /** Rows go in the order of this column first (a trend's x), so first and last are the earliest and latest. */
-  order: string | null;
-  /** Only the rows that match, as the page's figure reads them (where="is_total == 0"); left out by alerts saved before it existed. */
-  where?: string | null;
-}
-
-interface Notify {
-  /** Sent again at every check while it holds, not only when it starts to. */
-  repeat: boolean;
-  /** Sent once more when it stops holding. */
-  recovery: boolean;
-}
-
-export type AlertCondition =
-  | (Notify & { kind: 'threshold'; figure: FigureRef; op: Operator; value: number })
-  /** A reconciliation check: it holds when the two figures differ by more than the tolerance. */
-  | (Notify & { kind: 'match'; figure: FigureRef; other: FigureRef; tolerance: number; unit: 'percent' | 'absolute' });
-
-/** Why a figure has no value: its data could not be read, a column it names is not there, or nothing to work it out from. */
-export type FigureProblem = 'source_failed' | 'no_column' | 'no_value';
-
-export interface FigureValue {
-  label: string | null;
-  value: number | null;
-  /** As the page shows it. */
-  text: string;
-  problem: FigureProblem | null;
-  /** The column that is not there, for no_column. */
-  missing?: string;
-}
 
 /** A condition checked against the data. */
 export interface Check {

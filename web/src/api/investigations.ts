@@ -2,9 +2,8 @@
 
 import { enc, request } from './client';
 import { type Frequency } from './schedules';
-
-/** Why a scheduled investigation's last run failed. */
-export type InvestigationError = 'owner_left' | 'no_ai' | 'no_recipients' | 'budget' | 'no_answer' | 'failed' | 'send_failed';
+import type { InvestigationError } from '../../../src/shared/api/schedules';
+export type { InvestigationError } from '../../../src/shared/api/schedules';
 
 /** A question the analysis assistant asks again on a schedule, as the person who set it, emailing its answer. */
 export interface Investigation {

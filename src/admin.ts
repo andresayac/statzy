@@ -18,7 +18,6 @@ import { listAgents } from './agents/service.js';
  * and plugins. Used by the command line today and by the admin screens later.
  */
 
-export type Role = 'lead' | 'editor' | 'viewer';
 export const ROLES: readonly Role[] = ['lead', 'editor', 'viewer'];
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -27,6 +26,8 @@ const CONNECTION_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 export const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 export { MIN_PASSWORD_LENGTH } from './shared/limits.js';
 import { MIN_PASSWORD_LENGTH } from './shared/limits.js';
+import type { Role } from './shared/api/access.js';
+export type { Role } from './shared/api/access.js';
 /** Longest name of a person, organization, team or area. */
 export const MAX_NAME_LENGTH = 120;
 

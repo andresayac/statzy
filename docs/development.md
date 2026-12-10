@@ -99,6 +99,7 @@ Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run
 | `src/audit.ts` | The audit log |
 | `src/catalog.ts` | The team's datasets as leads review them: where each is used, certification |
 | `src/shared/` | Code both the server and the browsers run: the template language (`template.ts`), limits and choices (`limits.ts`), design tokens, languages |
+| `src/shared/api/` | The HTTP API's contract, written once: what the server sends and the web app reads (`Me`, chat events, alerts, roles…). The server's modules and `web/src/api` re-export these types under their usual names; where the server keeps a richer type of its own (a Zod schema), `test/wire-contract.test.ts` checks it still fits |
 | `src/http/` | Web API (including the assistant's streamed chat), static files and the sandboxed frame |
 | `src/connectors/` | Data connectors: ClickHouse, PostgreSQL, MySQL and MariaDB, and the file store of imported files (DuckDB); the pool and the limits on queries at once (`pool.ts`, `slots.ts`) |
 | `src/sql-guard.ts` | The read-only checks of every query, per SQL dialect, and the second check of the query as ClickHouse or PostgreSQL parse it |

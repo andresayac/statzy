@@ -25,6 +25,7 @@ const item = (id: string, title: string, minutesAgo: number, over: Partial<Conve
   pinned: false,
   shared: false,
   running: false,
+  forked: false,
   ...over,
 });
 

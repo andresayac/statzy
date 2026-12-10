@@ -1,6 +1,6 @@
 /** Dashboards: the library, a dashboard, its data and its versions; and the calls of the web app's pages (api). */
-
 import type { Look } from '../../../src/shared/template';
+
 import type { Language } from '../i18n';
 import { t } from '../i18n';
 import { type Me, type MyAppAccount, type SecondStep } from './account';
@@ -11,6 +11,10 @@ import { type CommentInput, type CommentPerson, type CommentThread } from './com
 import { type DesignChoices, type DesignSystemInfo } from './design';
 import { type AlertCheck, type AlertCondition, type DashboardSchedules, type Frequency, type PersonalDeliveries, type Schedule, type ScheduleInput } from './schedules';
 import { type OutsidePage, type PageSaved } from './sharing';
+import type { Visibility } from '../../../src/shared/api/access';
+import type { SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
+export type { SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
+export type { Visibility } from '../../../src/shared/api/access';
 
 /** A team's own component in the team's settings: its approved version and any waiting for review. */
 export interface OwnComponentSummary {
@@ -57,9 +61,6 @@ export interface FrameComponents {
   sha256: string;
 }
 
-/** Who a published dashboard is for: its owner, its area's members (and the team's leads), or the whole team. */
-export type Visibility = 'private' | 'area' | 'team';
-
 /** Who a dashboard's published version is for, in a word or two: "Only me", "Area Sales", "Team". */
 export function audienceLabel(d: { visibility: Visibility; area: { name: string } | null }): string {
   if (d.visibility === 'area') return t('home.card.area', { area: d.area?.name ?? '' });
@@ -95,13 +96,6 @@ export interface DashboardSummary {
   /** Among the person's favourites; when they last opened it (null: never). */
   favourite: boolean;
   opened_at: string | null;
-}
-
-/** A block of a template's page, as its picture in the gallery draws it: no data. */
-export interface LayoutBlock {
-  label: string;
-  width: 'full' | 'two-thirds' | 'half' | 'third' | 'quarter';
-  kind: 'figures' | 'chart' | 'table' | 'text';
 }
 
 /** A dashboard of the team offered as a template. */
@@ -151,8 +145,6 @@ export type DashboardFilter =
   | { name: string; type: 'search'; label?: string; placeholder?: string; tabs?: string[] };
 
 export type FilterValues = Record<string, string | string[]>;
-
-export type SourceData = { columns: { name: string; type: string }[]; rows: unknown[][]; truncated: boolean } | { error: string };
 
 export interface Dashboard extends DashboardSummary {
   /** history: an earlier version, shown to editors. */
@@ -215,32 +207,6 @@ export interface FrameSelection {
   /** The block and the elements between it and the selection, to widen it. */
   path: { node: number; tag: string; current: boolean }[];
 }
-
-/** A change made by touching the dashboard, without AI. */
-export type TouchEdit =
-  | { op: 'text'; node: number; text: string }
-  | { op: 'move'; block: string; target: string; place: 'before' | 'after' }
-  | { op: 'width'; block: string; width: 'full' | 'two-thirds' | 'half' | 'third' | 'quarter' }
-  | { op: 'duplicate'; block: string }
-  | { op: 'remove'; block: string }
-  | { op: 'look'; look: Look }
-  | { op: 'assumptions'; keep: string[] }
-  /** A component's attributes set by hand: a value each, or null to take one out. */
-  | { op: 'attrs'; node: number; attrs: Record<string, string | null> }
-  /** What a block measures and how to read it; empty takes it out. */
-  | { op: 'describe'; block: string; text: string }
-  /** A rule of the page switched off, or on again. */
-  | { op: 'rule'; node: number; rule: 'if' | 'when'; on: boolean }
-  /** A block added by hand from the library: after a block (or last), on a source of the page or a new one on a dataset. */
-  | {
-      op: 'insert';
-      block: string;
-      after: string | null;
-      width: 'full' | 'two-thirds' | 'half' | 'third' | 'quarter';
-      tab?: string;
-      html: string;
-      source?: { name: string; dataset: string };
-    };
 
 /** An attribute of a component, as its plugin's manifest describes it. */
 export interface ComponentAttribute {

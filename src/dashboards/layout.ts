@@ -1,6 +1,8 @@
 import { parseMarkup } from '../markup.js';
 import { isTag, isText, type ChildNode, type Element } from 'domhandler';
 import { WIDTHS } from '../shared/template.js';
+import type { LayoutBlock } from '../shared/api/dashboards.js';
+export type { LayoutBlock } from '../shared/api/dashboards.js';
 
 /**
  * The shape of a page, for a template's picture in the gallery: its blocks in
@@ -10,12 +12,6 @@ import { WIDTHS } from '../shared/template.js';
  */
 
 export type LayoutKind = 'figures' | 'chart' | 'table' | 'text';
-
-export interface LayoutBlock {
-  label: string;
-  width: keyof typeof WIDTHS;
-  kind: LayoutKind;
-}
 
 /** At most this many blocks are drawn: a template's picture is a thumbnail. */
 const MAX_BLOCKS = 24;

@@ -6,6 +6,7 @@ import { BRIDGE_FILE, PAGE_BRIDGE, pageCsp, pageFileType, withBridge } from './p
 import type { PluginRegistry } from './plugins.js';
 import { UserError } from './errors.js';
 import { metrics } from './metrics.js';
+import type { SourceData } from './shared/api/dashboards.js';
 
 /** Every place is taken and the waiting line is full, or the wait ran out. */
 function busy(): UserError {
@@ -39,8 +40,6 @@ async function closeWithin(context: BrowserContext | null, ms: number): Promise<
  * forbids the page any connection. The browser starts with the first page
  * and stops after a minute without one.
  */
-
-type SourceData = { columns: { name: string; type: string }[]; rows: unknown[][]; truncated: boolean } | { error: string };
 
 /** A page to draw: what the frame gets from the web app. */
 export interface DrawnPage {

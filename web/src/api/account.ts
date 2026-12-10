@@ -1,45 +1,17 @@
 /** The person signed in: their account, security, sessions and getting started. */
 
-import type { Language } from '../i18n';
-import { type AppSignIn, type InvitationView, type PluginConnectionKind, type Role } from './admin';
-import { enc, request, type DataFormat } from './client';
-
-/** What is left before a team can make its first dashboard. */
-export interface GettingStartedStatus {
-  team: string;
-  organization: string;
-  connection: boolean;
-  ai: boolean;
-  dashboard: boolean;
-  can_connect: boolean;
-  can_set_ai: boolean;
-  /** Can import files or load the sample data. */
-  can_import: boolean;
-}
+import { type AppSignIn, type InvitationView } from './admin';
+import { enc, request } from './client';
+import type { OpenSession } from '../../../src/shared/api/access';
+import type { DataFormat, GettingStartedStatus, Me, PluginConnectionKind } from '../../../src/shared/api/session';
+export type { GettingStartedStatus, Me } from '../../../src/shared/api/session';
+export type { SessionLimits, OpenSession } from '../../../src/shared/api/access';
 
 export const gettingStarted = {
   /** First run: the organization and its first team, with the installation admin as their admin and lead. */
   setup: (organization: string, team: string) => request<{ organization: string; team: string }>('POST', '/api/setup', { organization, team }),
   status: () => request<GettingStartedStatus>('GET', '/api/getting-started'),
 };
-
-export interface Me {
-  /** language: the one the person keeps with their account; null when they have not chosen one. */
-  user: { name: string; email: string; language?: Language | null };
-  admin: {
-    installation: boolean;
-    organizations: { id: string; name: string }[];
-    teams: { id: string; name: string; organization: string }[];
-  };
-  teams: { id: string; name: string; organization: string; role: Role }[];
-  active_team: string | null;
-  locale: string;
-  mcp_url: string;
-  /** Formats plugins add to download data in, besides CSV. */
-  data_formats?: DataFormat[];
-  /** Kinds of database plugins add, for the connection form. */
-  connection_kinds?: PluginConnectionKind[];
-}
 
 /** What plugins add to this installation, as /api/me says: kept here for the pages that offer it. */
 let extras: { formats: DataFormat[]; kinds: PluginConnectionKind[] } = { formats: [], kinds: [] };
@@ -59,12 +31,6 @@ export interface MyAppAccount {
   description: string;
   sign_in: Exclude<AppSignIn, 'team'>;
   connected_at: string | null;
-}
-
-/** How long an organization's people stay signed in: hours a session may go unused, and days a personal token may last (null: no limit). */
-export interface SessionLimits {
-  idle_hours: number;
-  token_max_days: number | null;
 }
 
 export const account = {
@@ -124,12 +90,3 @@ export const security = {
   endSessions: (which: string) => request<{ ended: number }>('DELETE', `/api/me/sessions/${enc(which)}`),
 };
 
-/** A session of the person's: its browser and system ("Chrome · Windows", or empty), address, start and last use. */
-export interface OpenSession {
-  id: string;
-  current: boolean;
-  device: string;
-  address: string | null;
-  created_at: string;
-  last_seen_at: string;
-}

@@ -4,6 +4,9 @@ import { principalFor, type Principal } from '../auth.js';
 import { UserError } from '../errors.js';
 import type { McpServices } from '../mcp.js';
 import { Dashboards } from './service.js';
+import { TEAM_SHARE_MODES, type TeamShareMode } from '../shared/api/access.js';
+export { TEAM_SHARE_MODES } from '../shared/api/access.js';
+export type { TeamShareMode } from '../shared/api/access.js';
 
 /**
  * Dashboards shared with another team of the same organization, in one of two
@@ -23,9 +26,6 @@ import { Dashboards } from './service.js';
  * or the person who shared it gone from the team or without the permission),
  * and is revoked by anyone with the permission.
  */
-
-export const TEAM_SHARE_MODES = ['data', 'template'] as const;
-export type TeamShareMode = (typeof TEAM_SHARE_MODES)[number];
 
 interface ShareRow {
   id: string;

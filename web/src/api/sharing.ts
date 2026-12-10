@@ -3,6 +3,8 @@
 import { enc, getJson, request, type DataFormat } from './client';
 import { type Dashboard, type DashboardData, type FrameComponents, type Visibility } from './dashboards';
 import { type DesignSystemInfo } from './design';
+import type { TeamShareMode } from '../../../src/shared/api/access';
+export type { TeamShareMode } from '../../../src/shared/api/access';
 
 /** A link that opens a published dashboard for someone outside the team. */
 export interface ShareLink {
@@ -113,9 +115,6 @@ export const sharing = {
   data: (token: string, params: URLSearchParams, key?: string, signal?: AbortSignal) =>
     getJson<DashboardData>(`/api/shared/${enc(token)}/data?${params.toString()}`, key, signal),
 };
-
-/** How a dashboard is shared with another team: with its data (read-only, as whoever shared it) or as a template. */
-export type TeamShareMode = 'data' | 'template';
 
 /** A dashboard another team of the organization shares with the team the person works in. */
 export interface ReceivedShare {

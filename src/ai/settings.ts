@@ -5,6 +5,9 @@ import { UserError } from '../errors.js';
 import { reservedHost } from '../outbound.js';
 import { metrics } from '../metrics.js';
 import type { AiRole, ServerKind } from '../shared/ai.js';
+import { AI_PROVIDERS, type AiProvider } from '../shared/api/admin.js';
+export { AI_PROVIDERS } from '../shared/api/admin.js';
+export type { AiProvider } from '../shared/api/admin.js';
 
 /**
  * The assistant's prices, checks and spending. Each organization brings its
@@ -25,14 +28,6 @@ export const AI_MODELS = {
 } as const;
 export type AiModel = keyof typeof AI_MODELS;
 export const DEFAULT_MODEL: AiModel = 'claude-opus-5-5';
-
-/**
- * Where the assistant's model runs: Claude through Anthropic's API, or any
- * model behind an OpenAI-compatible API (OpenAI, Google Gemini, Mistral,
- * DeepSeek, OpenRouter, a local server such as Ollama), named by its address.
- */
-export type AiProvider = 'anthropic' | 'openai';
-export const AI_PROVIDERS: readonly AiProvider[] = ['anthropic', 'openai'];
 
 /** What a model of another provider costs, in US dollars per million tokens; the organization says it. */
 export interface ModelPrice {

@@ -9,6 +9,8 @@ import { outboundFetch } from './outbound.js';
 import { certificateInfo, checkSamlResponse, claimedIssuer, fetchIdpMetadata, newRequestId, readCertificates, readIdpMetadata, samlSignInUrl, serviceProvider, type CertificateInfo, type SamlProvider, type ServiceProvider } from './saml.js';
 import { parseDomains } from './schedules/outside.js';
 import { verifiedDomains } from './domains.js';
+import type { SsoProtocol, SsoRule } from './shared/api/access.js';
+export type { SsoProtocol, SsoRule } from './shared/api/access.js';
 
 /**
  * Single sign-on with OpenID Connect (Microsoft Entra ID, Google Workspace,
@@ -39,15 +41,6 @@ const DISCOVERY_CACHE_MS = 60 * 60_000;
 const GROUP = /^[^\u0000-\u001f]{1,200}$/;
 const CLAIM = /^[A-Za-z0-9_.:/-]{1,100}$/;
 const ROLE_RANK: Record<Role, number> = { viewer: 1, editor: 2, lead: 3 };
-
-/** A rule: people in this group of the provider ("*": everyone who signs in) are in this team with this role. */
-export interface SsoRule {
-  group: string;
-  team: string;
-  role: Role;
-}
-
-export type SsoProtocol = 'oidc' | 'saml';
 
 interface SsoRow {
   organization_id: string;

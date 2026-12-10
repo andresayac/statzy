@@ -1,13 +1,6 @@
 import { splitBlocks, type DashboardDoc } from './validate.js';
-
-/** What changed between two versions of a dashboard, block by block. */
-export interface BlockChanges {
-  added: string[];
-  changed: string[];
-  removed: string[];
-  /** Title, description, filters, tabs, data sources or detail lists changed. */
-  settings: boolean;
-}
+import type { BlockChanges } from '../shared/api/chat.js';
+export type { BlockChanges } from '../shared/api/chat.js';
 
 /** A version split into what a diff compares, so a list of versions parses each page once. */
 export interface ParsedVersion {

@@ -25,6 +25,8 @@ import { figuresOf } from './figures.js';
 import { deliveryMail, deliveryNotice, pdfText, type AlertMail } from './mail.js';
 import { deliveryDomains, domainOf, isEmail } from './outside.js';
 import { nextRun, parseWhen, type Frequency, type When } from './when.js';
+import type { ScheduleError } from '../shared/api/schedules.js';
+export type { ScheduleError } from '../shared/api/schedules.js';
 
 /**
  * Scheduled delivery of a dashboard by email. A delivery sends the published
@@ -57,9 +59,6 @@ export const MAX_PDF_BYTES = 8 * 1024 * 1024;
 const TEST_BRAKE = new Limiter('schedule-test', 5, 10 * 60_000);
 /** Presets a delivery may use: relative ones, so each email covers its own period. */
 const RELATIVE_PRESETS = DATE_PRESETS.filter((p) => p !== 'custom');
-
-/** Why the last delivery failed: the web app says it in the person's language. */
-export type ScheduleError = 'owner_left' | 'no_access' | 'unpublished' | 'no_recipients' | 'send_failed' | 'data_failed' | 'pdf_failed' | 'figure_failed' | 'channel_failed';
 
 interface ScheduleRow {
   id: string;

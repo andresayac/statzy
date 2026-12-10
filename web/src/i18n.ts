@@ -1,3 +1,4 @@
+import type { PluginTexts } from '../../src/shared/api/session';
 import { LANGUAGES, toLanguage, type Language } from '../../src/shared/languages';
 import { en, type MessageKey } from './locales/en';
 
@@ -18,6 +19,7 @@ export type { MessageKey };
 
 /** Languages of the interface, each named in its own language: the platform's (src/shared/languages). */
 export { LANGUAGES, toLanguage, type Language };
+export type { PluginTexts };
 
 interface Catalog {
   messages: Record<MessageKey, string>;
@@ -91,8 +93,6 @@ export function currentLanguage(): Language {
   return current;
 }
 
-/** Texts a plugin gives in other languages, by language code: { es: { title, description } }. */
-export type PluginTexts<K extends string> = Partial<Record<string, Partial<Record<K, string>>>>;
 
 /** A plugin's text in the interface language when the plugin gives one, else its own (English). */
 export function localized<K extends string>(item: { [P in K]?: string } & { texts?: PluginTexts<string> | undefined }, key: K): string {

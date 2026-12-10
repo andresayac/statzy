@@ -12,14 +12,10 @@ import { UserError } from './errors.js';
 /** The lengths an admin may choose, in days; null keeps them as long as the organization exists. */
 export { RETENTION_CHOICES } from './shared/limits.js';
 import { RETENTION_CHOICES } from './shared/limits.js';
+import type { Retention } from './shared/api/access.js';
+export type { Retention } from './shared/api/access.js';
 
 export type RetentionKind = keyof typeof RETENTION_CHOICES;
-
-export interface Retention {
-  conversations: number | null;
-  query_log: number;
-  activity: number | null;
-}
 
 const COLUMNS: Record<RetentionKind, string> = {
   conversations: 'keep_conversations_days',

@@ -1,4 +1,6 @@
 import type { Role } from '../admin.js';
+import type { Visibility } from '../shared/api/access.js';
+export type { Visibility } from '../shared/api/access.js';
 
 /**
  * Who sees and who edits a dashboard, as plain rules over a few facts about
@@ -7,7 +9,6 @@ import type { Role } from '../admin.js';
  * EDITABLE_SQL says the editing rule in SQL where a query must filter by it.
  */
 
-export type Visibility = 'private' | 'area' | 'team';
 export type EditPolicy = 'role' | 'listed';
 
 export interface AccessFacts {

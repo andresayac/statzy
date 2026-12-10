@@ -13,6 +13,7 @@ import { passwordAllowed } from '../../sso.js';
 import { body, fail, sessionOf, setSessionCookie, str, type ApiApp } from '../kit.js';
 import { pluginKinds } from '../../connectors/kinds.js';
 import type { RouteContext } from './context.js';
+import type { GettingStartedStatus, Me } from '../../shared/api/session.js';
 
 /** The person: first setup, getting started, their profile, language, applications, two-step sign-in, sessions, password, active team and personal tokens. */
 export function accountRoutes(app: ApiApp, k: RouteContext) {
@@ -62,7 +63,7 @@ export function accountRoutes(app: ApiApp, k: RouteContext) {
       can_connect: await canManageTeam(db, who.userId, who.teamId),
       can_set_ai: await canManageOrganization(db, who.userId, who.organizationId),
       can_import: Boolean(services.files) && who.role !== 'viewer',
-    });
+    } satisfies GettingStartedStatus);
   });
 
   app.get('/api/me', async (c) => {
@@ -82,7 +83,7 @@ export function accountRoutes(app: ApiApp, k: RouteContext) {
       // Formats plugins add to download data in, besides CSV, and kinds of database for the connection form.
       data_formats: dataFormats(),
       connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials, ...(k.port ? { port: k.port } : {}), texts: k.texts ?? {} })),
-    });
+    } satisfies Me);
   });
 
   /** The interface language the person chose, kept with them: other browsers and their emails follow it. */

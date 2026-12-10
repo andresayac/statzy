@@ -1,43 +1,9 @@
 /** Scheduled deliveries and alerts. */
+import type { Frequency, FigureRef, AlertCondition, FigureValue, ScheduleError } from '../../../src/shared/api/schedules';
+export type { Aggregate } from '../../../src/shared/template';
 
-/** How often a delivery goes out: every day, Monday to Friday, one day a week or one day a month; an alert may be checked every hour. */
-export type Frequency = 'hourly' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
+export type { Frequency, AlertOperator, FigureRef, AlertCondition, FigureValue, ScheduleError } from '../../../src/shared/api/schedules';
 
-/** Why a delivery's last run failed. */
-export type ScheduleError = 'owner_left' | 'no_access' | 'unpublished' | 'no_recipients' | 'send_failed' | 'data_failed' | 'pdf_failed' | 'figure_failed';
-
-export type Aggregate = 'sum' | 'avg' | 'min' | 'max' | 'count' | 'first' | 'last';
-
-export type AlertOperator = 'above' | 'at_least' | 'below' | 'at_most' | 'equals' | 'not_equals';
-
-/** A figure an alert watches: an aggregate of a column (none: the rows, counted) of one of the dashboard's sources. */
-export interface FigureRef {
-  source: string;
-  column: string | null;
-  aggregate: Aggregate;
-  /** The page's label, for one of its key figures. */
-  label: string | null;
-  /** Its format on the page, such as money:EUR. */
-  format: string | null;
-  /** Rows in the order of this column first (a trend's x). */
-  order: string | null;
-  /** Only the rows that match, as the page's figure reads them (where="is_total == 0"). */
-  where?: string | null;
-}
-
-/** What makes a delivery an alert: a figure against a threshold, or two figures that should match (a reconciliation check). */
-export type AlertCondition =
-  | { kind: 'threshold'; figure: FigureRef; op: AlertOperator; value: number; repeat: boolean; recovery: boolean }
-  | { kind: 'match'; figure: FigureRef; other: FigureRef; tolerance: number; unit: 'percent' | 'absolute'; repeat: boolean; recovery: boolean };
-
-/** A figure as a check read it; problem says why it has no value. */
-export interface FigureValue {
-  label: string | null;
-  value: number | null;
-  text: string;
-  problem: 'source_failed' | 'no_column' | 'no_value' | null;
-  missing?: string;
-}
 
 /** A condition checked against the data: whether it holds (null: it could not be told), the figures, the threshold as they show it. */
 export interface AlertCheck {

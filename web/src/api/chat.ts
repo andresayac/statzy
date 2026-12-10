@@ -1,56 +1,13 @@
 /** The assistant: conversations, their streamed answers, analyses and the creation wizard. */
-
 import type { AiRole } from '../../../src/shared/ai';
-import type { NoticeCode } from '../../../src/shared/chat';
 import type { Look } from '../../../src/shared/template';
+
 import { t } from '../i18n';
 import { announceChange, call, enc, request } from './client';
 import { type FilterValues, type FrameSelection } from './dashboards';
 import { type UploadedFile } from './files';
-
-/** An analysis answer: conclusion, findings with their evidence and confidence, and charts. */
-export interface AnalysisAnswer {
-  conclusion: string;
-  findings: { text: string; confidence: 'confirmed' | 'likely' | 'inconclusive'; evidence: string[] }[];
-  ruled_out: { explanation: string; why: string; evidence: string[] }[];
-  unverified: string[];
-  next_step: string;
-  /** Up to three short questions to ask next; older answers have none. */
-  follow_ups?: string[];
-  visuals: {
-    evidence: string;
-    kind: 'table' | 'bar' | 'line';
-    title: string;
-    x: string;
-    y: string[];
-    columns?: string[];
-    where?: string[];
-    sort_by?: string;
-    order?: 'desc' | 'asc';
-    limit?: number;
-  }[];
-  /** A scheduled question's condition: whether it held, and why. Its email went only when it did. */
-  alert?: { holds: boolean; why: string };
-}
-
-/** A query result an analysis cites (E1, E2…). */
-export interface Evidence {
-  id: string;
-  tool: string;
-  input: Record<string, unknown>;
-  columns: { name: string; type: string }[];
-  rows: unknown[][];
-  truncated: boolean;
-  /** Carried from an earlier investigation the analysis builds on: which, whose, its id there and when it was read. */
-  origin?: { conversation: string; title: string; owner: string; evidence: string; at: string };
-}
-
-/** An earlier investigation an analysis builds on. */
-export interface Crossed {
-  id: string;
-  title: string;
-  owner: string;
-}
+import type { ConversationMode, AnalysisAnswer, Evidence, Crossed, RatingSummary, ModelChoice, AppAction, ChatEvent, ChatItem, ConversationListItem } from '../../../src/shared/api/chat';
+export type { ConversationMode, AnalysisAnswer, Evidence, Crossed, RatingSummary, ModelChoice, BlockChanges, ChatChange, Plan, Proposal, AppAction, ChatEvent, ChatItem, ConversationListItem } from '../../../src/shared/api/chat';
 
 /** A team's assistant spending this month, in US dollars. */
 export interface AiUsage {
@@ -58,81 +15,6 @@ export interface AiUsage {
   used_usd: number;
   limit_usd: number;
   default_limit: boolean;
-}
-
-export interface BlockChanges {
-  added: string[];
-  changed: string[];
-  removed: string[];
-  settings: boolean;
-}
-
-export interface ChatChange {
-  dashboard: string;
-  title: string;
-  from: number;
-  to: number;
-  blocks: BlockChanges;
-}
-
-export type ChatItem =
-  /** at: when it was asked; about: what was selected; model: the model that answered. */
-  | { kind: 'user'; turn: number; text: string; at?: string; about?: string; model?: string }
-  /** What a turn said as it went, and its error: kept with the conversation. */
-  | { kind: 'notice'; turn: number; code: string; message: string }
-  | { kind: 'error'; turn: number; code?: string; message: string; params?: Record<string, string | number> }
-  | { kind: 'text'; turn: number; text: string }
-  | { kind: 'progress'; turn: number; text: string }
-  /** images: pictures the tool took (the assistant looking at a dashboard), as files of the conversation. */
-  | { kind: 'tool'; turn: number; id: string; name: string; ok: boolean | null; evidence?: string; images?: string[] }
-  /** rating: what the people who read it thought of it. */
-  | { kind: 'analysis'; turn: number; answer: AnalysisAnswer; rating?: RatingSummary }
-  /** A table or chart the assistant showed in the chat, from one of the conversation's evidence. */
-  | { kind: 'visual'; turn: number; visual: AnalysisAnswer['visuals'][number] }
-  /** id: to show a picture; a file just sent has no media type yet. */
-  | { kind: 'file'; turn: number; id?: string; name: string; media_type: string; file_kind: 'image' | 'pdf' | 'text' }
-  | { kind: 'plan'; turn: number; plan: Plan }
-  | { kind: 'proposals'; turn: number; proposals: Proposal[] }
-  | ({ kind: 'change'; turn: number; undoable: boolean; undone: boolean } & ChatChange)
-  /** An action in one of the team's applications the assistant proposed: it runs only when the person confirms it. */
-  | { kind: 'action'; turn: number; id: string; action: AppAction };
-
-/** A call of an application's action tool, as the assistant proposed it. */
-export interface AppAction {
-  id: string;
-  app: string;
-  tool: string;
-  title: string | null;
-  args: Record<string, unknown>;
-  status: 'pending' | 'running' | 'done' | 'failed' | 'rejected' | 'expired';
-  /** What the application answered, or why it did not run. */
-  result: string | null;
-  created_at: string;
-  expires_at: string;
-  decided_at: string | null;
-}
-
-/** build: next to a dashboard. analysis: questions about the data. create: started in the creation wizard. */
-export type ConversationMode = 'build' | 'analysis' | 'create';
-
-/** The assistant's plan for a new dashboard, in plain words, to correct before it builds. */
-export interface Plan {
-  title: string;
-  summary: string;
-  sources: { dataset: string; status: 'existing' | 'new'; reads: string; counts: string; sql: string; certified: boolean }[];
-  measures: { name: string; definition: string }[];
-  filters: { label: string; kind: 'date_range' | 'list'; default: string }[];
-  blocks: { name: string; shows: string }[];
-  not_found: string[];
-  assumptions: string[];
-  questions: string[];
-}
-
-/** A dashboard the team's data supports, offered when exploring. */
-export interface Proposal {
-  title: string;
-  pitch: string;
-  uses: string[];
 }
 
 /** The creation wizard's choices, sent with each of its messages. */
@@ -180,14 +62,6 @@ export interface Conversation {
   sensitive?: boolean;
 }
 
-/** What readers thought of an answer: how many found it useful or not, the person's own word, and the notes. */
-export interface RatingSummary {
-  up: number;
-  down: number;
-  mine: { rating: 1 | -1; note: string | null } | null;
-  notes: { name: string; rating: 1 | -1; note: string }[];
-}
-
 /** An investigation shared in the team. */
 export interface SharedInvestigation {
   id: string;
@@ -202,53 +76,9 @@ export interface SharedInvestigation {
   down: number;
 }
 
-/** What the server streams while the assistant works. */
-export type ChatEvent =
-  | { type: 'turn'; turn: number; conversation: string }
-  | { type: 'block'; kind: 'text' | 'progress' }
-  | { type: 'text'; delta: string }
-  | { type: 'progress'; delta: string }
-  | { type: 'tool'; id: string; name: string }
-  | { type: 'tool_done'; id: string; ok: boolean; evidence?: string; images?: string[] }
-  | { type: 'analysis'; answer: AnalysisAnswer }
-  | { type: 'visual'; visual: AnalysisAnswer['visuals'][number] }
-  | { type: 'plan'; plan: Plan }
-  | { type: 'proposals'; proposals: Proposal[] }
-  | ({ type: 'change' } & ChatChange)
-  | { type: 'action'; id: string; action: AppAction }
-  /** The team's month, and what this conversation has cost and how many tokens its last request held. */
-  | { type: 'usage'; used_usd: number; limit_usd: number; conversation_usd?: number; context_tokens?: number }
-  /** code: a NoticeCode, or one a newer server sends, shown as it wrote it. */
-  | { type: 'notice'; code: NoticeCode | (string & {}); message: string }
-  | { type: 'error'; code: string; message: string; params?: Record<string, string | number> }
-  /** stored: the turn kept something in the conversation. */
-  | { type: 'done'; turn: number; stored?: boolean };
-
-/** A conversation in its owner's list. */
-export interface ConversationListItem {
-  id: string;
-  title: string;
-  dashboard: string | null;
-  mode: ConversationMode;
-  updated_at: string;
-  pinned: boolean;
-  shared: boolean;
-  /** The assistant is answering in it now. */
-  running: boolean;
-  /** Branched from another conversation. */
-  forked?: boolean;
-}
-
 export interface ConversationUsage {
   usd: number;
   context_tokens: number;
-}
-
-export interface ModelChoice {
-  id: string;
-  label: string;
-  /** The provider's name, as the organization gave it. */
-  provider: string;
 }
 
 export interface ModelChoices {
