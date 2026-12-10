@@ -18,6 +18,7 @@ import { plural, t } from './i18n';
 import { safeDecode, ScopeContext, setAddress, setNavigationHost, type Location, type Navigate, type NavigateOptions } from './router';
 import { hueStyle, moduleOf, recentDashboards, TopBarContext, userKey } from './shell';
 import { confirmAction, Icon, PageErrorBoundary, PageLoading, Popover } from './ui';
+import { fold } from './lib/text';
 
 /**
  * Tabs of the workspace, in the top bar: each part of the app (the library,
@@ -905,7 +906,7 @@ function TabBar({ state, actions, onNew }: { state: State; actions: Actions; onN
 function AllTabs(props: { state: State; actions: Actions; hidden: Tab[]; close: () => void; phone?: boolean; onNew?: () => void }) {
   const { state, actions, close } = props;
   const [q, setQ] = useState('');
-  const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const norm = fold;
   const needle = norm(q.trim());
   // The ones out of sight first: those are why the list was opened.
   const list = [...props.hidden, ...state.tabs.filter((x) => !props.hidden.includes(x))].filter((x) => !needle || norm(x.title).includes(needle));

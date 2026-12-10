@@ -94,7 +94,7 @@ describe('codes', () => {
   });
 
   it('are set up from a link an app reads, drawn as a QR code', () => {
-    expect(otpauthUri('MZXW6YTBOI', 'ana@demo.com')).toBe('otpauth://totp/Dashboards%3Aana%40demo.com?secret=MZXW6YTBOI&issuer=Dashboards&algorithm=SHA1&digits=6&period=30');
+    expect(otpauthUri('MZXW6YTBOI', 'ana@demo.com')).toBe('otpauth://totp/Statzy%3Aana%40demo.com?secret=MZXW6YTBOI&issuer=Statzy&algorithm=SHA1&digits=6&period=30');
     const svg = qrSvg('otpauth://totp/x?secret=MZXW6YTBOI');
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 \d+ \d+"/);
     expect(svg).toContain('<path d="M');

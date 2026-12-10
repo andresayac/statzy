@@ -1954,6 +1954,10 @@ export const pt: Record<MessageKey, string> = {
   'own.confirmDelete': 'Excluir <{tag}> com todas as versões? Os painéis não podem mais usá-lo.',
   'chat.tool.propose_component': 'Propor um componente',
   'chat.tool.get_component_guide': 'Ler como escrever um componente',
+  'chat.tool.search_guides': 'Buscar nos guias da equipe',
+  'chat.tool.get_shared_template': 'Ler um modelo compartilhado por outra equipe',
+  'chat.tool.save_page': 'Salvar uma página feita fora',
+  'chat.tool.get_page_files': 'Ler os arquivos de uma página',
   'audit.action.component.propose': 'Componente proposto',
   'audit.action.component.review': 'Componente revisado',
   'audit.action.component.delete': 'Componente excluído',
@@ -2673,6 +2677,11 @@ export const pt: Record<MessageKey, string> = {
  * and the command line; the web app shows them in the person's language.
  */
 export const errorsPt: Record<string, string> = {
+  'chat.no_file': 'Esta imagem não existe.',
+  'dashboard.base_required': 'Esse painel já existe e mudou desde que você o abriu: abra-o de novo para não sobrescrever essas mudanças.',
+  'ai.limit': 'Esta equipe usou o orçamento deste mês do assistente.',
+  'share.unavailable': 'Estes números não podem ser carregados agora. Tente mais tarde.',
+  'outbound.private': 'Esse endereço leva a esta máquina ou a uma rede privada, que esta instalação não alcança por HTTP (OUTBOUND_PRIVATE_NETWORKS).',
   'design.image_missing': 'Anexe uma imagem do relatório ou da página que você quer imitar.',
   'design.image_type': 'Anexe uma imagem: PNG, JPEG, GIF ou WebP.',
   'design.image_failed': 'O assistente não conseguiu ler a imagem. Tente com outra, ou com um modelo que leia imagens.',

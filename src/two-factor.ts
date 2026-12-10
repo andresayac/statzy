@@ -28,7 +28,11 @@ export const RECOVERY_CODES = 10;
 export const TICKET_MINUTES = 5;
 /** Codes tried on one sign-in halfway before it is refused. */
 export const MAX_ATTEMPTS = 5;
-export const ISSUER = 'Dashboards';
+/**
+ * The name authenticator apps show beside the code. Only new enrolments get it:
+ * the code of an account set up before does not depend on it, and keeps working.
+ */
+export const ISSUER = 'Statzy';
 
 // ---- base32 (RFC 4648), as authenticator apps read secrets -------------------
 

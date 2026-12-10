@@ -9,6 +9,7 @@ import { useTabReturns, useTabTitle } from '../tabs';
 import { GettingStarted } from './GettingStarted';
 import { PageUploadMenu } from './PageUpload';
 import { Wireframe } from './Wireframe';
+import { fold } from '../lib/text';
 
 /**
  * The library: every dashboard the person can open in the team, the ones
@@ -34,7 +35,6 @@ interface Entry extends DashboardSummary {
 }
 
 /** Lower case without accents, so «campaña» matches «campana». */
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 const hasDraft = (d: DashboardSummary) => d.can_edit && (!d.published || d.unpublished_changes);
 const href = (d: DashboardSummary) => `/d/${encodeURIComponent(d.name)}${d.published && !d.archived ? '' : '?version=draft'}`;

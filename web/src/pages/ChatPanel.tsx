@@ -79,7 +79,8 @@ function unitsOf(items: LiveItem[]): Unit[] {
   return units;
 }
 
-const TOOL_KEYS = new Set([
+/** Tools with a label of their own; the test reads the server's tools to keep this list whole. */
+export const TOOL_KEYS = new Set([
   'get_workspace',
   'list_tables',
   'describe_table',
@@ -100,6 +101,10 @@ const TOOL_KEYS = new Set([
   'view_dashboard',
   'propose_component',
   'get_component_guide',
+  'search_guides',
+  'get_shared_template',
+  'save_page',
+  'get_page_files',
 ]);
 
 export function toolLabel(name: string): string {

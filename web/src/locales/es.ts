@@ -1979,6 +1979,10 @@ export const es: Record<MessageKey, string> = {
   'own.confirmDelete': '¿Borrar <{tag}> con todas sus versiones? Ningún tablero debe usarlo ya.',
   'chat.tool.propose_component': 'Proponer un componente',
   'chat.tool.get_component_guide': 'Leer cómo se escribe un componente',
+  'chat.tool.search_guides': 'Buscar en las guías del equipo',
+  'chat.tool.get_shared_template': 'Leer una plantilla compartida por otro equipo',
+  'chat.tool.save_page': 'Guardar una página hecha fuera',
+  'chat.tool.get_page_files': 'Leer los archivos de una página',
   'audit.action.component.propose': 'Componente propuesto',
   'audit.action.component.review': 'Componente revisado',
   'audit.action.component.delete': 'Componente borrado',
@@ -2673,6 +2677,11 @@ export const es: Record<MessageKey, string> = {
  * and the command line; the web app shows them in the person's language.
  */
 export const errorsEs: Record<string, string> = {
+  'chat.no_file': 'Esta imagen no existe.',
+  'dashboard.base_required': 'Ese tablero ya existe y ha cambiado desde que lo abriste: vuelve a abrirlo para no pisar esos cambios.',
+  'ai.limit': 'Este equipo ha usado el presupuesto de este mes del asistente.',
+  'share.unavailable': 'Estas cifras no se pueden cargar ahora mismo. Inténtalo más tarde.',
+  'outbound.private': 'Esa dirección lleva a esta máquina o a una red privada, a la que esta instalación no llega por HTTP (OUTBOUND_PRIVATE_NETWORKS).',
   'design.image_missing': 'Adjunta una imagen del informe o la página que quieres imitar.',
   'design.image_type': 'Adjunta una imagen: PNG, JPEG, GIF o WebP.',
   'design.image_failed': 'El asistente no pudo leer la imagen. Prueba con otra, o con un modelo que lea imágenes.',

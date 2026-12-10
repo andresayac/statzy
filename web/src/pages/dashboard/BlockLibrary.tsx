@@ -3,6 +3,7 @@ import { LayoutGrid, Search } from 'lucide-react';
 import { api, type ComponentSpec } from '../../api';
 import { t, type MessageKey } from '../../i18n';
 import { ErrorText, Icon, OnTop, useDialogFocus } from '../../ui';
+import { matches } from '../../lib/text';
 
 /**
  * What a component is for, so people find one by what they want to show rather
@@ -51,8 +52,7 @@ export function BlockLibrary(props: { onPrepare: (text: string) => void; onClose
 
   const groups = useMemo(() => {
     if (!specs) return [];
-    const q = query.trim().toLowerCase();
-    const shown = specs.filter((s) => !q || `${s.title} ${s.description} ${s.tag}`.toLowerCase().includes(q));
+    const shown = specs.filter((s) => matches(`${s.title} ${s.description} ${s.tag}`, query));
     const placed = new Set(PURPOSES.flatMap((p) => p.tags));
     const out = PURPOSES.map((p) => ({ id: p.id, label: t(p.label), items: p.tags.map((tag) => shown.find((s) => s.tag === tag)).filter((s): s is ComponentSpec => Boolean(s)) }));
     out.push({ id: 'more', label: t('lib.group.more'), items: shown.filter((s) => !placed.has(s.tag)) });

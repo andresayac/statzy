@@ -1,6 +1,7 @@
 import { plainText, webAddress, type MdBlock } from './markdown';
 import { t, type MessageKey } from './i18n';
 import { SKILL_FILE, type GuideReadMode } from '../../src/shared/skill';
+import { fold } from './lib/text';
 
 /**
  * What the guide reader (Administration › Guides) works out from a guide's
@@ -10,9 +11,7 @@ import { SKILL_FILE, type GuideReadMode } from '../../src/shared/skill';
  */
 
 /** Text without case or accents, as the server compares it: "Sesión" → "sesion". */
-export function fold(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
-}
+export { fold };
 
 /**
  * Where a guide, or one of its files, opens: the team's administration with

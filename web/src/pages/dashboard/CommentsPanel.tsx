@@ -3,6 +3,7 @@ import { Check, MessageSquarePlus, RotateCcw } from 'lucide-react';
 import { api, errorText, type CommentInput, type CommentPerson, type CommentThread, type DashboardComment } from '../../api';
 import { relativeTime, t } from '../../i18n';
 import { confirmAction, ErrorText, Icon } from '../../ui';
+import { matches } from '../../lib/text';
 
 /**
  * Comments on the blocks of a dashboard (CRE-15): threads grouped by the
@@ -67,7 +68,7 @@ export function CommentBox(props: {
     setCaret(null);
   }, [caret]);
   /** The people whose name matches what follows an @ just before the caret. */
-  const matching = (q: string | null) => (q === null ? [] : props.people.filter((p) => !p.me && p.name.toLowerCase().includes(q.toLowerCase())).slice(0, 6));
+  const matching = (q: string | null) => (q === null ? [] : props.people.filter((p) => !p.me && matches(p.name, q)).slice(0, 6));
   const queryAt = (value: string, caret: number) => /(?:^|\s)@([^\s@]{0,30})$/.exec(value.slice(0, caret))?.[1] ?? null;
   const suggestions = useMemo(() => matching(query), [query, props.people]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = suggestions.length > 0;

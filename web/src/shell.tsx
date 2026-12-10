@@ -31,6 +31,7 @@ import { Link, navigate } from './router';
 import type { ThemeChoice } from './theme';
 import { Icon, initials, Popover, shortcutLabel, useDialogFocus } from './ui';
 import { MEDIA } from './breakpoints';
+import { fold } from './lib/text';
 
 /** What pages may ask of the frame around them. */
 interface ShellApi {
@@ -720,7 +721,7 @@ function CommandPalette(props: { library: DashboardSummary[]; assistant: boolean
   // The search box takes the focus, Tab stays in the dialog, and closing it gives the focus back.
   useDialogFocus(box);
 
-  const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const norm = fold;
   const needle = norm(q.trim());
 
   const page = (key: string, label: string, href: string, look = moduleOf(href)): PaletteItem => ({ key, label, icon: look.icon, hue: look.hue, href });

@@ -1954,6 +1954,10 @@ export const fr: Record<MessageKey, string> = {
   'own.confirmDelete': 'Supprimer <{tag}> avec toutes ses versions ? Les tableaux de bord ne doivent plus l’utiliser.',
   'chat.tool.propose_component': 'Proposer un composant',
   'chat.tool.get_component_guide': 'Lire comment écrire un composant',
+  'chat.tool.search_guides': 'Chercher dans les guides de l’équipe',
+  'chat.tool.get_shared_template': 'Lire un modèle partagé par une autre équipe',
+  'chat.tool.save_page': 'Enregistrer une page faite ailleurs',
+  'chat.tool.get_page_files': 'Lire les fichiers d’une page',
   'audit.action.component.propose': 'Composant proposé',
   'audit.action.component.review': 'Composant examiné',
   'audit.action.component.delete': 'Composant supprimé',
@@ -2673,6 +2677,11 @@ export const fr: Record<MessageKey, string> = {
  * and the command line; the web app shows them in the person's language.
  */
 export const errorsFr: Record<string, string> = {
+  'chat.no_file': 'Cette image n’existe pas.',
+  'dashboard.base_required': 'Ce tableau de bord existe déjà et a changé depuis que vous l’avez ouvert : rouvrez-le pour ne pas écraser ces changements.',
+  'ai.limit': 'Cette équipe a utilisé le budget de l’assistant de ce mois.',
+  'share.unavailable': 'Ces chiffres ne peuvent pas être chargés pour le moment. Réessayez plus tard.',
+  'outbound.private': 'Cette adresse mène à cette machine ou à un réseau privé, que cette installation n’atteint pas en HTTP (OUTBOUND_PRIVATE_NETWORKS).',
   'design.image_missing': 'Joignez une image du rapport ou de la page que vous voulez imiter.',
   'design.image_type': 'Joignez une image : PNG, JPEG, GIF ou WebP.',
   'design.image_failed': 'L’assistant n’a pas pu lire l’image. Essayez avec une autre, ou avec un modèle qui lit les images.',

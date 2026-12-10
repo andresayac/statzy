@@ -85,15 +85,23 @@ Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run
 | `src/catalog.ts` | The team's datasets as leads review them: where each is used, certification |
 | `src/shared/template.ts` | Template language shared by the server and the frame |
 | `src/http/` | Web API (including the assistant's streamed chat), static files and the sandboxed frame |
-| `src/connectors/` | Data connectors: ClickHouse, and the file store of imported files (DuckDB) |
+| `src/connectors/` | Data connectors: ClickHouse, PostgreSQL, MySQL and MariaDB, and the file store of imported files (DuckDB); the pool and the limits on queries at once (`pool.ts`, `slots.ts`) |
+| `src/sql-guard.ts` | The read-only checks of every query, per SQL dialect, and the second check of the query as ClickHouse or PostgreSQL parse it |
+| `src/results.ts` | Dashboard results kept between requests: in memory, or in the platform's database when processes share it |
+| `src/agents/` | Database agents: a small program on another network runs the platform's connector there and answers through the server |
+| `src/server-plugins.ts`, `src/plugins.ts`, `src/plugin-kit.ts`, `src/plugin-gallery.ts` | Plugins: their manifests, the server code of connectors and formats, the kit (`plugin new`, `check`, `preview`, `pack`) and the gallery |
+| `src/sso.ts`, `src/saml.ts`, `src/scim.ts`, `src/two-factor.ts`, `src/sessions.ts` | Signing in: sessions, single sign-on (OIDC and SAML), the directory (SCIM), two-step codes |
 | `src/admin.ts`, `src/access.ts`, `src/cli.ts` | Administration: who manages what, invitations, password recovery, command line |
 | `src/mail.ts` | Outgoing mail |
-| `src/schedules/`, `src/pdf.ts` | Scheduled deliveries by email, and dashboards printed as PDF for them (a headless Chromium on the frame) |
+| `src/schedules/`, `src/investigations/` | Scheduled deliveries and alerts by email, and scheduled questions to the assistant |
+| `src/render.ts` | The headless Chromium that draws dashboards on the frame: PDFs for deliveries and the PDF button, pictures for the assistant |
+| `src/extracts.ts`, `src/housekeeping.ts`, `src/retention.ts` | Background work: scheduled extracts, and the hourly clean-up of what organizations chose not to keep |
 | `web/src/` | Web app (React) |
 | `web/src/pages/dashboard/` | The dashboard page's hooks and components |
 | `web/frame/` | Script that draws dashboards inside the frame |
 | `test/`, `test/web/` | Tests of the server; unit tests of the web app, the frame and the plugins |
 | `e2e/` | End-to-end suite (Playwright) and its server with a scripted assistant |
-| `plugins/` | Installed plugins |
-| `docs/` | Requirements |
+| `plugins/` | Plugins that ship with the platform: `core` (the dashboard components), connectors, themes, formats |
+| `gallery/` | The project's plugin gallery: its index, zips and sources |
+| `docs/` | Guides for using, running and extending the platform, and the project's requirements (`requirements.md`) |
 | `Dockerfile`, `deploy/` | Image and Docker Compose installation |

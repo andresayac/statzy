@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import agentSource from '../../src/ai/agent.ts?raw';
+import mcpSource from '../../src/mcp.ts?raw';
 import type { AiUsage, ChatChange } from '../../web/src/api';
 import { loadLanguage, setLanguage, t } from '../../web/src/i18n';
 import { en } from '../../web/src/locales/en';
 import { es, errorsEs } from '../../web/src/locales/es';
 import { noticeText } from '../../web/src/notices';
-import { ChatPanel } from '../../web/src/pages/ChatPanel';
+import { ChatPanel, TOOL_KEYS, toolLabel } from '../../web/src/pages/ChatPanel';
 import { eventStream, Fail, fakeServer, type Request } from './fake-server';
 
 /**
@@ -19,6 +20,21 @@ afterEach(() => {
   setLanguage('en');
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('toolLabel', () => {
+  /** The platform's tools, as the server registers them. */
+  const serverTools = [...mcpSource.matchAll(/registerTool\(\s*'(\w+)'/g)].map((m) => m[1]!);
+
+  it('has words of its own, in every language, for each tool the server offers', async () => {
+    expect(serverTools.length).toBeGreaterThan(20);
+    expect(serverTools.filter((name) => !TOOL_KEYS.has(name))).toEqual([]);
+    for (const name of serverTools) expect(toolLabel(name)).not.toBe(name);
+    await loadLanguage('es');
+    setLanguage('es');
+    for (const name of serverTools) expect(es[`chat.tool.${name}` as keyof typeof es]).toBeTruthy();
+    setLanguage('en');
+  });
 });
 
 describe('noticeText', () => {

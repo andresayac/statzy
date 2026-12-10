@@ -3,6 +3,7 @@ import { Search, Trash2, UserPlus, X } from 'lucide-react';
 import { admin, type Delivery, type Invitation, type Me, type Role, type TeamAdmin } from '../api';
 import { plural, t, type MessageKey } from '../i18n';
 import { confirmAction, CopyButton, DeliveryNote, ErrorText, formatDate, Icon, InfoTip, ListTable, Notice, SavedMark, SettingRow, SettingsSection, useAction, useSavedMark, WarnTag, type ListColumn } from '../ui';
+import { matches } from '../lib/text';
 
 /*
  * A team's people and areas. A team can be large (a call centre's agents): its people can be searched and
@@ -202,16 +203,15 @@ export function Members({ team, data, me, reload }: { team: string; data: TeamAd
   /** The team's only lead: neither removed nor made something else, or the team would have nobody to run it. */
   const lastLead = (m: Member) => m.role === 'lead' && leads === 1;
 
-  const q = query.trim().toLowerCase();
-  const matches = (text: string) => !q || text.toLowerCase().includes(q);
+  const found = (text: string) => matches(text, query);
   const shown = roleFilter === 'pending' ? [] : data.members.filter(
     (m) =>
-      (matches(m.name) || matches(m.email)) &&
+      (found(m.name) || found(m.email)) &&
       (roleFilter === 'all' || m.role === roleFilter) &&
       (areaFilter === '' || (areaFilter === NO_AREA ? m.areas.length === 0 : m.areas.includes(areaFilter))),
   );
   // Invitations are nobody's area yet: they show with every area, under no area chosen.
-  const invitations = (roleFilter === 'all' || roleFilter === 'pending') && areaFilter === '' ? data.invitations.filter((i) => matches(i.email)) : [];
+  const invitations = (roleFilter === 'all' || roleFilter === 'pending') && areaFilter === '' ? data.invitations.filter((i) => found(i.email)) : [];
   // One's own role is changed one by one, asked first: not among the people acted on together.
   const selectable = shown.filter((m) => m.email !== me.user.email);
   const picked = selected.filter((email) => data.members.some((m) => m.email === email));
@@ -585,8 +585,7 @@ export function PeoplePicker(props: {
 }) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
-  const q = query.trim().toLowerCase();
-  const shown = props.people.filter((p) => !q || p.name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q));
+  const shown = props.people.filter((p) => matches(`${p.name} ${p.email}`, query));
   const allShown = shown.length > 0 && shown.every((p) => picked.includes(p.email));
   if (props.people.length === 0) {
     return (
