@@ -19,20 +19,15 @@ import { buildMcpServer, SERVER_INFO, type McpServices } from '../mcp.js';
 import { Conversations, titleFrom, type ConversationRow } from './conversations.js';
 import { CHAT_SYSTEM_PROMPT, CONTEXT_HEADER } from './prompt.js';
 import { capabilitiesOf } from './providers/capabilities.js';
+import { BUILD_BUDGET, profileFor } from './profiles.js';
 import { cutAdviceFor, DASHBOARD_TOOLS, KEEP_RESULTS_OF, LOCAL_EDITS, RUN_ALONE } from './tool-policy.js';
 import {
-  ANALYSIS_BUDGET,
-  ANALYSIS_SYSTEM_PROMPT,
-  ANALYSIS_TOOLS,
   AnalysisAnswerSchema,
   answerProblems,
-  BUDGET_NOTE,
-  FINAL_NOTE,
   BUDGET_WARNING,
   EVIDENCE_TOOLS,
   evidenceFrom,
   SUBMIT_ANALYSIS,
-  SUBMIT_ANALYSIS_TOOL,
   type AnalysisAnswer,
   type EvidenceData,
 } from './analysis.js';
@@ -49,17 +44,12 @@ import {
   type ModelPrice,
 } from './settings.js';
 import {
-  CREATE_SYSTEM_PROMPT,
-  PLANNING_BUDGET,
-  PLANNING_TOOLS,
   planProblems,
   PlanSchema,
   planView,
   ProposalsSchema,
   SUBMIT_PLAN,
-  SUBMIT_PLAN_TOOL,
   SUBMIT_PROPOSALS,
-  SUBMIT_PROPOSALS_TOOL,
   type PlanView,
   type Proposals,
   type WizardPhase,
@@ -78,16 +68,9 @@ import type { ActionView } from '../apps/calls.js';
 /** Room for the model's thinking and its answer in one response. */
 export const MAX_TOKENS = 64_000;
 /** Model calls in one turn at most, so a confused run cannot go on spending. */
-export const MAX_STEPS = 30;
-/**
- * What one request to build or change a dashboard may spend: the steps, and
- * at most this many dollars and seconds. Past 75 % the assistant is told to
- * finish what it is doing; at the limit the turn stops and says so.
- */
-export const BUILD_BUDGET = { steps: MAX_STEPS, usd: 5, seconds: 20 * 60 };
-/** What the assistant is told when a request to build has used most of its budget. */
-export const BUILD_BUDGET_NOTE =
-  'Context from the web app:\n- This request has used most of its budget. Finish the change you are making, save it, and say in a sentence what is left; do not start anything new.';
+export const MAX_STEPS = BUILD_BUDGET.steps;
+// What each kind of conversation may do and spend is its profile (profiles.ts).
+export { BUILD_BUDGET, BUILD_BUDGET_NOTE } from './profiles.js';
 /** Tool results longer than this are cut before they reach the model. */
 export const MAX_TOOL_RESULT_CHARS = 60_000;
 /**
@@ -579,10 +562,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   const creating = conv.mode === 'create';
   const phase: WizardPhase = creating ? (input.phase ?? 'build') : 'build';
   const planning = creating && phase !== 'build';
+  /** What this kind of conversation is: its instructions, tools, budget and how it delivers (profiles.ts). */
+  const profile = profileFor(conv.mode, phase);
   // The team's applications, read only: in analyses and in the chat, not in the creation wizard. Their sensitive
   // tools only with the person there, in a conversation nobody else reads.
   let apps: AppTools = NO_APPS;
-  if (!creating) {
+  if (profile.apps) {
     try {
       apps = await (deps.appTools ?? openAppTools)(services, who, {
         conversationId: conv.id,
@@ -598,20 +583,11 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   const history = await conversations.messages(conv.id);
   // Many application tools are searched for, not all sent (MCP-8); the platform's own stay loaded.
   let appPlan = toolSearchOn ? appToolsFor(apps, { capabilities, history }) : { tools: apps.tools, note: null };
-  const toolsWith = (appTools: ModelTool[]): ModelTool[] =>
-    analysis
-      ? [...box.tools.filter((t) => ANALYSIS_TOOLS.has(t.name)), ...appTools, SUBMIT_ANALYSIS_TOOL]
-      : creating
-        ? [...box.tools, SUBMIT_PLAN_TOOL, SUBMIT_PROPOSALS_TOOL]
-        : [...box.tools, ...appTools];
-  const basePrompt = analysis ? ANALYSIS_SYSTEM_PROMPT : creating ? CREATE_SYSTEM_PROMPT : CHAT_SYSTEM_PROMPT;
+  const toolsWith = (appTools: ModelTool[]): ModelTool[] => profile.tools(box.tools, appTools);
+  const basePrompt = profile.prompt;
   let tools = toolsWith(appPlan.tools);
   let systemPrompt = appPlan.note ? `${basePrompt}\n\n${appPlan.note}` : basePrompt;
-  const budget = analysis
-    ? ANALYSIS_BUDGET
-    : planning
-      ? PLANNING_BUDGET
-      : BUILD_BUDGET;
+  const budget = profile.budget;
   const submitTool = phase === 'propose' ? SUBMIT_PROPOSALS : SUBMIT_PLAN;
   const started = Date.now();
   let spent = 0;
@@ -626,12 +602,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   let lastAnswered = false;
   /** Which limit ran out, told to the person when no answer came of the last call. */
   let overrun: 'max_steps' | 'budget' = 'max_steps';
-  const deliverTool = analysis ? SUBMIT_ANALYSIS : submitTool;
+  const deliverTool = profile.deliver;
   const stopNotice = (code: 'max_steps' | 'budget') =>
     emit(
       code === 'max_steps'
         ? { type: 'notice', code, message: 'The assistant took too many steps and was stopped. Ask it to continue if needed.' }
-        : analysis || planning
+        : profile.budgetNotice === 'budget'
           ? { type: 'notice', code, message: 'This question used up its budget, so the analysis stopped. Ask a narrower question, or ask it to continue.' }
           : { type: 'notice', code: 'turn_budget', message: 'This request used up its budget, so the assistant stopped. Ask it to continue if needed.' },
     );
@@ -658,7 +634,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
       const over = step >= budget.steps ? 'max_steps' : spent >= budget.usd || elapsed >= budget.seconds ? 'budget' : null;
       // The last call, asked again after it broke off, still goes.
       if (over && !(lastCall && !lastAnswered)) {
-        if (!(analysis || planning) || lastCall || answered) {
+        if (!profile.deliver || lastCall || answered) {
           stopNotice(lastCall ? overrun : over);
           break;
         }
@@ -666,12 +642,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
         lastCall = true;
         overrun = over;
         warned = true;
-        const last: BetaMessageParam = {
-          role: 'system',
-          content: analysis
-            ? FINAL_NOTE
-            : `Context from the web app:\n- The budget for this step is spent. Do not call any other tool: call ${submitTool} now with what you have, and say in it what you could not check.`,
-        };
+        const last: BetaMessageParam = { role: 'system', content: profile.lastCallNote ?? '' };
         // A note not sent yet (its call failed) gives way to this one, so what is stored is what was sent.
         messages = [...messages.filter((m) => m !== pendingNote), last];
         pendingNote = last;
@@ -680,17 +651,10 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
       // Near the end of the budget, the analysis (or the plan) is asked to answer with what it has.
       // A request to build is told only when its money or time runs low: its steps are a separate, older limit.
       const nearEnd =
-        spent >= budget.usd * BUDGET_WARNING || elapsed >= budget.seconds * BUDGET_WARNING || ((analysis || planning) && step >= budget.steps - 3);
+        spent >= budget.usd * BUDGET_WARNING || elapsed >= budget.seconds * BUDGET_WARNING || (profile.warnOnSteps && step >= budget.steps - 3);
       if (!warned && step > 0 && nearEnd) {
         warned = true;
-        pendingNote = {
-          role: 'system',
-          content: analysis
-            ? BUDGET_NOTE
-            : planning
-              ? `Context from the web app:\n- The budget for this step is almost spent. Do not explore more: call ${submitTool} now with what you have, and say in it what you could not check.`
-              : BUILD_BUDGET_NOTE,
-        };
+        pendingNote = { role: 'system', content: profile.nearEndNote };
         messages = [...messages, pendingNote];
       }
 
@@ -866,7 +830,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
       organizationId: who.organizationId,
       teamId: who.teamId,
       actorId: who.userId,
-      action: analysis ? 'ai.analysis' : 'ai.question',
+      action: profile.audit,
       target: conv.id,
       details: {
         question: input.text.length > 500 ? `${input.text.slice(0, 500)}…` : input.text,
@@ -893,11 +857,10 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
         return { text: `The tool failed: ${err instanceof Error ? err.message : String(err)}`, isError: true };
       }
     }
-    if (analysis && !ANALYSIS_TOOLS.has(use.name)) return { text: `${use.name} is not available here: the analysis assistant only reads.`, isError: true };
     if (creating && (use.name === SUBMIT_PLAN || use.name === SUBMIT_PROPOSALS)) return deliver(use.name, use.input);
-    if (planning && !PLANNING_TOOLS.has(use.name)) {
-      return { text: `${use.name} is not available in the ${phase} step: you only read here. Call ${submitTool} when you are ready.`, isError: true };
-    }
+    // What this kind of conversation may not use (the analysis assistant and the wizard's plan only read).
+    const refused = profile.refuses(use.name);
+    if (refused) return { text: refused, isError: true };
     try {
       return await box.call(use.name, onTopOfOwnSaves(use, stepSaves), signal);
     } catch (err) {
@@ -938,7 +901,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
       }
     }
     // A query result becomes evidence the answer can cite.
-    const data = analysis && !out.isError ? (out.evidence ?? (EVIDENCE_TOOLS.has(use.name) ? evidenceFrom(out.text) : null)) : null;
+    const data = profile.evidence && !out.isError ? (out.evidence ?? (EVIDENCE_TOOLS.has(use.name) ? evidenceFrom(out.text) : null)) : null;
     if (data) {
       evidence = await conversations.addEvidence(conv.id, turn, use.name, use.input, data);
       out = { text: `Evidence ${evidence}: cite it as ${evidence}.\n${out.text}`, isError: false };
