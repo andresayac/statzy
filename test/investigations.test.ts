@@ -233,9 +233,10 @@ describe('a run', () => {
     // Ana's runs at the same time: out of the way.
     await of('ana').update((await of('ana').list()).items[0]!.id, { paused: true });
     const created = await of('marta').create({ ...weekly, recipients: ['marta@demo.com', 'ana@demo.com'] });
+    // Taken out of the team, it stops at once, saying why: nothing runs.
     await removeMember(world.db, { team: 'demo/spain', email: 'marta@demo.com' });
-    expect(await runNext(created.id)).toEqual({ sent: 0, quiet: 0, failed: 1 });
     expect(await rowOf(created.id)).toMatchObject({ last_status: 'failed', last_error: 'owner_left', paused: true });
+    expect(await runNext(created.id)).toEqual({ sent: 0, quiet: 0, failed: 0 });
     await setMember(world.db, { team: 'demo/spain', email: 'marta@demo.com', role: 'editor' });
   });
 });
