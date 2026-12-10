@@ -3,6 +3,7 @@ import type { Role } from './admin.js';
 import type { Db } from './db.js';
 import { metrics } from './metrics.js';
 import { languageOf, toLanguage, type Language } from './shared/languages.js';
+import { mailHtml } from './mail/layout.js';
 
 /** Outgoing mail. Optional: without it, invitation and reset links are shown to copy. */
 
@@ -135,6 +136,8 @@ const TEXT = {
     teamText: (i: Invitation) => `${i.invitedBy} invited you to the ${i.team} team of ${i.organization} as ${i.role}.`,
     organizationText: (i: Invitation) => `${i.invitedBy} invited you to administer the ${i.organization} organization: create its teams and appoint their leads.`,
     accept: 'Open this link to accept:',
+    acceptButton: 'Accept the invitation',
+    resetButton: 'Choose a new password',
     invitationUntil: (until: string) => `The link works until ${until}. If you were not expecting this, ignore this email.`,
     resetSubject: 'Set a new password',
     resetAsked: 'Someone asked to set a new password for this email.',
@@ -148,6 +151,8 @@ const TEXT = {
     teamText: (i: Invitation) => `${i.invitedBy} te ha invitado al equipo ${i.team} de ${i.organization} como ${i.role}.`,
     organizationText: (i: Invitation) => `${i.invitedBy} te ha invitado a administrar la organización ${i.organization}: crear sus equipos y nombrar a sus responsables.`,
     accept: 'Abre este enlace para aceptar:',
+    acceptButton: 'Aceptar la invitación',
+    resetButton: 'Elegir una contraseña nueva',
     invitationUntil: (until: string) => `El enlace funciona hasta el ${until}. Si no esperabas esta invitación, ignora este correo.`,
     resetSubject: 'Elige una contraseña nueva',
     resetAsked: 'Alguien ha pedido una contraseña nueva para este correo.',
@@ -161,6 +166,8 @@ const TEXT = {
     teamText: (i: Invitation) => `${i.invitedBy} convidou você para a equipe ${i.team} de ${i.organization} como ${i.role}.`,
     organizationText: (i: Invitation) => `${i.invitedBy} convidou você para administrar a organização ${i.organization}: criar as equipes e nomear os responsáveis.`,
     accept: 'Abra este link para aceitar:',
+    acceptButton: 'Aceitar o convite',
+    resetButton: 'Escolher uma nova senha',
     invitationUntil: (until: string) => `O link funciona até ${until}. Se você não esperava este convite, ignore este e-mail.`,
     resetSubject: 'Defina uma nova senha',
     resetAsked: 'Alguém pediu uma nova senha para este e-mail.',
@@ -174,6 +181,8 @@ const TEXT = {
     teamText: (i: Invitation) => `${i.invitedBy} vous a invité dans l’équipe ${i.team} de ${i.organization} en tant que ${i.role}.`,
     organizationText: (i: Invitation) => `${i.invitedBy} vous a invité à administrer l’organisation ${i.organization} : créer ses équipes et nommer leurs responsables.`,
     accept: 'Ouvrez ce lien pour accepter :',
+    acceptButton: 'Accepter l’invitation',
+    resetButton: 'Choisir un nouveau mot de passe',
     invitationUntil: (until: string) => `Le lien fonctionne jusqu’au ${until}. Si vous n’attendiez pas cette invitation, ignorez cet e-mail.`,
     resetSubject: 'Choisissez un nouveau mot de passe',
     resetAsked: 'Quelqu’un a demandé un nouveau mot de passe pour cette adresse.',
@@ -203,30 +212,41 @@ export function invitationMail(
     to: input.to,
     subject: team ? T.teamSubject(i) : T.organizationSubject(i),
     text: [team ? T.teamText(i) : T.organizationText(i), '', T.accept, input.url, '', T.invitationUntil(until)].join('\n'),
+    html: mailHtml({
+      lang: mailLanguage(l),
+      heading: team ? T.teamSubject(i) : T.organizationSubject(i),
+      lines: [team ? T.teamText(i) : T.organizationText(i)],
+      action: { label: T.acceptButton, url: input.url },
+      after: [T.invitationUntil(until)],
+    }),
   };
 }
 
 const ALERT = {
   en: {
     subject: 'Someone has your password',
+    change: 'Change my password',
     what: (at: string, from: string) => `On ${at} someone signed in with your password${from ? ` from ${from}` : ''} and then typed many wrong verification codes. Your two-step sign-in stopped them.`,
     notYou: 'If it was not you, change your password now:',
     you: 'If it was you, there is nothing to do: wait a while and sign in again with the code your app shows.',
   },
   es: {
     subject: 'Alguien tiene tu contraseña',
+    change: 'Cambiar mi contraseña',
     what: (at: string, from: string) => `El ${at} alguien entró con tu contraseña${from ? ` desde ${from}` : ''} y luego escribió muchos códigos de verificación equivocados. Tu verificación en dos pasos lo detuvo.`,
     notYou: 'Si no has sido tú, cambia tu contraseña ahora:',
     you: 'Si has sido tú, no hace falta hacer nada: espera un rato y vuelve a entrar con el código que muestra tu app.',
   },
   pt: {
     subject: 'Alguém tem a sua senha',
+    change: 'Alterar minha senha',
     what: (at: string, from: string) => `Em ${at} alguém entrou com a sua senha${from ? ` a partir de ${from}` : ''} e depois digitou muitos códigos de verificação errados. Sua verificação em duas etapas o impediu.`,
     notYou: 'Se não foi você, altere sua senha agora:',
     you: 'Se foi você, não é preciso fazer nada: aguarde um pouco e entre de novo com o código que seu app mostra.',
   },
   fr: {
     subject: 'Quelqu’un connaît votre mot de passe',
+    change: 'Changer mon mot de passe',
     what: (at: string, from: string) => `Le ${at}, quelqu’un s’est connecté avec votre mot de passe${from ? ` depuis ${from}` : ''} puis a saisi de nombreux codes de vérification erronés. Votre validation en deux étapes l’a arrêté.`,
     notYou: 'Si ce n’était pas vous, changez votre mot de passe maintenant :',
     you: 'Si c’était vous, il n’y a rien à faire : patientez un moment et reconnectez-vous avec le code qu’affiche votre application.',
@@ -243,6 +263,13 @@ export function twoFactorAlertMail(input: { to: string; at: Date; address: strin
     to: input.to,
     subject: T.subject,
     text: [T.what(when(input.at, l), input.address ?? ''), '', T.notYou, input.url, '', T.you].join('\n'),
+    html: mailHtml({
+      lang: mailLanguage(l),
+      heading: T.subject,
+      lines: [T.what(when(input.at, l), input.address ?? ''), T.notYou],
+      action: { label: T.change, url: input.url },
+      after: [T.you],
+    }),
   };
 }
 
@@ -252,5 +279,12 @@ export function resetMail(input: { to: string; url: string; expiresAt: Date }, l
     to: input.to,
     subject: T.resetSubject,
     text: [T.resetAsked, '', T.resetOpen, input.url, '', T.resetUntil(when(input.expiresAt, l))].join('\n'),
+    html: mailHtml({
+      lang: mailLanguage(l),
+      heading: T.resetSubject,
+      lines: [T.resetAsked],
+      action: { label: T.resetButton, url: input.url },
+      after: [T.resetUntil(when(input.expiresAt, l))],
+    }),
   };
 }

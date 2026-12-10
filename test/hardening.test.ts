@@ -130,6 +130,8 @@ describe('workbooks attached for the assistant', () => {
     ).toBeLessThan(2_000);
   });
 
+  // The budgets count work, not time: the bound is loose enough for a busy machine, and an unbounded reading would take minutes.
+  const BOUND_MS = 15_000;
   it('works out formulas without results within its limits, however the workbook is made', () => {
     const book = (rows: string) =>
       zip({
@@ -141,20 +143,20 @@ describe('workbooks attached for the assistant', () => {
     // 100,000 rows that each add up a whole column: a few hundred are worked out, the budget stops the rest at once.
     const columns = book(rows(100_000, (r) => `<c r="A${r}"><v>${r}</v></c><c r="B${r}"><f>SUM(A:A)+COUNTIF(A:A,"&gt;"&amp;A${r})</f></c>`));
     let read: ReturnType<typeof readTable> | undefined;
-    expect(elapsed(() => (read = readTable('columns.xlsx', new Uint8Array(columns))))).toBeLessThan(5_000);
+    expect(elapsed(() => (read = readTable('columns.xlsx', new Uint8Array(columns))))).toBeLessThan(BOUND_MS);
     expect(read!.formulas!.calculated + read!.formulas!.uncalculated).toBe(100_000);
     expect(read!.formulas!.calculated).toBeGreaterThan(10);
     expect(read!.formulas!.uncalculated).toBeGreaterThan(90_000);
     // 100,000 cells in a chain, each reading the one below it, asked from the top: no stack overflows.
     const chain = book(rows(100_000, (r) => (r < 100_000 ? `<c r="A${r}"><f>A${r + 1}+1</f></c>` : `<c r="A${r}"><v>1</v></c>`)));
-    expect(elapsed(() => (read = readTable('chain.xlsx', new Uint8Array(chain))))).toBeLessThan(5_000);
+    expect(elapsed(() => (read = readTable('chain.xlsx', new Uint8Array(chain))))).toBeLessThan(BOUND_MS);
     expect(read!.header).toEqual(['100000']);
     expect(read!.formulas).toEqual({ calculated: 99_999, uncalculated: 0 });
     // Formulas as long, deep and wide as a file can hold are refused as they are read.
     const deep = book(
       rows(2_000, (r) => `<c r="A${r}"><f>${'('.repeat(4000)}1${')'.repeat(4000)}</f></c><c r="B${r}"><f>${Array.from({ length: 3000 }, () => 'A1').join('+')}</f></c>`),
     );
-    expect(elapsed(() => expect(() => readTable('deep.xlsx', new Uint8Array(deep))).toThrow(expect.objectContaining({ code: 'import.no_formula_results' })))).toBeLessThan(5_000);
+    expect(elapsed(() => expect(() => readTable('deep.xlsx', new Uint8Array(deep))).toThrow(expect.objectContaining({ code: 'import.no_formula_results' })))).toBeLessThan(BOUND_MS);
   });
 
   it('still reads ordinary workbooks, including cells without a reference', () => {

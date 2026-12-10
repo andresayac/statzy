@@ -851,7 +851,8 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       const b = await body(c);
       const { thread, notices } = await ctx.comments.start(name, { block: b['block'], body: b['body'], mentions: b['mentions'] });
       const title = (await ctx.dashboards.get(name)).doc.title;
-      await tellAbout(name, title, ctx.who.userName, thread.block, thread.comments[0]!.body ?? '', thread.id, notices);
+      // Sent after the answer: a slow mail server does not hold the person's comment.
+      void tellAbout(name, title, ctx.who.userName, thread.block, thread.comments[0]!.body ?? '', thread.id, notices).catch(() => undefined);
       return c.json({ thread });
     } catch (err) {
       return fail(c, err);
@@ -866,7 +867,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       const b = await body(c);
       const { thread, notices } = await ctx.comments.reply(name, c.req.param('thread'), { body: b['body'], mentions: b['mentions'] });
       const title = (await ctx.dashboards.get(name)).doc.title;
-      await tellAbout(name, title, ctx.who.userName, thread.block, thread.comments.at(-1)!.body ?? '', thread.id, notices);
+      void tellAbout(name, title, ctx.who.userName, thread.block, thread.comments.at(-1)!.body ?? '', thread.id, notices).catch(() => undefined);
       return c.json({ thread });
     } catch (err) {
       return fail(c, err);

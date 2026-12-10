@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
@@ -74,7 +74,8 @@ describe('a comment on a block', () => {
     thread = made.json.thread.id;
     // Eva is in another team: she does not see the dashboard, so she is not mentioned.
     expect(made.json.thread).toMatchObject({ block: 'By campaign', resolved: false, comments: [{ author: 'Luis', mine: true, mentions: [{ id: ids.ana, name: 'Ana' }] }] });
-    expect(outbox.map((m) => m.to)).toEqual(['ana@demo.com']);
+    // Sent after the answer.
+    await vi.waitFor(() => expect(outbox.map((m) => m.to)).toEqual(['ana@demo.com']));
     expect(outbox[0]!.subject).toBe('Luis mentioned you in "Sales"');
     expect(outbox[0]!.text).toContain('@Ana why does campaign_6 lead?');
     // The link opens the dashboard with the thread.
@@ -94,7 +95,7 @@ describe('a comment on a block', () => {
     outbox.length = 0;
     const replied = await ana.req('POST', `${C}/${thread}/replies`, { body: 'It had the spring promotion.', mentions: [] });
     expect(replied.json.thread.comments.map((c: { author: string }) => c.author)).toEqual(['Luis', 'Ana']);
-    expect(outbox.map((m) => [m.to, m.subject])).toEqual([['luis@demo.com', 'Ana replied in a thread of "Sales"']]);
+    await vi.waitFor(() => expect(outbox.map((m) => [m.to, m.subject])).toEqual([['luis@demo.com', 'Ana replied in a thread of "Sales"']]));
   });
 
   it('is changed and deleted by its author only; a lead may delete anyone’s, and it is recorded', async () => {

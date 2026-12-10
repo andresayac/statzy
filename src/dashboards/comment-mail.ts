@@ -1,5 +1,6 @@
 import type { MailMessage } from '../mail.js';
 import { languageOf, type Language } from '../shared/languages.js';
+import { mailHtml } from '../mail/layout.js';
 
 /** An email telling someone about a comment on a dashboard: they were mentioned, or someone replied in a thread they wrote in. */
 export interface CommentMailInput {
@@ -58,30 +59,12 @@ const TEXT = {
   },
 } satisfies Record<Language, unknown>;
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
 export function commentMail(m: CommentMailInput): MailMessage {
   const lang = languageOf(m.language);
   const T = TEXT[lang];
   const subject = (m.why === 'mention' ? T.mention : T.reply)(m.author, m.dashboard);
   const quote = m.body.length > 600 ? `${m.body.slice(0, 600)}…` : m.body;
   const text = [subject, '', T.on(m.block), quote, '', `${T.open}: ${m.url}`, '', T.why[m.why]].join('\n');
-  const html = `<!doctype html>
-<html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:24px;background:#f3f4f6;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;">
-<tr><td style="padding:24px 24px 8px;">
-<h1 style="margin:0 0 6px;font-size:18px;line-height:25px;">${esc(subject)}</h1>
-<p style="margin:0;font-size:13px;color:#6b7280;">${esc(T.on(m.block))}</p>
-</td></tr>
-<tr><td style="padding:8px 24px;">
-<blockquote style="margin:0;padding:10px 14px;border-left:3px solid #047857;background:#f9fafb;font-size:15px;line-height:22px;white-space:pre-wrap;">${esc(quote)}</blockquote>
-</td></tr>
-<tr><td style="padding:8px 24px 24px;">
-<a href="${esc(m.url)}" style="display:inline-block;padding:10px 16px;background:#047857;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">${esc(T.open)}</a>
-</td></tr>
-<tr><td style="padding:16px 24px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;">${esc(T.why[m.why])}</td></tr>
-</table>
-</body></html>`;
+  const html = mailHtml({ lang, heading: subject, meta: T.on(m.block), lines: [], quote, action: { label: T.open, url: m.url }, footer: T.why[m.why] });
   return { to: m.to, subject, text, html };
 }
