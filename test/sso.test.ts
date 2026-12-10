@@ -318,6 +318,20 @@ describe('signing in with the provider', () => {
     expect(other.back!.location).toBe('/login?sso=sso.linked_elsewhere');
   });
 
+  it('leaves the teams of someone the directory keeps (SCIM) as it set them, whatever groups the token says', async () => {
+    const omar = (await createUser(world.db, { email: 'omar@demo.com', name: 'Omar' })).id;
+    await world.db.query(
+      "INSERT INTO team_members (team_id, user_id, role, managed_by) SELECT t.id, $1, 'viewer', 'sso' FROM teams t JOIN organizations o ON o.id = t.organization_id WHERE o.slug = 'demo' AND t.slug = 'colombia'",
+      [omar],
+    );
+    await world.db.query("INSERT INTO scim_users (organization_id, user_id, user_name, active) SELECT id, $1, 'omar@demo.com', true FROM organizations WHERE slug = 'demo'", [omar]);
+    // The token carries no groups (the claim is not set up: the directory already sends them).
+    const r = await sso({ sub: 'u-omar', email: 'omar@demo.com', groups: [] });
+    expect(r.back!.location).toBe('/');
+    expect((await r.browser.req('GET', '/api/me')).json.teams.map((x: { id: string; role: string }) => `${x.id}:${x.role}`)).toEqual(['demo/colombia:viewer']);
+    await world.db.query('DELETE FROM scim_users WHERE user_id = $1', [omar]);
+  });
+
   it('finds the provider by the email’s domain when an installation has several', async () => {
     await world.db.query(
       `INSERT INTO organization_sso (organization_id, issuer, client_id, client_secret, label, domains)
@@ -368,6 +382,46 @@ describe('signing in with the provider', () => {
     expect((await new Browser().req('GET', '/api/auth/sso/callback?error=access_denied&state=x')).location).toBe('/login?sso=sso.denied');
   });
 
+  it('lets nobody in by an invitation past the provider when it is the only way in', async () => {
+    await admin.req('PUT', '/api/admin/orgs/demo/sso', config({ client_secret: '', required: true }));
+    const ana = (await world.db.query<{ id: string }>("SELECT id FROM users WHERE email = 'ana@demo.com'"))[0]!.id;
+    const spain = (await world.db.query<{ id: string }>("SELECT t.id FROM teams t JOIN organizations o ON o.id = t.organization_id WHERE o.slug = 'demo' AND t.slug = 'spain'"))[0]!.id;
+    const inv = await createInvitation(world.db, { email: 'nina@demo.com', invitedBy: ana, target: { kind: 'team', teamId: spain, role: 'viewer' } });
+    const guest = new Browser();
+    expect((await guest.req('GET', `/api/invitations/${inv.token}`)).json).toMatchObject({ sso_required: true, account_exists: false });
+    // A forwarded link and a password of one's own: refused, and nothing is made.
+    const withPassword = await guest.req('POST', `/api/invitations/${inv.token}/accept`, { name: 'Nina', password: PASSWORD });
+    expect(withPassword).toMatchObject({ status: 403, json: { code: 'invite.sso_required' } });
+    expect(await world.db.query("SELECT 1 FROM users WHERE email = 'nina@demo.com'")).toHaveLength(0);
+    // Without one: the account is made with no password and no session; the provider signs her in next.
+    const made = await guest.req('POST', `/api/invitations/${inv.token}/accept`, { name: 'Nina' });
+    expect(made).toMatchObject({ status: 200, json: { ok: true, sso: true } });
+    expect(guest.cookies.size).toBe(0);
+    expect(await world.db.query("SELECT 1 FROM users WHERE email = 'nina@demo.com' AND password_hash IS NULL")).toHaveLength(1);
+    // Her groups give her no team: the invitation's stays hers.
+    const r = await sso({ sub: 'u-nina', email: 'nina@demo.com', groups: [] }, { browser: guest });
+    expect(r.back!.location).toBe('/');
+    expect((await guest.req('GET', '/api/me')).json.teams.map((t: { id: string; role: string }) => `${t.id}:${t.role}`)).toEqual(['demo/spain:viewer']);
+    await admin.req('PUT', '/api/admin/orgs/demo/sso', config({ client_secret: '', required: false }));
+  });
+
+  it('lets go of who people were at a provider when the organization moves to another, so nobody is locked out', async () => {
+    const links = async () =>
+      (await world.db.query<{ n: number }>("SELECT count(*)::int AS n FROM user_identities i JOIN organizations o ON o.id = i.organization_id WHERE o.slug = 'demo'"))[0]!.n;
+    expect(await links()).toBeGreaterThan(0);
+    // Saved again with the same provider: everyone stays linked.
+    await admin.req('PUT', '/api/admin/orgs/demo/sso', config({ client_secret: '' }));
+    expect(await links()).toBeGreaterThan(0);
+    // Another provider (here: the one saved before named another issuer) knows them by other ids.
+    await world.db.query("UPDATE organization_sso SET issuer = 'https://idp.before.example' WHERE organization_id = (SELECT id FROM organizations WHERE slug = 'demo')");
+    await admin.req('PUT', '/api/admin/orgs/demo/sso', config({ client_secret: '' }));
+    expect(await links()).toBe(0);
+    // Luis signs in at the new one as another subject, and is linked again instead of refused.
+    const r = await sso({ sub: 'u-luis-new', email: 'luis@demo.com', groups: [] });
+    expect(r.back!.location).toBe('/');
+    expect(await links()).toBe(1);
+  });
+
   it('can be the only way in for the organization’s people, never for installation admins', async () => {
     await admin.req('PUT', '/api/admin/orgs/demo/sso', config({ client_secret: '', required: true }));
     const luis = await signInWithPassword('luis@demo.com');
@@ -382,6 +436,8 @@ describe('signing in with the provider', () => {
     expect((await signInWithPassword('luis@demo.com')).status).toBe(200);
     expect((await new Browser().req('GET', '/api/auth/options')).json.sso).toBeNull();
     expect((await admin.req('DELETE', '/api/admin/orgs/demo/sso')).status).toBe(200);
+    // The links to its accounts go with it.
+    expect(await world.db.query("SELECT 1 FROM user_identities i JOIN organizations o ON o.id = i.organization_id WHERE o.slug = 'demo'")).toHaveLength(0);
     expect((await admin.req('GET', '/api/admin/orgs/demo')).json.sso).toBeNull();
   });
 

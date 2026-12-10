@@ -225,6 +225,7 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
       expires_at: inv.expiresAt,
       status: inv.status,
       account_exists: inv.accountExists,
+      sso_required: inv.ssoRequired,
       signed_in_as: s?.email ?? null,
     });
   });
@@ -236,7 +237,9 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
       await acceptInvitation(db, c.req.param('token'), { userId: s.userId, email: s.email });
       return c.json({ ok: true });
     }
-    const done = await acceptInvitation(db, c.req.param('token'), { name: str(b, 'name') ?? '', password: str(b, 'password') ?? '' });
+    const done = await acceptInvitation(db, c.req.param('token'), { name: str(b, 'name') ?? '', password: str(b, 'password') });
+    // Single sign-on only: the account is made, and the person signs in at the provider (the page sends them there).
+    if (done.sso) return c.json({ ok: true, sso: true });
     // Joining an organization that requires two-step sign-in: setting it up comes before the first session.
     const step = await secondStep(db, done.userId);
     if (step !== 'none') return c.json({ two_factor: step, ticket: await issueTicket(db, done.userId, step) });

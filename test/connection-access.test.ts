@@ -131,4 +131,12 @@ describe('an area with no access', () => {
     await world.db.query("UPDATE connections SET kind = 'files' WHERE name = 'archive'");
     expect((await req('PUT', '/api/admin/teams/demo/spain/connections/archive/access/brand-a', { access: 'own', username: 'x', password: 'y' })).json.code).toBe('connection.files_access');
   });
+  it('keeps an area that has access of its own from being deleted, until a lead sets it back', async () => {
+    // Brand B has no access to the archive: deleting it would give its people the team's user.
+    const refused = await req('DELETE', '/api/admin/teams/demo/spain/areas/brand-b');
+    expect(refused).toMatchObject({ status: 400, json: { code: 'area.has_access', params: { p1: 'Brand B', p2: 'archive' } } });
+    expect(await world.db.query("SELECT 1 FROM areas WHERE slug = 'brand-b'")).toHaveLength(1);
+    expect((await req('DELETE', '/api/admin/teams/demo/spain/connections/archive/access/brand-b')).json).toEqual({ ok: true });
+    expect((await req('DELETE', '/api/admin/teams/demo/spain/areas/brand-b')).json).toEqual({ ok: true });
+  });
 });

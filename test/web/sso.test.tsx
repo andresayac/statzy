@@ -6,6 +6,7 @@ import { t } from '../../web/src/i18n';
 import { DomainsSetting } from '../../web/src/pages/AdminDomains';
 import { keptText, ScimSetting } from '../../web/src/pages/AdminScim';
 import { SsoSetting } from '../../web/src/pages/AdminSso';
+import { AcceptInvitation } from '../../web/src/pages/Account';
 import { Login, ssoErrorText } from '../../web/src/pages/Login';
 import { formatDay } from '../../web/src/ui';
 import { Fail, fakeServer } from './fake-server';
@@ -16,6 +17,40 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.history.replaceState(null, '', '/');
+});
+
+describe('an invitation where single sign-on is the only way in', () => {
+  it('asks for a name only, makes the account, and goes to the provider', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign, search: '' });
+    const server = fakeServer({
+      'GET /api/invitations/tok-1': () => ({
+        email: 'nina@acme.com',
+        kind: 'team',
+        role: 'viewer',
+        team: 'Sales',
+        organization: 'Acme',
+        invited_by: 'Ana',
+        expires_at: '2026-12-20T00:00:00Z',
+        status: 'open',
+        account_exists: false,
+        sso_required: true,
+        signed_in_as: null,
+      }),
+      'POST /api/invitations/tok-1/accept': () => ({ ok: true, sso: true }),
+      'POST /api/auth/sso/start': () => ({ url: 'https://idp.acme/authorize' }),
+    });
+    render(<AcceptInvitation token="tok-1" onJoined={async () => undefined} />);
+    const user = userEvent.setup({ delay: null });
+    expect(await screen.findByText(t('invite.ssoNote', { organization: 'Acme' }))).toBeTruthy();
+    // No password to choose.
+    expect(screen.queryByLabelText(t('reset.password'))).toBeNull();
+    await user.type(screen.getByLabelText(t('invite.name')), 'Nina');
+    await user.click(screen.getByRole('button', { name: t('login.sso.discover') }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://idp.acme/authorize'));
+    expect(server.to('POST /api/invitations/tok-1/accept')[0]!.body).toEqual({ name: 'Nina' });
+    expect(server.to('POST /api/auth/sso/start')[0]!.body).toEqual({ email: 'nina@acme.com' });
+  });
 });
 
 describe('the sign-in page', () => {

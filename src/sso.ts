@@ -319,35 +319,46 @@ export async function saveSso(
     if (!saml.entityId) throw fail('The provider’s metadata has no entity id.', 'sso.saml_metadata');
   }
   const secret = !oidc ? '' : secretInput ? box.seal(secretInput) : current!.client_secret;
-  await db.query(
-    `INSERT INTO organization_sso (organization_id, protocol, issuer, client_id, client_secret, label, domains, groups_claim, rules, required, enabled, updated_by,
-       saml_sso_url, saml_certificates, saml_metadata_url, updated_at)
-     VALUES ($1, $12, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $13, $14, $15, now())
-     ON CONFLICT (organization_id) DO UPDATE SET protocol = $12, issuer = $2, client_id = $3, client_secret = $4, label = $5, domains = $6, groups_claim = $7,
-       rules = $8::jsonb, required = $9, enabled = $10, updated_by = $11, saml_sso_url = $13, saml_certificates = $14, saml_metadata_url = $15, updated_at = now()`,
-    [
-      o.organizationId,
-      saml ? saml.entityId : issuer,
-      clientId,
-      secret,
-      label,
-      domains,
-      groupsClaim,
-      JSON.stringify(rules),
-      b['required'] === true,
-      b['enabled'] !== false,
-      o.userId,
-      protocol,
-      saml?.ssoUrl ?? '',
-      saml?.certificates ?? [],
-      saml?.metadataUrl ?? '',
-    ],
-  );
+  const named = saml ? saml.entityId : issuer;
+  // Another provider (or protocol) knows the same people by other ids: the links to the one before are let go,
+  // so each person is linked again at their next sign-in instead of being refused as someone else.
+  const moved = current !== null && (current.protocol !== protocol || current.issuer !== named);
+  await db.transaction(async (tx) => {
+    if (moved) await tx.query('DELETE FROM user_identities WHERE organization_id = $1', [o.organizationId]);
+    await tx.query(
+      `INSERT INTO organization_sso (organization_id, protocol, issuer, client_id, client_secret, label, domains, groups_claim, rules, required, enabled, updated_by,
+         saml_sso_url, saml_certificates, saml_metadata_url, updated_at)
+       VALUES ($1, $12, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $13, $14, $15, now())
+       ON CONFLICT (organization_id) DO UPDATE SET protocol = $12, issuer = $2, client_id = $3, client_secret = $4, label = $5, domains = $6, groups_claim = $7,
+         rules = $8::jsonb, required = $9, enabled = $10, updated_by = $11, saml_sso_url = $13, saml_certificates = $14, saml_metadata_url = $15, updated_at = now()`,
+      [
+        o.organizationId,
+        named,
+        clientId,
+        secret,
+        label,
+        domains,
+        groupsClaim,
+        JSON.stringify(rules),
+        b['required'] === true,
+        b['enabled'] !== false,
+        o.userId,
+        protocol,
+        saml?.ssoUrl ?? '',
+        saml?.certificates ?? [],
+        saml?.metadataUrl ?? '',
+      ],
+    );
+  });
   return (await ssoSettings(db, o.organizationId, o.publicUrl))!;
 }
 
+/** Takes single sign-on away, and the links of people to their accounts at the provider with it. */
 export async function removeSso(db: Db, organizationId: string): Promise<void> {
-  await db.query('DELETE FROM organization_sso WHERE organization_id = $1', [organizationId]);
+  await db.transaction(async (tx) => {
+    await tx.query('DELETE FROM user_identities WHERE organization_id = $1', [organizationId]);
+    await tx.query('DELETE FROM organization_sso WHERE organization_id = $1', [organizationId]);
+  });
 }
 
 /**
@@ -651,7 +662,10 @@ async function provision(db: Db, config: SsoRow, person: SsoPerson): Promise<str
     await tx.query('INSERT INTO user_identities (organization_id, subject, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [orgId, person.subject, uid]);
     return uid;
   });
-  const changes = { created, ...(await applyTeams(db, orgId, id, person.email, wanted)) };
+  // Someone the organization's directory keeps (SCIM): their teams follow its groups, which may not be the token's
+  // (a token without groups, or with other names), so signing in leaves them as the directory set them.
+  const directory = userId ? await db.query('SELECT 1 FROM scim_users WHERE organization_id = $1 AND user_id = $2 AND deleted_at IS NULL', [orgId, userId]) : [];
+  const changes = { created, ...(directory.length ? { added: [], changed: [], removed: [] } : await applyTeams(db, orgId, id, person.email, wanted)) };
   if (changes.created || changes.added.length || changes.changed.length || changes.removed.length) {
     await audit(db, { organizationId: orgId, teamId: null, actorId: id, action: 'sso.provision', target: person.email, details: changes });
   }

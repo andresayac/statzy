@@ -694,6 +694,7 @@ export class Dashboards {
       throw new UserError(`The name "${input.name}" is already used in this team by a dashboard you cannot edit. Choose another name.`, 'forbidden');
     }
     if (existing) this.#assertActive(existing);
+    if (existing) this.#checkMove(existing, input.area === undefined ? undefined : input.area || null);
     // A first check before any work; the one that counts is made on the locked row below.
     if (existing && input.baseVersion !== undefined) this.#checkBase(existing.slug, existing.draft_version, input.baseVersion);
     // The latest draft when the save started: what the new version is compared with.
@@ -1239,9 +1240,25 @@ export class Dashboards {
   async move(slug: string, area: string | null) {
     const d = await this.#editable(slug);
     this.#assertActive(d);
+    this.#checkMove(d, area);
     const areaId = area === null ? null : await this.#areaId(area);
     await this.#s.db.query('UPDATE dashboards SET area_id = $2, updated_at = now() WHERE id = $1', [d.id, areaId ?? null]);
     return { name: d.slug, area };
+  }
+
+  /**
+   * A dashboard published for its area is seen by that area: another area changes who sees it, so it takes the
+   * right to publish for an area (not a viewer granted edit), and it cannot leave every area while published so.
+   * area: the slug it goes to, null for no area, undefined when it stays.
+   */
+  #checkMove(d: DashboardRow, area: string | null | undefined) {
+    if (area === undefined || d.visibility !== 'area' || area === d.area_slug) return;
+    if (area === null) {
+      throw new UserError(`"${d.slug}" is published for its area: publish it for the team or privately before taking it out of its area.`, 'invalid', 'dashboard.area_published', { p1: d.slug });
+    }
+    if (!this.canPublish(d, 'area')) {
+      throw new UserError(`Moving "${d.slug}" changes who sees it, as it is published for its area: an editor or a lead who can edit it moves it.`, 'forbidden', 'dashboard.cannot_move', { p1: d.slug });
+    }
   }
 
   /** The team's areas, to file dashboards under. */

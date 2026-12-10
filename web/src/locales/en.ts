@@ -535,6 +535,7 @@ export const en = {
   'invite.accept': 'Accept invitation',
   'invite.accepting': 'Joining…',
   'invite.newAccount': 'Create the account for {email}.',
+  'invite.ssoNote': '{organization} signs its people in with single sign-on: your account is made without a password, and you sign in with your organization next.',
   'invite.name': 'Your name',
   'invite.create': 'Create account and join',
   'invite.signInFirst': 'You already have an account. Sign in to accept.',
@@ -733,6 +734,8 @@ export const en = {
   'team.areas.addTo': 'Person to add to {area}',
   'team.areas.removePerson': 'Remove {name} from {area}',
   'team.areas.confirmDelete': 'Delete the area {name}? Its dashboards stay in the team, without an area.',
+  'team.areas.confirmLeave': '{name} goes back to the team’s database user on {connections}, where {area} has access of its own. Take them out of {area}?',
+  'team.areas.confirmLeaveMany': 'The people taken out of {area} go back to the team’s database user on {connections}, where the area has access of its own. Go on?',
   'team.conn.intro':
     'The team’s data comes from these connections. The credential decides what the team and its AI can reach: use a read-only database user that only sees the team’s databases.',
   'team.conn.empty': 'Add one so the team can build dashboards: a database the platform can reach, or one behind a database agent.',

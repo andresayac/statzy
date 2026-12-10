@@ -39,6 +39,14 @@ export function emailsIn(text: string): { emails: string[]; invalid: string[] } 
 /** A message for what failed, without the error's own prefix. */
 const failure = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** The connections an area queries otherwise than with the team's database user: leaving it changes what its people read. */
+export function ruledConnections(data: TeamAdmin, area: string): string {
+  return data.connections
+    .filter((c) => c.access.some((x) => x.area === area))
+    .map((c) => c.name)
+    .join(', ');
+}
+
 // ---------------------------------------------------------------- invitations
 
 /*
@@ -253,7 +261,12 @@ export function Members({ team, data, me, reload }: { team: string; data: TeamAd
     together((email) => admin.setRole(team, email, role), 'people.bulk.done');
   };
   const bulkToArea = (area: string) => together((email) => (data.areas.find((a) => a.id === area)?.members.includes(email) ? Promise.resolve() : admin.addToArea(team, area, email)), 'people.bulk.done');
-  const bulkFromArea = (area: string) => together((email) => (data.areas.find((a) => a.id === area)?.members.includes(email) ? admin.removeFromArea(team, area, email) : Promise.resolve()), 'people.bulk.done');
+  const bulkFromArea = async (area: string) => {
+    const connections = ruledConnections(data, area);
+    const name = data.areas.find((a) => a.id === area)?.name ?? area;
+    if (connections && !(await confirmAction(t('team.areas.confirmLeaveMany', { area: name, connections }), { confirm: t('common.remove') }))) return;
+    together((email) => (data.areas.find((a) => a.id === area)?.members.includes(email) ? admin.removeFromArea(team, area, email) : Promise.resolve()), 'people.bulk.done');
+  };
   const bulkRemove = async () => {
     if (!(await confirmAction(t('people.bulk.confirmRemove', { n: picked.length, team: data.name }), { danger: true, confirm: t('common.remove') }))) return;
     together((email) => admin.removeMember(team, email), 'people.bulk.done');
@@ -520,7 +533,7 @@ export function Members({ team, data, me, reload }: { team: string; data: TeamAd
                   </option>
                 ))}
               </select>
-              <select aria-label={t('people.bulk.fromArea')} value="" disabled={action.busy} onChange={(e) => e.target.value && bulkFromArea(e.target.value)}>
+              <select aria-label={t('people.bulk.fromArea')} value="" disabled={action.busy} onChange={(e) => e.target.value && void bulkFromArea(e.target.value)}>
                 <option value="">{t('people.bulk.fromArea')}</option>
                 {data.areas.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -727,12 +740,16 @@ export function Areas({ team, data, reload }: { team: string; data: TeamAdmin; r
                           type="button"
                           aria-label={t('team.areas.removePerson', { name: personName(email), area: area.name })}
                           disabled={action.busy}
-                          onClick={() =>
-                            void action.run(async () => {
+                          onClick={() => {
+                            const leave = async () => {
                               await admin.removeFromArea(team, area.id, email);
                               await reload();
-                            })
-                          }
+                            };
+                            // Leaving an area with access of its own puts the person on the team's database user: asked first.
+                            const connections = ruledConnections(data, area.id);
+                            if (connections) void action.confirmRun(t('team.areas.confirmLeave', { name: personName(email), area: area.name, connections }), { confirm: t('common.remove') }, leave);
+                            else void action.run(leave);
+                          }}
                         >
                           ×
                         </button>

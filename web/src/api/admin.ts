@@ -584,6 +584,8 @@ export interface InvitationView {
   expires_at: string;
   status: 'open' | 'expired' | 'used';
   account_exists: boolean;
+  /** Its organization signs in this email's domain with single sign-on only: a new account gets no password. */
+  sso_required: boolean;
   signed_in_as: string | null;
 }
 

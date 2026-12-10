@@ -42,8 +42,9 @@ export const account = {
   reset: (token: string) => request<{ email: string }>('GET', `/api/auth/reset/${enc(token)}`),
   setPassword: (token: string, password: string) => request<{ ok: true; email: string }>('POST', '/api/auth/reset', { token, password }),
   invitation: (token: string) => request<InvitationView>('GET', `/api/invitations/${enc(token)}`),
-  accept: (token: string, account?: { name: string; password: string }) =>
-    request<{ ok: true } | SecondStep>('POST', `/api/invitations/${enc(token)}/accept`, account ?? {}),
+  /** sso: the account was made without a password; the person signs in at the organization's provider next. */
+  accept: (token: string, account?: { name: string; password?: string }) =>
+    request<{ ok: true; sso?: true } | SecondStep>('POST', `/api/invitations/${enc(token)}/accept`, account ?? {}),
   /** The second step of a sign-in: a code from the app, or a recovery code. */
   twoFactor: (ticket: string, code: string) => request<{ ok: true }>('POST', '/api/auth/two-factor', { ticket, code }),
   /** Setting it up to sign in, where the organization requires it: the secret to scan. */

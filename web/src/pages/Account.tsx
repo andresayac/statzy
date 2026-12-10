@@ -277,6 +277,29 @@ export function AcceptInvitation({ token, onJoined }: { token: string; onJoined:
     );
   } else if (inv.account_exists) {
     content = <SignInToAccept email={inv.email} onSignedIn={load} onSecondStep={(step, ticket) => setSecond({ step, ticket, then: load })} />;
+  } else if (inv.sso_required) {
+    // Single sign-on only: the account is made without a password, then the provider signs the person in.
+    content = (
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void action.run(async () => {
+            await account.accept(token, { name });
+            location.assign((await account.ssoStart(inv.email)).url);
+          });
+        }}
+      >
+        <p className="muted">{t('invite.ssoNote', { organization: inv.organization })}</p>
+        <label className="field">
+          <span>{t('invite.name')}</span>
+          <input autoComplete="name" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <button type="submit" className="btn btn-primary" disabled={action.busy}>
+          {t('login.sso.discover')}
+        </button>
+      </form>
+    );
   } else {
     content = (
       <NewPassword

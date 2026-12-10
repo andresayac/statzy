@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
-import { createToken, createUser, setMember } from '../src/admin.js';
+import { createToken, createUser, removeMember, setMember } from '../src/admin.js';
 import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
@@ -113,5 +113,40 @@ describe('the team’s scheduled work', () => {
     expect((await ana.req('DELETE', `/api/admin/teams/demo/spain/scheduled/deliveries/${deliveryId}`)).json).toEqual({ id: deliveryId });
     const log = await ana.req('GET', '/api/admin/teams/demo/spain/audit');
     expect(log.json.entries.map((e: { action: string }) => e.action).slice(0, 2)).toEqual(['schedule.delete', 'schedule.update']);
+  });
+});
+
+describe('a member a lead takes out of the team', () => {
+  it('stops what they scheduled, takes them off the team’s questions, and tells the leads in the bell', async () => {
+    await createUser(world.db, { email: 'pablo@demo.com', name: 'Pablo' });
+    await setMember(world.db, { team: 'demo/spain', email: 'pablo@demo.com', role: 'editor' });
+    const pablo = (await authenticate(world.db, (await createToken(world.db, { team: 'demo/spain', email: 'pablo@demo.com' })).token))!;
+    const ids = Object.fromEntries((await world.db.query<{ email: string; id: string }>('SELECT email, id FROM users')).map((u) => [u.email, u.id]));
+    const delivery = await new Schedules(world.services, pablo, { send: async () => undefined }).create('sales', { frequency: 'daily', hour: 8, recipients: ['pablo@demo.com'] });
+    // A question of his for the assistant, and one of Ana's whose answers he receives.
+    const ask = "INSERT INTO analysis_schedules (id, team_id, created_by, question, frequency, hour, next_run_at) VALUES ($1, $2, $3, $4, 'daily', 8, now() + interval '1 day')";
+    const his = crypto.randomUUID();
+    const hers = crypto.randomUUID();
+    await world.db.query(ask, [his, pablo.teamId, ids['pablo@demo.com'], 'Why did sales drop?']);
+    await world.db.query(ask, [hers, pablo.teamId, ids['ana@demo.com'], 'What moved this week?']);
+    await world.db.query("INSERT INTO analysis_schedule_recipients (schedule_id, user_id, token) VALUES ($1, $2, 'tok-pablo')", [hers, ids['pablo@demo.com']]);
+
+    // Ana's bell starts empty here: what earlier tests told her is not this.
+    await world.db.query('DELETE FROM notifications WHERE user_id = $1', [ids['ana@demo.com']]);
+    await removeMember(world.db, { team: 'demo/spain', email: 'pablo@demo.com' });
+    const paused = async (table: string, id: string) => (await world.db.query<{ paused: boolean; last_error: string }>(`SELECT paused, last_error FROM ${table} WHERE id = $1`, [id]))[0];
+    expect(await paused('dashboard_schedules', delivery.id)).toEqual({ paused: true, last_error: 'owner_left' });
+    expect(await paused('analysis_schedules', his)).toEqual({ paused: true, last_error: 'owner_left' });
+    expect(await paused('analysis_schedules', hers)).toMatchObject({ paused: false });
+    expect(await world.db.query('SELECT 1 FROM analysis_schedule_recipients WHERE user_id = $1', [ids['pablo@demo.com']])).toHaveLength(0);
+    // Ana leads the team: her bell says what stopped, each once.
+    const bell = await world.db.query<{ kind: string; subject: { what: string; title: string } }>(
+      "SELECT kind, subject FROM notifications WHERE user_id = $1 AND kind = 'schedule.paused' ORDER BY subject->>'what'",
+      [ids['ana@demo.com']],
+    );
+    expect(bell.map((n) => [n.subject.what, n.subject.title])).toEqual([
+      ['delivery', 'Sales'],
+      ['investigation', 'Why did sales drop?'],
+    ]);
   });
 });

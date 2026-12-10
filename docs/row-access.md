@@ -28,6 +28,12 @@ someone else wrote.
   their other areas say. Someone in two areas with different users of their own
   for the same connection is refused until a lead leaves them in one: the
   platform does not choose for them.
+- Access follows the areas a person is in: someone in no area with a rule for
+  a connection queries it with the team's user. A new member reads with the
+  team's user until a lead adds them to their area, and taking someone out of
+  an area with access of its own puts them back on the team's user (the page
+  asks first). An area with access of its own on any connection cannot be
+  deleted until a lead sets it back to the team's user there.
 - A new password or user applies to the next query.
 - Imported files have no database users: an area reads them all, or has no
   access.

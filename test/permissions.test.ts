@@ -176,3 +176,21 @@ describe('the name of a dashboard by its id', () => {
     expect(await new Dashboards(world.services, who['eva']!).nameIfVisible(id)).toBeNull();
   });
 });
+
+describe('moving an area dashboard', () => {
+  it('published for its area keeps an area, and is moved only by someone who may publish for one', async () => {
+    await createArea(world.db, { team: 'demo/spain', name: 'Sales', slug: 'sales' });
+    const marta = boards('marta');
+    const saved = await marta.save({ name: 'launches', doc: sampleDashboard(), area: 'marketing', source: 'web' });
+    await marta.publish('launches', 'area', saved.version);
+    await expect(marta.move('launches', null)).rejects.toThrow(/published for its area/);
+    const draft = (await marta.get('launches', 'draft')).draft_version;
+    await expect(marta.save({ name: 'launches', doc: sampleDashboard(), area: '', source: 'web', baseVersion: draft })).rejects.toThrow(/published for its area/);
+    // Rosa, a viewer of the area granted edit, saves drafts but does not change who sees it.
+    await boards('ana').setAccess('launches', { grants: [{ email: 'rosa@demo.com', can_edit: true }] });
+    await expect(boards('rosa').move('launches', 'sales')).rejects.toThrow(/changes who sees it/);
+    expect(await marta.move('launches', 'sales')).toEqual({ name: 'launches', area: 'sales' });
+    await boards('ana').setAccess('launches', { grants: [] });
+    expect(await reach('launches')).toEqual({ ana: 'edit', luis: '-', marta: 'edit', pablo: '-', rosa: '-' });
+  });
+});

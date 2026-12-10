@@ -35,6 +35,7 @@ const data = {
     { id: 'north', name: 'North', members: ['ana@acme.com', 'marta@acme.com'], dashboards: 0 },
     { id: 'south', name: 'South', members: [], dashboards: 0 },
   ],
+  connections: [],
 } as unknown as TeamAdmin;
 const me = { user: { email: 'me@acme.com', name: 'Me' } } as unknown as Me;
 const names = () => Array.from(document.querySelectorAll('.lt-row:not(.lt-head):not(.is-invite) .lt-title')).map((s) => s.childNodes[0]?.textContent);
@@ -128,6 +129,25 @@ describe('the team’s people', () => {
     expect(confirm).toHaveBeenCalledWith(t('people.bulk.confirmRole', { n: 2, role: t('role.editor').toLowerCase() }));
     expect(await screen.findByText(new RegExp(t('people.bulk.done.one', { n: 1 })))).toBeTruthy();
     expect(screen.getByText(/Marta \(Not now\.\)/)).toBeTruthy();
+  });
+
+  it('asks before taking several people out of an area with database access of its own', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    const server = fakeServer({
+      [`DELETE ${BASE}/areas/north/members/ana%40acme.com`]: () => ({ ok: true }),
+      [`DELETE ${BASE}/areas/north/members/marta%40acme.com`]: () => ({ ok: true }),
+    });
+    const ruled = { ...data, connections: [{ name: 'warehouse', access: [{ area: 'north', area_name: 'North', access: 'own', username: 'north_reader' }] }] } as unknown as TeamAdmin;
+    render(<Members team={TEAM} data={ruled} me={me} reload={async () => undefined} />);
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('checkbox', { name: t('people.select', { name: 'Ana' }) }));
+    await user.click(screen.getByRole('checkbox', { name: t('people.select', { name: 'Marta' }) }));
+    const leave = () => user.selectOptions(screen.getByRole('combobox', { name: t('people.bulk.fromArea') }), 'north');
+    await leave();
+    expect(confirm).toHaveBeenCalledWith(t('team.areas.confirmLeaveMany', { area: 'North', connections: 'warehouse' }));
+    expect(server.requests.filter((r) => r.method === 'DELETE')).toEqual([]);
+    await leave();
+    await waitFor(() => expect(server.requests.filter((r) => r.method === 'DELETE')).toHaveLength(2));
   });
 });
 

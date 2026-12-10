@@ -290,6 +290,15 @@ export interface InvitationDetails {
   expiresAt: string;
   status: 'open' | 'expired' | 'used';
   accountExists: boolean;
+  /** Its organization signs in the people of its email's domain with single sign-on only: a new account gets no password. */
+  ssoRequired: boolean;
+}
+
+/** The inviting organization requires single sign-on for the invited email's domain. */
+async function ssoRequiredFor(db: Db, organizationId: string, email: string): Promise<boolean> {
+  const domain = email.split('@')[1] ?? '';
+  const rows = await db.query('SELECT 1 FROM organization_sso WHERE organization_id = $1 AND enabled AND required AND $2 = ANY(domains)', [organizationId, domain]);
+  return rows.length > 0;
 }
 
 async function invitationByToken(db: Db, token: string) {
@@ -335,24 +344,29 @@ export async function readInvitation(db: Db, token: string): Promise<InvitationD
     expiresAt: new Date(inv.expires_at).toISOString(),
     status: inv.accepted_at ? 'used' : new Date(inv.expires_at).getTime() <= Date.now() ? 'expired' : 'open',
     accountExists: account.length > 0,
+    ssoRequired: await ssoRequiredFor(db, inv.organization_id, inv.email),
   };
 }
 
 /**
  * Accepts an invitation, either for a signed-in person whose email matches it,
- * or by creating the account with a name and password.
+ * or by creating the account with a name and password. Where the organization
+ * signs its people in with single sign-on only, the account is made without a
+ * password (none is accepted) and the person signs in at the provider next:
+ * the invitation never lets anyone in past it.
  */
 export async function acceptInvitation(
   db: Db,
   token: string,
-  as: { userId: string; email: string } | { name: string; password: string },
-): Promise<{ userId: string; teamId: string | null }> {
+  as: { userId: string; email: string } | { name: string; password?: string | undefined },
+): Promise<{ userId: string; teamId: string | null; sso: boolean }> {
   const inv = token && token.length <= 100 ? await invitationByToken(db, token) : undefined;
   if (!inv || inv.revoked_at) throw new UserError('This invitation does not exist or was withdrawn.', 'not_found', 'invite.not_found');
   if (inv.accepted_at) throw new UserError('This invitation was already used.', 'invalid', 'invite.used');
   if (new Date(inv.expires_at).getTime() <= Date.now()) throw new UserError('This invitation expired. Ask for a new one.', 'invalid', 'invite.expired');
 
   let hash: string | undefined;
+  let sso = false;
   if ('userId' in as) {
     if (as.email.toLowerCase() !== inv.email) {
       throw new UserError(`This invitation is for ${inv.email}. Sign out and sign in with that email to accept it.`, 'forbidden', 'invite.wrong_account', { p1: inv.email });
@@ -370,9 +384,15 @@ export async function acceptInvitation(
         { p1: domain },
       );
     }
-    checkPassword(as.password);
-    // Hashing takes a moment: it happens before the transaction, which then only writes.
-    hash = await hashPassword(as.password);
+    sso = await ssoRequiredFor(db, inv.organization_id, inv.email);
+    if (sso && as.password) {
+      throw new UserError('This organization signs its people in with single sign-on: continue with it instead of a password.', 'forbidden', 'invite.sso_required');
+    }
+    if (!sso) {
+      checkPassword(as.password ?? '');
+      // Hashing takes a moment: it happens before the transaction, which then only writes.
+      hash = await hashPassword(as.password ?? '');
+    }
   }
 
   // One transaction: the account, the invitation taken and the membership all happen, or none.
@@ -387,7 +407,7 @@ export async function acceptInvitation(
     if ('userId' in as) userId = as.userId;
     else {
       userId = (await createUser(tx, { email: inv.email, name: as.name })).id;
-      await tx.query('UPDATE users SET password_hash = $2 WHERE id = $1', [userId, hash]);
+      if (hash) await tx.query('UPDATE users SET password_hash = $2 WHERE id = $1', [userId, hash]);
     }
     if (inv.kind === 'team') {
       const current = await tx.query<{ role: Role }>('SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2', [inv.team_id, userId]);
@@ -405,7 +425,7 @@ export async function acceptInvitation(
         userId,
       ]);
     }
-    return { userId, teamId: inv.team_id };
+    return { userId, teamId: inv.team_id, sso };
   });
 }
 
