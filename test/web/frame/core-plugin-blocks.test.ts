@@ -10,6 +10,11 @@ import { click, draw, listen, page, send, sent, source, text } from './harness';
  * row on one scale (pt-dumbbell) and a bridge between two totals (pt-waterfall).
  */
 
+// The theme's colours, as the frame's style sheet gives them: cells are shaded from the accent.
+const sheet = document.createElement('style');
+sheet.textContent = ':root { --accent: #047857; --accent-soft: #e6f4ed; --surface: #ffffff; --bad: #b93d0a; }';
+document.head.appendChild(sheet);
+
 beforeEach(() => {
   listen();
   charts.length = 0;
@@ -328,5 +333,201 @@ describe('pt-waterfall', () => {
     const el = show('<pt-waterfall data="months" x="month" value="net"></pt-waterfall>', { months }, { locale: 'es-ES' });
     expect(figures(el).map((f) => f[0])).toEqual(['oct 2026', 'nov 2026', 'Total']);
     expect(all(el, '.pt-waterfall-row')[0]!.textContent).toBe('oct 2026 +10, acumulado 10');
+  });
+});
+
+describe('pt-feed', () => {
+  const events = source({ what: 'String', at: 'DateTime', who: 'String', status: 'String', amount: 'Float64', note: 'Nullable(String)' }, [
+    ['Order 2', '2026-12-02 09:30:00', 'Ana', 'Paid', 20, null],
+    ['Order 3', '2026-12-03 16:05:00', 'Luis', 'Late', 30, 'Waiting for stock'],
+    ['Order 1', '2026-12-02 08:00:00', 'Ana', 'Failed', 10, null],
+    ['Order 4', null, 'Marta', 'Odd', 40, null],
+  ]);
+  const html = (more = '') => `<pt-feed data="events" text="what" time="at" who="who" status="status" tones="Paid:good, Late:warn, Failed:bad" value="amount" ${more}></pt-feed>`;
+  const items = (el: Element) => all(el, '.pt-feed-item').map((i) => part(i, '.pt-feed-text'));
+
+  it('lists the newest first, grouped under a heading for each day, those without a time last', () => {
+    const el = show(html(), { events });
+    expect(all(el, '.pt-feed-day').map(text)).toEqual(['Thu, Dec 3', 'Wed, Dec 2', '–']);
+    expect(all(el, '.pt-feed-day').map((d) => [d.getAttribute('role'), d.getAttribute('aria-level')])).toEqual([
+      ['heading', '4'],
+      ['heading', '4'],
+      ['heading', '4'],
+    ]);
+    expect(items(el)).toEqual(['Order 3', 'Order 2', 'Order 1', 'Order 4']);
+    // Each day is a list of its own.
+    expect(all(el, '.pt-feed-list').map((l) => l.children.length)).toEqual([1, 2, 1]);
+  });
+
+  it('writes the hour, who, the status as a tag in its tone, the detail and the amount', () => {
+    const el = show(html('detail="note" format="int"'), { events });
+    const first = el.querySelector('.pt-feed-item')!;
+    expect(text(first)).toBe('Order 3 30 Waiting for stock 04:05 PM Luis Late');
+    expect(first.className).toBe('pt-feed-item is-warn');
+    expect(all(el, '.pt-feed-meta .chip').map((c) => c.className)).toEqual(['chip warn', 'chip good', 'chip bad', 'chip pt-plain']);
+    expect(el.querySelectorAll('.pt-feed-detail')).toHaveLength(1);
+  });
+
+  it('puts the oldest first with sort="asc", and keeps the rows’ order with none', () => {
+    expect(items(show(html('sort="asc"'), { events }))).toEqual(['Order 1', 'Order 2', 'Order 3', 'Order 4']);
+    expect(items(show(html('sort="none"'), { events }))).toEqual(['Order 2', 'Order 3', 'Order 1', 'Order 4']);
+  });
+
+  it('shows the first events and says how many there are', () => {
+    const el = show(html('limit="2"'), { events });
+    expect(items(el)).toEqual(['Order 3', 'Order 2']);
+    expect(part(el, '.pt-chart-note')).toBe('Showing 2 of 4.');
+  });
+
+  it('shows a time that is not a date as it comes, without days', () => {
+    const tickets = source({ what: 'String', when: 'String' }, [['Printer jammed', '2 h ago'], ['New laptop', 'yesterday']]);
+    const el = show('<pt-feed data="tickets" text="what" time="when"></pt-feed>', { tickets });
+    expect(el.querySelector('.pt-feed-day')).toBeNull();
+    expect(all(el, '.pt-feed-meta').map(text)).toEqual(['2 h ago', 'yesterday']);
+  });
+
+  it('says what is wrong with a tone', () => {
+    expect(text(show(html().replace('Failed:bad', 'Failed:red'), { events }))).toContain('tones: "Failed:red" is not valid');
+  });
+
+  it('writes days in the page’s language, and with their year when the list covers two', () => {
+    const turn = source({ what: 'String', at: 'Date' }, [['New year', '2027-01-01'], ['Last one', '2026-12-31']]);
+    expect(all(show('<pt-feed data="turn" text="what" time="at"></pt-feed>', { turn }, { locale: 'es-ES' }), '.pt-feed-day').map(text)).toEqual(['vie, 1 ene 2027', 'jue, 31 dic 2026']);
+  });
+});
+
+describe('pt-status', () => {
+  // Three days for two services; "Mail" has no row on the second day.
+  const days = source({ service: 'String', day: 'Date', status: 'String' }, [
+    ['Web', '2026-12-01', 'Up'],
+    ['Web', '2026-12-02', 'Down'],
+    ['Web', '2026-12-03', 'Up'],
+    ['Mail', '2026-12-01', 'Up'],
+    ['Mail', '2026-12-03', 'Slow'],
+  ]);
+  const html = '<pt-status data="days" name="service" date="day" status="status" tones="Up:good, Slow:warn, Down:bad" days="7"></pt-status>';
+  const rows = (el: Element) => all(el, '.pt-status-row');
+  const cells = (r: Element) => all(r, '.pt-status-strip > i').map((i) => i.className);
+
+  it('shows each item’s status now, a strip of its days and the share of good ones', () => {
+    const el = show(html, { days });
+    expect(rows(el).map((r) => [part(r, '.pt-status-name'), part(r, '.chip'), r.querySelector('.chip')!.className, part(r, '.pt-status-share')])).toEqual([
+      ['Web', 'Up', 'chip good', '66.7%'],
+      ['Mail', 'Slow', 'chip warn', '50.0%'],
+    ]);
+    // Seven days up to the latest in the data: four before the first row, with nothing.
+    expect(cells(rows(el)[0]!)).toEqual(['is-none', 'is-none', 'is-none', 'is-none', 'is-good', 'is-bad', 'is-good']);
+    expect(cells(rows(el)[1]!)).toEqual(['is-none', 'is-none', 'is-none', 'is-none', 'is-good', 'is-none', 'is-warn']);
+    expect(all(rows(el)[1]!, '.pt-status-strip > i').slice(-2).map((i) => i.title)).toEqual(['Dec 2: No data', 'Dec 3: Slow']);
+  });
+
+  it('says the strip in words, what the share counts and what each colour is', () => {
+    const el = show(html, { days });
+    const strip = rows(el)[0]!.querySelector('.pt-status-strip')!;
+    expect(strip.getAttribute('role')).toBe('img');
+    expect(strip.getAttribute('aria-label')).toBe('7 days, Nov 27 to Dec 3: 2 Up, 1 Down');
+    expect(rows(el)[0]!.querySelector('.pt-status-share')!.textContent).toBe('66.7% Share of days: Up');
+    // In the order the page gives its tones.
+    expect(all(el, '.pt-status-key > span').map(text)).toEqual(['Up', 'Slow', 'Down']);
+  });
+
+  it('keeps the last row of a day, and leaves out the share without good statuses', () => {
+    const twice = source({ service: 'String', day: 'Date', status: 'String' }, [
+      ['Web', '2026-12-01', 'Down'],
+      ['Web', '2026-12-01', 'Up'],
+    ]);
+    const el = show('<pt-status data="twice" name="service" date="day" status="status" tones="Down:bad" days="7"></pt-status>', { twice });
+    expect(part(el, '.chip')).toBe('Up');
+    expect(el.querySelector('.chip')!.className).toBe('chip pt-plain');
+    expect(el.querySelector('.pt-status-share')).toBeNull();
+  });
+});
+
+describe('pt-cohort', () => {
+  const cohorts = source({ cohort: 'Date', month: 'UInt8', customers: 'Int32' }, [
+    ['2026-09-01', 0, 100],
+    ['2026-09-01', 1, 60],
+    ['2026-09-01', 2, 40],
+    ['2026-10-01', 0, 300],
+    ['2026-10-01', 1, 150],
+  ]);
+  const grid = (el: Element) => all(el, 'tr').map((tr) => Array.from(tr.children).map(text));
+
+  it('writes each cell as a share of its cohort, with the size and a weighted average', () => {
+    const el = show('<pt-cohort data="cohorts" cohort="cohort" period="month" value="customers" cohort-label="Signed up" period-label="Month"></pt-cohort>', { cohorts });
+    expect(grid(el)).toEqual([
+      ['Signed up', 'Size', 'Month 0', 'Month 1', 'Month 2'],
+      ['Sep 2026', '100', '100.0%', '60.0%', '40.0%'],
+      ['Oct 2026', '300', '100.0%', '50.0%', ''],
+      // Month 1: (60 + 150) / (100 + 300); month 2 only from the cohort that reached it.
+      ['Average', '', '100.0%', '52.5%', '40.0%'],
+    ]);
+    // The first period is all of each cohort: written, not shaded; the others shaded by their share.
+    const shaded = all(el, 'tbody td').map((td) => Boolean(td.style.backgroundColor));
+    expect(shaded).toEqual([false, false, true, true, false, false, true, false]);
+    expect(all(el, 'tbody .pt-cohort-start')).toHaveLength(2);
+  });
+
+  it('writes the values as they are with show="value"', () => {
+    const el = show('<pt-cohort data="cohorts" cohort="cohort" period="month" value="customers" show="value" average="false"></pt-cohort>', { cohorts });
+    expect(grid(el)).toEqual([
+      ['cohort', '0', '1', '2'],
+      ['Sep 2026', '100', '60', '40'],
+      ['Oct 2026', '300', '150', ''],
+    ]);
+    expect(el.querySelector('tfoot')).toBeNull();
+  });
+
+  it('counts a cohort from its first period with data', () => {
+    const late = source({ cohort: 'String', period: 'UInt8', n: 'Int32' }, [['B', 1, 50], ['B', 2, 25], ['A', 0, 10]]);
+    const el = show('<pt-cohort data="late" cohort="cohort" period="period" value="n" average="false"></pt-cohort>', { late });
+    expect(grid(el).slice(1)).toEqual([
+      ['B', '50', '', '100.0%', '50.0%'],
+      ['A', '10', '100.0%', '', ''],
+    ]);
+  });
+});
+
+describe('pt-boxplot', () => {
+  const times = source({ carrier: 'String', days: 'Float64' }, [
+    ...[1, 2, 3, 4, 5].map((d) => ['Fast', d]),
+    ...[2, 4, 6, 8, 30].map((d) => ['Slow', d]),
+  ]);
+  const html = (more = '') => `<pt-boxplot data="times" group="carrier" value="days" ${more}></pt-boxplot>`;
+  const rows = (el: Element) => all(el, '.pt-box-row');
+  const place = (r: Element, selector: string) => all(r, selector).map((p) => [pct(p.style.left), p.style.width ? pct(p.style.width) : null]);
+  /** Where a value sits on a scale from 1 to 30, in percent. */
+  const at = (v: number) => pct(String(((v - 1) / 29) * 100));
+  const span = (n: number) => pct(String((n / 29) * 100));
+
+  it('draws each group’s middle half, its median, its whiskers and the values far from the rest', () => {
+    const el = show(html(), { times });
+    expect(rows(el).map((r) => [part(r, '.pt-box-name'), part(r, '.pt-box-value'), part(r, '.pt-box-count')])).toEqual([
+      ['Fast', '3', 'median · 5 rows'],
+      ['Slow', '6', 'median · 5 rows'],
+    ]);
+    // Slow: the box from 4 to 8, whiskers to 2 and 8 (30 is past 8 + 1.5 × 4), and 30 a dot.
+    expect(place(rows(el)[1]!, '.pt-box-box')).toEqual([[at(4), span(4)]]);
+    expect(place(rows(el)[1]!, '.pt-box-median')).toEqual([[at(6), null]]);
+    expect(place(rows(el)[1]!, '.pt-box-whisker')).toEqual([[at(2), span(6)]]);
+    expect(place(rows(el)[1]!, '.pt-box-far')).toEqual([[100, null]]);
+    expect(rows(el)[0]!.querySelectorAll('.pt-box-far')).toHaveLength(0);
+    expect(part(el, '.pt-box-axis')).toBe('1 30');
+  });
+
+  it('says where the values go in words, and how to read it', () => {
+    const el = show(html('format="dec1"'), { times });
+    expect(rows(el)[1]!.title).toBe('from 2.0 to 30.0; half of them between 4.0 and 8.0; 1 value far from the rest');
+    expect(rows(el)[1]!.querySelector('.pt-sr-only')!.textContent).toBe(', ' + rows(el)[1]!.title);
+    expect(part(el, '.pt-chart-note')).toMatch(/^Each box holds the middle half/);
+  });
+
+  it('puts the highest median first, and draws one box without a group', () => {
+    expect(rows(show(html('sort="median"'), { times })).map((r) => part(r, '.pt-box-name'))).toEqual(['Slow', 'Fast']);
+    const one = show('<pt-boxplot data="times" value="days"></pt-boxplot>', { times });
+    expect(one.querySelector('.pt-box')!.classList.contains('is-single')).toBe(true);
+    expect(rows(one)).toHaveLength(1);
+    expect(one.querySelector('.pt-box-name')).toBeNull();
+    expect(part(one, '.pt-box-value')).toBe('4');
   });
 });

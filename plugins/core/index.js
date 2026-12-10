@@ -2,7 +2,8 @@
  * Core components: pt-kpi, pt-bar-chart, pt-line-chart, pt-table, pt-tree,
  * pt-combo-chart, pt-sparkline, pt-progress, pt-pivot, pt-treemap, pt-sankey,
  * pt-scatter, pt-histogram, pt-heatmap, pt-calendar, pt-timeline, pt-profile,
- * pt-leaderboard, pt-breakdown, pt-dumbbell and pt-waterfall.
+ * pt-leaderboard, pt-breakdown, pt-dumbbell, pt-waterfall, pt-feed, pt-status,
+ * pt-cohort and pt-boxplot.
  * Runs inside the sandboxed dashboard frame and uses the same plugin
  * contract as any other plugin: window.platform.defineComponent(tag, { render(ctx) }).
  */
@@ -117,6 +118,10 @@
     'pt-breakdown': ['group', 'value'],
     'pt-dumbbell': ['name', 'from', 'to'],
     'pt-waterfall': ['x', 'value'],
+    'pt-feed': ['text', 'time', 'detail', 'who', 'status', 'value'],
+    'pt-status': ['name', 'date', 'status'],
+    'pt-cohort': ['cohort', 'period', 'value'],
+    'pt-boxplot': ['value', 'group'],
   };
 
   /** Registers a component whose column attributes are checked against its data before it draws. */
@@ -4053,6 +4058,479 @@
       });
       ctx.el.appendChild(list);
       if (all.length > rows.length) note(ctx, ctx.t('loop.capped', { n: ctx.format(rows.length, 'int'), total: ctx.format(all.length, 'int') }));
+      truncatedNote(ctx, table, true);
+    },
+  });
+
+  // ---- statuses and their tones ------------------------------------------------
+
+  var TONES = ['good', 'warn', 'bad'];
+
+  /**
+   * tones="Paid:good, Late:warn, Failed:bad": which statuses read as good news, as a warning or as bad
+   * news; the rest are neutral. A tone that is none of the three is said, with an example.
+   */
+  function tonesOf(ctx) {
+    var tones = new Map();
+    ctx.list('tones').forEach(function (item) {
+      var i = item.lastIndexOf(':');
+      var tone = i > 0 ? item.slice(i + 1).trim() : '';
+      if (TONES.indexOf(tone) < 0) fail(ctx, 'attr.pair', { attribute: 'tones', item: item, example: 'Paid:good, Late:warn, Failed:bad' });
+      tones.set(item.slice(0, i).trim(), tone);
+    });
+    return tones;
+  }
+
+  /** A status as a tag in its tone; the style sheet gives a warning or bad one its sign. */
+  function statusTag(text, tone) {
+    return make('span', 'chip ' + (tone || 'pt-plain'), text);
+  }
+
+  // ---- pt-feed ---------------------------------------------------------------
+
+  var FEED_LIMIT = 10;
+
+  define('pt-feed', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var textCol = ctx.attr('text');
+      var timeCol = ctx.attr('time');
+      var detailCol = ctx.attr('detail');
+      var whoCol = ctx.attr('who');
+      var statusCol = ctx.attr('status');
+      var valueCol = ctx.attr('value');
+      var format = ctx.attr('format');
+      var tones = tonesOf(ctx);
+      addTitle(ctx);
+      if (!table.rows.length) return empty(ctx);
+      var timeKind = timeCol ? ctx.kind(timeCol) : 'text';
+      var dated = timeKind === 'date' || timeKind === 'datetime';
+      var items = table.rows.map(function (r, i) {
+        var d = dated ? parseDate(r[timeCol]) : null;
+        return { row: r, at: d ? d.getTime() : null, i: i };
+      });
+      var sort = ctx.attr('sort') || 'desc';
+      if (dated && sort !== 'none') {
+        items.sort(function (a, b) {
+          // Rows without a time go last, as they came.
+          if (a.at === null || b.at === null) return a.at === null ? (b.at === null ? a.i - b.i : 1) : -1;
+          return (sort === 'asc' ? a.at - b.at : b.at - a.at) || a.i - b.i;
+        });
+      }
+      var shown = items.slice(0, between(ctx, 'limit', FEED_LIMIT, 1, 50));
+      // Days are named with their year only when the list covers more than one.
+      var years = new Set();
+      shown.forEach(function (it) { if (it.at !== null) years.add(new Date(it.at).getUTCFullYear()); });
+      var dayOptions = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' };
+      if (years.size > 1) dayOptions.year = 'numeric';
+      var dayFormat = new Intl.DateTimeFormat(ctx.locale, dayOptions);
+      var hourFormat = new Intl.DateTimeFormat(ctx.locale, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+      var wrap = make('div', 'pt-feed');
+      var list = null;
+      var lastDay = null;
+      shown.forEach(function (it) {
+        var r = it.row;
+        var day = it.at === null ? '–' : dayFormat.format(new Date(it.at));
+        if (!list || (dated && day !== lastDay)) {
+          // Each day is a heading, so the list can be crossed day by day.
+          if (dated) {
+            var heading = make('div', 'pt-feed-day', day);
+            heading.setAttribute('role', 'heading');
+            heading.setAttribute('aria-level', '4');
+            wrap.appendChild(heading);
+          }
+          list = make('ul', 'pt-feed-list');
+          wrap.appendChild(list);
+          lastDay = day;
+        }
+        var status = statusCol ? nameOf(r[statusCol]) : '–';
+        var tone = tones.get(status) || '';
+        var li = make('li', 'pt-feed-item' + (tone ? ' is-' + tone : ''));
+        var mark = make('span', 'pt-feed-mark');
+        mark.setAttribute('aria-hidden', 'true');
+        var what = nameOf(r[textCol]);
+        var line = join(make('div', 'pt-feed-line'), [
+          make('span', 'pt-feed-text', what),
+          valueCol ? make('span', 'pt-feed-value', ctx.format(r[valueCol], format, r)) : null,
+        ]);
+        var detail = detailCol && nameOf(r[detailCol]) !== '–' ? make('div', 'pt-feed-detail', String(r[detailCol])) : null;
+        // When (the hour, under its day; or the text as it comes), who, and its status.
+        var when = null;
+        if (dated) {
+          if (it.at !== null && timeKind === 'datetime') when = make('time', '', hourFormat.format(new Date(it.at)));
+        } else if (timeCol && nameOf(r[timeCol]) !== '–') {
+          when = make('span', '', String(r[timeCol]));
+        }
+        var meta = join(make('div', 'pt-feed-meta'), [
+          when,
+          whoCol && nameOf(r[whoCol]) !== '–' ? make('span', '', String(r[whoCol])) : null,
+          status !== '–' ? statusTag(status, tone) : null,
+        ]);
+        var body = join(make('div', 'pt-feed-body'), [line, detail, meta.childNodes.length ? meta : null]);
+        join(li, [mark, body]);
+        if (ctx.mark) ctx.mark(li, { label: what, column: valueCol || textCol, row: r });
+        list.appendChild(li);
+      });
+      ctx.el.appendChild(wrap);
+      leftOut(ctx, shown.length, items.length);
+      truncatedNote(ctx, table);
+    },
+  });
+
+  // ---- pt-status -------------------------------------------------------------
+
+  var STATUS_DAYS = 30;
+  var STATUS_LIMIT = 12;
+
+  define('pt-status', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var nameCol = ctx.attr('name');
+      var dateCol = ctx.attr('date');
+      var statusCol = ctx.attr('status');
+      var tones = tonesOf(ctx);
+      addTitle(ctx);
+      // One status per item and day: the last row of a day is the one that counts.
+      var byName = new Map();
+      var names = [];
+      var last = -Infinity;
+      table.rows.forEach(function (r) {
+        var d = parseDate(r[dateCol]);
+        if (!d) return;
+        var day = Math.floor(d.getTime() / DAY_MS);
+        var name = nameOf(r[nameCol]);
+        var days = byName.get(name);
+        if (!days) {
+          days = new Map();
+          byName.set(name, days);
+          names.push(name);
+        }
+        days.set(day, { status: nameOf(r[statusCol]), row: r });
+        if (day > last) last = day;
+      });
+      if (!names.length) return empty(ctx);
+      // The days up to the latest one in the data, whether or not each has a row.
+      var span = between(ctx, 'days', STATUS_DAYS, 7, 90);
+      var first = last - span + 1;
+      var shown = names.slice(0, between(ctx, 'limit', STATUS_LIMIT, 1, 40));
+      var dayFormat = new Intl.DateTimeFormat(ctx.locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      var dayText = function (day) { return dayFormat.format(new Date(day * DAY_MS)); };
+      var goodOnes = [];
+      tones.forEach(function (tone, status) { if (tone === 'good') goodOnes.push(status); });
+      var seen = new Set();
+      var list = make('ul', 'pt-status');
+      shown.forEach(function (name) {
+        var days = byName.get(name);
+        // Its status now is the one of its latest day.
+        var latest = null;
+        days.forEach(function (v, day) { if (!latest || day > latest.day) latest = { day: day, status: v.status, row: v.row }; });
+        var strip = make('span', 'pt-status-strip');
+        var counts = new Map();
+        var withData = 0;
+        var good = 0;
+        for (var day = first; day <= last; day++) {
+          var v = days.get(day);
+          var cell = make('i', v ? 'is-' + (tones.get(v.status) || 'plain') : 'is-none');
+          cell.title = dayText(day) + ': ' + (v ? v.status : ctx.t('status.none'));
+          strip.appendChild(cell);
+          if (!v) continue;
+          counts.set(v.status, (counts.get(v.status) || 0) + 1);
+          seen.add(v.status);
+          withData++;
+          if (tones.get(v.status) === 'good') good++;
+        }
+        // The strip is one image: how many days of each status, the most frequent first.
+        var summary = Array.from(counts)
+          .sort(function (a, b) { return b[1] - a[1]; })
+          .map(function (e) { return ctx.format(e[1], 'int') + ' ' + e[0]; })
+          .join(', ');
+        strip.setAttribute('role', 'img');
+        strip.setAttribute('aria-label', ctx.t('status.strip', { n: span, from: dayText(first), to: dayText(last), list: summary || ctx.t('status.none') }));
+        // The share of its days with data that went well, when the page says which statuses are good.
+        var share = null;
+        if (goodOnes.length && withData) {
+          share = make('span', 'pt-status-share', ctx.format(good / withData, 'ratio'));
+          share.title = ctx.t('status.share', { statuses: goodOnes.join(', ') });
+          share.appendChild(spoken(' ' + share.title));
+        }
+        var li = join(make('li', 'pt-status-row'), [make('span', 'pt-status-name', name), statusTag(latest.status, tones.get(latest.status)), strip, share]);
+        if (ctx.mark) ctx.mark(li, { label: name, column: statusCol, row: latest.row });
+        list.appendChild(li);
+      });
+      ctx.el.appendChild(list);
+      // What each height and colour of the strip is: the statuses of the page in its order, then the others.
+      var named = Array.from(tones.keys()).filter(function (s) { return seen.has(s); });
+      seen.forEach(function (s) { if (!tones.has(s)) named.push(s); });
+      var key = make('div', 'pt-status-key');
+      key.setAttribute('aria-hidden', 'true');
+      named.forEach(function (s) {
+        var item = make('span');
+        item.appendChild(make('i', 'is-' + (tones.get(s) || 'plain')));
+        item.appendChild(document.createTextNode(s));
+        join(key, [item]);
+      });
+      if (named.length) ctx.el.appendChild(key);
+      leftOut(ctx, shown.length, names.length);
+      truncatedNote(ctx, table);
+    },
+  });
+
+  // ---- pt-cohort -------------------------------------------------------------
+
+  /** Cohorts (the latest) and periods (the first) a cohort table shows at most. */
+  var COHORT_ROWS = 36;
+  var COHORT_PERIODS = 24;
+
+  define('pt-cohort', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var cohortCol = ctx.attr('cohort');
+      var periodCol = ctx.attr('period');
+      var valueCol = ctx.attr('value');
+      var asShare = ctx.attr('show') !== 'value';
+      var titleEl = addTitle(ctx);
+      if (!table.rows.length) return empty(ctx);
+      var format = fixFormat(ctx, ctx.attr('format'), table.rows);
+      if (format === null) return mixedCurrencies(ctx);
+      // Cohorts and periods in their order: dates and numbers sorted, other names as they come.
+      var byCohort = inOrder(ctx, cohortCol, table.rows);
+      var cohortNames = categoryLabels(ctx, cohortCol, byCohort);
+      var index = new Map();
+      var cohorts = [];
+      byCohort.forEach(function (r, i) {
+        var key = nameOf(r[cohortCol]);
+        var cohort = index.get(key);
+        if (!cohort) {
+          cohort = { label: cohortNames[i], cells: new Map() };
+          index.set(key, cohort);
+          cohorts.push(cohort);
+        }
+        var period = nameOf(r[periodCol]);
+        var cell = cohort.cells.get(period);
+        if (!cell) {
+          cell = { value: 0, rows: [], any: false };
+          cohort.cells.set(period, cell);
+        }
+        var v = ctx.toNumber(r[valueCol]);
+        if (v !== null) {
+          cell.value += v;
+          cell.any = true;
+        }
+        cell.rows.push(r);
+      });
+      var byPeriod = inOrder(ctx, periodCol, table.rows);
+      var periodNames = categoryLabels(ctx, periodCol, byPeriod);
+      var periods = [];
+      var known = new Set();
+      byPeriod.forEach(function (r, i) {
+        var key = nameOf(r[periodCol]);
+        if (known.has(key)) return;
+        known.add(key);
+        periods.push({ key: key, label: periodNames[i] });
+      });
+      var allCohorts = cohorts.length;
+      var allPeriods = periods.length;
+      cohorts = cohorts.slice(-COHORT_ROWS);
+      periods = periods.slice(0, COHORT_PERIODS);
+      // A cohort's size is what it had in its first period with data: every later cell is a share of it.
+      cohorts.forEach(function (cohort) {
+        cohort.start = null;
+        cohort.base = null;
+        periods.some(function (period) {
+          var c = cohort.cells.get(period.key);
+          if (!c || !c.any) return false;
+          cohort.start = period.key;
+          cohort.base = c.value;
+          return true;
+        });
+      });
+      var valueAt = function (cohort, period) {
+        var cell = cohort.cells.get(period.key);
+        if (!cell || !cell.any) return null;
+        if (!asShare) return cell.value;
+        return cohort.base > 0 ? cell.value / cohort.base : null;
+      };
+      // Shades: a share of the cohort from none to all of it; plain values from the smallest to the largest.
+      var low = asShare ? 0 : Infinity;
+      var high = asShare ? 1 : -Infinity;
+      if (!asShare) {
+        cohorts.forEach(function (cohort) {
+          periods.forEach(function (period) {
+            var v = valueAt(cohort, period);
+            if (v === null) return;
+            if (v < low) low = v;
+            if (v > high) high = v;
+          });
+        });
+      }
+      var accent = ctx.theme.color.accent;
+      var shade = function (td, v) {
+        var share = high > low ? Math.max(0, Math.min((v - low) / (high - low), 1)) : 0.5;
+        td.style.backgroundColor = tint(accent, 0.05 + share * 0.4);
+      };
+      var show = function (v, rows) { return asShare ? ctx.format(v, 'ratio') : ctx.format(v, format, rows); };
+
+      var wrap = make('div', 'pt-table pt-pivot pt-cohort');
+      var tableEl = document.createElement('table');
+      if (titleEl) tableEl.setAttribute('aria-labelledby', titleEl.id);
+      var cell = function (tag, text, cls, scope) {
+        var c = make(tag, cls, text);
+        if (scope) c.setAttribute('scope', scope);
+        return c;
+      };
+      var head = document.createElement('tr');
+      head.appendChild(cell('th', ctx.attr('cohort-label') || cohortCol, '', 'col'));
+      if (asShare) head.appendChild(cell('th', ctx.t('cohort.size'), 'num', 'col'));
+      var word = ctx.attr('period-label');
+      periods.forEach(function (period) { head.appendChild(cell('th', (word ? word + ' ' : '') + period.label, 'num', 'col')); });
+      var thead = document.createElement('thead');
+      thead.appendChild(head);
+      tableEl.appendChild(thead);
+      var tbody = document.createElement('tbody');
+      cohorts.forEach(function (cohort) {
+        var tr = document.createElement('tr');
+        tr.appendChild(cell('th', cohort.label, '', 'row'));
+        if (asShare) tr.appendChild(cell('td', cohort.base === null ? '' : ctx.format(cohort.base, format, table.rows), 'num'));
+        periods.forEach(function (period) {
+          var v = valueAt(cohort, period);
+          var td = cell('td', v === null ? '' : show(v, cohort.cells.get(period.key).rows), 'num');
+          // The period a cohort starts in is all of it by definition: it is written, not shaded.
+          if (asShare && period.key === cohort.start) td.classList.add('pt-cohort-start');
+          if (v !== null) {
+            if (!td.classList.contains('pt-cohort-start')) shade(td, v);
+            if (ctx.mark) ctx.mark(td, { label: cohort.label + ' · ' + (word ? word + ' ' : '') + period.label, column: valueCol, row: cohort.cells.get(period.key).rows[0] });
+          }
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      tableEl.appendChild(tbody);
+      if (ctx.bool('average', true) && cohorts.length > 1) {
+        // Shares are averaged by the size of each cohort, over the cohorts that reached that period.
+        var foot = document.createElement('tr');
+        foot.appendChild(cell('th', ctx.t('cohort.average'), '', 'row'));
+        if (asShare) foot.appendChild(cell('td', '', 'num'));
+        periods.forEach(function (period) {
+          var sum = 0;
+          var over = 0;
+          cohorts.forEach(function (cohort) {
+            var c = cohort.cells.get(period.key);
+            if (!c || !c.any || (asShare && !(cohort.base > 0))) return;
+            sum += c.value;
+            over += asShare ? cohort.base : 1;
+          });
+          var td = cell('td', over > 0 ? show(sum / over, table.rows) : '', 'num');
+          if (over > 0 && !(asShare && sum === over)) shade(td, sum / over);
+          foot.appendChild(td);
+        });
+        var tfoot = document.createElement('tfoot');
+        tfoot.appendChild(foot);
+        tableEl.appendChild(tfoot);
+      }
+      var scroll = scrollable(ctx, tableEl, titleEl);
+      capHeight(ctx, scroll.frame);
+      wrap.appendChild(scroll.frame);
+      ctx.el.appendChild(wrap);
+      scroll.update();
+      if (allCohorts > cohorts.length) note(ctx, ctx.t('cohort.limited', { n: ctx.format(cohorts.length, 'int'), total: ctx.format(allCohorts, 'int') }));
+      if (allPeriods > periods.length) note(ctx, ctx.t('cohort.periodsLimited', { n: ctx.format(periods.length, 'int'), total: ctx.format(allPeriods, 'int') }));
+      truncatedNote(ctx, table, true);
+    },
+  });
+
+  // ---- pt-boxplot ------------------------------------------------------------
+
+  var BOX_LIMIT = 12;
+  /** Dots drawn per row for values far from the rest. */
+  var BOX_OUTLIERS = 24;
+
+  /** The value a share of the way through sorted values: between two of them, in proportion. */
+  function quantile(sorted, q) {
+    var at = (sorted.length - 1) * q;
+    var lo = Math.floor(at);
+    var hi = Math.ceil(at);
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (at - lo);
+  }
+
+  define('pt-boxplot', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var valueCol = ctx.attr('value');
+      var groupCol = ctx.attr('group');
+      addTitle(ctx);
+      var index = new Map();
+      var groups = [];
+      table.rows.forEach(function (r) {
+        var v = ctx.toNumber(r[valueCol]);
+        if (v === null) return;
+        var key = groupCol ? nameOf(r[groupCol]) : '';
+        var group = index.get(key);
+        if (!group) {
+          group = { name: key, values: [], row: r };
+          index.set(key, group);
+          groups.push(group);
+        }
+        group.values.push(v);
+      });
+      if (!groups.length) return empty(ctx);
+      // Amounts in several currencies have no scale in common.
+      var format = fixFormat(ctx, ctx.attr('format'), table.rows);
+      if (format === null) return mixedCurrencies(ctx);
+      groups.forEach(function (g) {
+        var s = g.values.sort(function (a, b) { return a - b; });
+        g.q1 = quantile(s, 0.25);
+        g.median = quantile(s, 0.5);
+        g.q3 = quantile(s, 0.75);
+        // The whiskers reach the last values within a box and a half of the box; what lies beyond is far from the rest.
+        var reach = (g.q3 - g.q1) * 1.5;
+        g.low = s.filter(function (v) { return v >= g.q1 - reach; })[0];
+        g.high = s.filter(function (v) { return v <= g.q3 + reach; }).pop();
+        g.far = s.filter(function (v) { return v < g.low || v > g.high; });
+        g.min = s[0];
+        g.max = s[s.length - 1];
+      });
+      if (ctx.attr('sort') === 'median') groups.sort(function (a, b) { return b.median - a.median; });
+      var shown = groups.slice(0, between(ctx, 'limit', BOX_LIMIT, 1, 30));
+      var min = Math.min.apply(null, shown.map(function (g) { return g.min; }));
+      var max = Math.max.apply(null, shown.map(function (g) { return g.max; }));
+      var at = function (v) { return (max > min ? (v - min) / (max - min) : 0.5) * 100; };
+      var show = function (v) { return ctx.format(v, format, table.rows); };
+      var placed = function (cls, from, to) {
+        var part = make('i', cls);
+        part.style.left = at(from) + '%';
+        if (to !== undefined) part.style.width = at(to) - at(from) + '%';
+        return part;
+      };
+      var list = make('ul', 'pt-box' + (groupCol ? '' : ' is-single'));
+      shown.forEach(function (g) {
+        var track = make('span', 'pt-box-track');
+        track.setAttribute('aria-hidden', 'true');
+        track.appendChild(placed('pt-box-whisker', g.low, g.high));
+        track.appendChild(placed('pt-box-box', g.q1, g.q3));
+        track.appendChild(placed('pt-box-median', g.median));
+        g.far.slice(0, BOX_OUTLIERS).forEach(function (v) { track.appendChild(placed('pt-box-far', v)); });
+        // The median in numbers, and how many rows it is the middle of.
+        var figures = join(make('span', 'pt-box-figures'), [
+          make('span', 'pt-box-value', show(g.median)),
+          make('span', 'pt-box-count', ctx.t('box.median') + ' · ' + ctx.t('histogram.rows', { n: ctx.format(g.values.length, 'int') })),
+        ]);
+        // The rest of the drawing in words: where the values go, and where half of them are.
+        var words = ctx.t('box.aria', { low: show(g.min), high: show(g.max), q1: show(g.q1), q3: show(g.q3) });
+        if (g.far.length) words += '; ' + ctx.t('box.far', { n: g.far.length });
+        var li = join(make('li', 'pt-box-row'), [groupCol ? make('span', 'pt-box-name', g.name) : null, track, figures, spoken(', ' + words)]);
+        li.title = words;
+        if (ctx.mark) ctx.mark(li, { label: g.name || ctx.attr('title') || valueCol, column: valueCol, row: g.row });
+        list.appendChild(li);
+      });
+      // The two ends of the scale, under the boxes: a last row of the same grid, which is not an item.
+      var axis = make('li', 'pt-box-axis');
+      axis.setAttribute('aria-hidden', 'true');
+      axis.appendChild(join(make('span'), [make('span', '', show(min)), make('span', '', show(max))]));
+      list.appendChild(axis);
+      ctx.el.appendChild(list);
+      // Not everyone has read a box plot before: one line says how.
+      note(ctx, ctx.t('box.key'));
+      leftOut(ctx, shown.length, groups.length);
       truncatedNote(ctx, table, true);
     },
   });

@@ -1,8 +1,8 @@
 {
   "name": "core",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "title": "Core components",
-  "description": "Key figures and trends, bar, line and combined charts, progress toward goals, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms, heat maps, calendars, timelines per person, profile cards, rankings, parts of a whole, before-and-after comparisons and bridges between totals. Built in and available to every team.",
+  "description": "Key figures and trends, bar, line and combined charts, progress toward goals, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms, heat maps, calendars, timelines per person, profile cards, rankings, parts of a whole, before-and-after comparisons, bridges between totals, event lists, status by day, cohort tables and spread by group. Built in and available to every team.",
   "entry": "index.js",
   "components": [
     {
@@ -1469,20 +1469,262 @@
         }
       },
       "example": "<pt-waterfall data=\"revenue_bridge\" x=\"step\" value=\"amount\" opening end-label=\"Closing\" format=\"money0\" title=\"Recurring revenue this month\"></pt-waterfall>"
+    },
+    {
+      "tag": "pt-feed",
+      "title": "Event list",
+      "description": "What happened, event by event: the latest orders, incidents, visits or changes, newest first and grouped by day, each with a line of detail, who did it, its status as a tag and an amount. With sort=\"asc\" it is what is coming (deadlines, renewals). One row per event; for many rows to search and sort, use pt-table.",
+      "attributes": {
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per event."
+        },
+        "text": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with what happened, in a few words."
+        },
+        "time": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with when it happened (a date, or a date and time): events are ordered by it and grouped by day. Other text is shown as it comes."
+        },
+        "detail": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with a second line under each event."
+        },
+        "who": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with who or what did it (a person, a source)."
+        },
+        "status": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the event's status, shown as a tag."
+        },
+        "tones": {
+          "type": "string",
+          "description": "Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. \"Paid:good, Late:warn, Failed:bad\". The rest stay neutral."
+        },
+        "value": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with an amount, shown at the right of each event."
+        },
+        "format": {
+          "type": "format",
+          "description": "How to show the amount."
+        },
+        "sort": {
+          "type": "enum",
+          "values": [
+            "desc",
+            "asc",
+            "none"
+          ],
+          "default": "desc",
+          "description": "desc: the newest first. asc: the oldest first (what is coming). none: the order of the rows."
+        },
+        "limit": {
+          "type": "number",
+          "default": 10,
+          "min": 1,
+          "max": 50,
+          "description": "Events at most."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above the list."
+        }
+      },
+      "example": "<pt-feed data=\"recent_orders\" text=\"what\" time=\"at\" who=\"agent\" status=\"status\" tones=\"Paid:good, Pending:warn, Refunded:bad\" value=\"amount\" format=\"money\" limit=\"6\" title=\"Latest orders\"></pt-feed>"
+    },
+    {
+      "tag": "pt-status",
+      "title": "Status by day",
+      "description": "A status per item and day: each row shows the status now and a strip of the last days, where trouble stands taller, with the share of days that went well (services up or down, stores open, the days each person met the goal). One row per item and day.",
+      "attributes": {
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per item and day."
+        },
+        "name": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the item (a service, a store, a person)."
+        },
+        "date": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the day."
+        },
+        "status": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the status that day."
+        },
+        "tones": {
+          "type": "string",
+          "description": "Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. \"Up:good, Slow:warn, Down:bad\". The rest stay neutral, and the share at the end of each row counts the good ones.",
+          "required": true
+        },
+        "days": {
+          "type": "number",
+          "default": 30,
+          "min": 7,
+          "max": 90,
+          "description": "Days shown, up to the latest day in the data."
+        },
+        "limit": {
+          "type": "number",
+          "default": 12,
+          "min": 1,
+          "max": 40,
+          "description": "Items at most."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above the rows."
+        }
+      },
+      "example": "<pt-status data=\"service_status\" name=\"service\" date=\"day\" status=\"status\" tones=\"Up:good, Slow:warn, Down:bad\" days=\"14\" title=\"Services, last 14 days\"></pt-status>"
+    },
+    {
+      "tag": "pt-cohort",
+      "title": "Cohort table",
+      "description": "How each group that started together did afterwards: one row per cohort (the month people signed up, the week leads came in), one column per period since, each cell shaded by the share of the cohort still there, and an average row. For retention, repeat purchases or leads that convert with time. One row per cohort and period.",
+      "attributes": {
+        "max-height": {
+          "type": "number",
+          "min": 160,
+          "max": 1200,
+          "description": "Height in pixels a long table keeps within, scrolling inside with its header in view."
+        },
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per cohort and period."
+        },
+        "cohort": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the cohort (usually the date it started)."
+        },
+        "period": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the period since the cohort started (0, 1, 2… or a date)."
+        },
+        "value": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the cohort's count (or amount) in that period. The first period is the cohort's size."
+        },
+        "show": {
+          "type": "enum",
+          "values": [
+            "share",
+            "value"
+          ],
+          "default": "share",
+          "description": "share: each cell as a share of its cohort's first period. value: the values as they are (rates the dataset worked out, amounts)."
+        },
+        "format": {
+          "type": "format",
+          "description": "How to show the size of each cohort, and the cells with show=\"value\"."
+        },
+        "cohort-label": {
+          "type": "string",
+          "description": "Header of the first column. Default: the column's name."
+        },
+        "period-label": {
+          "type": "string",
+          "description": "A word before each period in the header: \"Month\" gives Month 0, Month 1…"
+        },
+        "average": {
+          "type": "boolean",
+          "default": true,
+          "description": "A last row with the average of each period (shares weighted by each cohort's size)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above the table."
+        }
+      },
+      "example": "<pt-cohort data=\"signup_cohorts\" cohort=\"cohort\" period=\"month\" value=\"customers\" cohort-label=\"Signed up\" period-label=\"Month\" title=\"Customers still buying, by signup month\"></pt-cohort>"
+    },
+    {
+      "tag": "pt-boxplot",
+      "title": "Spread by group",
+      "description": "How the values of each group are spread, to compare groups: a box for the middle half of the values with a line at the median, whiskers for the rest and dots for values far from the others (delivery days by carrier, order amounts by channel, call minutes by team). One row per item, not aggregated; for the shape of one group in detail, use pt-histogram.",
+      "attributes": {
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per item."
+        },
+        "value": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Numeric column whose spread is shown."
+        },
+        "group": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the group of each row: one box per group. Without it, one box for all the rows."
+        },
+        "format": {
+          "type": "format",
+          "description": "How to show the values."
+        },
+        "sort": {
+          "type": "enum",
+          "values": [
+            "none",
+            "median"
+          ],
+          "default": "none",
+          "description": "none: the order the groups come in. median: the highest median first."
+        },
+        "limit": {
+          "type": "number",
+          "default": 12,
+          "min": 1,
+          "max": 30,
+          "description": "Groups at most."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above the rows."
+        }
+      },
+      "example": "<pt-boxplot data=\"delivery_days\" group=\"carrier\" value=\"days\" format=\"dec1\" sort=\"median\" title=\"Delivery days by carrier\"></pt-boxplot>"
     }
   ],
   "translations": {
     "es": {
       "title": "Componentes básicos",
-      "description": "Cifras clave y tendencias, gráficos de barras, de líneas y combinados, avance hacia objetivos, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona, fichas de perfil, rankings, partes de un todo, comparaciones de antes y después y puentes entre totales. Vienen con la plataforma y los tiene cada equipo."
+      "description": "Cifras clave y tendencias, gráficos de barras, de líneas y combinados, avance hacia objetivos, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona, fichas de perfil, rankings, partes de un todo, comparaciones de antes y después, puentes entre totales, listas de eventos, estado por día, tablas de cohortes y dispersión por grupo. Vienen con la plataforma y los tiene cada equipo."
     },
     "pt": {
       "title": "Componentes básicos",
-      "description": "Números-chave e tendências, gráficos de barras, de linhas e combinados, progresso em relação a metas, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa, fichas de perfil, rankings, partes de um todo, comparações de antes e depois e pontes entre totais. Vêm com a plataforma e todas as equipes os têm."
+      "description": "Números-chave e tendências, gráficos de barras, de linhas e combinados, progresso em relação a metas, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa, fichas de perfil, rankings, partes de um todo, comparações de antes e depois, pontes entre totais, listas de eventos, status por dia, tabelas de coortes e dispersão por grupo. Vêm com a plataforma e todas as equipes os têm."
     },
     "fr": {
       "title": "Composants de base",
-      "description": "Chiffres clés et tendances, graphiques à barres, en courbes et combinés, progression vers des objectifs, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne, fiches de profil, classements, parties d’un tout, comparaisons avant-après et ponts entre totaux. Ils sont fournis avec la plateforme et chaque équipe les a."
+      "description": "Chiffres clés et tendances, graphiques à barres, en courbes et combinés, progression vers des objectifs, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne, fiches de profil, classements, parties d’un tout, comparaisons avant-après, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes et dispersion par groupe. Ils sont fournis avec la plateforme et chaque équipe les a."
     }
   }
 }

@@ -12,11 +12,11 @@ import { ErrorText, Icon, OnTop, useDialogFocus } from '../../ui';
 const PURPOSES: { id: string; label: MessageKey; tags: string[] }[] = [
   { id: 'figures', label: 'lib.group.figures', tags: ['pt-kpi', 'pt-sparkline', 'pt-progress'] },
   { id: 'compare', label: 'lib.group.compare', tags: ['pt-bar-chart', 'pt-combo-chart', 'pt-leaderboard', 'pt-dumbbell', 'pt-waterfall'] },
-  { id: 'trend', label: 'lib.group.trend', tags: ['pt-line-chart', 'pt-calendar'] },
+  { id: 'trend', label: 'lib.group.trend', tags: ['pt-line-chart', 'pt-calendar', 'pt-status', 'pt-cohort'] },
   { id: 'share', label: 'lib.group.share', tags: ['pt-breakdown', 'pt-treemap', 'pt-funnel'] },
-  { id: 'spread', label: 'lib.group.spread', tags: ['pt-histogram', 'pt-scatter', 'pt-heatmap'] },
+  { id: 'spread', label: 'lib.group.spread', tags: ['pt-histogram', 'pt-boxplot', 'pt-scatter', 'pt-heatmap'] },
   { id: 'flow', label: 'lib.group.flow', tags: ['pt-sankey'] },
-  { id: 'detail', label: 'lib.group.detail', tags: ['pt-table', 'pt-pivot', 'pt-tree', 'pt-profile', 'pt-timeline'] },
+  { id: 'detail', label: 'lib.group.detail', tags: ['pt-table', 'pt-pivot', 'pt-tree', 'pt-feed', 'pt-profile', 'pt-timeline'] },
   { id: 'place', label: 'lib.group.place', tags: ['pt-map'] },
 ];
 
