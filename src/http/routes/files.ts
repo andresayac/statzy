@@ -1,6 +1,6 @@
-import { audit } from '../audit.js';
-import { pinnedVersions } from '../catalog.js';
-import { UserError } from '../errors.js';
+import { audit } from '../../audit.js';
+import { pinnedVersions } from '../../catalog.js';
+import { UserError } from '../../errors.js';
 import {
   columnNames,
   deleteImport,
@@ -11,11 +11,11 @@ import {
   MAX_IMPORT_ROWS,
   MAX_TABLES_PER_TEAM,
   readTable,
-} from '../imports.js';
-import type { McpServices } from '../mcp.js';
-import { loadSample } from '../sample.js';
-import { languageOf } from '../shared/languages.js';
-import { memberOf, type ApiApp } from './kit.js';
+} from '../../imports.js';
+import type { McpServices } from '../../mcp.js';
+import { loadSample } from '../../sample.js';
+import { languageOf } from '../../shared/languages.js';
+import { memberOf, type ApiApp } from '../kit.js';
 
 /**
  * Files as data: the active team's imported tables. Editors and team leads

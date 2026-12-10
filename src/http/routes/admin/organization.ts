@@ -1,0 +1,334 @@
+import { beyondOrganization, createTeam, organizationAdminView, renameTeam } from '../../../admin.js';
+import { canManageOrganization, createInvitation, isInstallationAdmin, listInvitations, renewInvitation, revokeInvitation } from '../../../access.js';
+import { UserError } from '../../../errors.js';
+import { shareLinksEnabled } from '../../../shares.js';
+import { parseDomains } from '../../../schedules/outside.js';
+import { deleteDesignSystem, listDesignSystems, saveDesignSystem } from '../../../design-systems.js';
+import { removeSso, saveSso, SSO_CALLBACK_PATH, ssoSettings } from '../../../sso.js';
+import { addDomain, listDomains, removeDomain, verifyDomain } from '../../../domains.js';
+import { sessionLimitsOf, setSessionLimits } from '../../../session-limits.js';
+import { serviceProvider } from '../../../saml.js';
+import { createScimToken, removeScimToken, scimStatus } from '../../../scim.js';
+import { SCIM_PATH } from '../../scim.js';
+import { body, str, type ApiApp } from '../../kit.js';
+import { clearTwoFactor } from '../../../two-factor.js';
+import { retentionOf, setRetention } from '../../../retention.js';
+import { designFromImage } from '../../../design-from-image.js';
+import type { AdminContext } from './context.js';
+
+/** Administration of an organization: its teams, administrators, invitations, sign-in rules, the assistant's providers and models, spending and the activity log. */
+export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
+  const { services, options, db, pool, guarded, managedTeam, managedOrganization, inviting, deliver } = k;
+
+  app.get(
+    '/api/admin/orgs/:org',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const view = await organizationAdminView(db, org.id);
+      return c.json({
+        id: org.slug,
+        name: org.name,
+        ...view,
+        invitations: await listInvitations(db, { organizationId: org.id }),
+        mail: Boolean(options.mailer),
+        share_links: await shareLinksEnabled(db, org.id),
+        // How long it keeps assistant conversations, the query log and the activity log.
+        retention: await retentionOf(db, org.id),
+        // Members who sign in with a password also need a code from an app.
+        require_two_factor: (await db.query<{ r: boolean }>('SELECT require_two_factor AS r FROM organizations WHERE id = $1', [org.id]))[0]?.r ?? false,
+        // How long a session may go unused, and how long a personal token may last.
+        sessions: await sessionLimitsOf(db, org.id),
+        active_share_links:
+          (
+            await db.query<{ n: number }>(
+              `SELECT count(*)::int AS n FROM share_links l JOIN teams t ON t.id = l.team_id
+                WHERE t.organization_id = $1 AND l.revoked_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > now())`,
+              [org.id],
+            )
+          )[0]?.n ?? 0,
+        delivery_domains: await deliveryDomainsOf(org.id),
+        design_systems: await listDesignSystems(db, org.id),
+        // Themes plugins offer: an admin adds one as a design system of the organization, a copy it can then change.
+        plugin_themes: services.plugins.themes().map((t) => ({
+          plugin: t.plugin,
+          plugin_title: t.pluginTitle,
+          id: t.id,
+          name: t.name,
+          description: t.description ?? '',
+          tokens: t.tokens,
+          texts: t.texts,
+          plugin_texts: t.pluginTexts,
+        })),
+        // Email domains it showed are its own (or is showing), and whether this person may accept one without DNS.
+        domains: await listDomains(db, org.id),
+        can_verify_by_hand: await isInstallationAdmin(db, s.userId),
+        sso: await ssoSettings(db, org.id, options.publicUrl),
+        sso_redirect_uri: `${options.publicUrl}${SSO_CALLBACK_PATH}`,
+        // What the installation is for a SAML provider, to give it before anything is saved.
+        sso_service_provider: serviceProvider(options.publicUrl),
+        // The directory (SCIM): where it reaches the platform, its token, and the people and groups it keeps.
+        scim: { url: `${options.publicUrl.replace(/\/+$/, '')}${SCIM_PATH}`, ...(await scimStatus(db, org.id)) },
+        // Addresses outside the teams that deliveries go to now, in the approved domains or not.
+        outside_recipients:
+          (
+            await db.query<{ n: number }>(
+              `SELECT count(DISTINCT g.email)::int AS n FROM dashboard_schedule_guests g
+                 JOIN dashboard_schedules s ON s.id = g.schedule_id
+                 JOIN dashboards d ON d.id = s.dashboard_id
+                 JOIN teams t ON t.id = d.team_id
+                WHERE t.organization_id = $1`,
+              [org.id],
+            )
+          )[0]?.n ?? 0,
+      });
+    }),
+  );
+
+  const deliveryDomainsOf = async (orgId: string) =>
+    (await db.query<{ delivery_domains: string[] }>('SELECT delivery_domains FROM organizations WHERE id = $1', [orgId]))[0]?.delivery_domains ?? [];
+
+  // Email domains scheduled deliveries may go to outside the team. Removing one stops
+  // its addresses getting them (they stay listed, and get them again if it comes back).
+  app.put(
+    '/api/admin/orgs/:org/delivery-domains',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const domains = parseDomains((await body(c))['domains']);
+      await db.query('UPDATE organizations SET delivery_domains = $2 WHERE id = $1', [org.id, domains]);
+      return c.json({ domains });
+    }),
+  );
+
+  // Email domains: added with the TXT record that shows they are the organization's, then verified.
+  app.post(
+    '/api/admin/orgs/:org/domains',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json(await addDomain(db, org.id, s.userId, (await body(c))['domain']));
+    }),
+  );
+
+  // By its TXT record; or, for an installation admin, by hand (a domain with no public DNS).
+  app.post(
+    '/api/admin/orgs/:org/domains/:domain/verify',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const byHand = (await body(c))['by_hand'] === true;
+      if (byHand && !(await isInstallationAdmin(db, s.userId))) {
+        throw new UserError('Only an installation admin accepts a domain without its TXT record.', 'forbidden', 'domain.by_hand');
+      }
+      return c.json(await verifyDomain(db, org.id, s.userId, c.req.param('domain') ?? '', byHand));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/orgs/:org/domains/:domain',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await removeDomain(db, org.id, c.req.param('domain') ?? '');
+      return c.json({ ok: true });
+    }),
+  );
+
+  // Single sign-on: the organization's identity provider for its email domains. Saving checks that the provider answers.
+  app.put(
+    '/api/admin/orgs/:org/sso',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json(await saveSso(db, pool.box, { organizationId: org.id, userId: s.userId, input: await body(c), publicUrl: options.publicUrl }));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/orgs/:org/sso',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await removeSso(db, org.id);
+      return c.json({ ok: true });
+    }),
+  );
+
+  // The directory's token (SCIM): a new one replaces the one it had, and is shown once.
+  app.post(
+    '/api/admin/orgs/:org/scim-token',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json(await createScimToken(db, org.id, s.userId));
+    }),
+  );
+
+  // Without a token the directory reaches nothing; the people it created stay as they are.
+  app.delete(
+    '/api/admin/orgs/:org/scim-token',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await removeScimToken(db, org.id);
+      return c.json({ ok: true });
+    }),
+  );
+
+  // Design systems: the organization's colors, type and styles. Its admins define them; each team picks its default.
+  app.post(
+    '/api/admin/orgs/:org/design-systems',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const b = await body(c);
+      return c.json(await saveDesignSystem(db, { organizationId: org.id, userId: s.userId, name: b['name'], tokens: b['tokens'] }));
+    }),
+  );
+
+  // A design system from a picture of a report or page: the assistant reads its style, an admin reviews it (nothing is saved).
+  app.post(
+    '/api/admin/orgs/:org/design-systems/from-image',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const image = new Uint8Array(await c.req.arrayBuffer());
+      return c.json(
+        await designFromImage(services, { organizationId: org.id, userId: s.userId, image, language: c.req.query('language') ?? options.locale }, options.model),
+      );
+    }),
+  );
+
+  app.put(
+    '/api/admin/orgs/:org/design-systems/:id',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const b = await body(c);
+      return c.json(await saveDesignSystem(db, { organizationId: org.id, userId: s.userId, id: c.req.param('id') ?? '', name: b['name'], tokens: b['tokens'] }));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/orgs/:org/design-systems/:id',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await deleteDesignSystem(db, org.id, c.req.param('id') ?? '');
+      return c.json({ ok: true });
+    }),
+  );
+
+  // Share links: an organization admin turns them off for every team; the links stop working while they are off.
+  app.put(
+    '/api/admin/orgs/:org/share-links',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const enabled = (await body(c))['enabled'] === true;
+      await db.query('UPDATE organizations SET share_links = $2 WHERE id = $1', [org.id, enabled]);
+      return c.json({ enabled });
+    }),
+  );
+
+  // Two-step sign-in: an organization admin requires it of the members who sign in with a password.
+  app.put(
+    '/api/admin/orgs/:org/two-factor',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const required = (await body(c))['required'] === true;
+      await db.query('UPDATE organizations SET require_two_factor = $2 WHERE id = $1', [org.id, required]);
+      return c.json({ required });
+    }),
+  );
+
+  // How long a session of the organization's people may go unused, and how long their personal tokens may last.
+  app.put(
+    '/api/admin/orgs/:org/sessions',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json(await setSessionLimits(db, org.id, await body(c)));
+    }),
+  );
+
+  // How long the organization keeps what its people asked and did.
+  app.put(
+    '/api/admin/orgs/:org/retention',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json(await setRetention(db, org.id, await body(c)));
+    }),
+  );
+
+  // Someone who lost their phone and their recovery codes: an organization admin takes two-step sign-in off them.
+  app.delete(
+    '/api/admin/teams/:org/:team/members/:email/two-factor',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      if (!(await canManageOrganization(db, s.userId, team.organizationId))) {
+        throw new UserError('Only an admin of the organization takes two-step sign-in off someone.', 'forbidden', 'two_factor.admin_only');
+      }
+      const email = (c.req.param('email') ?? '').trim().toLowerCase();
+      const [member] = await db.query<{ id: string }>(
+        'SELECT u.id FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND lower(u.email) = $2',
+        [team.id, email],
+      );
+      if (!member) throw new UserError(`${email} is not a member of this team.`, 'not_found', 'member.not_in_team', { p1: email });
+      // Two-step sign-in guards every organization the person works in: only an installation admin takes it off someone who is not this one's alone.
+      if (!(await isInstallationAdmin(db, s.userId)) && (await beyondOrganization(db, member.id, team.organizationId))) {
+        throw new UserError(
+          `${email} also belongs to another organization, or administers the installation: only an installation admin takes two-step sign-in off them.`,
+          'forbidden',
+          'two_factor.not_theirs',
+          { p1: email },
+        );
+      }
+      await clearTwoFactor(db, member.id);
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/admin/orgs/:org/teams',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const b = await body(c);
+      const team = await createTeam(db, { organization: org.slug, name: str(b, 'name') ?? '', ...(str(b, 'id') ? { slug: str(b, 'id')! } : {}) });
+      return c.json({ id: team.slug, name: team.name, ref: team.ref });
+    }),
+  );
+
+  app.patch(
+    '/api/admin/orgs/:org/teams/:team',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const b = await body(c);
+      const team = await renameTeam(db, {
+        team: `${org.slug}/${c.req.param('team')}`,
+        ...(str(b, 'id') !== undefined ? { slug: str(b, 'id')! } : {}),
+        ...(str(b, 'name') !== undefined ? { name: str(b, 'name')! } : {}),
+      });
+      return c.json({ id: team.slug, name: team.name, ref: team.ref });
+    }),
+  );
+
+  app.post(
+    '/api/admin/orgs/:org/invitations',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await inviting(s.userId);
+      const inv = await createInvitation(db, {
+        email: str(await body(c), 'email') ?? '',
+        invitedBy: s.userId,
+        target: { kind: 'organization', organizationId: org.id },
+      });
+      return c.json(await deliver(inv, s.name, { kind: 'organization', organization: org.name }));
+    }),
+  );
+
+  app.post(
+    '/api/admin/orgs/:org/invitations/:id/renew',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await inviting(s.userId);
+      const inv = await renewInvitation(db, c.req.param('id') ?? '', { organizationId: org.id }, s.userId);
+      return c.json(await deliver(inv, s.name, { kind: 'organization', organization: org.name }));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/orgs/:org/invitations/:id',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await revokeInvitation(db, c.req.param('id') ?? '', { organizationId: org.id });
+      return c.json({ ok: true });
+    }),
+  );
+}

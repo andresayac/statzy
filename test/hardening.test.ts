@@ -9,7 +9,7 @@ import { createToken, createUser, isEmail, removeMember, setMember, setPassword,
 import { allowResetRequest, createInvitation, acceptInvitation } from '../src/access.js';
 import { authenticate } from '../src/auth.js';
 import { loadConfig } from '../src/config.js';
-import { connectionProblem } from '../src/http/admin-api.js';
+import { connectionProblem } from '../src/http/routes/admin/data.js';
 import { toCsv } from '../src/http/csv.js';
 import { readUpload } from '../src/files.js';
 import { readTable } from '../src/imports.js';

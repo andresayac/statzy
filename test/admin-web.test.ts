@@ -3,7 +3,7 @@ import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { createUser, setPassword } from '../src/admin.js';
 import { setInstallationAdmin } from '../src/access.js';
-import { INVITATIONS } from '../src/http/admin-api.js';
+import { INVITATIONS } from '../src/http/routes/admin/context.js';
 import type { MailMessage, Mailer } from '../src/mail.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 

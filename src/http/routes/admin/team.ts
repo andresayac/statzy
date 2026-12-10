@@ -1,0 +1,494 @@
+import { addAreaMember, createArea, deleteArea, findTeam, removeAreaMember, removeMember, renameArea, ROLES, setMember, setPluginEnabled, teamAdminView, type Role } from '../../../admin.js';
+import { canManageOrganization, createInvitation, listInvitations, renewInvitation, revokeInvitation } from '../../../access.js';
+import { teamUsage } from '../../../ai/settings.js';
+import { UserError } from '../../../errors.js';
+import { allowRemovedFiles, deleteGuide, deleteGuideFile, GUIDE_ADMIN_MATCHES, importGuide, guideZip, listGuideFiles, listGuidesForAdmin, readGuide, removedGuideFiles, readGuideFile, saveGuide, searchGuides, searchWords } from '../../../guides.js';
+import { datasetRuns, deleteDataset, renameDataset, setCertified, setDatasetCache, teamDataset, teamDatasets } from '../../../catalog.js';
+import { setTeamDesignSystem, teamDesignChoices } from '../../../design-systems.js';
+import { TeamComponents } from '../../../team-components.js';
+import { approveBundle, pageAddress, pageToken, pendingPages } from '../../../pages.js';
+import { listAudit } from '../../../audit.js';
+import { body, str, type ApiApp, type Ctx } from '../../kit.js';
+import { canonicalLocale, DEFAULT_CURRENCY, isCurrency, isTimeZone } from '../../../shared/template.js';
+import { toolsWaiting } from '../../../apps/apps.js';
+import { NOT_FOUND, type AdminContext } from './context.js';
+
+/** Administration of a team: its view, region, design, activity log, invitations, members, areas, datasets and plugins. */
+export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
+  const { services, options, db, pool, guarded, managedTeam, managedOrganization, teamRef, inviting, deliver } = k;
+
+  const roleOf = (value: unknown): Role => {
+    if (typeof value !== 'string' || !ROLES.includes(value as Role)) throw new UserError(`The role must be one of: ${ROLES.join(', ')}.`, 'invalid', 'role.invalid', { p1: ROLES.join(', ') });
+    return value as Role;
+  };
+
+  app.get(
+    '/api/admin/teams/:org/:team',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const org = await db.query<{ name: string }>('SELECT name FROM organizations WHERE id = $1', [team.organizationId]);
+      return c.json({
+        id: teamRef(team),
+        name: team.name,
+        organization: { id: team.organizationSlug, name: org[0]?.name ?? team.organizationSlug },
+        can_manage_organization: await canManageOrganization(db, s.userId, team.organizationId),
+        ...(await teamAdminView(db, services.plugins, team.id)),
+        ai: await teamUsage(db, { teamId: team.id, timeZone: services.timeZone }),
+        guides: await listGuidesForAdmin(db, team.id),
+        datasets: await teamDatasets(db, team.id),
+        invitations: await listInvitations(db, { teamId: team.id }),
+        mail: Boolean(options.mailer),
+        region: (
+          await db.query<{ currency: string | null; time_zone: string | null; locale: string | null }>(
+            'SELECT currency, time_zone, locale FROM teams WHERE id = $1',
+            [team.id],
+          )
+        )[0] ?? { currency: null, time_zone: null, locale: null },
+        region_defaults: { currency: services.currency ?? DEFAULT_CURRENCY, time_zone: services.timeZone, locale: options.locale },
+        // The organization's design systems, and the one the team's dashboards use unless they pick another.
+        design: await teamDesignChoices(db, team.id),
+        // The team's own components and their review.
+        own_components: await new TeamComponents(db, team.id).list(),
+        // Tools of the team's applications waiting for a lead: new or changed.
+        apps_waiting: await toolsWaiting(db, team.id),
+        // Pages made outside the platform waiting for a lead to allow them.
+        pages_waiting: (await pendingPages(db, team.id)).length,
+      });
+    }),
+  );
+
+  // Pages made outside the platform waiting for a lead: their files to look at, and allowing them.
+  app.get(
+    '/api/admin/teams/:org/:team/pages',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const pages = await pendingPages(db, team.id);
+      // Each with an address to open it and its files (closed: no other site, no data).
+      return c.json({ pages: pages.map((p) => ({ ...p, folder: pageAddress(pageToken(pool.box, { bundle: p.bundle }), '') })) });
+    }),
+  );
+
+  app.post(
+    '/api/admin/teams/:org/:team/pages/:bundle/allow',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const bundle = c.req.param('bundle') ?? '';
+      const waiting = (await pendingPages(db, team.id)).find((p) => p.bundle === bundle);
+      // Whoever manages the team allows it as its lead.
+      const info = await approveBundle(db, { teamId: team.id, userId: s.userId, role: 'lead' }, bundle);
+      return c.json({ allowed: true, sites: info.sites, dashboard: waiting?.dashboard ?? null, files: info.files });
+    }),
+  );
+
+  // The team's own components: the assistant proposes them; a lead reviews each version.
+  app.get(
+    '/api/admin/teams/:org/:team/components',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json({ components: await new TeamComponents(db, team.id).list() });
+    }),
+  );
+
+  app.get(
+    '/api/admin/teams/:org/:team/components/:tag',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await new TeamComponents(db, team.id).detail(c.req.param('tag') ?? ''));
+    }),
+  );
+
+  app.post(
+    '/api/admin/teams/:org/:team/components/:tag/:version/review',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      const decision = b['decision'] === 'approve' ? 'approve' : b['decision'] === 'reject' ? 'reject' : null;
+      if (!decision) throw new UserError('Say whether you approve or reject it.', 'invalid', 'component.decision');
+      // Whoever manages the team reviews as its lead.
+      return c.json(
+        await new TeamComponents(db, team.id).review({ userId: s.userId, role: 'lead' }, c.req.param('tag') ?? '', Number(c.req.param('version')), decision, str(b, 'note')),
+      );
+    }),
+  );
+
+  app.delete(
+    '/api/admin/teams/:org/:team/components/:tag',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await new TeamComponents(db, team.id).remove({ role: 'lead' }, c.req.param('tag') ?? '');
+      return c.json({ ok: true });
+    }),
+  );
+
+  // The design system the team's dashboards are drawn with, unless one picks another; null: the platform's look.
+  app.put(
+    '/api/admin/teams/:org/:team/design-system',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const value = (await body(c))['design'];
+      if (value !== null && typeof value !== 'string') throw new UserError('Send the id of a design system, or null for none.', 'invalid', 'design.invalid');
+      return c.json({ design: await setTeamDesignSystem(db, team, value) });
+    }),
+  );
+
+  // Where the team works: the currency of its money, its "today" and how its numbers and dates read.
+  // Each field left empty takes the installation's.
+  app.put(
+    '/api/admin/teams/:org/:team/region',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      const text = (key: string) => (typeof b[key] === 'string' && (b[key] as string).trim() ? (b[key] as string).trim() : null);
+      const currency = text('currency')?.toUpperCase() ?? null;
+      const timeZone = text('time_zone');
+      const rawLocale = text('locale');
+      const locale = rawLocale === null ? null : canonicalLocale(rawLocale);
+      if (currency !== null && !isCurrency(currency)) {
+        throw new UserError('Use an ISO 4217 currency code, such as EUR, USD, COP or MXN.', 'invalid', 'team.currency_invalid');
+      }
+      if (timeZone !== null && !isTimeZone(timeZone)) {
+        throw new UserError('Use a time zone such as America/Bogota or Europe/Madrid.', 'invalid', 'team.time_zone_invalid');
+      }
+      if (rawLocale !== null && !locale) {
+        throw new UserError('Use a language and country code such as es-CO, es-ES or en-US.', 'invalid', 'team.locale_invalid');
+      }
+      await db.query('UPDATE teams SET currency = $2, time_zone = $3, locale = $4 WHERE id = $1', [team.id, currency, timeZone, locale]);
+      return c.json({ currency, time_zone: timeZone, locale });
+    }),
+  );
+
+  // The audit log: an organization's for its admins, a team's for its leads.
+  const auditQuery = (c: Ctx) => {
+    const before = Number(c.req.query('before'));
+    return Number.isInteger(before) && before > 0 ? before : undefined;
+  };
+
+  app.get(
+    '/api/admin/orgs/:org/audit',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const teamParam = c.req.query('team');
+      const team = teamParam ? await findTeam(db, `${org.slug}/${teamParam}`).catch(() => null) : null;
+      if (teamParam && !team) throw new UserError(NOT_FOUND, 'not_found');
+      return c.json(await listAudit(db, { organizationId: org.id, teamId: team?.id, before: auditQuery(c) }));
+    }),
+  );
+
+  app.get(
+    '/api/admin/teams/:org/:team/audit',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await listAudit(db, { organizationId: team.organizationId, teamId: team.id, before: auditQuery(c) }));
+    }),
+  );
+
+  // The team's datasets: leads review them and certify the ones whose rules they checked.
+  app.get(
+    '/api/admin/teams/:org/:team/datasets/:name',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await teamDataset(db, team.id, c.req.param('name') ?? ''));
+    }),
+  );
+
+  // How the dataset's runs went: the last day, and the latest runs.
+  app.get(
+    '/api/admin/teams/:org/:team/datasets/:name/runs',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await datasetRuns(db, team.id, c.req.param('name') ?? ''));
+    }),
+  );
+
+  app.put(
+    '/api/admin/teams/:org/:team/datasets/:name/certified',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await setCertified(db, team.id, c.req.param('name') ?? '', s.userId);
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/teams/:org/:team/datasets/:name/certified',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await setCertified(db, team.id, c.req.param('name') ?? '', null);
+      return c.json({ ok: true });
+    }),
+  );
+
+  // How long dashboards are served a dataset's results before its query runs again.
+  app.put(
+    '/api/admin/teams/:org/:team/datasets/:name/cache',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const seconds = (await body(c))['seconds'];
+      await setDatasetCache(db, team.id, c.req.param('name') ?? '', seconds === undefined ? null : seconds);
+      return c.json({ seconds: seconds ?? null });
+    }),
+  );
+
+  // A dataset no dashboard reads can be deleted or renamed.
+  app.delete(
+    '/api/admin/teams/:org/:team/datasets/:name',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await deleteDataset(db, team.id, c.req.param('name') ?? '');
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.patch(
+    '/api/admin/teams/:org/:team/datasets/:name',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const next = str(await body(c), 'name')?.trim() ?? '';
+      await renameDataset(db, team.id, c.req.param('name') ?? '', next);
+      return c.json({ ok: true, name: next });
+    }),
+  );
+
+  // Guides for the assistant: the team's leads write them.
+  app.get(
+    '/api/admin/teams/:org/:team/guides/:name',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await readGuide(db, team.id, c.req.param('name') ?? ''));
+    }),
+  );
+
+  app.post(
+    '/api/admin/teams/:org/:team/guides',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      const guide = { name: str(b, 'name') ?? '', description: str(b, 'description') ?? '', body: str(b, 'body') ?? '' };
+      return c.json(await saveGuide(db, { teamId: team.id, userId: s.userId, guide }));
+    }),
+  );
+
+  /** Changes the guide named in the path; a different name in the body renames it. */
+  app.put(
+    '/api/admin/teams/:org/:team/guides/:name',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      const previous = c.req.param('name') ?? '';
+      const guide = { name: str(b, 'name') ?? previous, description: str(b, 'description') ?? '', body: str(b, 'body') ?? '' };
+      return c.json(await saveGuide(db, { teamId: team.id, userId: s.userId, guide, previous }));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/teams/:org/:team/guides/:name',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await deleteGuide(db, team.id, c.req.param('name') ?? '');
+      return c.json({ ok: true });
+    }),
+  );
+
+  /**
+   * Imports a skill folder: { files: [{ path, text }], replace }. Its SKILL.md
+   * becomes the guide and the other text files come with it; replace swaps a
+   * guide of the same name for the folder. Its body limit is larger (app.ts).
+   */
+  app.post(
+    '/api/admin/teams/:org/:team/guides/import',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      const files = (Array.isArray(b['files']) ? (b['files'] as unknown[]) : []).filter(
+        (f): f is { path: string; text: string } =>
+          typeof f === 'object' && f !== null && typeof (f as { path?: unknown }).path === 'string' && typeof (f as { text?: unknown }).text === 'string',
+      );
+      return c.json(await importGuide(db, { teamId: team.id, userId: s.userId, files, replace: b['replace'] === true }));
+    }),
+  );
+
+  // A guide's files: listed, read one (to view or download it) and delete one.
+  app.get(
+    '/api/admin/teams/:org/:team/guides/:name/files',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const name = c.req.param('name') ?? '';
+      return c.json({ files: await listGuideFiles(db, team.id, name), removed: await removedGuideFiles(db, team.id, name) });
+    }),
+  );
+
+  /** Lets the files removed from a guide come back with its next import. */
+  app.delete(
+    '/api/admin/teams/:org/:team/guides/:name/removed',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await allowRemovedFiles(db, { teamId: team.id, name: c.req.param('name') ?? '' }));
+    }),
+  );
+
+  /** The guide as the skill folder it can be imported from, zipped. */
+  app.get(
+    '/api/admin/teams/:org/:team/guides/:name/zip',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const name = c.req.param('name') ?? '';
+      const zip = await guideZip(db, team.id, name);
+      return c.body(new Uint8Array(zip), 200, {
+        'content-type': 'application/zip',
+        'content-disposition': `attachment; filename="${name}.zip"`,
+        'cache-control': 'no-store',
+      });
+    }),
+  );
+
+  app.get(
+    '/api/admin/teams/:org/:team/guides/:name/files/:path{.+}',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await readGuideFile(db, team.id, c.req.param('name') ?? '', c.req.param('path') ?? ''));
+    }),
+  );
+
+  /**
+   * Searches one guide's instructions and files, as search_guides does for
+   * the assistant but with more matches, and the words it looked for, so the
+   * page can mark them in each line.
+   */
+  app.get(
+    '/api/admin/teams/:org/:team/guides/:name/search',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const query = c.req.query('q') ?? '';
+      const found = await searchGuides(db, team.id, { query, guide: c.req.param('name') ?? '', limit: GUIDE_ADMIN_MATCHES }, GUIDE_ADMIN_MATCHES);
+      return c.json({ query, total: found.total, matches: found.matches, words: searchWords(query) });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/teams/:org/:team/guides/:name/files/:path{.+}',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await deleteGuideFile(db, { teamId: team.id, userId: s.userId, name: c.req.param('name') ?? '', path: c.req.param('path') ?? '' });
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/admin/teams/:org/:team/invitations',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      const role = roleOf(b['role']);
+      await inviting(s.userId);
+      const inv = await createInvitation(db, { email: str(b, 'email') ?? '', invitedBy: s.userId, target: { kind: 'team', teamId: team.id, role } });
+      return c.json(await deliver(inv, s.name, { kind: 'team', team, role }));
+    }),
+  );
+
+  app.post(
+    '/api/admin/teams/:org/:team/invitations/:id/renew',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await inviting(s.userId);
+      const inv = await renewInvitation(db, c.req.param('id') ?? '', { teamId: team.id }, s.userId);
+      const role = ((await db.query<{ role: Role }>('SELECT role FROM invitations WHERE id = $1', [inv.id]))[0]?.role ?? 'viewer') as Role;
+      return c.json(await deliver(inv, s.name, { kind: 'team', team, role }));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/teams/:org/:team/invitations/:id',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await revokeInvitation(db, c.req.param('id') ?? '', { teamId: team.id });
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.patch(
+    '/api/admin/teams/:org/:team/members/:email',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const email = c.req.param('email') ?? '';
+      const member = await db.query('SELECT 1 FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND u.email = $2', [
+        team.id,
+        email.toLowerCase(),
+      ]);
+      // Changing a role never adds anyone: people join by invitation.
+      if (!member.length) throw new UserError(`${email} is not a member of this team.`, 'not_found', 'member.not_in_team', { p1: email });
+      await setMember(db, { team: teamRef(team), email, role: roleOf((await body(c))['role']) });
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/teams/:org/:team/members/:email',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await removeMember(db, { team: teamRef(team), email: c.req.param('email') ?? '' });
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/admin/teams/:org/:team/areas',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      const area = await createArea(db, { team: teamRef(team), name: str(b, 'name') ?? '', ...(str(b, 'id') ? { slug: str(b, 'id')! } : {}) });
+      return c.json({ id: area.slug, name: area.name });
+    }),
+  );
+
+  app.patch(
+    '/api/admin/teams/:org/:team/areas/:area',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await renameArea(db, { team: teamRef(team), area: c.req.param('area') ?? '', name: str(await body(c), 'name') ?? '' });
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/teams/:org/:team/areas/:area',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await deleteArea(db, { team: teamRef(team), area: c.req.param('area') ?? '' });
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.put(
+    '/api/admin/teams/:org/:team/areas/:area/members/:email',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await addAreaMember(db, { team: teamRef(team), area: c.req.param('area') ?? '', email: c.req.param('email') ?? '' });
+      return c.json({ ok: true });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/teams/:org/:team/areas/:area/members/:email',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      await removeAreaMember(db, { team: teamRef(team), area: c.req.param('area') ?? '', email: c.req.param('email') ?? '' });
+      return c.json({ ok: true });
+    }),
+  );
+
+  // ----------------------------------------------------------------- plugins
+
+  for (const [method, enabled] of [
+    ['put', true],
+    ['delete', false],
+  ] as const) {
+    app[method](
+      '/api/admin/teams/:org/:team/plugins/:plugin',
+      guarded(async (c, s) => {
+        const team = await managedTeam(c, s.userId);
+        await setPluginEnabled(db, services.plugins, { team: teamRef(team), plugin: c.req.param('plugin') ?? '', enabled });
+        return c.json({ ok: true });
+      }),
+    );
+  }
+}

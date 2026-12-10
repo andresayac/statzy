@@ -10,7 +10,7 @@ import type { checkOpenAiKey } from '../../ai/providers/openai-compatible.js';
 import type { McpServices } from '../../mcp.js';
 import type { PageRenderer } from '../../render.js';
 import { toLanguage } from '../../shared/languages.js';
-import type { ChatApiOptions } from '../chat-api.js';
+import type { ChatApiOptions } from './chat.js';
 import { memberOf, type Ctx } from '../kit.js';
 import { dataFileName, toCsv } from '../csv.js';
 import { filterDependencies, type DashboardDoc } from '../../dashboards/validate.js';
