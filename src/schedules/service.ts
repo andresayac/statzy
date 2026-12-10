@@ -12,7 +12,7 @@ import { chosenLanguages, type MailAttachment, type Mailer, type MailMessage } f
 import type { McpServices } from '../mcp.js';
 import { paperFor, type PageRenderer } from '../render.js';
 import { DATE_PRESETS, type DatePreset, type DateRange } from '../shared/template.js';
-import { parameterValue } from '../shared/parameter.js';
+import { numberRange, parameterValue } from '../shared/parameter.js';
 import { investigationStopLink } from '../investigations/service.js';
 import { teamRegion } from '../workspace.js';
 import { recordRun, sendNotice } from '../scheduled.js';
@@ -172,6 +172,16 @@ function parseFilters(doc: DashboardDoc, input: unknown): FilterValues {
         throw new UserError(`"${name}" takes a text of at most ${MAX_SEARCH} characters.`, 'invalid', 'schedule.bad_filter', { p1: name });
       }
       if (value.trim()) out[name] = value.trim();
+    } else if (f.type === 'number_range') {
+      // { from, to }: each end a number, or left out when open.
+      const ends = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+      const bad = (v: unknown) => v !== undefined && v !== null && (typeof v !== 'number' || !Number.isFinite(v));
+      if (!ends || Object.keys(ends).some((k) => k !== 'from' && k !== 'to') || bad(ends['from']) || bad(ends['to'])) {
+        throw new UserError(`"${name}" takes { from, to }, each a number or left out.`, 'invalid', 'schedule.bad_filter', { p1: name });
+      }
+      const range = numberRange(f, ends['from'] == null ? undefined : String(ends['from']), ends['to'] == null ? undefined : String(ends['to']));
+      if (range.from !== null) out[`${name}.from`] = String(range.from);
+      if (range.to !== null) out[`${name}.to`] = String(range.to);
     } else if (f.type === 'parameter') {
       // A what-if number: the delivery draws the page with it, kept between the parameter's min and max.
       if ((typeof value !== 'number' && typeof value !== 'string') || !Number.isFinite(Number(value)) || String(value).trim() === '') {
@@ -194,10 +204,15 @@ function parseFilters(doc: DashboardDoc, input: unknown): FilterValues {
  * keeps a relative period only (a fixed range would never move), a list its
  * values, a search its text; what the page has no filter for is left out.
  */
-function viewFilters(doc: DashboardDoc, query: string): Record<string, string | string[]> {
+function viewFilters(doc: DashboardDoc, query: string): Record<string, string | string[] | { from?: number; to?: number }> {
   const params = new URLSearchParams(query);
-  const out: Record<string, string | string[]> = {};
+  const out: Record<string, string | string[] | { from?: number; to?: number }> = {};
   for (const f of doc.filters ?? []) {
+    if (f.type === 'number_range') {
+      const range = numberRange(f, params.get(`${f.name}.from`) ?? undefined, params.get(`${f.name}.to`) ?? undefined);
+      if (range.from !== null || range.to !== null) out[f.name] = { ...(range.from !== null ? { from: range.from } : {}), ...(range.to !== null ? { to: range.to } : {}) };
+      continue;
+    }
     const values = params.getAll(f.name);
     if (!values.length) continue;
     if (f.type === 'date_range') {
@@ -214,7 +229,7 @@ export function periodsOf(doc: DashboardDoc, resolved: Record<string, FilterStat
   const out: { label: string; preset: DatePreset; range: DateRange }[] = [];
   for (const f of doc.filters ?? []) {
     const range = f.type === 'date_range' ? resolved[f.name] : undefined;
-    if (range && typeof range === 'object' && !Array.isArray(range)) out.push({ label: f.label ?? f.name, preset: range.preset, range });
+    if (range && typeof range === 'object' && !Array.isArray(range) && 'preset' in range) out.push({ label: f.label ?? f.name, preset: range.preset, range });
   }
   return out;
 }
@@ -584,8 +599,8 @@ export class Schedules {
       time_zone: region.timeZone,
       can_create: d.can_schedule && d.published && Boolean(this.#mailer),
       audience: d.published ? (await this.#dashboards().audience(name)).map(({ email, name: n }) => ({ email, name: n })) : [],
-      // A what-if parameter keeps its default in a delivery, or the value of the saved view it starts from.
-      filters: (doc?.filters ?? []).filter((f) => f.type !== 'parameter').map((f) =>
+      // A what-if parameter keeps its default in a delivery, and a number range is open; or as the saved view it starts from.
+      filters: (doc?.filters ?? []).filter((f) => f.type !== 'parameter' && f.type !== 'number_range').map((f) =>
         f.type === 'date_range'
           ? { name: f.name, label: f.label ?? f.name, type: f.type, default: f.default && f.default !== ('custom' as DatePreset) ? f.default : 'last_30_days' }
           : { name: f.name, label: f.label ?? f.name, type: f.type },

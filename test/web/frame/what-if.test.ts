@@ -33,3 +33,10 @@ describe('a what-if parameter', () => {
     expect(text(page()!.querySelector('#total'))).toBe('€1,800');
   });
 });
+
+describe('a number range', () => {
+  it('shows its ends, an open one as –', () => {
+    draw('<section data-block="a"><p id="r">{{filters.amount.from|num}} to {{filters.amount.to|num}}</p></section>', { filters: { amount: { from: 1500, to: null } } });
+    expect(text(page()!.querySelector('#r'))).toBe('1,500 to –');
+  });
+});

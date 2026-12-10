@@ -169,7 +169,7 @@ export function sharingRoutes(app: ApiApp, k: RouteContext) {
     for (const key of Object.keys(fixed)) {
       const [name, part, ...rest] = key.split('.');
       const f = (doc.filters ?? []).find((x) => x.name === name);
-      if (!f || rest.length || (part !== undefined && (f.type !== 'date_range' || (part !== 'from' && part !== 'to')))) {
+      if (!f || rest.length || (part !== undefined && ((f.type !== 'date_range' && f.type !== 'number_range') || (part !== 'from' && part !== 'to')))) {
         throw new UserError(`The view's token fixes "${key}", which is not a filter of this dashboard.`, 'invalid', 'share.token_filter', { p1: key });
       }
       names.add(name!);

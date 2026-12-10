@@ -78,6 +78,16 @@ export const DashboardDocSchema = z.object({
         }),
         z.object({
           name: NAME,
+          type: z.literal('number_range'),
+          label: z.string().max(60).optional(),
+          min: z.number().finite().optional().describe('Lowest value people may type; also the hint in the empty "from" box.'),
+          max: z.number().finite().optional().describe('Highest value people may type; also the hint in the empty "to" box.'),
+          step: z.number().finite().positive().optional(),
+          unit: z.string().max(12).optional().describe('Written after the boxes, e.g. "€" or "min".'),
+          tabs: z.array(NAME).max(8).optional().describe('Tabs that show this filter. Default: all.'),
+        }),
+        z.object({
+          name: NAME,
           type: z.literal('parameter'),
           label: z.string().max(60).optional(),
           default: z.number().finite().describe('The value the page opens with.'),
@@ -272,6 +282,8 @@ class Checker {
       } else if (this.filters.get(filter) === 'parameter') {
         // A number the viewer sets: read whole, in text or in a calculation.
         if (rest.length !== 1) this.error(where, `"filters.${filter}" is a parameter, a number: write {{filters.${filter}}}.`);
+      } else if (this.filters.get(filter) === 'number_range') {
+        if ((field !== 'from' && field !== 'to') || rest.length !== 2) this.error(where, `Use filters.${filter}.from or filters.${filter}.to (empty when that end is open).`);
       } else if (this.filters.get(filter) === 'list' || this.filters.get(filter) === 'search') {
         this.error(where, `"filters.${filter}" is a ${this.filters.get(filter)} filter: its value feeds dataset parameters and cannot be shown with a binding.`);
       } else if (!field || !FILTER_FIELDS.has(field) || rest.length !== 2) {
@@ -310,11 +322,11 @@ class Checker {
         continue;
       }
       if (parsed.expr) {
-        // A calculation: each figure it reads is checked as a binding of its own; filters are dates, not numbers,
-        // except a parameter, the number the viewer sets.
+        // A calculation: each figure it reads is checked as a binding of its own; filters are dates or texts, not
+        // numbers, except a parameter (the number the viewer sets) and the ends of a number range.
         for (const ref of exprRefs(parsed.expr)) {
           const kind = ref.path[0] === 'filters' ? this.filters.get(ref.path[1] ?? '') : undefined;
-          if (kind && kind !== 'parameter') {
+          if (kind && kind !== 'parameter' && kind !== 'number_range') {
             this.error(where, `{{${q(m[1] ?? '')}}}: a calculation works with figures of the data; filters.${q(ref.path[1] ?? '')} is a date.`);
             continue;
           }
@@ -517,6 +529,14 @@ class Checker {
         const kind = m ? this.filters.get(m[1]!) : undefined;
         if (!m) this.error(where, `Parameter "${param}": bind a date range as "{{filters.NAME.from}}" / "{{filters.NAME.to}}" (or .previous_from / .previous_to), and a list or search filter as "{{filters.NAME}}".`);
         else if (!kind) this.error(where, `Parameter "${param}" uses filter "${filter}", which is not declared in "filters".`);
+        else if (kind === 'number_range' && !m[2]) this.error(where, `Parameter "${param}": "${filter}" is a number range; use {{filters.${filter}.from}} or {{filters.${filter}.to}}.`);
+        else if (kind === 'number_range' && (m[2] === 'previous_from' || m[2] === 'previous_to')) this.error(where, `Parameter "${param}": a number range has only .from and .to.`);
+        else if (kind === 'number_range' && def.type !== 'int' && def.type !== 'float') this.error(where, `Parameter "${param}" is ${def.type}; a number range feeds int or float parameters.`);
+        else if (kind === 'number_range' && def.default !== null && def.required !== false)
+          this.error(
+            where,
+            `Parameter "${param}": an end of the range left open is null, so give it default null and read it as ({${param}:Nullable(Float64)} IS NULL OR amount >= {${param}:Nullable(Float64)}).`,
+          );
         else if (kind === 'parameter')
           this.error(where, `Parameter "${param}": "${filter}" is a what-if parameter; it never reaches the data. Use it in the page's calculations, as {{source.column * filters.${filter}}}.`);
         else if (kind === 'date_range' && !m[2]) this.error(where, `Parameter "${param}": "${filter}" is a date range; use {{filters.${filter}.from}} or {{filters.${filter}.to}}.`);
@@ -895,9 +915,10 @@ export function validateDashboard(input: unknown, ctx: ValidationContext): Valid
     if (f.type === 'list' && f.multiple === false && (f.default?.length ?? 0) > 1) {
       c.error(`filters.${f.name}`, 'A list of one choice (multiple: false) opens on one default choice at most.');
     }
-    if (f.type === 'parameter') {
-      if (f.min !== undefined && f.max !== undefined && f.min >= f.max) c.error(`filters.${f.name}`, `min (${f.min}) must be below max (${f.max}).`);
-      else if ((f.min !== undefined && f.default < f.min) || (f.max !== undefined && f.default > f.max)) {
+    if ((f.type === 'parameter' || f.type === 'number_range') && f.min !== undefined && f.max !== undefined && f.min >= f.max) {
+      c.error(`filters.${f.name}`, `min (${f.min}) must be below max (${f.max}).`);
+    } else if (f.type === 'parameter') {
+      if ((f.min !== undefined && f.default < f.min) || (f.max !== undefined && f.default > f.max)) {
         c.error(`filters.${f.name}`, `The default (${f.default}) must be between min and max.`);
       }
     }
@@ -995,8 +1016,8 @@ export function validateDashboard(input: unknown, ctx: ValidationContext): Valid
   return { ok: c.errors.length === 0, errors: c.errors, warnings: c.warnings, blocks: c.blocks, doc };
 }
 
-/** What a filter is: a period, a list of choices, a text to search, or a number the viewer sets (what if). */
-export type FilterKind = 'date_range' | 'list' | 'search' | 'parameter';
+/** What a filter is: a period, a list of choices, a text to search, a range of numbers, or a number the viewer sets (what if). */
+export type FilterKind = 'date_range' | 'list' | 'search' | 'number_range' | 'parameter';
 
 /** The filters a data source's parameters read. */
 function filtersRead(params: Record<string, unknown> | undefined): string[] {

@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Check, ChevronDown, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../api';
 import { DATE_PRESETS, isReservedQueryName } from '../../../../src/shared/template';
-import { parameterValue, stepDecimals } from '../../../../src/shared/parameter';
+import { numberRange, parameterValue, stepDecimals } from '../../../../src/shared/parameter';
 import { t, type MessageKey } from '../../i18n';
 import { Icon, Popover } from '../../ui';
 import { ExportMenu } from '../exportPage';
@@ -14,6 +14,7 @@ type DateFilter = Extract<DashboardFilter, { type: 'date_range' }>;
 type ListFilterDef = Extract<DashboardFilter, { type: 'list' }>;
 type SearchFilterDef = Extract<DashboardFilter, { type: 'search' }>;
 type ParameterFilterDef = Extract<DashboardFilter, { type: 'parameter' }>;
+type NumberRangeDef = Extract<DashboardFilter, { type: 'number_range' }>;
 
 /** How long a search waits for typing to pause before asking for data. */
 const SEARCH_DELAY = 400;
@@ -94,7 +95,7 @@ export function clickedFilters(filters: readonly DashboardFilter[] | undefined, 
     else if (f.type === 'parameter') {
       if (value.trim() !== '' && Number.isFinite(Number(value))) out[name] = String(parameterValue(f, value));
     }
-    else if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    else if (f.type === 'date_range' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
       out[name] = 'custom';
       out[`${name}.from`] = value;
       out[`${name}.to`] = value;
@@ -124,7 +125,7 @@ export function filterSummary(filters: readonly DashboardFilter[], values: Filte
         const preset = one(values[f.name]) ?? f.default ?? 'last_30_days';
         if (preset !== 'custom') return t(`filter.${preset}` as MessageKey);
         const resolved = data?.filters[f.name];
-        const range = resolved && typeof resolved === 'object' && !Array.isArray(resolved) ? resolved : undefined;
+        const range = resolved && typeof resolved === 'object' && !Array.isArray(resolved) && 'preset' in resolved ? resolved : undefined;
         return t('filter.range', { from: day(one(values[`${f.name}.from`]) ?? range?.from), to: day(one(values[`${f.name}.to`]) ?? range?.to) });
       }
       if (f.type === 'search') {
@@ -132,6 +133,15 @@ export function filterSummary(filters: readonly DashboardFilter[], values: Filte
         return text ? `${label}: «${text}»` : '';
       }
       if (f.type === 'parameter') return `${label}: ${parameterText(f, parameterValue(f, values[f.name]), locale)}`;
+      if (f.type === 'number_range') {
+        const range = numberRange(f, values[`${f.name}.from`], values[`${f.name}.to`]);
+        const num = (n: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 6 }).format(n);
+        const unit = f.unit ? `${f.unit === '%' ? '' : '\u00a0'}${f.unit}` : '';
+        if (range.from !== null && range.to !== null) return `${label}: ${num(range.from)}–${num(range.to)}${unit}`;
+        if (range.from !== null) return `${label}: ≥ ${num(range.from)}${unit}`;
+        if (range.to !== null) return `${label}: ≤ ${num(range.to)}${unit}`;
+        return '';
+      }
       const given = Object.hasOwn(values, f.name) ? values[f.name] : undefined;
       const selected = given === undefined ? (f.default ?? []) : many(given);
       const chosen = selected.length === 0 ? t('filter.all') : selected.length <= 2 ? selected.join(', ') : t('filter.picked', { n: selected.length });
@@ -453,6 +463,92 @@ export function ParameterFilter(props: { filter: ParameterFilterDef; values: Fil
   );
 }
 
+/**
+ * A range of numbers (an amount, a duration): a box for each end, either left empty for no limit. What is typed goes
+ * to the datasets once typing pauses, each end kept between the filter's min and max.
+ */
+export function NumberRangeFilter(props: { filter: NumberRangeDef; values: FilterValues; onChange: (next: FilterValues) => void }) {
+  const { filter, values, onChange } = props;
+  const keys = { from: `${filter.name}.from`, to: `${filter.name}.to` } as const;
+  const current = numberRange(filter, values[keys.from], values[keys.to]);
+  const show = (n: number | null) => (n === null ? '' : String(n));
+  const [text, setText] = useState({ from: show(current.from), to: show(current.to) });
+  const latest = useRef({ values, onChange });
+  latest.current = { values, onChange };
+  // Set from outside (a saved view, a link, going back): the boxes show it.
+  const currentKey = `${show(current.from)}|${show(current.to)}`;
+  const sent = useRef(currentKey);
+  useEffect(() => {
+    if (currentKey !== sent.current) {
+      sent.current = currentKey;
+      const [from = '', to = ''] = currentKey.split('|');
+      setText({ from, to });
+    }
+  }, [currentKey]);
+  /** Sends what the boxes say, each end kept within the limits; half typed ("-", "1e"), nothing. Returns what was read. */
+  const commit = (typed: { from: string; to: string }) => {
+    const number = (v: string) => v.trim() === '' || Number.isFinite(Number(v));
+    if (!number(typed.from) || !number(typed.to)) return null;
+    const range = numberRange(filter, typed.from, typed.to);
+    const key = `${show(range.from)}|${show(range.to)}`;
+    if (key !== sent.current) {
+      sent.current = key;
+      const next = { ...latest.current.values };
+      for (const end of ['from', 'to'] as const) {
+        if (range[end] === null) delete next[keys[end]];
+        else next[keys[end]] = String(range[end]);
+      }
+      latest.current.onChange(next);
+    }
+    return range;
+  };
+  const commitLater = useRef(commit);
+  commitLater.current = commit;
+  useEffect(() => {
+    const timer = setTimeout(() => commitLater.current(text), SEARCH_DELAY);
+    return () => clearTimeout(timer);
+  }, [text]);
+  const label = filter.label ?? filter.name;
+  const labelId = useId();
+  const box = (end: 'from' | 'to') => (
+    <input
+      type="number"
+      inputMode="decimal"
+      aria-label={`${label}: ${t(end === 'from' ? 'filter.from' : 'filter.to')}`}
+      placeholder={end === 'from' ? (filter.min !== undefined ? String(filter.min) : t('filter.from')) : filter.max !== undefined ? String(filter.max) : t('filter.to')}
+      value={text[end]}
+      min={filter.min}
+      max={filter.max}
+      step={filter.step ?? 'any'}
+      onChange={(e) => {
+        // A half-typed number ("-", "1e") reads as empty in a number box: it is not an open end yet.
+        if (e.target.validity?.badInput) return;
+        const value = e.target.value;
+        setText((now) => ({ ...now, [end]: value }));
+      }}
+      // Leaving the box sends it at once, and shows the ends as sent: within the limits, the last number for a half-typed one.
+      onBlur={() => {
+        const range = commit(text);
+        const [from = '', to = ''] = sent.current.split('|');
+        setText(range ? { from: show(range.from), to: show(range.to) } : { from, to });
+      }}
+    />
+  );
+  return (
+    <div className="filter number-range-filter" role="group" aria-labelledby={labelId}>
+      <div className="field inline">
+        <span id={labelId}>{label}</span>
+        <span className="number-range-boxes">
+          {box('from')}
+          <span aria-hidden="true">–</span>
+          {box('to')}
+          {filter.unit && <span className="muted small">{filter.unit}</span>}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function DateRangeFilter(props: {
   filter: DateFilter;
   values: FilterValues;
@@ -600,13 +696,14 @@ export function FilterBar(props: {
           if (f.type === 'list') return <ListFilter key={f.name} filter={f} values={values} data={data} locale={locale} onChange={onChange} follows={Boolean(deps?.[f.name])} />;
           if (f.type === 'search') return <SearchFilter key={f.name} filter={f} values={values} onChange={onChange} />;
           if (f.type === 'parameter') return <ParameterFilter key={f.name} filter={f} values={values} locale={locale} onChange={onChange} />;
+          if (f.type === 'number_range') return <NumberRangeFilter key={f.name} filter={f} values={values} onChange={onChange} />;
           const resolved = data?.filters[f.name];
           return (
             <DateRangeFilter
               key={f.name}
               filter={f}
               values={values}
-              {...(resolved && typeof resolved === 'object' && !Array.isArray(resolved) ? { resolved } : {})}
+              {...(resolved && typeof resolved === 'object' && !Array.isArray(resolved) && 'preset' in resolved ? { resolved } : {})}
               locale={locale}
               onChange={onChange}
             />

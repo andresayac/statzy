@@ -11,6 +11,7 @@ import {
   filterValuesFrom,
   followers,
   ListFilter,
+  NumberRangeFilter,
   ParameterFilter,
   parameterValues,
   SearchFilter,
@@ -369,5 +370,53 @@ describe('ParameterFilter', () => {
     expect(clickedFilters([growth], { growth: 'Acme' })).toEqual({});
     expect(filterSummary([growth], { growth: '12.5' }, null, 'es-ES')).toBe('Growth: 12,5%');
     expect(filterSummary([{ ...growth, unit: 'agents' }], {}, null, 'en-US')).toBe('Growth: 5\u00a0agents');
+  });
+});
+
+describe('NumberRangeFilter', () => {
+  const amount: Extract<DashboardFilter, { type: 'number_range' }> = { name: 'amount', type: 'number_range', label: 'Amount', min: 0, max: 5000, unit: '€' };
+
+  it('sends each end once typing pauses, kept within its limits, and leaves an empty end open', () => {
+    vi.useFakeTimers();
+    try {
+      const onChange = vi.fn<(next: FilterValues) => void>();
+      const view = render(<NumberRangeFilter filter={amount} values={{ period: 'this_month' }} onChange={onChange} />);
+      expect(screen.getByRole('group', { name: 'Amount' })).toBeTruthy();
+      const from = screen.getByRole('spinbutton', { name: 'Amount: From' }) as HTMLInputElement;
+      const to = screen.getByRole('spinbutton', { name: 'Amount: To' }) as HTMLInputElement;
+      expect([from.placeholder, to.placeholder]).toEqual(['0', '5000']);
+      fireEvent.change(from, { target: { value: '10' } });
+      fireEvent.change(to, { target: { value: '9000' } });
+      expect(onChange).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenLastCalledWith({ period: 'this_month', 'amount.from': '10', 'amount.to': '5000' });
+      view.rerender(<NumberRangeFilter filter={amount} values={{ period: 'this_month', 'amount.from': '10', 'amount.to': '5000' }} onChange={onChange} />);
+      // Leaving the box shows the end as it was sent.
+      fireEvent.blur(to);
+      expect(to.value).toBe('5000');
+      expect(onChange).toHaveBeenCalledTimes(1);
+      // Emptied, that end is open.
+      fireEvent.change(from, { target: { value: '' } });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(onChange).toHaveBeenLastCalledWith({ period: 'this_month', 'amount.to': '5000' });
+      // Set from outside (a saved view), the boxes show it.
+      view.rerender(<NumberRangeFilter filter={amount} values={{ 'amount.from': '25' }} onChange={onChange} />);
+      expect([from.value, to.value]).toEqual(['25', '']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is said in the line of filters, and a click in the page never sets it', () => {
+    expect(filterSummary([amount], { 'amount.from': '10', 'amount.to': '20' }, null, 'en-US')).toBe('Amount: 10–20\u00a0€');
+    expect(filterSummary([amount], { 'amount.from': '1500' }, null, 'es-ES')).toBe('Amount: ≥ 1500\u00a0€');
+    expect(filterSummary([{ ...amount, unit: '%' }], { 'amount.to': '7' }, null, 'en-US')).toBe('Amount: ≤ 7%');
+    expect(filterSummary([amount], {}, null, 'en-US')).toBe('');
+    expect(clickedFilters([amount], { amount: '2026-12-01' })).toEqual({});
   });
 });

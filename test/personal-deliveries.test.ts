@@ -68,6 +68,29 @@ describe('sending a dashboard to oneself', () => {
     await expect(schedules('luis').createPersonal('sales', { ...daily, view: '00000000-0000-0000-0000-000000000000' })).rejects.toThrow(/no such view/);
   });
 
+  it('takes a view’s number range and what-if parameter, each kept within its limits', async () => {
+    const doc = sampleDashboard();
+    doc.filters = [
+      ...doc.filters,
+      { name: 'amount', type: 'number_range', label: 'Amount', min: 0, max: 100 } as never,
+      { name: 'growth', type: 'parameter', label: 'Growth', default: 5, min: 0, max: 30 } as never,
+    ];
+    const saved = await boards('marta').save({ name: 'ranges', doc, source: 'web' });
+    await boards('marta').publish('ranges', 'team', saved.version);
+    const views = await boards('luis').viewsOf('ranges');
+    const view = await views.save({ name: 'Big ones', query: 'amount.from=40&amount.to=500&growth=12' });
+    const own = await schedules('luis').createPersonal('ranges', { ...daily, view: view.id });
+    expect(own.filters).toEqual({ 'amount.from': '40', 'amount.to': '100', growth: '12' });
+    // Given straight: { from, to } for a range, a number for a parameter.
+    const made = await schedules('marta').create('ranges', { ...daily, recipients: ['marta@demo.com'], filters: { amount: { to: 20 }, growth: 50 } });
+    expect(made.filters).toEqual({ 'amount.to': '20', growth: '30' });
+    await expect(schedules('marta').create('ranges', { ...daily, recipients: ['marta@demo.com'], filters: { amount: { below: 3 } } })).rejects.toThrow(/takes \{ from, to \}/);
+    await expect(schedules('marta').create('ranges', { ...daily, recipients: ['marta@demo.com'], filters: { growth: 'lots' } })).rejects.toThrow(/takes a number/);
+    // Out of the way of the sending below.
+    await schedules('luis').remove(own.id);
+    await schedules('marta').remove(made.id);
+  });
+
   it(`keeps to ${MAX_PERSONAL_PER_DASHBOARD} per person and dashboard, apart from the dashboard's own`, async () => {
     await expect(schedules('luis').createPersonal('sales', daily)).rejects.toThrow(/3 times already/);
     expect((await schedules('luis').personalFor('sales')).can_create).toBe(false);

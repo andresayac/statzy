@@ -18,7 +18,7 @@ import { body, fail, memberOf, str, type ApiApp } from '../kit.js';
 import { STARTER_NAMES, STARTS, WIZARD_PHASES, wizardLines, type Starter, type WizardContext } from '../../ai/create.js';
 import { MAX_FILES_PER_MESSAGE, readUpload } from '../../files.js';
 import { cleanLook, DATE_PRESETS, isIsoDate, todayIn } from '../../shared/template.js';
-import { parameterValue } from '../../shared/parameter.js';
+import { numberRange, parameterValue } from '../../shared/parameter.js';
 import { teamRegion, Workspace } from '../../workspace.js';
 import { claimTurn, isTurnRunning, requestStop, type RunningTurn } from '../../turns.js';
 import { attachRun, runKnown, startRun, stopRun } from '../../ai/runs.js';
@@ -159,6 +159,12 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
           if (f.type === 'parameter') {
             // A number the server reads itself: what the address says, kept between min and max.
             filters[f.name] = String(parameterValue(f, value));
+            continue;
+          }
+          if (f.type === 'number_range') {
+            const range = numberRange(f, raw[`${f.name}.from`], raw[`${f.name}.to`]);
+            if (range.from !== null) filters[`${f.name}.from`] = String(range.from);
+            if (range.to !== null) filters[`${f.name}.to`] = String(range.to);
             continue;
           }
           const preset = Array.isArray(value) ? value[0] : value;

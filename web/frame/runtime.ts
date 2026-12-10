@@ -1141,8 +1141,8 @@ window.platform = {
 };
 
 let tables = new Map<string, Table>();
-/** The page's filters: date ranges by their fields, and what-if parameters as numbers (lists and searches feed the data only). */
-let filters: Record<string, DateRange | number> = {};
+/** The page's filters: date and number ranges by their fields, and what-if parameters as numbers (lists and searches feed the data only). */
+let filters: Record<string, DateRange | { from: number | null; to: number | null } | number> = {};
 let locale = 'en-US';
 /** The language of the components' words (en, es): the viewer's, which may differ from how numbers are written. */
 let language = 'en';
@@ -2552,7 +2552,7 @@ function render(msg: RenderMessage) {
   currency = isCurrency(msg.currency) ? msg.currency : DEFAULT_CURRENCY;
   edits = editsOf(msg.edits);
   // Bindings read a date filter's fields; a list's choices or a search's text ride along under their names.
-  filters = (msg.filters ?? {}) as Record<string, DateRange | number>;
+  filters = (msg.filters ?? {}) as typeof filters;
   tables = new Map(Object.entries(msg.data ?? {}).map(([k, v]) => [k, toTable(v)]));
   kinds = new WeakMap();
   codeCache = new WeakMap();
