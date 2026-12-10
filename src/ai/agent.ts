@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { audit } from '../audit.js';
+import { UserError } from '../errors.js';
 import type {
   BetaContentBlock,
   BetaInputTransformation,
@@ -35,7 +36,6 @@ import {
   AI_MODELS,
   costOf,
   offeredModel,
-  organizationModel,
   recordUsage,
   retiredModelError,
   teamUsage,
@@ -43,6 +43,8 @@ import {
   type AiProvider,
   type ModelPrice,
 } from './settings.js';
+import { resolveModel } from './registry.js';
+import type { AiRole } from '../shared/ai.js';
 import {
   planProblems,
   PlanSchema,
@@ -280,6 +282,11 @@ export interface TurnDeps {
   who: Principal;
   conversations: Conversations;
   model: ModelCall;
+  /**
+   * The model to call, as the provider writes it, when the caller resolved it;
+   * otherwise the loop finds the one for the conversation's task.
+   */
+  modelName?: string | undefined;
   /** Whose model it is: Claude (the default) or one behind an OpenAI-compatible API. */
   provider?: AiProvider;
   /** Another provider's prices, to count what the team spends; without them the highest known price is counted. */
@@ -354,13 +361,16 @@ export function buildRequest(
   options: { contextManagement?: boolean } = {},
 ): BetaMessageStreamParams {
   // Only Claude models can fall back to another; another provider's model ignores the field anyway.
-  const fallbacks = Object.hasOwn(AI_MODELS, model) ? AI_MODELS[model as AiModel].fallbacks : false;
+  const claude = Object.hasOwn(AI_MODELS, model) ? AI_MODELS[model as AiModel] : null;
+  const fallbacks = claude?.fallbacks ?? false;
+  // Progress notes between tool calls, on the models that write them.
+  const updates = claude?.updates ?? true;
   const managed = options.contextManagement ?? true;
   const names = new Set(tools.map((t) => t.name));
   return {
     model,
     max_tokens: MAX_TOKENS,
-    thinking: { type: 'adaptive', display: 'updates', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
+    thinking: { type: 'adaptive', ...(updates ? { display: 'updates' as const } : {}), block_binding: { prefix_mismatch_behavior: 'drop_block' } },
     output_config: { effort: 'medium' },
     system: [{ type: 'text', text: system, cache_control: CACHE }],
     tools,
@@ -380,7 +390,7 @@ export function buildRequest(
         { type: 'compact_20260112', trigger: { type: 'input_tokens', value: COMPACT_AT } },
       ],
     } } : {}),
-    betas: [BETAS.updates, BETAS.binding, ...(managed ? [BETAS.contextEditing, BETAS.compaction] : []), ...(fallbacks ? [BETAS.fallback] : [])],
+    betas: [...(updates ? [BETAS.updates] : []), BETAS.binding, ...(managed ? [BETAS.contextEditing, BETAS.compaction] : []), ...(fallbacks ? [BETAS.fallback] : [])],
     ...(fallbacks ? { fallbacks: 'default' as const } : {}),
   };
 }
@@ -475,6 +485,13 @@ function apiErrorEvent(err: unknown): Extract<ChatEvent, { type: 'error' }> {
   return { type: 'error', code: 'ai.failed', message: 'The assistant stopped because of an unexpected error. Try again.' };
 }
 
+/** The task a turn does, which says which model the organization set for it. */
+export function roleOf(mode: string, phase: WizardPhase | undefined, unattended: boolean | undefined): AiRole {
+  if (mode === 'analysis') return unattended ? 'scheduled' : 'analysis';
+  if (mode === 'create') return (phase ?? 'build') === 'build' ? 'build' : 'plan';
+  return 'build';
+}
+
 /**
  * Runs one turn: the person's message, then model calls and tool runs until
  * the model is done, the team's monthly limit is reached, or the person stops it.
@@ -487,35 +504,43 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   const turn = (await conversations.lastTurn(conv.id)) + 1;
   emit({ type: 'turn', turn, conversation: conv.id });
 
-  // A conversation keeps the model it started with, while the platform offers it. With another
-  // provider's model, it follows the organization's choice: the platform keeps no list of those.
-  /** What the organization's model can do: the loop asks this, not which provider it is. */
-  const capabilities = capabilitiesOf(deps.provider);
-  const org = deps.provider === 'openai' ? await organizationModel(services.db, who.organizationId) : null;
-  let offered: string | null = org?.provider === 'openai' ? (conv.model === org.chosen ? conv.model : null) : offeredModel(conv.model);
-  if (!offered) {
-    // Its model is gone: it goes on with the organization's current one. The API drops,
-    // unbilled, the earlier reasoning the new model cannot read, and the cache starts
-    // again once, as it would in a new conversation; the person keeps what was said.
-    const current = org ?? (await organizationModel(services.db, who.organizationId));
-    if (!current?.model) {
-      const err = retiredModelError(current?.chosen ?? conv.model);
-      emit({ type: 'error', code: err.code!, message: err.message, ...(err.params ? { params: err.params } : {}) });
-      emit({ type: 'done', turn });
-      return;
+  // The model the person chose for the conversation, or the one the organization set for its task.
+  const role = roleOf(conv.mode, input.phase, input.unattended);
+  let model: string;
+  let provider = deps.provider;
+  let price = deps.price;
+  try {
+    if (deps.modelName) model = deps.modelName;
+    else {
+      const found = await resolveModel(services.db, services.pool.box, { organizationId: who.organizationId, teamId: who.teamId, role, chosen: conv.model_id });
+      if (found) {
+        model = found.model;
+        provider = found.provider;
+        price = found.price;
+      } else {
+        // Nothing set up (tests that pass their own model): the conversation's own, while the platform offers it.
+        const own = offeredModel(conv.model);
+        if (!own) throw retiredModelError(conv.model);
+        model = own;
+      }
     }
-    offered = current.model;
-    await conversations.update(conv.id, { model: offered });
-    emit({
-      type: 'notice',
-      code: 'model_changed',
-      message:
-        current.provider === 'openai'
-          ? "The organization now uses another model, so this conversation goes on with it. Earlier reasoning is not carried over."
-          : "This conversation's model is no longer offered, so it goes on with the organization's current model. Earlier reasoning is not carried over.",
-    });
+  } catch (err) {
+    if (!(err instanceof UserError)) throw err;
+    emit({ type: 'error', code: err.code!, message: err.message, ...(err.params ? { params: err.params } : {}) });
+    emit({ type: 'done', turn });
+    return;
   }
-  const model: string = offered;
+  if (model !== conv.model) {
+    // Another model from here on. The API drops, unbilled, the earlier reasoning the new model
+    // cannot read, and the cache starts again once; the person keeps what was said. The wizard
+    // changes model between its steps when the organization set one for planning: no notice.
+    await conversations.update(conv.id, { model });
+    if (turn > 1 && conv.mode !== 'create') {
+      emit({ type: 'notice', code: 'model_changed', message: 'This conversation goes on with another model. Earlier reasoning is not carried over.' });
+    }
+  }
+  /** What the model can do: the loop asks this, not which provider it is. */
+  const capabilities = capabilitiesOf(provider);
 
   const limitReached = async (): Promise<boolean> => {
     const usage = await teamUsage(services.db, { teamId: who.teamId, timeZone: services.timeZone });
@@ -688,9 +713,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
       } catch (err) {
         // A call that was stopped or broke off is still billed for what it used.
         if (partial) {
-          const cost = costOf(partial, model, deps.price);
+          const cost = costOf(partial, model, price);
           spent += cost.usd;
-          await recordUsage(services.db, { organizationId: who.organizationId, teamId: who.teamId, userId: who.userId, conversationId: conv.id, model, cost }).catch(
+          await recordUsage(services.db, { organizationId: who.organizationId, teamId: who.teamId, userId: who.userId, conversationId: conv.id, model, cost, provider, purpose: role }).catch(
             (e: unknown) => console.error('[ai] could not record usage', e),
           );
         }
@@ -728,9 +753,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
         break;
       }
 
-      const cost = costOf(message.usage, model, deps.price);
+      const cost = costOf(message.usage, model, price);
       spent += cost.usd;
-      await recordUsage(services.db, { organizationId: who.organizationId, teamId: who.teamId, userId: who.userId, conversationId: conv.id, model, cost });
+      await recordUsage(services.db, { organizationId: who.organizationId, teamId: who.teamId, userId: who.userId, conversationId: conv.id, model, cost, provider, purpose: role });
       const warning = droppedReasoningWarning(message.input_transformations, setAside);
       if (warning) console.warn(`[ai] conversation ${conv.id}, turn ${turn}: ${warning}`);
       if (message.content.some((b) => b.type === 'fallback')) {

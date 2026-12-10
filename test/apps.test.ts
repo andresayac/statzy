@@ -4,7 +4,7 @@ import type { BetaMessage, BetaMessageParam, BetaTool } from '@anthropic-ai/sdk/
 import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import type { ModelCall } from '../src/ai/agent.js';
-import { saveAiSettings } from '../src/ai/settings.js';
+import { saveAiSettings } from '../src/ai/registry.js';
 import { openAppTools } from '../src/apps/toolbox.js';
 import { decideAction } from '../src/apps/actions.js';
 import { metrics } from '../src/metrics.js';

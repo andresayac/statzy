@@ -5,7 +5,7 @@ import { ANALYSIS_BUDGET, type AnalysisAnswer } from '../ai/analysis.js';
 import { Conversations } from '../ai/conversations.js';
 import { modelFor } from '../ai/models.js';
 import { contextMessage } from '../ai/prompt.js';
-import { aiCredentials } from '../ai/settings.js';
+import { resolveModel } from '../ai/registry.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
 import { listGuides } from '../guides.js';
@@ -198,7 +198,7 @@ export class Investigations {
     const region = await teamRegion(this.#s, this.#who.teamId);
     return {
       mail: Boolean(this.#mailer),
-      ai: Boolean(await aiCredentials(this.#s.db, this.#s.pool.box, this.#who.organizationId)),
+      ai: Boolean(await this.#model()),
       time_zone: region.timeZone,
       audience: (await this.#members()).map(({ email, name }) => ({ email, name })),
       // What a run may spend of the team's assistant budget, at most.
@@ -206,6 +206,11 @@ export class Investigations {
       max_per_person: MAX_PER_PERSON,
       items: rows.map((r) => this.#view(r, people.get(r.id)!)),
     };
+  }
+
+  /** The model the organization set for questions asked on a schedule. */
+  #model() {
+    return resolveModel(this.#s.db, this.#s.pool.box, { organizationId: this.#who.organizationId, role: 'scheduled' });
   }
 
   async #one(id: string) {
@@ -222,7 +227,7 @@ export class Investigations {
 
   async create(input: InvestigationInput) {
     if (!this.#mailer) throw new UserError('Email is not set up in this installation (SMTP_URL), so nothing can be sent.', 'invalid', 'schedule.no_mail');
-    if (!(await aiCredentials(this.#s.db, this.#s.pool.box, this.#who.organizationId))) {
+    if (!(await this.#model())) {
       throw new UserError('The assistant is not set up for this organization.', 'invalid', 'ai.not_configured');
     }
     const question = parseQuestion(input.question);
@@ -322,7 +327,7 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
   const db = services.db;
   const who = await principalFor(db, r.created_by, r.team_id);
   if (!who) return failure('owner_left', true);
-  const creds = await aiCredentials(db, services.pool.box, who.organizationId);
+  const creds = await resolveModel(db, services.pool.box, { organizationId: who.organizationId, role: 'scheduled' });
   if (!creds) return failure('no_ai');
   // People who left the team since are left out.
   const people = await db.query<{ user_id: string; token: string; email: string }>(
@@ -370,6 +375,7 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
         who,
         conversations,
         model: modelFor(creds, ai.model),
+        modelName: creds.model,
         provider: creds.provider,
         ...(creds.price ? { price: creds.price } : {}),
         ...(ai.toolBox ? { toolBox: ai.toolBox } : {}),

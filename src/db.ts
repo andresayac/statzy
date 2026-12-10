@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { migrate } from './migrations.js';
+import { migrate, type LoadedMigration } from './migrations.js';
 
 /** The small slice of PostgreSQL the platform needs. Backed by `pg` or by PGlite. */
 export interface Db {
@@ -21,11 +21,13 @@ export interface DbOptions {
   url?: string;
   /** Folder for the embedded database. `memory` keeps it in memory (tests). */
   dataDir?: string;
+  /** The migrations to apply; every one by default. Tests of a migration stop before it. */
+  migrations?: LoadedMigration[];
 }
 
 export async function openDb(options: DbOptions): Promise<Db> {
   const db = options.url ? await openPg(options.url) : await openPglite(options.dataDir ?? 'memory');
-  await migrate(db);
+  await migrate(db, options.migrations);
   return db;
 }
 

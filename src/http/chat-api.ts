@@ -1,11 +1,12 @@
 import { streamSSE } from 'hono/streaming';
-import { runTurn, type ChatEvent, type ModelCall, type ToolBox } from '../ai/agent.js';
+import { roleOf, runTurn, type ChatEvent, type ModelCall, type ToolBox } from '../ai/agent.js';
 import { Conversations, MAX_CROSSED } from '../ai/conversations.js';
 import { contextMessage, selectionData, type ChatContext, type ChatSelection } from '../ai/prompt.js';
 import { listGuides } from '../guides.js';
 import { nodeInfo } from '../dashboards/nodes.js';
 import { pinVisual, PinSchema } from '../ai/pin.js';
-import { aiCredentials, teamUsage, type AiCredentials } from '../ai/settings.js';
+import { teamUsage } from '../ai/settings.js';
+import { checkChoice, modelChoices, resolveModel, type ResolvedModel } from '../ai/registry.js';
 import { modelFor } from '../ai/models.js';
 import type { Principal } from '../auth.js';
 import { Dashboards } from '../dashboards/service.js';
@@ -267,6 +268,34 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     return c.json(usage);
   });
 
+  /** The models the team's people may choose for a conversation, and the one each task uses otherwise. */
+  app.get('/api/ai/models', async (c) => {
+    const ctx = withTeam(c);
+    if (ctx instanceof Response) return ctx;
+    try {
+      return c.json(await modelChoices(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId }));
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  /** Chooses the model of one of the person's conversations for its next turns; null goes back to its task's. */
+  app.patch('/api/chat/:id', async (c) => {
+    const ctx = withTeam(c);
+    if (ctx instanceof Response) return ctx;
+    try {
+      const conversations = new Conversations(db, ctx.who);
+      const conv = await conversations.get(c.req.param('id'));
+      const b = await body(c);
+      if (!('model_id' in b)) throw new UserError('Say which model to use.', 'invalid', 'ai.model_not_offered');
+      const modelId = b['model_id'] === null ? null : await checkChoice(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, modelId: b['model_id'] });
+      await conversations.update(conv.id, { modelId });
+      return c.json({ ok: true, model_id: modelId });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
   app.get('/api/chat', async (c) => {
     const ctx = withTeam(c);
     if (ctx instanceof Response) return ctx;
@@ -299,11 +328,18 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     const ctx = withTeam(c);
     if (ctx instanceof Response) return ctx;
     try {
-      const creds = await aiCredentials(db, services.pool.box, ctx.who.organizationId);
-      if (!creds) throw new UserError('The assistant is not set up for this organization.', 'invalid', 'ai.not_configured');
       const b = await body(c);
       const name = str(b, 'dashboard');
       const mode = b['mode'] === 'analysis' ? 'analysis' : b['mode'] === 'create' ? 'create' : 'build';
+      // A model the person chose among those offered to the team; otherwise the one of its task.
+      const modelId = b['model_id'] ? await checkChoice(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, modelId: b['model_id'] }) : null;
+      const creds = await resolveModel(db, services.pool.box, {
+        organizationId: ctx.who.organizationId,
+        teamId: ctx.who.teamId,
+        role: roleOf(mode, mode === 'create' ? 'plan' : undefined, false),
+        chosen: modelId,
+      });
+      if (!creds) throw new UserError('The assistant is not set up for this organization.', 'invalid', 'ai.not_configured');
       let dashboardId: string | null = null;
       if (name) {
         // Only a dashboard the person can see; the id is never taken from the browser.
@@ -311,7 +347,7 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
         const rows = await db.query<{ id: string }>('SELECT id FROM dashboards WHERE team_id = $1 AND slug = $2', [ctx.who.teamId, d.name]);
         dashboardId = rows[0]?.id ?? null;
       }
-      const conv = await new Conversations(db, ctx.who).create({ model: creds.model, dashboardId, mode });
+      const conv = await new Conversations(db, ctx.who).create({ model: creds.model, dashboardId, mode, modelId });
       return c.json({ id: conv.id });
     } catch (err) {
       return fail(c, err);
@@ -335,6 +371,8 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
         id: conv.id,
         title: conv.title,
         mode: conv.mode,
+        // The model the person chose; null follows its task's.
+        model_id: conv.mine ? (conv.model_id ?? null) : null,
         dashboard: slug,
         running: await isTurnRunning(db, conv.id),
         items,
@@ -527,8 +565,8 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     const conversations = new Conversations(db, ctx.who);
     let conv;
     let model: ModelCall;
-    /** Whose model answers, and at what price, for the turn. */
-    let creds: AiCredentials | null = null;
+    /** Which model answers, whose it is, and at what price, for the turn. */
+    let creds: ResolvedModel | null = null;
     let context: string | undefined;
     /** What the person selected, sent with their message as data. */
     let selection: string | undefined;
@@ -556,12 +594,17 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
         throw new UserError('The assistant is already answering several questions at once. Wait for one to finish.', 'invalid', 'chat.too_many');
       }
       claimed = turn;
-      creds = await aiCredentials(db, services.pool.box, ctx.who.organizationId);
+      // The wizard's choices only count in a conversation that started in it.
+      wizard = conv.mode === 'create' ? await resolveWizard(ctx.who, b['context']) : undefined;
+      creds = await resolveModel(db, services.pool.box, {
+        organizationId: ctx.who.organizationId,
+        teamId: ctx.who.teamId,
+        role: roleOf(conv.mode, wizard?.phase, false),
+        chosen: conv.model_id,
+      });
       if (!creds) throw new UserError('The assistant is not set up for this organization.', 'invalid', 'ai.not_configured');
       // Claude through Anthropic's API, or a model behind an OpenAI-compatible API; tests pass their own.
       model = modelFor(creds, options.model);
-      // The wizard's choices only count in a conversation that started in it.
-      wizard = conv.mode === 'create' ? await resolveWizard(ctx.who, b['context']) : undefined;
       const resolved = await resolveContext(ctx.who, b['context']);
       const message = [contextMessage(resolved), ...(wizard ? wizardLines(wizard) : [])].join('\n');
       context = message !== conv.last_context ? message : undefined;
@@ -604,7 +647,7 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
             who: ctx.who,
             conversations,
             model,
-            ...(creds?.provider ? { provider: creds.provider } : {}),
+            ...(creds ? { modelName: creds.model, provider: creds.provider } : {}),
             ...(creds?.price ? { price: creds.price } : {}),
             ...(options.toolBox ? { toolBox: options.toolBox } : {}),
           },

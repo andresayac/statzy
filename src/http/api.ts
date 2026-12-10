@@ -528,7 +528,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       const who = ctx.session.principal!;
       const [connections, ai, dashboards] = await Promise.all([
         db.query<{ n: number }>('SELECT count(*)::int AS n FROM connections WHERE team_id = $1', [who.teamId]),
-        db.query<{ n: number }>('SELECT count(*)::int AS n FROM organization_ai WHERE organization_id = $1', [who.organizationId]),
+        db.query<{ n: number }>('SELECT count(*)::int AS n FROM ai_model_roles WHERE organization_id = $1', [who.organizationId]),
         db.query<{ n: number }>('SELECT count(*)::int AS n FROM dashboards WHERE team_id = $1', [who.teamId]),
       ]);
       return c.json({

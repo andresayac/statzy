@@ -17,7 +17,7 @@ import type { Db } from './db.js';
 const SEALED: { table: string; column: string; key: string[] }[] = [
   { table: 'connections', column: 'secret', key: ['id'] },
   { table: 'connection_access', column: 'secret', key: ['id'] },
-  { table: 'organization_ai', column: 'api_key_sealed', key: ['organization_id'] },
+  { table: 'ai_providers', column: 'api_key_sealed', key: ['id'] },
   { table: 'organization_sso', column: 'client_secret', key: ['organization_id'] },
   { table: 'users', column: 'totp_secret', key: ['id'] },
   { table: 'sign_in_tickets', column: 'pending_secret', key: ['ticket_hash'] },

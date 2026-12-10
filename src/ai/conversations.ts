@@ -26,7 +26,10 @@ export interface ConversationRow {
   user_id: string;
   dashboard_id: string | null;
   title: string;
+  /** The model its last turn used, as the provider writes it. */
   model: string;
+  /** The model the person chose for it; null follows the model of its task. */
+  model_id?: string | null;
   last_context: string | null;
   /** A note for the assistant, sent with the person's next message. */
   pending_note: string | null;
@@ -149,15 +152,16 @@ export class Conversations {
     this.#who = who;
   }
 
-  async create(input: { model: string; dashboardId: string | null; mode?: ConversationMode }): Promise<ConversationRow> {
+  async create(input: { model: string; dashboardId: string | null; mode?: ConversationMode; modelId?: string | null }): Promise<ConversationRow> {
     const id = randomUUID();
-    await this.#db.query('INSERT INTO conversations (id, team_id, user_id, dashboard_id, model, mode) VALUES ($1, $2, $3, $4, $5, $6)', [
+    await this.#db.query('INSERT INTO conversations (id, team_id, user_id, dashboard_id, model, mode, model_id) VALUES ($1, $2, $3, $4, $5, $6, $7)', [
       id,
       this.#who.teamId,
       this.#who.userId,
       input.dashboardId,
       input.model,
       input.mode ?? 'build',
+      input.modelId ?? null,
     ]);
     return this.get(id);
   }
@@ -420,10 +424,15 @@ export class Conversations {
     });
   }
 
-  async update(id: string, fields: { title?: string; lastContext?: string; dashboardId?: string; retitle?: string; model?: string }): Promise<void> {
+  async update(
+    id: string,
+    fields: { title?: string; lastContext?: string; dashboardId?: string; retitle?: string; model?: string; modelId?: string | null },
+  ): Promise<void> {
     if (fields.title !== undefined) await this.#db.query(`UPDATE conversations SET title = $2 WHERE id = $1 AND title = ''`, [id, fields.title]);
-    // A conversation whose model the platform no longer offers goes on with another.
+    // The model a turn used, when it is another than the last one's.
     if (fields.model !== undefined) await this.#db.query('UPDATE conversations SET model = $2 WHERE id = $1', [id, fields.model]);
+    // The model the person chose; null goes back to the task's.
+    if (fields.modelId !== undefined) await this.#db.query('UPDATE conversations SET model_id = $2 WHERE id = $1', [id, fields.modelId]);
     // The wizard names its conversation after the dashboard it plans.
     if (fields.retitle) await this.#db.query('UPDATE conversations SET title = $2 WHERE id = $1', [id, titleFrom(fields.retitle)]);
     if (fields.lastContext !== undefined) await this.#db.query('UPDATE conversations SET last_context = $2 WHERE id = $1', [id, fields.lastContext]);

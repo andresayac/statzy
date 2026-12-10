@@ -5,7 +5,7 @@ import type { BetaMessage, BetaMessageParam, BetaMessageStreamParams, BetaTool }
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
 import { streamingModel, type ModelCall } from '../src/ai/agent.js';
-import { saveAiSettings } from '../src/ai/settings.js';
+import { saveAiSettings } from '../src/ai/registry.js';
 import { appToolsFor, catalogNote, DEFER_FROM, fitToTools, TOOL_SEARCH, TOOL_SEARCH_NAME, worthDeferring } from '../src/apps/search.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 import { startFakeApp, type FakeAppState } from './support/fake-app.js';

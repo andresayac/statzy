@@ -9,7 +9,7 @@ import { addOrganizationAdmin } from '../src/access.js';
 import { authenticate } from '../src/auth.js';
 import { Workspace } from '../src/workspace.js';
 import { checkOpenAiKey, openAiCompatibleModel, toChatRequest } from '../src/ai/providers/openai-compatible.js';
-import { aiCredentials, readAiSettings, saveAiSettings } from '../src/ai/settings.js';
+import { aiCredentials, readAiSettings, saveAiSettings } from '../src/ai/registry.js';
 import { buildWorld, DATASET, PASSWORD, type World } from './helpers.js';
 
 /**
@@ -248,7 +248,7 @@ describe('an organization on another provider', () => {
     // A local server may take no key.
     const saved = await save({ provider: 'openai', baseUrl: `${base}/`, model: 'test-model', priceInput: 1, priceOutput: 2 });
     expect(saved).toMatchObject({ provider: 'openai', base_url: base, model: 'test-model', model_retired: false, price_input: 1, price_output: 2, key_hint: null });
-    expect(await aiCredentials(world.db, world.services.pool.box, org)).toEqual({ provider: 'openai', apiKey: '', model: 'test-model', baseUrl: base, price: { input: 1, output: 2 } });
+    expect(await aiCredentials(world.db, world.services.pool.box, org)).toMatchObject({ provider: 'openai', apiKey: '', model: 'test-model', baseUrl: base, price: { input: 1, output: 2 }, label: 'test-model' });
     // The route checks the address before saving.
     expect((await req('PUT', '/api/admin/orgs/demo/ai', { provider: 'openai', base_url: 'http://127.0.0.1:9/v1', model: 'test-model' })).json?.code).toBe('ai.key_unreachable');
     expect((await req('PUT', '/api/admin/orgs/demo/ai', { provider: 'openai', api_key: 'bad-key' })).json?.code).toBe('ai.key_rejected');

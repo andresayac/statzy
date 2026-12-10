@@ -707,6 +707,8 @@ svg.lucide.chat-mark { width: 14px; height: 14px; }
 .chat-compose { border-top: 1px solid var(--line); padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; }
 .chat-compose textarea { max-height: 220px; }
 .chat-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.chat-foot-start { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.chat-model { max-width: 200px; font-size: 12px; min-height: 26px; padding: 2px 6px; border-radius: 6px; }
 
 /* Tables and headings in the assistant's answers */
 .chat-heading { font-weight: 600; }

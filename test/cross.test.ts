@@ -4,7 +4,7 @@ import type { BetaMessage, BetaMessageParam } from '@anthropic-ai/sdk/resources/
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
 import type { ModelCall } from '../src/ai/agent.js';
-import { saveAiSettings } from '../src/ai/settings.js';
+import { saveAiSettings } from '../src/ai/registry.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 import { TestClient } from './support/http.js';
 

@@ -1,5 +1,6 @@
 /** Administration of the installation, organizations and teams. */
 
+import type { AiRole } from '../../../src/shared/ai';
 import type { DesignTokens } from '../../../src/shared/design';
 import type { GuideFileProblem, GuideReadMode } from '../../../src/shared/skill';
 import type { PluginTexts } from '../i18n';
@@ -328,6 +329,36 @@ export interface OrganizationAi {
   updated_at: string | null;
   models: { id: string; label: string }[];
   teams: { team: string; name: string; used_usd: number; limit_usd: number | null }[];
+  /** Where the organization's models run, each with its own key. */
+  providers: AiProviderView[];
+  /** The model of each task. */
+  roles: Record<AiRole, string | null>;
+  /** The teams that may choose only some of the offered models, by slug. */
+  team_models: Record<string, string[]>;
+}
+
+export interface AiModelView {
+  id: string;
+  /** As the provider writes it. */
+  model: string;
+  label: string;
+  /** What people see: the label, Claude's name, or the model. */
+  name: string;
+  price_input: number | null;
+  price_output: number | null;
+  /** People may choose it for a conversation. */
+  offered: boolean;
+  retired: boolean;
+}
+
+export interface AiProviderView {
+  id: string;
+  name: string;
+  kind: AiProvider;
+  base_url: string | null;
+  key_hint: string | null;
+  updated_at: string;
+  models: AiModelView[];
 }
 
 /** How an area queries a connection when not with the team's database user: one of its own, or none. */
@@ -736,4 +767,17 @@ export const admin = {
   removeOrganizationAi: (org: string) => request<{ ok: true }>('DELETE', `/api/admin/orgs/${enc(org)}/ai`),
   setTeamAiLimit: (org: string, team: string, limit: number | null) =>
     request<{ ok: true }>('PUT', `/api/admin/orgs/${enc(org)}/teams/${enc(team)}/ai`, { limit_usd: limit }),
+  addAiProvider: (org: string, input: { kind: AiProvider; name?: string; base_url?: string; api_key?: string }) =>
+    request<OrganizationAi & { id: string }>('POST', `/api/admin/orgs/${enc(org)}/ai/providers`, input),
+  updateAiProvider: (org: string, id: string, input: { name?: string; base_url?: string; api_key?: string }) =>
+    request<OrganizationAi>('PATCH', `/api/admin/orgs/${enc(org)}/ai/providers/${enc(id)}`, input),
+  removeAiProvider: (org: string, id: string) => request<OrganizationAi>('DELETE', `/api/admin/orgs/${enc(org)}/ai/providers/${enc(id)}`),
+  addAiModel: (org: string, provider: string, input: { model: string; label?: string; price_input?: number | null; price_output?: number | null; offered?: boolean }) =>
+    request<OrganizationAi & { id: string }>('POST', `/api/admin/orgs/${enc(org)}/ai/providers/${enc(provider)}/models`, input),
+  updateAiModel: (org: string, id: string, input: { label?: string; price_input?: number | null; price_output?: number | null; offered?: boolean }) =>
+    request<OrganizationAi>('PATCH', `/api/admin/orgs/${enc(org)}/ai/models/${enc(id)}`, input),
+  removeAiModel: (org: string, id: string) => request<OrganizationAi>('DELETE', `/api/admin/orgs/${enc(org)}/ai/models/${enc(id)}`),
+  setAiRoles: (org: string, roles: Partial<Record<AiRole, string>>) => request<OrganizationAi>('PUT', `/api/admin/orgs/${enc(org)}/ai/roles`, { roles }),
+  setTeamAiModels: (org: string, team: string, models: string[]) =>
+    request<OrganizationAi>('PUT', `/api/admin/orgs/${enc(org)}/teams/${enc(team)}/ai/models`, { models }),
 };

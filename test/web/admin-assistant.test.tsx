@@ -28,6 +28,19 @@ const settings = (over: Partial<OrganizationAi> = {}): OrganizationAi => ({
     { id: 'claude-fast', label: 'Claude Fast' },
   ],
   teams: [{ team: 'demo/spain', name: 'Spain', used_usd: 3, limit_usd: null }],
+  providers: [
+    {
+      id: 'p1',
+      name: 'Anthropic',
+      kind: 'anthropic',
+      base_url: null,
+      key_hint: 'sk-…abcd',
+      updated_at: '2026-12-01T10:00:00Z',
+      models: [{ id: 'm1', model: 'claude-old', label: '', name: 'claude-old', price_input: null, price_output: null, offered: false, retired: true }],
+    },
+  ],
+  roles: { build: 'm1', plan: 'm1', analysis: 'm1', scheduled: 'm1', vision: 'm1' },
+  team_models: {},
   ...over,
 });
 
@@ -102,5 +115,91 @@ describe('AssistantSettings', () => {
     await waitFor(() => expect(modelSelect().value).toBe('claude-new'));
     expect(screen.queryByText(t('ai.modelRetired', { model: 'claude-new' }))).toBeNull();
     expect(screen.queryByRole('option', { name: t('ai.modelRetired.choose') })).toBeNull();
+  });
+});
+
+describe('more models', () => {
+  const claude = (id: string, model: string, name: string, offered = false) => ({ id, model, label: '', name, price_input: null, price_output: null, offered, retired: false });
+  const two = (): Partial<OrganizationAi> => ({
+    model: 'claude-new',
+    teams: [{ team: 'spain', name: 'Spain', used_usd: 3, limit_usd: null }],
+    providers: [
+      {
+        id: 'p1',
+        name: 'Anthropic',
+        kind: 'anthropic',
+        base_url: null,
+        key_hint: 'sk-…abcd',
+        updated_at: '2026-12-01T10:00:00Z',
+        models: [claude('m1', 'claude-new', 'Claude New'), claude('m2', 'claude-fast', 'Claude Fast')],
+      },
+      {
+        id: 'p2',
+        name: 'Local',
+        kind: 'openai',
+        base_url: 'http://localhost:11434/v1',
+        key_hint: null,
+        updated_at: '2026-12-01T10:00:00Z',
+        models: [{ id: 'm3', model: 'llama3.3', label: 'Local Llama', name: 'Local Llama', price_input: 0, price_output: 0, offered: true, retired: false }],
+      },
+    ],
+    roles: { build: 'm1', plan: 'm1', analysis: 'm1', scheduled: 'm1', vision: 'm1' },
+  });
+
+  function open(over: Partial<OrganizationAi>, routes: Parameters<typeof fakeServer>[0] = {}) {
+    const current = settings(over);
+    const server = fakeServer({ 'GET /api/admin/orgs/demo/ai': () => current, ...routes });
+    render(<AssistantSettings org="demo" />);
+    return server;
+  }
+
+  it('gives each task its model, offers a model to people, and narrows what a team may choose', async () => {
+    const server = open(two(), {
+      'PUT /api/admin/orgs/demo/ai/roles': () => settings(two()),
+      'PATCH /api/admin/orgs/demo/ai/models/m2': () => settings(two()),
+      'PUT /api/admin/orgs/demo/teams/spain/ai/models': () => settings(two()),
+    });
+    const user = userEvent.setup({ delay: null });
+    const analysis = (await screen.findByRole('combobox', { name: t('ai.role.analysis') })) as HTMLSelectElement;
+    expect(analysis.value).toBe('m1');
+    await user.selectOptions(analysis, 'm3');
+    await waitFor(() => expect(server.to('PUT /api/admin/orgs/demo/ai/roles')).toHaveLength(1));
+    expect(server.to('PUT /api/admin/orgs/demo/ai/roles')[0]!.body).toEqual({ roles: { analysis: 'm3' } });
+
+    await user.click(screen.getByRole('checkbox', { name: t('ai.models.offeredFor', { model: 'Claude Fast' }) }));
+    await waitFor(() => expect(server.to('PATCH /api/admin/orgs/demo/ai/models/m2')).toHaveLength(1));
+    expect(server.to('PATCH /api/admin/orgs/demo/ai/models/m2')[0]!.body).toEqual({ offered: true });
+
+    // A model a task uses cannot be removed; the others can.
+    const rows = screen.getAllByRole('row');
+    const rowOf = (name: string) => rows.find((r) => within(r).queryByText(name))!;
+    expect(within(rowOf('Claude New')).queryByRole('button', { name: t('common.remove') })).toBeNull();
+    expect(within(rowOf('Claude Fast')).getByRole('button', { name: t('common.remove') })).toBeTruthy();
+
+    // Unticking the only offered model for a team leaves it a list without it.
+    await user.click(screen.getByRole('checkbox', { name: t('ai.teamModels.for', { team: 'Spain', model: 'Local Llama' }) }));
+    await waitFor(() => expect(server.to('PUT /api/admin/orgs/demo/teams/spain/ai/models')).toHaveLength(1));
+    expect(server.to('PUT /api/admin/orgs/demo/teams/spain/ai/models')[0]!.body).toEqual({ models: [] });
+  });
+
+  it('adds a model at a new provider: the provider first, with its key, then the model with its prices', async () => {
+    const server = open(two(), {
+      'POST /api/admin/orgs/demo/ai/providers': () => ({ ...settings(two()), id: 'p9' }),
+      'POST /api/admin/orgs/demo/ai/providers/p9/models': () => ({ ...settings(two()), id: 'm9' }),
+    });
+    const user = userEvent.setup({ delay: null });
+    // Claude's models are a list, without the ones the provider already has.
+    const which = (await screen.findByRole('combobox', { name: t('ai.models.newModel') })) as HTMLSelectElement;
+    expect([...which.options].map((o) => o.value)).toEqual([]);
+    await user.selectOptions(screen.getByRole('combobox', { name: t('ai.models.addTo') }), '__new__');
+    await user.type(screen.getByLabelText(t('ai.models.newUrl')), 'https://api.example.com/v1');
+    await user.type(screen.getByLabelText(t('ai.models.newKey')), 'sk-example');
+    await user.type(screen.getByLabelText(t('ai.models.newModel')), 'gpt-x');
+    await user.type(screen.getByLabelText(t('ai.models.newPriceIn')), '1');
+    await user.type(screen.getByLabelText(t('ai.models.newPriceOut')), '4');
+    await user.click(screen.getByRole('button', { name: t('ai.models.addButton') }));
+    await waitFor(() => expect(server.to('POST /api/admin/orgs/demo/ai/providers/p9/models')).toHaveLength(1));
+    expect(server.to('POST /api/admin/orgs/demo/ai/providers')[0]!.body).toEqual({ kind: 'openai', base_url: 'https://api.example.com/v1', api_key: 'sk-example' });
+    expect(server.to('POST /api/admin/orgs/demo/ai/providers/p9/models')[0]!.body).toEqual({ model: 'gpt-x', price_input: 1, price_output: 4 });
   });
 });

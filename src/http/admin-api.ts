@@ -45,17 +45,22 @@ import {
 } from '../access.js';
 import { checkApiKey, type ModelCall } from '../ai/agent.js';
 import { checkOpenAiKey } from '../ai/providers/openai-compatible.js';
+import { checkBaseUrl, checkKeyShape, checkProvider, DEFAULT_MODEL, organizationUsage, setTeamAiLimit, teamUsage } from '../ai/settings.js';
 import {
+  addModel,
+  addProvider,
   aiCredentials,
-  checkBaseUrl,
-  checkKeyShape,
-  organizationUsage,
+  providerFor,
   readAiSettings,
   removeAiKey,
+  removeModel,
+  removeProvider,
   saveAiSettings,
-  setTeamAiLimit,
-  teamUsage,
-} from '../ai/settings.js';
+  setRoles,
+  setTeamModels,
+  updateModel,
+  updateProvider,
+} from '../ai/registry.js';
 import type { PlatformServices } from '../dashboards/service.js';
 import { UserError } from '../errors.js';
 import { Limiter } from '../limiter.js';
@@ -850,6 +855,130 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const org = await managedOrganization(c, s.userId);
       await removeAiKey(db, org.id);
       return c.json({ ok: true });
+    }),
+  );
+
+  /** A key (and an address, for an OpenAI-compatible API) is checked with the provider's API before it is stored. */
+  const checkWithApi = async (kind: string, apiKey: string, baseUrl: string | null) => {
+    if (kind === 'openai') {
+      if (!baseUrl) return;
+      const check = await (options.checkOpenAiKey ?? checkOpenAiKey)({ baseUrl, apiKey });
+      if (!check.ok) throw new UserError(check.message, 'invalid', `ai.key_${check.reason}`);
+      return;
+    }
+    const check = await (options.checkAiKey ?? checkApiKey)(apiKey, DEFAULT_MODEL);
+    if (!check.ok) throw new UserError(check.message, 'invalid', `ai.key_${check.reason}`);
+  };
+
+  /** Another provider, with its own key: Anthropic's API, or an OpenAI-compatible one at an address. */
+  app.post(
+    '/api/admin/orgs/:org/ai/providers',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const b = await body(c);
+      const kind = checkProvider(b['kind']);
+      const apiKey = str(b, 'api_key')?.trim() ?? '';
+      const baseUrl = kind === 'openai' && str(b, 'base_url')?.trim() ? checkBaseUrl(str(b, 'base_url')!) : null;
+      if (apiKey) checkKeyShape(apiKey, kind);
+      if (apiKey || kind === 'openai') await checkWithApi(kind, apiKey, baseUrl);
+      const id = await addProvider(db, pool.box, { organizationId: org.id, kind, name: b['name'], baseUrl: baseUrl ?? undefined, apiKey });
+      return c.json({ id, ...(await readAiSettings(db, org.id)) });
+    }),
+  );
+
+  app.patch(
+    '/api/admin/orgs/:org/ai/providers/:id',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const b = await body(c);
+      const id = c.req.param('id');
+      const current = await providerFor(db, pool.box, { organizationId: org.id, id });
+      const apiKey = str(b, 'api_key')?.trim() || undefined;
+      const baseUrlIn = current.kind === 'openai' ? str(b, 'base_url') : undefined;
+      const baseUrl = baseUrlIn !== undefined ? checkBaseUrl(baseUrlIn) : current.baseUrl;
+      if (apiKey) checkKeyShape(apiKey, current.kind);
+      if (apiKey || baseUrlIn !== undefined) await checkWithApi(current.kind, apiKey ?? current.apiKey, baseUrl);
+      await updateProvider(db, pool.box, { organizationId: org.id, id, name: b['name'], ...(baseUrlIn !== undefined ? { baseUrl: baseUrlIn } : {}), apiKey });
+      return c.json(await readAiSettings(db, org.id));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/orgs/:org/ai/providers/:id',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await removeProvider(db, { organizationId: org.id, id: c.req.param('id') });
+      return c.json(await readAiSettings(db, org.id));
+    }),
+  );
+
+  app.post(
+    '/api/admin/orgs/:org/ai/providers/:id/models',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const b = await body(c);
+      const id = await addModel(db, {
+        organizationId: org.id,
+        providerId: c.req.param('id'),
+        model: b['model'],
+        label: b['label'],
+        priceInput: b['price_input'],
+        priceOutput: b['price_output'],
+        offered: b['offered'],
+      });
+      return c.json({ id, ...(await readAiSettings(db, org.id)) });
+    }),
+  );
+
+  app.patch(
+    '/api/admin/orgs/:org/ai/models/:id',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const b = await body(c);
+      await updateModel(db, {
+        organizationId: org.id,
+        id: c.req.param('id'),
+        label: b['label'],
+        priceInput: b['price_input'],
+        priceOutput: b['price_output'],
+        offered: b['offered'],
+      });
+      return c.json(await readAiSettings(db, org.id));
+    }),
+  );
+
+  app.delete(
+    '/api/admin/orgs/:org/ai/models/:id',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await removeModel(db, { organizationId: org.id, id: c.req.param('id') });
+      return c.json(await readAiSettings(db, org.id));
+    }),
+  );
+
+  /** Which model does each task: { build, plan, analysis, scheduled, vision }; those left out keep theirs. */
+  app.put(
+    '/api/admin/orgs/:org/ai/roles',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      await setRoles(db, { organizationId: org.id, roles: (await body(c))['roles'] });
+      return c.json(await readAiSettings(db, org.id));
+    }),
+  );
+
+  /** The offered models a team may choose; an empty list lets it choose every one. */
+  app.put(
+    '/api/admin/orgs/:org/teams/:team/ai/models',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      let team: TeamRef;
+      try {
+        team = await findTeam(db, `${org.slug}/${c.req.param('team')}`);
+      } catch {
+        throw new UserError(NOT_FOUND, 'not_found', 'admin.not_found');
+      }
+      await setTeamModels(db, { organizationId: org.id, teamId: team.id, models: (await body(c))['models'] });
+      return c.json(await readAiSettings(db, org.id));
     }),
   );
 

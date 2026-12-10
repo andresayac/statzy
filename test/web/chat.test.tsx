@@ -78,6 +78,46 @@ describe('ChatPanel', () => {
 
   const log = () => screen.getByRole('log');
 
+  it('offers the models the organization lets people choose, and starts the conversation on the one chosen', async () => {
+    const server = fakeServer({
+      'GET /api/ai/models': () => ({
+        models: [
+          { id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' },
+          { id: 'm3', label: 'Local Llama', provider: 'Local' },
+        ],
+        defaults: { build: { id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' } },
+      }),
+      'GET /api/chat': () => ({ conversations: [] }),
+      'POST /api/chat': () => ({ id: 'c1' }),
+      'POST /api/chat/c1/messages': () => eventStream([{ type: 'turn', turn: 1, conversation: 'c1' }, { type: 'done', turn: 1 }]),
+      'PATCH /api/chat/c1': () => ({ ok: true, model_id: null }),
+    });
+    render(<ChatPanel dashboard="sales" usage={usage} context={() => ({ dashboard: 'sales', version: 'draft' })} />);
+    const picker = (await screen.findByRole('combobox', { name: t('chat.model') })) as HTMLSelectElement;
+    // "Default" follows the model of the task; the offered ones follow.
+    expect([...picker.options].map((o) => o.textContent)).toEqual([t('chat.model.default', { model: 'Claude Opus 5.5' }), 'Claude Opus 5.5', 'Local Llama']);
+    const user = userEvent.setup({ delay: null });
+    await user.selectOptions(picker, 'm3');
+    await ask('Hello');
+    await waitFor(() => expect(server.to('POST /api/chat/c1/messages')).toHaveLength(1));
+    expect(server.to('POST /api/chat')[0]!.body).toEqual({ dashboard: 'sales', mode: 'build', model_id: 'm3' });
+    // Back to the default, for the conversation's next turns.
+    await user.selectOptions(picker, '');
+    await waitFor(() => expect(server.to('PATCH /api/chat/c1')).toHaveLength(1));
+    expect(server.to('PATCH /api/chat/c1')[0]!.body).toEqual({ model_id: null });
+  });
+
+  it('shows no model picker when there is nothing to choose', async () => {
+    fakeServer({
+      'GET /api/ai/models': () => ({ models: [{ id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' }], defaults: { build: { id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' } } }),
+      'GET /api/chat': () => ({ conversations: [] }),
+    });
+    render(<ChatPanel dashboard="sales" usage={usage} context={() => ({})} />);
+    await screen.findByRole('textbox');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole('combobox', { name: t('chat.model') })).toBeNull();
+  });
+
   it('draws the answer as it streams: text, steps, notices, errors and the month usage', async () => {
     const { server } = setup(() =>
       eventStream([

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { admin, type AiProvider } from '../api';
 import { t } from '../i18n';
 import { confirmAction, ErrorText, formatDate, formatUsd, Notice, SettingRow, SettingsSection, useAction, useLoad } from '../ui';
+import { AiModelsSettings } from './AdminAiModels';
 
 /** Services that speak the OpenAI API: a click fills in the address; the model is the admin's to name. */
 const PRESETS: { label: string; url: string; model: string }[] = [
@@ -292,6 +293,8 @@ export function AssistantSettings({ org }: { org: string }) {
           </div>
         </SettingsSection>
       </form>
+
+      {data.configured && <AiModelsSettings org={org} data={data} reload={reload} />}
 
       {data.configured && (
         <SettingsSection wide title={t('ai.usageTitle')} description={t('ai.limitHint')}>

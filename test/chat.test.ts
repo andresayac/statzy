@@ -154,7 +154,7 @@ describe('assistant settings', () => {
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({ configured: true, key_hint: '…cdef', model: 'claude-opus-5-5', team_monthly_limit_usd: 20 });
     expect(r.text).not.toContain(KEY);
-    const stored = await world.db.query<{ api_key_sealed: string }>('SELECT api_key_sealed FROM organization_ai');
+    const stored = await world.db.query<{ api_key_sealed: string }>('SELECT api_key_sealed FROM ai_providers');
     expect(stored[0]!.api_key_sealed).toMatch(/^v1:/);
     expect(stored[0]!.api_key_sealed).not.toContain(KEY);
     const view = await ana.req('GET', '/api/admin/orgs/demo/ai');

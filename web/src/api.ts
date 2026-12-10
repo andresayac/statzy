@@ -13,6 +13,7 @@ export * from './api/investigations';
 export * from './api/chat';
 export * from './api/dashboards';
 export * from './api/admin';
+export { AI_ROLES, type AiRole } from '../../src/shared/ai';
 export { CACHE_CHOICES, EXTRACT_EVERY, EXTRACT_KEEP } from '../../src/shared/limits';
 export { RETENTION_CHOICES } from '../../src/shared/limits';
 export { SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES } from '../../src/shared/limits';

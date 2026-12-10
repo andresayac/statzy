@@ -1,5 +1,6 @@
 /** The assistant: conversations, their streamed answers, analyses and the creation wizard. */
 
+import type { AiRole } from '../../../src/shared/ai';
 import type { NoticeCode } from '../../../src/shared/chat';
 import type { Look } from '../../../src/shared/template';
 import { t } from '../i18n';
@@ -148,6 +149,8 @@ export interface Conversation {
   id: string;
   title: string;
   mode: ConversationMode;
+  /** The model the person chose; null follows its task's. */
+  model_id?: string | null;
   dashboard: string | null;
   running: boolean;
   items: ChatItem[];
@@ -204,6 +207,20 @@ export type ChatEvent =
   | { type: 'notice'; code: NoticeCode | (string & {}); message: string }
   | { type: 'error'; code: string; message: string; params?: Record<string, string | number> }
   | { type: 'done'; turn: number };
+
+export interface ModelChoice {
+  id: string;
+  label: string;
+  /** The provider's name, as the organization gave it. */
+  provider: string;
+}
+
+export interface ModelChoices {
+  /** The models people may choose; the picker shows only when there is a choice. */
+  models: ModelChoice[];
+  /** The model each task uses when nobody chooses. */
+  defaults: Partial<Record<AiRole, ModelChoice>>;
+}
 
 /** Where the person is, so the assistant knows what "this chart" means. */
 export interface ChatContext {
@@ -266,7 +283,12 @@ export const chat = {
       'GET',
       `/api/chat${dashboard ? `?dashboard=${enc(dashboard)}` : ''}`,
     ),
-  create: (dashboard?: string, mode: ConversationMode = 'build') => request<{ id: string }>('POST', '/api/chat', { ...(dashboard ? { dashboard } : {}), mode }),
+  create: (dashboard?: string, mode: ConversationMode = 'build', modelId?: string | null) =>
+    request<{ id: string }>('POST', '/api/chat', { ...(dashboard ? { dashboard } : {}), mode, ...(modelId ? { model_id: modelId } : {}) }),
+  /** The models the team may choose for a conversation, and the one each task uses otherwise. */
+  models: () => request<ModelChoices>('GET', '/api/ai/models'),
+  /** Chooses the model of a conversation for its next turns; null goes back to its task's. */
+  setModel: (id: string, modelId: string | null) => request<{ ok: true; model_id: string | null }>('PATCH', `/api/chat/${enc(id)}`, { model_id: modelId }),
   evidence: (id: string, evidence: string) => request<Evidence>('GET', `/api/chat/${enc(id)}/evidence/${enc(evidence)}`),
   /** Where a picture of a conversation is served: one the assistant took looking at a dashboard. */
   pictureUrl: (id: string, file: string) => `/api/chat/${enc(id)}/files/${enc(file)}`,

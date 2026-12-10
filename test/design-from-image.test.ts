@@ -6,7 +6,7 @@ import { addOrganizationAdmin } from '../src/access.js';
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
 import type { ModelCall } from '../src/ai/agent.js';
-import { saveAiSettings } from '../src/ai/settings.js';
+import { saveAiSettings } from '../src/ai/registry.js';
 import { readableAccent, tokensFrom } from '../src/design-from-image.js';
 import { accentProblem, PLATFORM_DESIGN } from '../src/shared/design.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';

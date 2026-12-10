@@ -3,7 +3,8 @@ import type { BetaMessage, BetaMessageParam, BetaTool } from '@anthropic-ai/sdk/
 import { replayable, type ModelCall } from './ai/agent.js';
 import { modelFor } from './ai/models.js';
 import { capabilitiesOf } from './ai/providers/capabilities.js';
-import { aiCredentials, costOf, recordUsage, teamUsage } from './ai/settings.js';
+import { costOf, recordUsage, teamUsage } from './ai/settings.js';
+import { resolveModel } from './ai/registry.js';
 import type { SecretBox } from './crypto.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
@@ -166,7 +167,8 @@ export async function designFromImage(
   if (input.image.length > MAX_IMAGE_BYTES) throw new UserError('The picture is larger than 5 MB.', 'invalid', 'file.too_large', { p1: '5 MB' });
   const type = sniff(input.image);
   if (!type?.startsWith('image/')) throw new UserError('Attach a picture: PNG, JPEG, GIF or WebP.', 'invalid', 'design.image_type');
-  const creds = await aiCredentials(db, services.pool.box, input.organizationId);
+  // The model the organization set for reading pictures.
+  const creds = await resolveModel(db, services.pool.box, { organizationId: input.organizationId, role: 'vision' });
   if (!creds) throw new UserError('The organization has no key for the assistant: an admin adds one in its settings.', 'invalid', 'ai.no_key');
   const teamId = await teamToCount(db, input.organizationId, input.userId);
   if (!teamId) throw new UserError('The organization needs a team first: what the assistant spends is counted in one.', 'invalid', 'design.no_team');
@@ -208,7 +210,16 @@ export async function designFromImage(
       } catch (err) {
         throw readFailure(err);
       }
-      await recordUsage(db, { organizationId: input.organizationId, teamId, userId: input.userId, conversationId: null, model: creds.model, cost: costOf(message.usage, creds.model, creds.price) });
+      await recordUsage(db, {
+        organizationId: input.organizationId,
+        teamId,
+        userId: input.userId,
+        conversationId: null,
+        model: creds.model,
+        cost: costOf(message.usage, creds.model, creds.price),
+        provider: creds.provider,
+        purpose: 'vision',
+      });
       call = message.content.find((b) => b.type === 'tool_use' && b.name === SUBMIT) as { input?: unknown } | undefined;
       if (!call) {
         messages.push({ role: 'assistant', content: replayable(message.content) });

@@ -6,7 +6,7 @@ import { createUser, setPassword } from '../src/admin.js';
 import { allowResetRequest } from '../src/access.js';
 import type { ModelCall } from '../src/ai/agent.js';
 import { Conversations } from '../src/ai/conversations.js';
-import { saveAiSettings } from '../src/ai/settings.js';
+import { saveAiSettings } from '../src/ai/registry.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { loadConfig } from '../src/config.js';
 import { Dashboards } from '../src/dashboards/service.js';

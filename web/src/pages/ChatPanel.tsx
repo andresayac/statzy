@@ -1,5 +1,17 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { chat, errorText, type AiUsage, type ChatChange, type ChatContext, type ChatEvent, type ChatItem, type Conversation, type ConversationMode } from '../api';
+import {
+  chat,
+  errorText,
+  type AiUsage,
+  type ChatChange,
+  type ChatContext,
+  type ChatEvent,
+  type ChatItem,
+  type Conversation,
+  type ConversationMode,
+  type ModelChoices,
+} from '../api';
+import { ModelPicker } from './chat/ModelPicker';
 import { AnalysisAnswer, EvidenceChip, EvidenceDialog } from './AnalysisAnswer';
 import { applyItems, nextCursor, unitsOf, type LiveItem } from './chat/events';
 import { StepMark, toolLabel } from './chat/steps';
@@ -462,6 +474,12 @@ export function ChatPanel(props: ChatPanelProps) {
   /** Someone else's investigation, shared with the team: who shared it and what it asked. */
   const [shared, setShared] = useState<{ owner: string; question: string } | null>(null);
   const [usage, setUsage] = useState<AiUsage | null>(props.usage);
+  /** The models the team may choose, and the conversation's choice (null: its task's model). */
+  const [choices, setChoices] = useState<ModelChoices | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  useEffect(() => {
+    chat.models().then(setChoices, () => setChoices(null));
+  }, []);
   const abort = useRef<AbortController | null>(null);
   const turn = useRef(0);
   const newBlock = useRef(true);
@@ -497,6 +515,7 @@ export function ChatPanel(props: ChatPanelProps) {
       const c = await chat.get(id);
       if (mine !== loadSeq.current) return;
       setConvMode(c.mode);
+      setChosen(c.model_id ?? null);
       setItems(c.items);
       const asked = c.items.find((i) => i.kind === 'user');
       setShared(c.mine === false ? { owner: c.owner ?? '', question: asked && asked.kind === 'user' ? asked.text : c.title } : null);
@@ -563,6 +582,7 @@ export function ChatPanel(props: ChatPanelProps) {
     if (running) return;
     loadSeq.current++;
     setConv(null);
+    setChosen(null);
     setItems([]);
     setShared(null);
     setError('');
@@ -586,6 +606,12 @@ export function ChatPanel(props: ChatPanelProps) {
     }
   };
 
+  /** Another model for the conversation's next turns; a new conversation starts with it. */
+  const choose = (id: string | null) => {
+    setChosen(id);
+    if (conv) void chat.setModel(conv, id).catch((err: unknown) => setError(errorText(err, t('app.error'))));
+  };
+
   const send = async (message: string) => {
     const body = message.trim();
     // While the conversation loads, a message would be drawn and then lost.
@@ -603,7 +629,7 @@ export function ChatPanel(props: ChatPanelProps) {
     let heard = false;
     try {
       if (!id) {
-        id = (await chat.create(props.dashboard, mode)).id;
+        id = (await chat.create(props.dashboard, mode, chosen)).id;
         setConvMode(mode);
         setConv(id);
         // On the assistant's own page, a reload comes back to this conversation.
@@ -798,21 +824,24 @@ export function ChatPanel(props: ChatPanelProps) {
           maxLength={20000}
         />
         <div className="chat-foot">
-          {!conv && !props.mode ? (
-            <div className="seg chat-modes" role="radiogroup" aria-label={t('ana.modes')}>
-              <button type="button" role="radio" aria-checked={newMode === 'build'} onClick={() => setNewMode('build')}>
-                {t('chat.mode.build')}
-              </button>
-              <button type="button" role="radio" aria-checked={newMode === 'analysis'} onClick={() => setNewMode('analysis')}>
-                {t('chat.mode.analysis')}
-              </button>
-            </div>
-          ) : props.mode === 'analysis' ? (
-            // The analysis page says it only reads data at its top: not twice.
-            <span />
-          ) : (
-            <span className="muted small">{t(analysis ? 'chat.foot.analysis' : 'chat.foot.build')}</span>
-          )}
+          <div className="chat-foot-start">
+            {!conv && !props.mode ? (
+              <div className="seg chat-modes" role="radiogroup" aria-label={t('ana.modes')}>
+                <button type="button" role="radio" aria-checked={newMode === 'build'} onClick={() => setNewMode('build')}>
+                  {t('chat.mode.build')}
+                </button>
+                <button type="button" role="radio" aria-checked={newMode === 'analysis'} onClick={() => setNewMode('analysis')}>
+                  {t('chat.mode.analysis')}
+                </button>
+              </div>
+            ) : props.mode === 'analysis' ? (
+              // The analysis page says it only reads data at its top: not twice.
+              <span />
+            ) : (
+              <span className="muted small">{t(analysis ? 'chat.foot.analysis' : 'chat.foot.build')}</span>
+            )}
+            <ModelPicker choices={choices} role={analysis ? 'analysis' : 'build'} value={chosen} onChange={choose} disabled={running} />
+          </div>
           {running ? (
             <button type="button" className="btn btn-small" onClick={() => abort.current?.abort()}>
               <Icon icon={Square} />
