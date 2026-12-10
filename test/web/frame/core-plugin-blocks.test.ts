@@ -707,3 +707,123 @@ describe('a line across a chart, dashed lines, lines on a scatter and rings', ()
     expect(show('<pt-progress data="budget" by="k" value="spend" goal="budget"></pt-progress>', { budget }).querySelector('.pt-progress-ring')).toBeNull();
   });
 });
+
+describe('pt-metric-list', () => {
+  const long = source({ metric: 'String', day: 'Date', value: 'Float64', before: 'Float64' }, [
+    ['Revenue', '2026-11-02', 120, 90],
+    ['Revenue', '2026-11-01', 100, 100],
+    ['Refunds', '2026-11-01', 4, 2],
+    ['Refunds', '2026-11-02', 6, 3],
+    ['Visits', '2026-11-01', 50, 40],
+  ]);
+  const lines = (el: Element) => all(el, '.pt-metric').map((m) => [part(m, '.pt-metric-name'), part(m, '.pt-metric-value'), part(m, '.pt-delta').replace(/︎/g, '')]);
+
+  it('gives each metric its last value, a trend line and its change since its first point', () => {
+    const el = show('<pt-metric-list data="long" metric="metric" x="day" value="value" formats="Revenue:money0" better="Revenue:up, Refunds:down"></pt-metric-list>', { long });
+    expect(lines(el)).toEqual([
+      ['Revenue', '$120', '▲ 20.0% ✓'],
+      ['Refunds', '6', '▲ 50.0% ⚠'],
+      ['Visits', '50', ''],
+    ]);
+    // Two points draw a line; one point does not.
+    expect(all(el, '.pt-metric-spark svg').map((s) => s.getAttribute('aria-label'))).toEqual(['Revenue: 2 points, from $100 to $120', 'Refunds: 2 points, from 4 to 6']);
+    expect(el.querySelectorAll('.pt-metric')[0]!.querySelector('.pt-delta')!.getAttribute('aria-label')).toBe('Up 20.0% since Nov 1 ($100), better');
+  });
+
+  it('compares with a previous column, adds up without x, and keeps the metrics the page names in its order', () => {
+    const against = show('<pt-metric-list data="long" metric="metric" x="day" value="value" previous="before" metrics="Visits, Revenue"></pt-metric-list>', { long });
+    expect(lines(against)).toEqual([
+      ['Visits', '50', '▲ 25.0%'],
+      ['Revenue', '120', '▲ 33.3%'],
+    ]);
+    const sums = show('<pt-metric-list data="long" metric="metric" value="value"></pt-metric-list>', { long });
+    expect(lines(sums).map((l) => l.slice(0, 2))).toEqual([
+      ['Revenue', '220'],
+      ['Refunds', '10'],
+      ['Visits', '50'],
+    ]);
+    expect(sums.querySelector('.pt-metric-spark svg')).toBeNull();
+  });
+
+  it('says what is wrong with a format or a better', () => {
+    expect(text(show('<pt-metric-list data="long" metric="metric" value="value" formats="Revenue:dollars"></pt-metric-list>', { long }))).toContain('formats: "dollars" is not a format.');
+    expect(text(show('<pt-metric-list data="long" metric="metric" value="value" better="Revenue:higher"></pt-metric-list>', { long }))).toContain('better: "Revenue:higher" is not valid');
+  });
+});
+
+describe('pt-diverging', () => {
+  const change = source({ region: 'String', delta: 'Int32' }, [
+    ['North', 40],
+    ['South', -20],
+    ['East', 10],
+    ['West', -5],
+    ['Centre', 0],
+  ]);
+  const rows = (el: Element) =>
+    all(el, '.pt-diverging-row').map((r) => {
+      const bar = r.querySelector<HTMLElement>('.pt-diverging-track > i')!;
+      return [part(r, '.pt-diverging-name'), part(r, '.pt-diverging-value'), bar.className, pct(bar.style.left), pct(bar.style.width)];
+    });
+
+  it('draws each change from a middle line, the largest gain first, with the net and a sentence', () => {
+    const el = show('<pt-diverging data="change" name="region" value="delta"></pt-diverging>', { change });
+    expect(part(el, '.pt-diverging-head')).toBe('+25 Net change Biggest gain: North (+40). Biggest drop: South (-20).');
+    expect(rows(el)).toEqual([
+      ['North', '+40', 'is-good', 50, 50],
+      ['East', '+10', 'is-good', 50, 12.5],
+      ['Centre', '0', '', 50, 0],
+      ['West', '-5', 'is-bad', 43.8, 6.3],
+      ['South', '-20', 'is-bad', 25, 25],
+    ]);
+  });
+
+  it('reads a fall as good news with better="down", and keeps the largest changes either way', () => {
+    const down = show('<pt-diverging data="change" name="region" value="delta" better="down" net="false"></pt-diverging>', { change });
+    expect(rows(down).map((r) => r[2])).toEqual(['is-bad', 'is-bad', '', 'is-good', 'is-good']);
+    expect(down.querySelector('.pt-diverging-net')).toBeNull();
+    const two = show('<pt-diverging data="change" name="region" value="delta" limit="2"></pt-diverging>', { change });
+    expect(rows(two).map((r) => r[0])).toEqual(['North', 'South']);
+    expect(part(two, '.pt-chart-note')).toBe('Showing 2 of 5.');
+    // The net is of every row, not only those shown.
+    expect(part(two, '.pt-diverging-net')).toBe('+25');
+  });
+});
+
+describe('pt-line-chart with a forecast', () => {
+  // 10, 20, 30, 40 by month: a straight line, so the forecast goes on 50, 60 with no spread.
+  const months = source({ month: 'Date', sales: 'Int32' }, [
+    ['2026-07-01', 10],
+    ['2026-08-01', 20],
+    ['2026-09-01', 30],
+    ['2026-10-01', 40],
+  ]);
+
+  it('carries the line on by a straight line through it, with months after its last', () => {
+    const el = show('<pt-line-chart data="months" x="month" y="sales" forecast="2"></pt-line-chart>', { months });
+    const o = lastChart().option;
+    expect(o.xAxis.data).toEqual(['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01']);
+    const [actual, forecast, low, band] = o.series as { name: string; data: (number | null)[]; stack?: string }[];
+    expect(actual!.data).toEqual([10, 20, 30, 40, null, null]);
+    expect(forecast!.name).toBe('Forecast');
+    expect(forecast!.data.map((v) => (v === null ? null : Math.round(v)))).toEqual([null, null, null, 40, 50, 60]);
+    // No spread around a straight line: the band has no width.
+    expect(low!.stack).toBe('band');
+    expect(band!.data.map((v) => (v === null ? null : Math.round(v)))).toEqual([null, null, null, 0, 0, 0]);
+    expect(part(el, '.pt-chart-note')).toBe('Forecast: a straight line through the 4 points; the band is where 8 values in 10 would fall.');
+    // The tooltip gives the forecast with its range.
+    expect(o.tooltip.formatter([{ dataIndex: 5 }])).toBe('Dec 2026<br>Forecast: 60 (60 – 60)');
+    expect(o.tooltip.formatter([{ dataIndex: 3 }])).toBe('Oct 2026<br>sales: 40');
+  });
+
+  it('widens its band the further it goes, and leaves charts of several lines alone', () => {
+    const bumpy = source({ day: 'Date', n: 'Int32' }, [['2026-11-01', 10], ['2026-11-02', 14], ['2026-11-03', 9], ['2026-11-04', 15], ['2026-11-05', 12]]);
+    show('<pt-line-chart data="bumpy" x="day" y="n" forecast="3"></pt-line-chart>', { bumpy });
+    const o = lastChart().option;
+    expect(o.xAxis.data.slice(5)).toEqual(['2026-11-06', '2026-11-07', '2026-11-08']);
+    const widths = (o.series[3].data as (number | null)[]).slice(5) as number[];
+    expect(widths[0]! > 0 && widths[1]! > widths[0]! && widths[2]! > widths[1]!).toBe(true);
+    const two = source({ k: 'String', a: 'Int32', b: 'Int32' }, [['x', 1, 2], ['y', 2, 3], ['z', 3, 4]]);
+    show('<pt-line-chart data="two" x="k" y="a, b" forecast="3"></pt-line-chart>', { two });
+    expect(lastChart().option.series).toHaveLength(2);
+  });
+});

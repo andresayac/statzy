@@ -10,8 +10,8 @@ import { ErrorText, Icon, OnTop, useDialogFocus } from '../../ui';
  * team's own) goes under "More".
  */
 const PURPOSES: { id: string; label: MessageKey; tags: string[] }[] = [
-  { id: 'figures', label: 'lib.group.figures', tags: ['pt-kpi', 'pt-sparkline', 'pt-progress', 'pt-pace'] },
-  { id: 'compare', label: 'lib.group.compare', tags: ['pt-bar-chart', 'pt-combo-chart', 'pt-leaderboard', 'pt-dumbbell', 'pt-waterfall'] },
+  { id: 'figures', label: 'lib.group.figures', tags: ['pt-kpi', 'pt-sparkline', 'pt-metric-list', 'pt-progress', 'pt-pace'] },
+  { id: 'compare', label: 'lib.group.compare', tags: ['pt-bar-chart', 'pt-combo-chart', 'pt-leaderboard', 'pt-dumbbell', 'pt-diverging', 'pt-waterfall'] },
   { id: 'trend', label: 'lib.group.trend', tags: ['pt-line-chart', 'pt-calendar', 'pt-status', 'pt-cohort'] },
   { id: 'share', label: 'lib.group.share', tags: ['pt-breakdown', 'pt-treemap', 'pt-funnel'] },
   { id: 'spread', label: 'lib.group.spread', tags: ['pt-histogram', 'pt-boxplot', 'pt-scatter', 'pt-heatmap'] },

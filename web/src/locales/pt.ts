@@ -631,6 +631,8 @@ export const pt: Record<MessageKey, string> = {
   'sel.kind.boxplot': 'Dispersão por grupo',
   'sel.kind.pace': 'Ritmo em direção à meta',
   'sel.kind.board': 'Quadro por etapas',
+  'sel.kind.metricList': 'Lista de métricas',
+  'sel.kind.diverging': 'Variações dos dois lados do zero',
   'sel.kind.map': 'Mapa por país',
   'sel.kind.component': 'Componente',
   'sel.kind.element': 'Elemento',

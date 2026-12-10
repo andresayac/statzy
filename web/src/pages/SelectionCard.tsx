@@ -62,6 +62,8 @@ const KINDS: Record<string, MessageKey> = {
   'pt-boxplot': 'sel.kind.boxplot',
   'pt-pace': 'sel.kind.pace',
   'pt-board': 'sel.kind.board',
+  'pt-metric-list': 'sel.kind.metricList',
+  'pt-diverging': 'sel.kind.diverging',
   'pt-map': 'sel.kind.map',
 };
 

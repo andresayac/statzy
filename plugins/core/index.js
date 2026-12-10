@@ -3,7 +3,7 @@
  * pt-combo-chart, pt-sparkline, pt-progress, pt-pivot, pt-treemap, pt-sankey,
  * pt-scatter, pt-histogram, pt-heatmap, pt-calendar, pt-timeline, pt-profile,
  * pt-leaderboard, pt-breakdown, pt-dumbbell, pt-waterfall, pt-feed, pt-status,
- * pt-cohort, pt-boxplot, pt-pace and pt-board.
+ * pt-cohort, pt-boxplot, pt-pace, pt-board, pt-metric-list and pt-diverging.
  * Runs inside the sandboxed dashboard frame and uses the same plugin
  * contract as any other plugin: window.platform.defineComponent(tag, { render(ctx) }).
  */
@@ -124,6 +124,8 @@
     'pt-boxplot': ['value', 'group'],
     'pt-pace': ['x', 'value', 'goal'],
     'pt-board': ['stage', 'name', 'subtitle', 'value', 'who', 'status', 'age'],
+    'pt-metric-list': ['metric', 'value', 'x', 'previous'],
+    'pt-diverging': ['name', 'value'],
   };
 
   /** Registers a component whose column attributes are checked against its data before it draws. */
@@ -1068,6 +1070,7 @@
         drawLines();
       }
       var mixedNote = null;
+      var forecastNote = null;
       /** Whether the lines were last named at their ends: drawn again when the room crosses the line. */
       var directDrawn = null;
       ctx.onResize(function () {
@@ -1142,6 +1145,21 @@
           lines.push({ name: labels[n] || col, data: data, dashed: dashed.has(col) });
         });
       }
+      // forecast="6": one line carried that many points on by a straight line through it, with a band.
+      var ahead = null;
+      var aheadFrom = -1;
+      var steps = Math.min(60, Math.round(ctx.number('forecast', 0)));
+      if (forecastNote) forecastNote.remove();
+      forecastNote = null;
+      if (steps > 0 && lines.length === 1 && !lines[0].dashed) {
+        ahead = forecastOf(lines[0].data, steps);
+        if (ahead) {
+          aheadFrom = categories.length - 1;
+          var more = nextCategories(ctx, x, categories, steps);
+          categories = categories.concat(more);
+          lines[0].data = lines[0].data.concat(more.map(function () { return null; }));
+        }
+      }
       // Two to four lines are named at their ends, when there is room; then the legend would only repeat them.
       var direct = lines.length >= 2 && lines.length <= 4 && widthOf(chart) >= 420;
       var endRoom = Math.min(120, Math.max(40, longest(lines.map(function (l) { return l.name; })) * 6.5 + 12));
@@ -1193,6 +1211,51 @@
       option.tooltip.trigger = 'axis';
       option.tooltip.axisPointer = { type: 'line', lineStyle: { color: c.muted, type: 'dashed' } };
       option.tooltip.valueFormatter = function (v) { return ctx.format(v, format); };
+      var described = lines;
+      if (ahead) {
+        // From the last point: the forecast dashed, and its band as a shade stacked on its low end.
+        var start = lines[0].data[aheadFrom];
+        if (start === null || start === undefined) start = ahead.atLast;
+        var from = function (first, values) {
+          var out = categories.map(function () { return null; });
+          [first].concat(values).forEach(function (v, j) { out[aheadFrom + j] = v; });
+          return out;
+        };
+        var forecast = from(start, ahead.values);
+        var low = from(start, ahead.low);
+        var high = from(start, ahead.high);
+        var accent = ctx.theme.single || ctx.theme.series[0];
+        var forecastName = ctx.t('forecast.name');
+        option.series.push(
+          { name: chartText(forecastName), type: 'line', data: forecast, color: accent, showSymbol: false, lineStyle: { width: 2, type: 'dashed' }, z: 3 },
+          { name: '', type: 'line', data: low, stack: 'band', showSymbol: false, lineStyle: { opacity: 0 }, silent: true },
+          {
+            name: '',
+            type: 'line',
+            data: high.map(function (h, i) { return h === null ? null : h - low[i]; }),
+            stack: 'band',
+            showSymbol: false,
+            lineStyle: { opacity: 0 },
+            areaStyle: { color: accent, opacity: 0.14 },
+            silent: true,
+          },
+        );
+        // The tooltip says the forecast with its range, never the band's pieces.
+        option.tooltip.valueFormatter = undefined;
+        option.tooltip.formatter = function (ps) {
+          var i = ps[0].dataIndex;
+          var out = esc(labelAt(i));
+          var v = lines[0].data[i];
+          if (v !== null && v !== undefined) out += '<br>' + esc(lines[0].name + ': ' + ctx.format(v, format));
+          if (i > aheadFrom && forecast[i] !== null) {
+            out += '<br>' + esc(forecastName + ': ' + ctx.format(forecast[i], format) + ' (' + ctx.format(low[i], format) + ' – ' + ctx.format(high[i], format) + ')');
+          }
+          return out;
+        };
+        described = lines.concat([{ name: forecastName, data: forecast }]);
+        forecastNote = make('div', 'pt-chart-note', ctx.t('forecast.note', { n: ctx.format(ahead.points, 'int') }));
+        ctx.el.appendChild(forecastNote);
+      }
       if (lines.length > 1 && !direct) {
         option.legend = legend(ctx);
         option.grid.top = 36;
@@ -1204,7 +1267,7 @@
       chart.setOption(option, true);
       // Only two to four lines can be named at their ends; for the others the room changes nothing.
       directDrawn = lines.length >= 2 && lines.length <= 4 ? direct : null;
-      describe(ctx, chart, 'chart.line', categories.map(function (_, i) { return labelAt(i); }), lines, format);
+      describe(ctx, chart, 'chart.line', categories.map(function (_, i) { return labelAt(i); }), described, format);
       saidTarget(ctx, chart, format);
       var byCategory = new Map();
       if (!split) table.rows.forEach(function (r) { if (!byCategory.has(keyOf(r))) byCategory.set(keyOf(r), r); });
@@ -4880,6 +4943,251 @@
       truncatedNote(ctx, table, Boolean(valueCol));
     },
   });
+
+  // ---- pt-metric-list --------------------------------------------------------
+
+  var METRIC_LIMIT = 20;
+
+  /** "Revenue:money0, Margin:ratio": what each named thing gets, by its name; checked with `check`. */
+  function byName(ctx, attribute, check) {
+    var out = new Map();
+    ctx.list(attribute).forEach(function (item) {
+      var i = item.lastIndexOf(':');
+      if (i <= 0) fail(ctx, 'attr.pair', { attribute: attribute, item: item, example: check.example });
+      var value = item.slice(i + 1).trim();
+      check(value, item);
+      out.set(item.slice(0, i).trim(), value);
+    });
+    return out;
+  }
+
+  define('pt-metric-list', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var metricCol = ctx.attr('metric');
+      var xCol = ctx.attr('x');
+      var valueCol = ctx.attr('value');
+      var prevCol = ctx.attr('previous');
+      var agg = ctx.attr('aggregate') || (xCol ? 'last' : 'sum');
+      var formatCheck = function (format) { if (!ctx.isFormat(format)) fail(ctx, 'attr.format', { attribute: 'formats', format: format }); };
+      formatCheck.example = 'Revenue:money0, Margin:ratio';
+      var betterCheck = function (better, item) { if (['up', 'down', 'none'].indexOf(better) < 0) fail(ctx, 'attr.pair', { attribute: 'better', item: item, example: betterCheck.example }); };
+      betterCheck.example = 'Revenue:up, Cost:down';
+      var formats = byName(ctx, 'formats', formatCheck);
+      var betters = byName(ctx, 'better', betterCheck);
+      addTitle(ctx);
+      // Each metric's rows, in the order the page names them (only those), or as they come.
+      var index = new Map();
+      var metrics = [];
+      var named = ctx.list('metrics');
+      named.forEach(function (name) {
+        index.set(name, { name: name, rows: [] });
+        metrics.push(index.get(name));
+      });
+      table.rows.forEach(function (r) {
+        var name = nameOf(r[metricCol]);
+        var m = index.get(name);
+        if (!m) {
+          if (named.length) return;
+          m = { name: name, rows: [] };
+          index.set(name, m);
+          metrics.push(m);
+        }
+        m.rows.push(r);
+      });
+      metrics = metrics.filter(function (m) { return m.rows.length; });
+      if (!metrics.length) return empty(ctx);
+      var shown = metrics.slice(0, METRIC_LIMIT);
+      var color = ctx.theme.single || ctx.theme.series[0];
+      var drawings = [];
+      var list = make('ul', 'pt-metrics');
+      shown.forEach(function (m) {
+        var rows = xCol ? inOrder(ctx, xCol, m.rows) : m.rows;
+        var format = fixFormat(ctx, formats.get(m.name), rows);
+        var value = ctx.aggregate(rows.map(function (r) { return r[valueCol]; }), agg);
+        var covered = agg === 'first' ? rows.slice(0, 1) : agg === 'last' ? rows.slice(-1) : rows;
+        var figure = make('span', 'pt-metric-value', format === null ? ctx.t('money.mixed') : ctx.format(value, format, covered));
+        // The trend of its points, in the order of x.
+        var points = [];
+        if (xCol) {
+          rows.forEach(function (r, i) {
+            var v = ctx.toNumber(r[valueCol]);
+            if (v !== null) points.push({ i: i, v: v, row: r });
+          });
+        }
+        var spark = make('span', 'pt-metric-spark');
+        if (points.length >= 2 && format !== null) {
+          var svg = document.createElementNS(SVG, 'svg');
+          svg.setAttribute('height', '28');
+          svg.setAttribute('preserveAspectRatio', 'none');
+          svg.setAttribute('role', 'img');
+          svg.setAttribute('aria-label', ctx.t('spark.aria', {
+            label: m.name,
+            n: ctx.format(points.length, 'int'),
+            first: ctx.format(points[0].v, format, [points[0].row]),
+            last: ctx.format(points[points.length - 1].v, format, [points[points.length - 1].row]),
+          }));
+          spark.appendChild(svg);
+          drawings.push({ svg: svg, points: points, slots: rows.length });
+        }
+        // Its change: against the previous period's column, or since its first point.
+        var change = null;
+        if (format !== null) {
+          var better = betters.get(m.name) || 'none';
+          if (prevCol) {
+            change = delta(ctx, value, ctx.aggregate(rows.map(function (r) { return r[prevCol]; }), agg), better, format, covered);
+          } else if (points.length >= 2) {
+            var first = points[0];
+            var dateLabel = dateLabels(ctx, xCol, rows.map(function (r) { return r[xCol]; }));
+            var since = ctx.t('spark.since', { from: dateLabel ? dateLabel(first.row[xCol]) : nameOf(first.row[xCol]) });
+            change = delta(ctx, points[points.length - 1].v, first.v, better, format, [points[points.length - 1].row], since);
+          }
+        }
+        var li = join(make('li', 'pt-metric'), [make('span', 'pt-metric-name', m.name), spark, figure, change || make('span', 'pt-delta flat')]);
+        if (ctx.mark) ctx.mark(li, { label: m.name, column: valueCol, row: covered[covered.length - 1] });
+        list.appendChild(li);
+      });
+      ctx.el.appendChild(list);
+      // Each line drawn at its real width, so it keeps its thickness; again when the block changes width.
+      var draw = function () {
+        drawings.forEach(function (d) {
+          var width = Math.max(40, Math.round(d.svg.getBoundingClientRect().width || 100));
+          drawSpark(d.svg, d.points, d.slots, width, 28, color, false);
+        });
+      };
+      draw();
+      ctx.onResize(draw);
+      leftOut(ctx, shown.length, metrics.length);
+      truncatedNote(ctx, table, agg !== 'first' && agg !== 'last');
+    },
+  });
+
+  // ---- pt-diverging ----------------------------------------------------------
+
+  var DIVERGING_LIMIT = 12;
+
+  define('pt-diverging', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var nameCol = ctx.attr('name');
+      var valueCol = ctx.attr('value');
+      var downIsGood = ctx.attr('better') === 'down';
+      addTitle(ctx);
+      var items = [];
+      table.rows.forEach(function (r) {
+        var v = ctx.toNumber(r[valueCol]);
+        if (v !== null) items.push({ row: r, name: nameOf(r[nameCol]), value: v });
+      });
+      if (!items.length) return empty(ctx);
+      var format = fixFormat(ctx, ctx.attr('format'), table.rows);
+      if (format === null) return mixedCurrencies(ctx);
+      var signed = function (v, rows) { return (v > 0 ? '+' : '') + ctx.format(v, format, rows); };
+      var net = items.reduce(function (sum, it) { return sum + it.value; }, 0);
+      // The largest changes either way, from the largest gain down to the largest drop.
+      var shown = items
+        .slice()
+        .sort(function (a, b) { return Math.abs(b.value) - Math.abs(a.value); })
+        .slice(0, between(ctx, 'limit', DIVERGING_LIMIT, 2, 40));
+      if ((ctx.attr('sort') || 'desc') === 'desc') shown.sort(function (a, b) { return b.value - a.value; });
+      else shown.sort(function (a, b) { return items.indexOf(a) - items.indexOf(b); });
+      var top = shown.reduce(function (m, it) { return Math.max(m, Math.abs(it.value)); }, 0);
+      var gain = items.reduce(function (m, it) { return it.value > 0 && (!m || it.value > m.value) ? it : m; }, null);
+      var drop = items.reduce(function (m, it) { return it.value < 0 && (!m || it.value < m.value) ? it : m; }, null);
+      var head = make('div', 'pt-diverging-head');
+      if (ctx.bool('net', true)) {
+        join(head, [make('span', 'pt-diverging-net', signed(net, table.rows)), make('span', 'pt-diverging-label', ctx.attr('net-label') || ctx.t('diverging.net'))]);
+      }
+      var words = [];
+      if (gain) words.push(ctx.t('diverging.gain', { name: gain.name, value: signed(gain.value, gain.row) }));
+      if (drop) words.push(ctx.t('diverging.drop', { name: drop.name, value: signed(drop.value, drop.row) }));
+      if (words.length) join(head, [make('p', 'pt-diverging-says', words.join(' '))]);
+      if (head.childNodes.length) ctx.el.appendChild(head);
+      var list = make('ul', 'pt-diverging');
+      shown.forEach(function (it) {
+        var good = it.value !== 0 && it.value > 0 !== downIsGood;
+        var track = make('span', 'pt-diverging-track');
+        track.setAttribute('aria-hidden', 'true');
+        var bar = make('i', it.value === 0 ? '' : good ? 'is-good' : 'is-bad');
+        var share = top > 0 ? (Math.abs(it.value) / top) * 50 : 0;
+        // From the middle: to the right for a rise, to the left for a fall.
+        bar.style.left = (it.value < 0 ? 50 - share : 50) + '%';
+        bar.style.width = share + '%';
+        track.appendChild(bar);
+        var li = join(make('li', 'pt-diverging-row'), [make('span', 'pt-diverging-name', it.name), track, make('span', 'pt-diverging-value' + (it.value === 0 ? '' : good ? ' good' : ' bad'), signed(it.value, it.row))]);
+        if (ctx.mark) ctx.mark(li, { label: it.name, column: valueCol, row: it.row });
+        list.appendChild(li);
+      });
+      ctx.el.appendChild(list);
+      leftOut(ctx, shown.length, items.length);
+      truncatedNote(ctx, table, true);
+    },
+  });
+
+  // ---- a forecast on a line chart -----------------------------------------------
+
+  /** The z value that leaves 10 % on each side of a normal curve: 8 values in 10 fall within it. */
+  var Z80 = 1.2816;
+
+  /**
+   * A straight line through a series' points (least squares), carried n points past its end, with the
+   * range 8 values in 10 would fall in: wider the further it goes. Null with fewer than three points.
+   */
+  function forecastOf(data, n) {
+    var pts = [];
+    data.forEach(function (v, i) { if (v !== null && v !== undefined) pts.push([i, v]); });
+    if (pts.length < 3) return null;
+    var k = pts.length;
+    var mx = pts.reduce(function (s, p) { return s + p[0]; }, 0) / k;
+    var my = pts.reduce(function (s, p) { return s + p[1]; }, 0) / k;
+    var sxx = pts.reduce(function (s, p) { return s + (p[0] - mx) * (p[0] - mx); }, 0);
+    var sxy = pts.reduce(function (s, p) { return s + (p[0] - mx) * (p[1] - my); }, 0);
+    var b = sxy / sxx;
+    var a = my - b * mx;
+    var sse = pts.reduce(function (s, p) { var e = p[1] - (a + b * p[0]); return s + e * e; }, 0);
+    var spread = Math.sqrt(sse / (k - 2));
+    var last = data.length - 1;
+    var out = { values: [], low: [], high: [], points: k, atLast: a + b * last };
+    for (var j = 1; j <= n; j++) {
+      var x = last + j;
+      var fit = a + b * x;
+      var half = Z80 * spread * Math.sqrt(1 + 1 / k + ((x - mx) * (x - mx)) / sxx);
+      out.values.push(fit);
+      out.low.push(fit - half);
+      out.high.push(fit + half);
+    }
+    return out;
+  }
+
+  /** The next n values of an x column after its last: dates a step (a month, or the last gap) apart, numbers too, or +1, +2… */
+  function nextCategories(ctx, column, keys, n) {
+    var kind = ctx.kind(column);
+    var out = [];
+    var j;
+    if (kind === 'date' || kind === 'datetime') {
+      var dates = keys.map(parseDate).filter(Boolean);
+      if (dates.length >= 2) {
+        var last = dates[dates.length - 1];
+        var monthly = dates.every(function (d) { return d.getUTCDate() === 1 && !d.getUTCHours() && !d.getUTCMinutes(); });
+        var step = last.getTime() - dates[dates.length - 2].getTime();
+        for (j = 1; j <= n; j++) {
+          var d = monthly ? new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() + j, 1)) : new Date(last.getTime() + step * j);
+          var iso = d.toISOString();
+          out.push(kind === 'date' ? iso.slice(0, 10) : iso.slice(0, 10) + ' ' + iso.slice(11, 19));
+        }
+        return out;
+      }
+    }
+    if (kind === 'number' && keys.length >= 2) {
+      var a = ctx.toNumber(keys[keys.length - 2]);
+      var b = ctx.toNumber(keys[keys.length - 1]);
+      if (a !== null && b !== null && b !== a) {
+        for (j = 1; j <= n; j++) out.push(String(b + (b - a) * j));
+        return out;
+      }
+    }
+    for (j = 1; j <= n; j++) out.push('+' + j);
+    return out;
+  }
 
   // ---- reference lines, shared by the charts above ------------------------------
 

@@ -1,8 +1,8 @@
 {
   "name": "core",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "title": "Core components",
-  "description": "Key figures and trends, bar, line and combined charts with target lines, progress toward goals as bars or rings, pace toward a target, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms, heat maps, calendars, timelines per person, profile cards, rankings, parts of a whole, before-and-after comparisons, bridges between totals, event lists, status by day, cohort tables, spread by group and boards by stage. Built in and available to every team.",
+  "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines and forecasts, progress toward goals as bars or rings, pace toward a target, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms, heat maps, calendars, timelines per person, profile cards, rankings, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group and boards by stage. Built in and available to every team.",
   "entry": "index.js",
   "components": [
     {
@@ -192,7 +192,7 @@
     {
       "tag": "pt-line-chart",
       "title": "Line chart",
-      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows. dashed draws some columns as dashed lines (the period before); target draws a line across at a goal.",
+      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows. dashed draws some columns as dashed lines (the period before); target draws a line across at a goal. forecast carries one line on with a straight-line forecast and its range.",
       "attributes": {
         "data": {
           "type": "data",
@@ -256,6 +256,12 @@
           "type": "columns",
           "of": "data",
           "description": "Columns of y drawn as dashed lines, such as the same days of the period before: one line against what it is compared with is drawn in the page’s accent, a lone dashed one in grey. Not with series."
+        },
+        "forecast": {
+          "type": "number",
+          "min": 1,
+          "max": 60,
+          "description": "With one line: carry it this many points on by a straight line through its points, dashed, with a band where 8 values in 10 would fall. Dates go on a month or the last gap apart."
         }
       },
       "example": "<pt-line-chart data=\"daily_by_campaign\" x=\"day\" y=\"leads\" series=\"campaign\" format=\"num\" title=\"Leads per day\"></pt-line-chart>"
@@ -1926,20 +1932,151 @@
         }
       },
       "example": "<pt-board data=\"open_deals\" stage=\"stage\" name=\"deal\" subtitle=\"client\" value=\"amount\" format=\"money0\" who=\"owner\" age=\"days_in_stage\" stuck=\"14\" stages=\"New, Qualified, Proposal, Negotiation\" sort=\"value\" title=\"Open deals\"></pt-board>"
+    },
+    {
+      "tag": "pt-metric-list",
+      "title": "List of metrics",
+      "description": "Several metrics in a compact list, one per line: its name, a small line of its trend, its value and its change (since its first point, or against a previous period's column). For a side panel of key numbers that would take a row of cards each. Data in long form: one row per metric and point (metric, day, value).",
+      "attributes": {
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per metric and point."
+        },
+        "metric": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the name of the metric."
+        },
+        "value": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the values."
+        },
+        "x": {
+          "type": "column",
+          "of": "data",
+          "description": "Column each trend follows, usually a date. Without it there is no trend."
+        },
+        "previous": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the previous period's value: the change is against it. Without it, the change is since the first point."
+        },
+        "aggregate": {
+          "type": "enum",
+          "values": [
+            "last",
+            "first",
+            "sum",
+            "avg",
+            "min",
+            "max",
+            "count"
+          ],
+          "description": "How a metric's rows become its value. Default: last with x, sum without it."
+        },
+        "metrics": {
+          "type": "string",
+          "description": "The metrics to show, in order, comma separated. Default: all, as they come."
+        },
+        "formats": {
+          "type": "string",
+          "description": "Formats by metric name, e.g. \"Revenue:money0, Conversion:ratio\"."
+        },
+        "better": {
+          "type": "string",
+          "description": "Whether a rise is good or bad, by metric name, e.g. \"Revenue:up, Refunds:down\"; the rest stay grey."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above the list."
+        }
+      },
+      "example": "<pt-metric-list data=\"metrics_daily\" metric=\"metric\" x=\"day\" value=\"value\" formats=\"Revenue:money0, Orders:int, Conversion:ratio, Refunds:int\" better=\"Revenue:up, Orders:up, Conversion:up, Refunds:down\" title=\"Each day, last two weeks\"></pt-metric-list>"
+    },
+    {
+      "tag": "pt-diverging",
+      "title": "Changes either side of zero",
+      "description": "What moved a figure, and which way: one bar per item from a middle line, to the right for a rise and to the left for a fall, from the largest gain to the largest drop, with the net change and a sentence naming the biggest gain and the biggest drop (change in sales by region, what drove a metric, positive and negative mentions). One row per item with a signed value.",
+      "attributes": {
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per item."
+        },
+        "name": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the name of each item."
+        },
+        "value": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with each change, with its sign."
+        },
+        "format": {
+          "type": "format",
+          "description": "How to show the changes."
+        },
+        "better": {
+          "type": "enum",
+          "values": [
+            "up",
+            "down"
+          ],
+          "default": "up",
+          "description": "up: a rise is good news. down: a fall is (costs, complaints)."
+        },
+        "sort": {
+          "type": "enum",
+          "values": [
+            "desc",
+            "none"
+          ],
+          "default": "desc",
+          "description": "desc: the largest gain first and the largest drop last. none: the order of the rows."
+        },
+        "limit": {
+          "type": "number",
+          "default": 12,
+          "min": 2,
+          "max": 40,
+          "description": "Items at most: the largest changes either way."
+        },
+        "net": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the net change of every row above the bars."
+        },
+        "net-label": {
+          "type": "string",
+          "description": "What the net change is, beside it. Default: Net change."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above it."
+        }
+      },
+      "example": "<pt-diverging data=\"change_by_channel\" name=\"channel\" value=\"change\" format=\"money0\" net-label=\"Revenue, change on last month\" title=\"What moved revenue\"></pt-diverging>"
     }
   ],
   "translations": {
     "es": {
       "title": "Componentes básicos",
-      "description": "Cifras clave y tendencias, gráficos de barras, de líneas y combinados con líneas de objetivo, avance hacia objetivos en barras o anillos, ritmo hacia un objetivo, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona, fichas de perfil, rankings, partes de un todo, comparaciones de antes y después, puentes entre totales, listas de eventos, estado por día, tablas de cohortes, dispersión por grupo y tableros por etapas. Vienen con la plataforma y los tiene cada equipo."
+      "description": "Cifras clave y tendencias, listas de métricas, gráficos de barras, de líneas y combinados con líneas de objetivo y previsiones, avance hacia objetivos en barras o anillos, ritmo hacia un objetivo, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona, fichas de perfil, rankings, partes de un todo, comparaciones de antes y después, cambios a ambos lados de cero, puentes entre totales, listas de eventos, estado por día, tablas de cohortes, dispersión por grupo y tableros por etapas. Vienen con la plataforma y los tiene cada equipo."
     },
     "pt": {
       "title": "Componentes básicos",
-      "description": "Números-chave e tendências, gráficos de barras, de linhas e combinados com linhas de meta, progresso em relação a metas em barras ou anéis, ritmo em direção à meta, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa, fichas de perfil, rankings, partes de um todo, comparações de antes e depois, pontes entre totais, listas de eventos, status por dia, tabelas de coortes, dispersão por grupo e quadros por etapas. Vêm com a plataforma e todas as equipes os têm."
+      "description": "Números-chave e tendências, listas de métricas, gráficos de barras, de linhas e combinados com linhas de meta e previsões, progresso em relação a metas em barras ou anéis, ritmo em direção à meta, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa, fichas de perfil, rankings, partes de um todo, comparações de antes e depois, variações dos dois lados do zero, pontes entre totais, listas de eventos, status por dia, tabelas de coortes, dispersão por grupo e quadros por etapas. Vêm com a plataforma e todas as equipes os têm."
     },
     "fr": {
       "title": "Composants de base",
-      "description": "Chiffres clés et tendances, graphiques à barres, en courbes et combinés avec lignes d’objectif, progression vers des objectifs en barres ou en anneaux, rythme vers un objectif, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne, fiches de profil, classements, parties d’un tout, comparaisons avant-après, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes, dispersion par groupe et tableaux par étape. Ils sont fournis avec la plateforme et chaque équipe les a."
+      "description": "Chiffres clés et tendances, listes d’indicateurs, graphiques à barres, en courbes et combinés avec lignes d’objectif et prévisions, progression vers des objectifs en barres ou en anneaux, rythme vers un objectif, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne, fiches de profil, classements, parties d’un tout, comparaisons avant-après, variations de part et d’autre de zéro, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes, dispersion par groupe et tableaux par étape. Ils sont fournis avec la plateforme et chaque équipe les a."
     }
   }
 }
