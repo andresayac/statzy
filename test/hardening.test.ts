@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
-import { WEB_DIR } from '../src/http/static.js';
+import { appCsp, WEB_DIR } from '../src/http/static.js';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { createToken, createUser, isEmail, removeMember, setMember, setPassword, slugify } from '../src/admin.js';
@@ -372,7 +372,20 @@ describe('downloads and files', () => {
       const page = await app.request(`${ORIGIN}/dashboards`, { headers: { host: 'localhost' } });
       expect(page.headers.get('permissions-policy')).toContain('microphone=()');
       expect(page.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+      // Scripts only from the built app: never what people wrote, though it is served from this origin too.
+      const scripts = (csp: string | null) => /script-src ([^;]*)/.exec(csp ?? '')?.[1];
+      expect(scripts(page.headers.get('content-security-policy'))).toContain('http://localhost/assets/ http://localhost/theme.js');
+      expect(scripts(page.headers.get('content-security-policy'))).not.toContain("'self'");
+      // Behind a proxy: the address the browser uses too.
+      const proxied = createApp({ ...world.services, publicUrl: 'https://dash.example.com' }, { host: '127.0.0.1', locale: 'en-US' }).app;
+      const behind = await proxied.request('http://localhost/dashboards', { headers: { host: 'localhost' } });
+      expect(scripts(behind.headers.get('content-security-policy'))).toBe(
+        'http://localhost/assets/ http://localhost/theme.js https://dash.example.com/assets/ https://dash.example.com/theme.js',
+      );
     }
+    expect(appCsp(['https://dash.example.com', 'https://dash.example.com'], 'https://intranet.example')).toMatch(
+      /script-src https:\/\/dash\.example\.com\/assets\/ https:\/\/dash\.example\.com\/theme\.js;.*frame-ancestors https:\/\/intranet\.example$/,
+    );
     // Plain http: no HSTS, which only an https address may ask for.
     expect(me.headers.get('strict-transport-security')).toBeNull();
   });

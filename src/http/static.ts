@@ -192,18 +192,30 @@ export const PERMISSIONS_POLICY =
 /** Headers of the app's own pages: the policy above, and a window no page of another site holds a handle to. */
 const APP_DOCUMENT = { 'permissions-policy': PERMISSIONS_POLICY, 'cross-origin-opener-policy': 'same-origin', 'x-content-type-options': 'nosniff' };
 
-const APP_CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'self'",
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join('; ');
+/**
+ * The policy of the app's own pages. Their scripts come only from where the
+ * built app keeps its own (its hashed files under /assets/, and theme.js), not
+ * from anywhere on the origin: code people write is served from this origin
+ * too (pages made outside the platform, a team's components, plugins), always
+ * to run in a sandbox, and a page of the app must never run it, even if markup
+ * ever got into one. A path needs the origin written out: the request's, as
+ * the frame's policy takes it, and the public address's when it differs (behind
+ * a proxy that speaks http to the platform, the browser uses https).
+ */
+export function appCsp(origins: readonly string[], frameAncestors = "'none'"): string {
+  return [
+    "default-src 'self'",
+    `script-src ${[...new Set(origins)].flatMap((o) => [`${o}/assets/`, `${o}/theme.js`]).join(' ')}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "frame-src 'self'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    `frame-ancestors ${frameAncestors}`,
+  ].join('; ');
+}
 
 /**
  * The frame's first script. It asks the parent for what the frame needs: the
@@ -348,8 +360,11 @@ export interface EmbedSites {
   ofPrefix(prefix: string): Promise<string[]>;
 }
 
-export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSites) {
+export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSites, publicUrl?: string) {
   const echarts = echartsFile();
+  /** Where the app's pages are asked from: the request's origin, and the public address's. */
+  const publicOrigin = publicUrl ? new URL(publicUrl).origin : null;
+  const appOrigins = (c: Context) => [new URL(c.req.url).origin, ...(publicOrigin ? [publicOrigin] : [])];
 
   /** Statzy's icons and the app's manifest, at the root where browsers and phones look for them (web/public, made by brand/icons.mjs). */
   for (const file of ROOT_FILES) {
@@ -484,7 +499,7 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
     app.get('/embed/:token', async (c) => {
       const sites = await embed.ofLink(c.req.param('token'));
       const headers = {
-        'content-security-policy': APP_CSP.replace("frame-ancestors 'none'", `frame-ancestors ${sites.length ? sites.join(' ') : "'none'"}`),
+        'content-security-policy': appCsp(appOrigins(c), sites.length ? sites.join(' ') : "'none'"),
         'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
         'permissions-policy': PERMISSIONS_POLICY,
@@ -501,7 +516,7 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
     // A file the app does not have (robots.txt) is a 404, not the app's page.
     if (/\.[a-z0-9]{1,12}$/i.test(path.split('/').pop() ?? '')) return c.notFound();
     const res = await sendFile(c, WEB_DIR, 'index.html', {
-      'content-security-policy': APP_CSP,
+      'content-security-policy': appCsp(appOrigins(c)),
       'cache-control': 'no-cache',
       'referrer-policy': 'same-origin',
       ...APP_DOCUMENT,
