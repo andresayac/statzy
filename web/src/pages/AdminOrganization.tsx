@@ -3,7 +3,7 @@ import { admin, RETENTION_CHOICES, SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES, type
 import { plural, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { Breadcrumbs, DeliveryNote, ErrorText, Icon, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SectionIntro, SettingRow, SettingsSection, Switch } from '../ui';
+import { Breadcrumbs, DeliveryNote, ErrorText, Icon, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SettingRow, SettingsSection, Switch } from '../ui';
 import { Archive, History, Palette, ShieldCheck, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { PendingInvitations } from './AdminTeam';
 import { AssistantSettings } from './AdminAssistant';
@@ -163,31 +163,36 @@ export function RetentionSetting({ org, retention, reload }: { org: string; rete
     });
   };
   return (
-    <div className="panel">
-      <h2>{t('org.keep.title')}</h2>
-      <p className="muted">{t('org.keep.intro')}</p>
-      <div className="stack-tight keep-fields">
-        {kinds.map((kind) => (
-          <label key={kind} className="field inline">
-            <span>{t(`org.keep.${kind}` as MessageKey)}</span>
-            <select
-              value={retention[kind] === null ? '' : String(retention[kind])}
-              disabled={action.busy}
-              onChange={(e) => void choose(kind, e.target.value === '' ? null : Number(e.target.value))}
-            >
-              {RETENTION_CHOICES[kind].map((v) => (
-                <option key={String(v)} value={v === null ? '' : String(v)}>
-                  {v === null ? t('org.keep.always') : keepFor(v)}
-                </option>
-              ))}
-            </select>
-            <SavedMark show={saved.saved === kind} />
-          </label>
-        ))}
-      </div>
-      <p className="muted small">{t('org.keep.hint')}</p>
-      <ErrorText>{action.error}</ErrorText>
-    </div>
+    <SettingsSection title={t('org.keep.title')} description={t('sec.keep.desc')} info={`${t('org.keep.intro')} ${t('org.keep.hint')}`}>
+      {kinds.map((kind, i) => (
+        <SettingRow
+          key={kind}
+          id={`keep-${kind}`}
+          label={t(`org.keep.${kind}` as MessageKey)}
+          description={kind === 'conversations' ? t('sec.keep.conversations.desc') : undefined}
+          control={
+            <>
+              <SavedMark show={saved.saved === kind} />
+              <select
+                id={`keep-${kind}`}
+                {...(kind === 'conversations' ? { 'aria-describedby': 'keep-conversations-desc' } : {})}
+                value={retention[kind] === null ? '' : String(retention[kind])}
+                disabled={action.busy}
+                onChange={(e) => void choose(kind, e.target.value === '' ? null : Number(e.target.value))}
+              >
+                {RETENTION_CHOICES[kind].map((v) => (
+                  <option key={String(v)} value={v === null ? '' : String(v)}>
+                    {v === null ? t('org.keep.always') : keepFor(v)}
+                  </option>
+                ))}
+              </select>
+            </>
+          }
+        >
+          {i === kinds.length - 1 && <ErrorText>{action.error}</ErrorText>}
+        </SettingRow>
+      ))}
+    </SettingsSection>
   );
 }
 
@@ -217,33 +222,36 @@ export function DeliveryDomainsSetting({ org, domains, outside, reload }: { org:
     });
   };
   return (
-    <div className="panel">
-      <h2>{t('org.outside.title')}</h2>
-      <SectionIntro text={t('org.outside.intro')} />
-      <form className="stack" onSubmit={save}>
-        <label className="field">
-          <span>{t('org.outside.domains')}</span>
-          <input
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setSaved(false);
-            }}
-            placeholder="example.com, partner.org"
-            spellCheck={false}
-            autoCapitalize="none"
-          />
-        </label>
-        <span className="muted small">{domains.length ? plural(outside, 'org.outside.count.one', 'org.outside.count.other') : t('org.outside.none')}</span>
-        <div className="row">
-          <button type="submit" className="btn btn-small" disabled={action.busy}>
-            {t('org.outside.save')}
-          </button>
-          {saved && <span className="muted small">{t('org.outside.saved')}</span>}
-        </div>
-      </form>
-      <ErrorText>{action.error}</ErrorText>
-    </div>
+    <SettingsSection title={t('org.outside.title')} description={t('sec.outside.desc')} info={t('org.outside.intro')}>
+      <SettingRow
+        id="outside-domains"
+        label={t('org.outside.domains')}
+        description={domains.length ? plural(outside, 'org.outside.count.one', 'org.outside.count.other') : t('org.outside.none')}
+        control={
+          <form className="row" onSubmit={save}>
+            {saved && <span className="muted small">{t('org.outside.saved')}</span>}
+            <input
+              id="outside-domains"
+              className="set-input wide"
+              aria-describedby="outside-domains-desc"
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                setSaved(false);
+              }}
+              placeholder="example.com, partner.org"
+              spellCheck={false}
+              autoCapitalize="none"
+            />
+            <button type="submit" className="btn btn-small" disabled={action.busy}>
+              {t('org.outside.save')}
+            </button>
+          </form>
+        }
+      >
+        <ErrorText>{action.error}</ErrorText>
+      </SettingRow>
+    </SettingsSection>
   );
 }
 
@@ -331,75 +339,79 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
         <div className="settings-body">
       {tab === 'general' && (
       <>
-      <div className="panel">
-        <h2>{t('org.teams')}</h2>
-        {data.teams.length === 0 ? (
-          <p className="muted">{t('org.noTeams')}</p>
-        ) : (
-          <ul className="link-list">
-            {data.teams.map((team) =>
-              editing?.id === team.id ? (
-                <li key={team.id}>
-                  <form className="row grow" onSubmit={saveRename}>
-                    <label className="field grow">
-                      <span>{t('org.teamName')}</span>
-                      <input required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-                    </label>
-                    <label className="field">
-                      <span>{t('org.teamId')}</span>
-                      <input
-                        required
-                        pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                        value={editing.newId}
-                        onChange={(e) => setEditing({ ...editing, newId: e.target.value })}
-                        aria-describedby="team-id-hint"
-                      />
-                    </label>
-                    <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
-                      {t('common.save')}
-                    </button>
-                    <button type="button" className="btn btn-ghost field-button" onClick={() => setEditing(null)}>
-                      {t('common.cancel')}
-                    </button>
-                    <p id="team-id-hint" className="muted small full">
-                      {t('org.teamIdHint')}
-                    </p>
-                  </form>
-                </li>
-              ) : (
-                <li key={team.id}>
-                  <Link href={`/admin/t/${data.id}/${team.id}`}>{team.name}</Link>
-                  <span className="muted small">
-                    {t('org.teamMeta', { members: team.members, leads: team.leads.join(', ') || t('org.noLeads') })}
-                  </span>
-                  <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing({ id: team.id, name: team.name, newId: team.id })}>
-                    {t('org.rename')}
-                  </button>
-                </li>
-              ),
-            )}
-          </ul>
+      <SettingsSection title={t('org.teams')} description={t('org.leadsHint')}>
+        {data.teams.length === 0 && (
+          <div className="set-row">
+            <p className="muted">{t('org.noTeams')}</p>
+          </div>
         )}
-        <form className="row" onSubmit={createTeam}>
-          <label className="field grow">
-            <span>{t('org.newTeam')}</span>
-            <input required maxLength={120} value={teamName} onChange={(e) => setTeamName(e.target.value)} />
-          </label>
-          <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
-            {t('common.create')}
-          </button>
-        </form>
-        <p className="muted small">{t('org.leadsHint')}</p>
-      </div>
+        {data.teams.map((team) =>
+          editing?.id === team.id ? (
+            <div key={team.id} className="set-row">
+              <form className="set-extra row" onSubmit={saveRename}>
+                <label className="field grow">
+                  <span>{t('org.teamName')}</span>
+                  <input required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>{t('org.teamId')}</span>
+                  <input
+                    required
+                    pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                    value={editing.newId}
+                    onChange={(e) => setEditing({ ...editing, newId: e.target.value })}
+                    aria-describedby="team-id-hint"
+                  />
+                </label>
+                <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
+                  {t('common.save')}
+                </button>
+                <button type="button" className="btn btn-ghost field-button" onClick={() => setEditing(null)}>
+                  {t('common.cancel')}
+                </button>
+                <p id="team-id-hint" className="muted small full">
+                  {t('org.teamIdHint')}
+                </p>
+              </form>
+            </div>
+          ) : (
+            <SettingRow
+              key={team.id}
+              id={`team-${team.id}`}
+              plain
+              label={<Link href={`/admin/t/${data.id}/${team.id}`}>{team.name}</Link>}
+              description={t('org.teamMeta', { members: team.members, leads: team.leads.join(', ') || t('org.noLeads') })}
+              control={
+                <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing({ id: team.id, name: team.name, newId: team.id })}>
+                  {t('org.rename')}
+                </button>
+              }
+            />
+          ),
+        )}
+        <SettingRow
+          id="team-new"
+          label={t('org.newTeam')}
+          control={
+            <form className="row" onSubmit={createTeam}>
+              <input id="team-new" className="set-input" required maxLength={120} value={teamName} onChange={(e) => setTeamName(e.target.value)} />
+              <button type="submit" className="btn btn-small btn-primary" disabled={action.busy}>
+                {t('common.create')}
+              </button>
+            </form>
+          }
+        />
+      </SettingsSection>
 
-      <div className="panel">
-        <h2>{t('org.admins')}</h2>
-        <ul className="link-list">
-          {data.admins.map((a) => (
-            <li key={a.email}>
-              <span>
-                <strong>{a.name}</strong> <span className="muted small">{a.email}</span>
-              </span>
+      <SettingsSection title={t('org.admins')}>
+        {data.admins.map((a) => (
+          <SettingRow
+            key={a.email}
+            id={`admin-${a.email}`}
+            plain
+            label={a.name}
+            description={a.email}
+            control={
               <button
                 type="button"
                 className="btn btn-small btn-ghost btn-danger-quiet"
@@ -416,19 +428,9 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
               >
                 {t('common.remove')}
               </button>
-            </li>
-          ))}
-        </ul>
-        {delivery && <DeliveryNote delivery={delivery} onClose={() => setDelivery(null)} />}
-        <form className="row" onSubmit={invite}>
-          <label className="field grow">
-            <span>{t('org.inviteAdmin')}</span>
-            <input type="email" required placeholder={t('common.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
-            {data.mail ? t('invite.send') : t('invite.createLink')}
-          </button>
-        </form>
+            }
+          />
+        ))}
         <PendingInvitations
           invitations={data.invitations}
           busy={action.busy}
@@ -442,8 +444,21 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
           })}
           mail={data.mail}
         />
-      </div>
-
+        <SettingRow
+          id="admin-invite"
+          label={t('org.inviteAdmin')}
+          control={
+            <form className="row" onSubmit={invite}>
+              <input id="admin-invite" className="set-input wide" type="email" required placeholder={t('common.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
+              <button type="submit" className="btn btn-small btn-primary" disabled={action.busy}>
+                {data.mail ? t('invite.send') : t('invite.createLink')}
+              </button>
+            </form>
+          }
+        >
+          {delivery && <DeliveryNote delivery={delivery} onClose={() => setDelivery(null)} />}
+        </SettingRow>
+      </SettingsSection>
       </>
       )}
       {tab === 'assistant' && <AssistantSettings org={org} />}
@@ -470,7 +485,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
         </>
       )}
       {tab === 'appearance' && <DesignSystemsSetting org={org} systems={data.design_systems} themes={data.plugin_themes ?? []} reload={reload} />}
-      {tab === 'activity' && <AuditLog load={orgAudit} showTeam title={t('audit.title')} />}
+      {tab === 'activity' && <AuditLog load={orgAudit} showTeam />}
         </div>
       </div>
       </div>

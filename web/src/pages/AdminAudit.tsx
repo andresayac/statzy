@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AuditEntry, AuditPage } from '../api';
 import { currentLanguage, hasMessage, relativeTime, t } from '../i18n';
-import { ErrorText } from '../ui';
+import { ErrorText, SettingsSection } from '../ui';
 
 /**
  * The audit log: who shared or published what, who changed people,
  * permissions, connections, guides or certifications, and what was asked of
  * the AI. Newest first, a page at a time.
  */
-export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>; showTeam: boolean; title: string }) {
+export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>; showTeam: boolean }) {
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -34,12 +34,14 @@ export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>;
   }, [fetchPage]);
 
   return (
-    <div className="panel">
-      <h2>{props.title}</h2>
-      <p className="muted">{t('audit.intro')}</p>
-      <ErrorText>{error}</ErrorText>
-      {!entries && !error && <p className="muted">{t('app.loading')}</p>}
-      {entries?.length === 0 && <p className="muted">{t('audit.empty')}</p>}
+    <SettingsSection title={t('sec.audit.recent')} description={t('sec.audit.desc')} info={t('audit.intro')}>
+      {(error || !entries || entries.length === 0) && (
+        <div className="set-row">
+          <ErrorText>{error}</ErrorText>
+          {!entries && !error && <p className="muted">{t('app.loading')}</p>}
+          {entries?.length === 0 && <p className="muted">{t('audit.empty')}</p>}
+        </div>
+      )}
       {entries && entries.length > 0 && (
         <ol className="audit-list">
           {entries.map((e) => (
@@ -61,13 +63,13 @@ export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>;
         </ol>
       )}
       {more && entries && (
-        <div className="row">
+        <div className="set-foot">
           <button type="button" className="btn btn-small" disabled={busy} onClick={() => void fetchPage(entries.at(-1)?.id)}>
             {busy ? t('app.loading') : t('audit.more')}
           </button>
         </div>
       )}
-    </div>
+    </SettingsSection>
   );
 }
 

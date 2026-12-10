@@ -23,7 +23,7 @@ const CHOICES: DesignChoices = { default: 'brand', systems: [{ id: 'brand', name
 describe('the organization’s design systems', () => {
   it('lists each system with its colors and the teams that use it', () => {
     render(<DesignSystemsSetting org="demo" systems={[SYSTEM]} reload={vi.fn()} />);
-    const row = screen.getByText('Brand').closest('li')!;
+    const row = screen.getByText('Brand').closest<HTMLElement>('.set-row')!;
     expect(within(row).getByText(t('ds.usedBy', { teams: 'Spain' }), { exact: false })).toBeTruthy();
     expect(within(row).getByRole('button', { name: t('ds.deleteNamed', { name: 'Brand' }) })).toBeTruthy();
   });

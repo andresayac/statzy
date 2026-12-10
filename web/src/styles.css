@@ -1409,8 +1409,10 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .person-card { display: flex; flex-direction: column; min-width: 0; max-width: 260px; padding: 6px 10px 2px; line-height: 18px; }
 /* The page, and the only thing that scrolls. Positioned, so text hidden for screen readers (.sr-only, absolute) far
    down a page is placed inside it, and never makes the whole document scroll under the frame. */
-/* Its scrollbar's room is kept whether a page scrolls or not, so going from a short page to a long one does not move it sideways. */
-.content { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; background: var(--bg); }
+.content { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); }
+/* On a wide screen its scrollbar's room is kept whether a page scrolls or not, so going from a short page to a long
+   one does not move it sideways. Not on a narrow one, where those pixels are the page's. */
+@media (width >= 768px) { .content { scrollbar-gutter: stable; } }
 .content:focus { outline: none; }
 /* The thumb stops short of the card's rounded corner. */
 .content::-webkit-scrollbar-track { margin: 2px 0 8px; }
@@ -1897,10 +1899,25 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .set-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 60ch; }
 .set-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ink); }
 .set-name label { cursor: default; }
+/* A name with a mark beside it (colors, a status) keeps them apart. */
+.set-name > span:first-child { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 .set-label p { margin: 0; color: var(--muted); font-size: 13px; line-height: 18px; }
 .set-control { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
 .set-control select, .set-control .set-input { min-height: 32px; font-size: 13px; }
 .set-control .set-input { width: min(260px, 100%); }
+.set-control .set-input.wide { width: min(340px, 100%); }
+.set-control .set-input.narrow { width: 112px; }
+/* A section that is a form saves at its foot: what saving did on the left, the buttons on the right. */
+.set-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: color-mix(in srgb, var(--sunken) 45%, var(--surface)); }
+.set-foot > .set-foot-note, .set-foot > .form-error { margin: 0 auto 0 0; font-size: 13px; }
+.set-foot-note { color: var(--good); }
+/* A log as a section's box. */
+.set-box > .audit-list { padding: 0 var(--space-4); }
+.set-box > .audit-list li, .set-box > .audit-list li:first-child { padding: 12px 0; }
+/* A table as a section's box: its rows are the box's. */
+.set-box > .table-wrap { margin: 0; border: 0; }
+.set-box > .table-wrap .admin-table th:first-child, .set-box > .table-wrap .admin-table td:first-child { padding-left: var(--space-4); }
+.set-box > .table-wrap .admin-table th:last-child, .set-box > .table-wrap .admin-table td:last-child { padding-right: var(--space-4); }
 .set-control > form.row { flex-wrap: nowrap; gap: var(--space-2); }
 .set-extra { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .set-extra:empty { display: none; }

@@ -19,7 +19,7 @@ const entry = (id: number, action: string, details: Record<string, unknown> = {}
 describe('the activity log', () => {
   it('names each action by its message, sign-ins and domains among them, and an unknown one as it came', async () => {
     const entries = [entry(4, 'auth.sign_in', { method: 'password', address: '203.0.113.7' }), entry(3, 'auth.two_factor_failed', { braked: true }), entry(2, 'domain.verify'), entry(1, 'something.new')];
-    render(<AuditLog load={async () => ({ entries, more: false })} showTeam title="Activity" />);
+    render(<AuditLog load={async () => ({ entries, more: false })} showTeam />);
     expect(await screen.findByText(t('audit.action.auth.sign_in'))).toBeTruthy();
     expect(screen.getByText(t('audit.action.auth.two_factor_failed'))).toBeTruthy();
     expect(screen.getByText(t('audit.action.domain.verify'))).toBeTruthy();

@@ -71,7 +71,9 @@ describe('AssistantSettings', () => {
     const server = setup(settings({ model: 'claude-new' }));
     const user = userEvent.setup({ delay: null });
     await user.click(await screen.findByRole('radio', { name: t('ai.provider.openai') }));
-    expect(screen.getByText(t('ai.provider.openaiIntro'))).toBeTruthy();
+    // One line says what fits; the rest is behind the ⓘ.
+    expect(screen.getByText(t('sec.ai.openai'))).toBeTruthy();
+    expect(screen.queryByText(t('ai.provider.openaiIntro'))).toBeNull();
     // No Claude model list for another provider: its model is typed.
     expect(screen.queryByRole('combobox', { name: t('ai.model') })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Ollama' }));

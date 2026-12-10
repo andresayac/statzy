@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { admin, type AiProvider, type AiUsage } from '../api';
 import { t } from '../i18n';
-import { confirmAction, ErrorText, formatDate, formatUsd, Notice, useAction, useLoad, SectionIntro } from '../ui';
+import { confirmAction, ErrorText, formatDate, formatUsd, Notice, SettingRow, SettingsSection, useAction, useLoad } from '../ui';
 
 /** Services that speak the OpenAI API: a click fills in the address; the model is the admin's to name. */
 const PRESETS: { label: string; url: string; model: string }[] = [
@@ -33,20 +33,11 @@ export function AssistantSettings({ org }: { org: string }) {
   const [teamLimits, setTeamLimits] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
 
-  if (error) {
+  if (error || !data) {
     return (
-      <div className="panel">
-        <h2>{t('ai.title')}</h2>
-        <ErrorText>{error}</ErrorText>
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="panel">
-        <h2>{t('ai.title')}</h2>
-        <p className="muted">{t('app.loading')}</p>
-      </div>
+      <SettingsSection title={t('ai.title')}>
+        <div className="set-row">{error ? <ErrorText>{error}</ErrorText> : <p className="muted">{t('app.loading')}</p>}</div>
+      </SettingsSection>
     );
   }
 
@@ -116,143 +107,192 @@ export function AssistantSettings({ org }: { org: string }) {
   };
 
   return (
-    <div className="panel">
-      <h2>{t('ai.title')}</h2>
-      <SectionIntro text={t('ai.intro')} />
-      {data.configured && data.key_hint && !switched && (
-        <p>{t('ai.keySaved', { hint: data.key_hint, when: data.updated_at ? formatDate(data.updated_at) : '' })}</p>
-      )}
-      <form className="stack" onSubmit={save}>
-        <div className="seg" role="radiogroup" aria-label={t('ai.provider')}>
-          {(['anthropic', 'openai'] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              role="radio"
-              aria-checked={providerValue === p}
-              onClick={() => setProvider(p === data.provider ? null : p)}
-            >
-              {t(p === 'anthropic' ? 'ai.provider.anthropic' : 'ai.provider.openai')}
-            </button>
-          ))}
-        </div>
-        {other && (
-          <>
-            <p className="muted small">{t('ai.provider.openaiIntro')}</p>
-            <div className="row wrap" role="group" aria-label={t('ai.presets')}>
-              {PRESETS.map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  className={`btn btn-small${baseUrlValue === p.url ? ' is-on' : ''}`}
-                  aria-pressed={baseUrlValue === p.url}
-                  onClick={() => {
-                    setBaseUrl(p.url);
-                    setPlaceholder(p.model);
-                  }}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            <div className="row">
-              <label className="field grow">
-                <span>{t('ai.baseUrl')}</span>
-                <input required spellCheck={false} placeholder="https://api.openai.com/v1" value={baseUrlValue} onChange={(e) => setBaseUrl(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>{t('ai.modelName')}</span>
-                <input required spellCheck={false} placeholder={placeholder || 'gpt-…'} value={modelValue} onChange={(e) => setModel(e.target.value)} />
-              </label>
-            </div>
-          </>
-        )}
-        {askKey && (
-          <label className="field">
-            <span>{t(other ? 'ai.keyOther' : 'ai.key')}</span>
-            <input
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              required={!other && (!data.configured || switched)}
-              value={key}
-              placeholder={other ? 'sk-…' : 'sk-ant-…'}
-              onChange={(e) => setKey(e.target.value)}
-            />
-            <span className="muted small">{t(other ? 'ai.keyHintOther' : 'ai.keyHint')}</span>
-          </label>
-        )}
-        {!other && data.model_retired && !switched && (
-          <Notice tone="warn" live={false}>
-            <p>{t('ai.modelRetired', { model: data.model })}</p>
-          </Notice>
-        )}
-        {other && (
-          <div className="row">
-            <label className="field">
-              <span>{t('ai.priceInput')}</span>
-              <input type="number" min={0} step="any" value={priceInValue} onChange={(e) => setPriceIn(e.target.value)} />
-            </label>
-            <label className="field">
-              <span>{t('ai.priceOutput')}</span>
-              <input type="number" min={0} step="any" value={priceOutValue} onChange={(e) => setPriceOut(e.target.value)} />
-            </label>
-            <p className="muted small grow">{t('ai.pricesHint')}</p>
-          </div>
-        )}
-        <div className="row">
-          {!other && (
-            <label className="field">
-              <span>{t('ai.model')}</span>
-              <select value={modelValue} onChange={(e) => setModel(e.target.value)} required>
-                {data.model_retired && !switched && (
-                  <option value="" disabled>
-                    {t('ai.modelRetired.choose')}
-                  </option>
-                )}
-                {data.models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
+    <>
+      <form onSubmit={save}>
+        <SettingsSection title={t('sec.ai.title')} description={t('sec.ai.desc')} info={t('ai.intro')}>
+          <SettingRow
+            id="ai-provider"
+            plain
+            label={t('ai.provider')}
+            description={other ? t('sec.ai.openai') : undefined}
+            info={other ? t('ai.provider.openaiIntro') : undefined}
+            control={
+              <div className="seg" role="radiogroup" aria-label={t('ai.provider')}>
+                {(['anthropic', 'openai'] as const).map((p) => (
+                  <button key={p} type="button" role="radio" aria-checked={providerValue === p} onClick={() => setProvider(p === data.provider ? null : p)}>
+                    {t(p === 'anthropic' ? 'ai.provider.anthropic' : 'ai.provider.openai')}
+                  </button>
                 ))}
-              </select>
-            </label>
+              </div>
+            }
+          />
+          {other && (
+            <SettingRow
+              id="ai-base-url"
+              label={t('ai.baseUrl')}
+              control={
+                <input
+                  id="ai-base-url"
+                  className="set-input wide"
+                  required
+                  spellCheck={false}
+                  placeholder="https://api.openai.com/v1"
+                  value={baseUrlValue}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                />
+              }
+            >
+              <div className="row wrap" role="group" aria-label={t('ai.presets')}>
+                {PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    className={`btn btn-small${baseUrlValue === p.url ? ' is-on' : ''}`}
+                    aria-pressed={baseUrlValue === p.url}
+                    onClick={() => {
+                      setBaseUrl(p.url);
+                      setPlaceholder(p.model);
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </SettingRow>
           )}
-          <label className="field">
-            <span>{t('ai.defaultLimit')}</span>
-            <input type="number" min={0} step={1} required value={limitValue} onChange={(e) => setLimit(e.target.value)} />
-          </label>
-          <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
-            {data.configured ? t('common.save') : t('ai.turnOn')}
-          </button>
-          {data.configured && !replacing && !switched && (
-            <button type="button" className="btn field-button" onClick={() => setReplacing(true)}>
-              {t('ai.replaceKey')}
+          <SettingRow
+            id="ai-model"
+            label={other ? t('ai.modelName') : t('ai.model')}
+            info={other ? undefined : t('ai.fallbackNote')}
+            control={
+              other ? (
+                <input id="ai-model" className="set-input" required spellCheck={false} placeholder={placeholder || 'gpt-…'} value={modelValue} onChange={(e) => setModel(e.target.value)} />
+              ) : (
+                <select id="ai-model" value={modelValue} onChange={(e) => setModel(e.target.value)} required>
+                  {data.model_retired && !switched && (
+                    <option value="" disabled>
+                      {t('ai.modelRetired.choose')}
+                    </option>
+                  )}
+                  {data.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              )
+            }
+          >
+            {!other && data.model_retired && !switched && (
+              <Notice tone="warn" live={false}>
+                <p>{t('ai.modelRetired', { model: data.model })}</p>
+              </Notice>
+            )}
+          </SettingRow>
+          <SettingRow
+            id="ai-key"
+            plain={!askKey}
+            label={t(other ? 'ai.keyOther' : 'ai.key')}
+            description={
+              askKey
+                ? t(other ? 'ai.keyHintOther' : 'ai.keyHint')
+                : data.key_hint
+                  ? t('ai.keySaved', { hint: data.key_hint, when: data.updated_at ? formatDate(data.updated_at) : '' })
+                  : undefined
+            }
+            control={
+              askKey ? (
+                <input
+                  id="ai-key"
+                  className="set-input wide"
+                  aria-describedby="ai-key-desc"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required={!other && (!data.configured || switched)}
+                  value={key}
+                  placeholder={other ? 'sk-…' : 'sk-ant-…'}
+                  onChange={(e) => setKey(e.target.value)}
+                />
+              ) : (
+                <>
+                  <button type="button" className="btn btn-small" onClick={() => setReplacing(true)}>
+                    {t('ai.replaceKey')}
+                  </button>
+                  <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" onClick={remove} disabled={action.busy}>
+                    {t('ai.removeKey')}
+                  </button>
+                </>
+              )
+            }
+          />
+          {other && (
+            <SettingRow
+              id="ai-price-in"
+              label={t('sec.ai.prices')}
+              description={t('sec.ai.pricesDesc')}
+              control={
+                <>
+                  <input
+                    id="ai-price-in"
+                    className="set-input narrow"
+                    aria-label={t('ai.priceInput')}
+                    placeholder={t('sec.ai.priceIn')}
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={priceInValue}
+                    onChange={(e) => setPriceIn(e.target.value)}
+                  />
+                  <input
+                    className="set-input narrow"
+                    aria-label={t('ai.priceOutput')}
+                    placeholder={t('sec.ai.priceOut')}
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={priceOutValue}
+                    onChange={(e) => setPriceOut(e.target.value)}
+                  />
+                </>
+              }
+            />
+          )}
+          <SettingRow
+            id="ai-limit"
+            label={t('sec.ai.limit')}
+            description={t('sec.ai.limitDesc')}
+            control={
+              <input
+                id="ai-limit"
+                className="set-input narrow"
+                aria-describedby="ai-limit-desc"
+                type="number"
+                min={0}
+                step={1}
+                required
+                value={limitValue}
+                onChange={(e) => setLimit(e.target.value)}
+              />
+            }
+          />
+          <div className="set-foot">
+            {notice && <span className="set-foot-note">{notice}</span>}
+            <ErrorText>{action.error}</ErrorText>
+            {data.configured && (replacing || switched) && (
+              <button type="button" className="btn" onClick={reset}>
+                {t('common.cancel')}
+              </button>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={action.busy}>
+              {data.configured ? t('common.save') : t('ai.turnOn')}
             </button>
-          )}
-          {data.configured && (replacing || switched) && (
-            <button type="button" className="btn field-button" onClick={reset}>
-              {t('common.cancel')}
-            </button>
-          )}
-          {data.configured && (
-            <button type="button" className="btn btn-ghost field-button" onClick={remove} disabled={action.busy}>
-              {t('ai.removeKey')}
-            </button>
-          )}
-        </div>
+          </div>
+        </SettingsSection>
       </form>
-      {notice && (
-        <Notice tone="good">
-          <p>{notice}</p>
-        </Notice>
-      )}
-      <ErrorText>{action.error}</ErrorText>
-      <p className="muted small">{t('ai.fallbackNote')}</p>
 
       {data.configured && (
-        <>
-          <h3 className="subhead">{t('ai.usageTitle')}</h3>
+        <SettingsSection title={t('ai.usageTitle')} description={t('ai.limitHint')}>
           <div className="table-wrap">
             <table className="admin-table">
               <thead>
@@ -296,10 +336,9 @@ export function AssistantSettings({ org }: { org: string }) {
               </tbody>
             </table>
           </div>
-          <p className="muted small">{t('ai.limitHint')}</p>
-        </>
+        </SettingsSection>
       )}
-    </div>
+    </>
   );
 }
 

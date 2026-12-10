@@ -17,7 +17,7 @@ import {
 } from '../../../src/shared/design';
 import { admin, type DesignSuggestion, type DesignSystem, type DesignTokens, type PluginTheme } from '../api';
 import { currentLanguage, localized, plural, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, WarnTag } from '../ui';
+import { confirmAction, ErrorText, Icon, SettingRow, SettingsSection, useAction, WarnTag } from '../ui';
 
 /**
  * The organization's design systems: colors, type and component styles its
@@ -70,21 +70,60 @@ export function DesignSystemsSetting({
   };
 
   return (
-    <div className="panel">
-      <h2>{t('ds.title')}</h2>
-      <p className="muted">{t('ds.intro')}</p>
-      {systems.length > 0 && (
-        <ul className="ds-list">
-          {systems.map((s) => (
-            <li key={s.id}>
-              <Swatches tokens={s.tokens} />
-              <div className="ds-list-text">
-                <strong>{s.name}</strong>
-                <span className="muted small">
-                  <code>{s.id}</code> · {s.teams.length ? t('ds.usedBy', { teams: s.teams.join(', ') }) : t('ds.unused')}
-                </span>
-              </div>
-              <div className="row">
+    <>
+      <SettingsSection
+        title={t('sec.ds.own')}
+        description={t('sec.ds.desc')}
+        info={`${t('ds.intro')} ${t('ds.fromImage.hint')}`}
+        action={
+          editing ? undefined : (
+            <div className="row">
+              <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => picker.current?.click()} title={t('ds.fromImage.hint')}>
+                <Icon icon={ImagePlus} />
+                {action.busy ? t('ds.fromImage.reading') : t('ds.fromImage')}
+              </button>
+              <button type="button" className="btn btn-small btn-primary" disabled={action.busy} onClick={() => setEditing({ id: null, name: '', tokens: { ...PLATFORM_DESIGN, palette: [...PLATFORM_DESIGN.palette] } })}>
+                <Icon icon={Plus} />
+                {t('ds.new')}
+              </button>
+              <input
+                ref={picker}
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) fromImage(file);
+                }}
+              />
+            </div>
+          )
+        }
+      >
+        {systems.length === 0 && !editing && (
+          <div className="set-row">
+            <p className="muted">{t('sec.ds.none')}</p>
+          </div>
+        )}
+        {systems.map((s) => (
+          <SettingRow
+            key={s.id}
+            id={`ds-${s.id}`}
+            plain
+            label={
+              <>
+                <Swatches tokens={s.tokens} />
+                {s.name}
+              </>
+            }
+            description={
+              <>
+                <code>{s.id}</code> · {s.teams.length ? t('ds.usedBy', { teams: s.teams.join(', ') }) : t('ds.unused')}
+              </>
+            }
+            control={
+              <>
                 <button type="button" className="btn btn-small" disabled={action.busy || editing !== null} onClick={() => setEditing({ id: s.id, name: s.name, tokens: s.tokens })}>
                   <Icon icon={Pencil} />
                   {t('ds.edit')}
@@ -92,26 +131,62 @@ export function DesignSystemsSetting({
                 <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy || editing !== null} aria-label={t('ds.deleteNamed', { name: s.name })} onClick={() => void remove(s)}>
                   <Icon icon={Trash2} />
                 </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {themes.length > 0 && !editing && (
-        <div className="stack-tight">
-          <h3 className="small">{t('ds.fromPlugins')}</h3>
-          <p className="muted small">{t('ds.fromPlugins.hint')}</p>
-          <ul className="ds-list">
-            {themes.map((theme) => (
-              <li key={`${theme.plugin}/${theme.id}`}>
-                <Swatches tokens={theme.tokens} />
-                <div className="ds-list-text">
-                  <strong>{localized(theme, 'name')}</strong>
-                  <span className="muted small">
-                    {theme.description ? `${localized(theme, 'description')} · ` : ''}
-                    {t('ds.fromPlugin', { plugin: localized({ title: theme.plugin_title, texts: theme.plugin_texts }, 'title') })}
-                  </span>
+              </>
+            }
+          />
+        ))}
+        {editing && (
+          <div className="set-row">
+            <div className="set-extra">
+              {reference && (
+                <div className="ds-reference">
+                  <img src={reference.picture} alt={t('ds.fromImage.picture')} />
+                  <div className="stack-tight">
+                    <strong className="small">{t('ds.fromImage.read')}</strong>
+                    {reference.suggestion.notes && <p className="small">{reference.suggestion.notes}</p>}
+                    {reference.suggestion.fixed.includes('accent_contrast') && <WarnTag>{t('ds.fromImage.darkened')}</WarnTag>}
+                    {reference.suggestion.fixed.includes('palette') && <p className="muted small">{t('ds.fromImage.palette')}</p>}
+                    <p className="muted small">{t('ds.fromImage.review')}</p>
+                  </div>
                 </div>
+              )}
+              <DesignEditor
+                key={editing.id ?? (reference ? `image-${reference.picture}` : 'new')}
+                initial={editing}
+                busy={action.busy}
+                onCancel={stopEditing}
+                onSave={(input) =>
+                  void action.run(async () => {
+                    await admin.saveDesignSystem(org, editing.id, input);
+                    stopEditing();
+                    await reload();
+                  })
+                }
+              />
+            </div>
+          </div>
+        )}
+        {action.error && (
+          <div className="set-row">
+            <ErrorText>{action.error}</ErrorText>
+          </div>
+        )}
+      </SettingsSection>
+      {themes.length > 0 && !editing && (
+        <SettingsSection title={t('ds.fromPlugins')} description={t('ds.fromPlugins.hint')}>
+          {themes.map((theme) => (
+            <SettingRow
+              key={`${theme.plugin}/${theme.id}`}
+              id={`theme-${theme.plugin}-${theme.id}`}
+              plain
+              label={
+                <>
+                  <Swatches tokens={theme.tokens} />
+                  {localized(theme, 'name')}
+                </>
+              }
+              description={`${theme.description ? `${localized(theme, 'description')} · ` : ''}${t('ds.fromPlugin', { plugin: localized({ title: theme.plugin_title, texts: theme.plugin_texts }, 'title') })}`}
+              control={
                 <button
                   type="button"
                   className="btn btn-small"
@@ -122,63 +197,12 @@ export function DesignSystemsSetting({
                   <Icon icon={Puzzle} />
                   {t('ds.addTheme')}
                 </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+              }
+            />
+          ))}
+        </SettingsSection>
       )}
-      {editing && reference && (
-        <div className="ds-reference">
-          <img src={reference.picture} alt={t('ds.fromImage.picture')} />
-          <div className="stack-tight">
-            <strong className="small">{t('ds.fromImage.read')}</strong>
-            {reference.suggestion.notes && <p className="small">{reference.suggestion.notes}</p>}
-            {reference.suggestion.fixed.includes('accent_contrast') && <WarnTag>{t('ds.fromImage.darkened')}</WarnTag>}
-            {reference.suggestion.fixed.includes('palette') && <p className="muted small">{t('ds.fromImage.palette')}</p>}
-            <p className="muted small">{t('ds.fromImage.review')}</p>
-          </div>
-        </div>
-      )}
-      {editing ? (
-        <DesignEditor
-          key={editing.id ?? (reference ? `image-${reference.picture}` : 'new')}
-          initial={editing}
-          busy={action.busy}
-          onCancel={stopEditing}
-          onSave={(input) =>
-            void action.run(async () => {
-              await admin.saveDesignSystem(org, editing.id, input);
-              stopEditing();
-              await reload();
-            })
-          }
-        />
-      ) : (
-        <div className="row">
-          <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => setEditing({ id: null, name: '', tokens: { ...PLATFORM_DESIGN, palette: [...PLATFORM_DESIGN.palette] } })}>
-            <Icon icon={Plus} />
-            {t('ds.new')}
-          </button>
-          <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => picker.current?.click()} title={t('ds.fromImage.hint')}>
-            <Icon icon={ImagePlus} />
-            {action.busy ? t('ds.fromImage.reading') : t('ds.fromImage')}
-          </button>
-          <input
-            ref={picker}
-            type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp"
-            hidden
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) fromImage(file);
-            }}
-          />
-          <span className="muted small">{t('ds.fromImage.hint')}</span>
-        </div>
-      )}
-      <ErrorText>{action.error}</ErrorText>
-    </div>
+    </>
   );
 }
 

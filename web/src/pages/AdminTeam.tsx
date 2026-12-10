@@ -4,7 +4,7 @@ import { admin, installationExtras, type DatabaseAgent, type Delivery, type Invi
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { Breadcrumbs, confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, SavedMark, useAction, useLoad, useSavedMark, WarnTag, PageLoading, SectionIntro, EmptyState } from '../ui';
+import { Breadcrumbs, confirmAction, DeliveryNote, ErrorText, formatDate, Icon, Notice, SavedMark, useAction, useLoad, useSavedMark, WarnTag, PageLoading, SectionIntro, EmptyState, SettingRow, SettingsSection } from '../ui';
 import { AssistantUsage } from './AdminAssistant';
 import { Guides } from './AdminGuides';
 import { GuideReader } from './GuideReader';
@@ -307,7 +307,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
           {tab === 'components' && <OwnComponents team={team} data={data} reload={reload} />}
           {tab === 'pages' && <AdminPages team={team} reload={reload} />}
           {tab === 'guides' && <Guides team={team} data={data} reload={reload} />}
-          {tab === 'activity' && <AuditLog load={teamAudit} showTeam={false} title={t('team.tab.activity')} />}
+          {tab === 'activity' && <AuditLog load={teamAudit} showTeam={false} />}
         </div>
       </div>
       </div>
@@ -322,35 +322,33 @@ export function PendingInvitations(props: {
   onRenew: (id: string) => void;
   onWithdraw: (id: string) => void;
 }) {
-  if (!props.invitations.length) return null;
-  return (
-    <div className="stack">
-      <h3 className="subhead">{t('invite.pending')}</h3>
-      <ul className="link-list">
-        {props.invitations.map((inv) => (
-          <li key={inv.id}>
-            <span>
-              <strong>{inv.email}</strong>
-              {inv.role && <span className="muted small"> · {t(`role.${inv.role}` as MessageKey)}</span>}
-            </span>
-            {inv.expired ? (
-              <WarnTag>{t('invite.expiredTag')}</WarnTag>
-            ) : (
-              <span className="muted small">{t('invite.pendingMeta', { inviter: inv.invitedBy ?? '—', date: formatDate(inv.expiresAt) })}</span>
-            )}
-            <span className="row">
-              <button type="button" className="btn btn-small" disabled={props.busy} onClick={() => props.onRenew(inv.id)}>
-                {props.mail ? t('invite.resend') : t('invite.newLink')}
-              </button>
-              <button type="button" className="btn btn-small btn-ghost" disabled={props.busy} onClick={() => props.onWithdraw(inv.id)}>
-                {t('invite.withdraw')}
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  // A row each, among the people of the list it belongs to: who, that it is pending (or ended), and what to do.
+  return props.invitations.map((inv) => (
+    <SettingRow
+      key={inv.id}
+      id={`invitation-${inv.id}`}
+      plain
+      label={
+        <>
+          {inv.email}
+          {inv.expired ? <WarnTag>{t('invite.expiredTag')}</WarnTag> : <span className="tag">{t('sec.pendingTag')}</span>}
+        </>
+      }
+      description={[inv.role ? t(`role.${inv.role}` as MessageKey) : '', inv.expired ? '' : t('invite.pendingMeta', { inviter: inv.invitedBy ?? '—', date: formatDate(inv.expiresAt) })]
+        .filter(Boolean)
+        .join(' · ')}
+      control={
+        <>
+          <button type="button" className="btn btn-small" disabled={props.busy} onClick={() => props.onRenew(inv.id)}>
+            {props.mail ? t('invite.resend') : t('invite.newLink')}
+          </button>
+          <button type="button" className="btn btn-small btn-ghost" disabled={props.busy} onClick={() => props.onWithdraw(inv.id)}>
+            {t('invite.withdraw')}
+          </button>
+        </>
+      }
+    />
+  ));
 }
 
 // ------------------------------------------------------------------ members

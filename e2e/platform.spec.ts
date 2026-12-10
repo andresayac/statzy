@@ -876,7 +876,7 @@ test('an organization admin connects its directory: SCIM adds a person whose gro
     await page.getByLabel('Issuer').fill(issuer);
     await page.getByLabel('Client ID', { exact: true }).fill('platform');
     await page.getByLabel('Client secret', { exact: true }).fill('e2e-client-secret');
-    await page.getByLabel('Email domains').fill('example.org');
+    await page.getByRole('textbox', { name: 'Email domains', exact: true }).fill('example.org');
     await page.getByRole('button', { name: 'Add a rule' }).click();
     await page.getByLabel('Group of rule 1').fill('Analysts');
     await page.getByLabel('Team of rule 1').selectOption({ label: 'Sales' });
@@ -980,7 +980,7 @@ test('an organization admin sets up SAML with the provider’s metadata, and a p
     await page.getByRole('radio', { name: 'Paste its metadata' }).check();
     await page.getByLabel('Metadata (XML)').fill(saml.metadata());
     await page.getByLabel('Name on the button').fill('Company SAML');
-    await page.getByLabel('Email domains').fill('example.org');
+    await page.getByRole('textbox', { name: 'Email domains', exact: true }).fill('example.org');
     await page.getByRole('button', { name: 'Add a rule' }).click();
     await page.getByLabel('Group of rule 1').fill('Analysts');
     await page.getByLabel('Team of rule 1').selectOption({ label: 'Sales' });
