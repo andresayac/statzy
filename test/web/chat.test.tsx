@@ -195,6 +195,45 @@ describe('ChatPanel', () => {
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Second question');
   });
 
+  it('branches an analysis to change a question, or to ask the last one again', async () => {
+    const answer = { conclusion: 'The North fell.', findings: [], ruled_out: [], unverified: [], next_step: '', visuals: [] };
+    const conversation = (id: string, items: unknown[]) => ({ id, title: 'Sales', mode: 'analysis', dashboard: null, running: false, items });
+    const server = fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'GET /api/chat/c7': () => conversation('c7', [{ kind: 'user', turn: 1, text: 'Why did sales drop?' }, { kind: 'analysis', turn: 1, answer }]),
+      'POST /api/chat/c7/fork': (r) => ({ id: (r.body as { before_turn: number }).before_turn === 1 ? 'c8' : 'c9' }),
+      'GET /api/chat/c8': () => conversation('c8', []),
+      'POST /api/chat/c8/messages': () => eventStream([{ type: 'turn', turn: 1, conversation: 'c8' }, { type: 'done', turn: 1, stored: true }]),
+    });
+    render(<ChatPanel conversation="c7" usage={usage} context={() => ({})} mode="analysis" />);
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('button', { name: t('chat.fork.edit') }));
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Why did sales drop?'));
+    expect(server.to('POST /api/chat/c7/fork')[0]!.body).toEqual({ before_turn: 1 });
+    expect(server.to('GET /api/chat/c8')).toHaveLength(1);
+    // Sent from the box, the changed question goes to the copy.
+    await user.clear(screen.getByRole('textbox'));
+    await ask('Why did sales drop in the North?');
+    await waitFor(() => expect(server.to('POST /api/chat/c8/messages')).toHaveLength(1));
+    expect(server.to('POST /api/chat/c8/messages')[0]!.body).toMatchObject({ text: 'Why did sales drop in the North?' });
+  });
+
+  it('asks the last question of an analysis again in a branch', async () => {
+    const answer = { conclusion: 'The North fell.', findings: [], ruled_out: [], unverified: [], next_step: '', visuals: [] };
+    const server = fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'GET /api/chat/c7': () => ({ id: 'c7', title: 'Sales', mode: 'analysis', dashboard: null, running: false, items: [{ kind: 'user', turn: 1, text: 'Why did sales drop?' }, { kind: 'analysis', turn: 1, answer }] }),
+      'POST /api/chat/c7/fork': () => ({ id: 'c9' }),
+      'GET /api/chat/c9': () => ({ id: 'c9', title: 'Sales', mode: 'analysis', dashboard: null, running: false, items: [] }),
+      'POST /api/chat/c9/messages': () => eventStream([{ type: 'turn', turn: 1, conversation: 'c9' }, { type: 'done', turn: 1, stored: true }]),
+    });
+    render(<ChatPanel conversation="c7" usage={usage} context={() => ({})} mode="analysis" />);
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('button', { name: t('chat.fork.again') }));
+    await waitFor(() => expect(server.to('POST /api/chat/c9/messages')).toHaveLength(1));
+    expect(server.to('POST /api/chat/c9/messages')[0]!.body).toMatchObject({ text: 'Why did sales drop?' });
+  });
+
   it('shows no model picker when there is nothing to choose', async () => {
     fakeServer({
       'GET /api/ai/models': () => ({ models: [{ id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' }], defaults: { build: { id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' } } }),

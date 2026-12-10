@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { LoaderCircle, Pencil, Pin, PinOff, Search, Trash2, Users } from 'lucide-react';
+import { GitBranch, LoaderCircle, Pencil, Pin, PinOff, Search, Trash2, Users } from 'lucide-react';
 import { chat, errorText, type ConversationListItem, type ConversationMode } from '../../api';
 import { relativeTime, t, type MessageKey } from '../../i18n';
 import { confirmAction, ErrorText, Icon } from '../../ui';
@@ -184,6 +184,7 @@ export function ConversationList(props: {
                     <span className="muted small conv-meta">
                       {c.running && <Icon icon={LoaderCircle} className="spin" />}
                       {c.shared && <Icon icon={Users} />}
+                      {c.forked && <Icon icon={GitBranch} />}
                       {c.dashboard && !props.dashboard ? `${c.dashboard} · ` : ''}
                       {relativeTime(c.updated_at)}
                     </span>

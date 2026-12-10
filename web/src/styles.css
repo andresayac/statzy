@@ -1780,6 +1780,9 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .meter { width: 72px; height: 4px; background: var(--sunken); overflow: hidden; display: inline-block; }
 .meter i { display: block; height: 100%; background: var(--ai); }
 .meter.context { position: relative; width: 48px; }
+.chat-user-edit { display: block; margin: 4px 0 0 auto; opacity: 0; }
+.chat-user:hover .chat-user-edit, .chat-user-edit:focus-visible { opacity: 1; }
+@media (hover: none) { .chat-user-edit { opacity: 1; } }
 .answer-actions { display: flex; gap: 6px; margin: 2px 0 8px; opacity: 0.75; }
 .answer-actions:hover, .answer-actions:focus-within { opacity: 1; }
 .ana-followups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

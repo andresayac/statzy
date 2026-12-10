@@ -267,6 +267,8 @@ interface LogProps {
   readOnly: boolean;
   hasShow: boolean;
   onSuggest: (text: string) => void;
+  /** In one's own analysis: branch before a turn, to change its question (again: false) or ask it again. */
+  onBranch?: ((turn: number, text: string, again: boolean) => void) | undefined;
   onEvidence: (id: string) => void;
   onUndo: (item: Extract<ChatItem, { kind: 'change' }>) => void;
   onShow: (change: ChatChange) => void;
@@ -369,6 +371,11 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
               <div key={i} className="chat-user">
                 {props.abouts[item.turn] && <span className="chat-about">{t('chat.about', { what: props.abouts[item.turn]! })}</span>}
                 {item.text}
+                {props.onBranch && !running && (
+                  <button type="button" className="btn btn-small btn-ghost chat-user-edit" onClick={() => props.onBranch!(item.turn, item.text, false)}>
+                    {t('chat.fork.edit')}
+                  </button>
+                )}
               </div>
             );
           case 'text':
@@ -400,20 +407,26 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
             return null;
           case 'analysis':
             return conv ? (
-              <AnalysisAnswer
-                key={i}
-                answer={item.answer}
-                conversation={conv}
-                locale={props.locale}
-                onEvidence={props.onEvidence}
-                dashboard={props.dashboard}
-                tab={props.tab}
-                onPinned={props.onPinned}
-                turn={item.turn}
-                rating={item.rating}
-                readOnly={props.readOnly}
-                onAsk={props.readOnly ? undefined : props.onSuggest}
-              />
+              <Fragment key={i}>
+                <AnalysisAnswer
+                  answer={item.answer}
+                  conversation={conv}
+                  locale={props.locale}
+                  onEvidence={props.onEvidence}
+                  dashboard={props.dashboard}
+                  tab={props.tab}
+                  onPinned={props.onPinned}
+                  turn={item.turn}
+                  rating={item.rating}
+                  readOnly={props.readOnly}
+                  onAsk={props.readOnly ? undefined : props.onSuggest}
+                />
+                {props.onBranch && !running && item.turn === lastTurn && (
+                  <button type="button" className="btn btn-small" onClick={() => props.onBranch!(item.turn, questionOf(item.turn), true)}>
+                    {t('chat.fork.again')}
+                  </button>
+                )}
+              </Fragment>
             ) : null;
           case 'visual':
             return conv ? (
@@ -778,6 +791,29 @@ export function ChatPanel(props: ChatPanelProps) {
     }
   };
 
+  /** A copy of this analysis before a turn: its question in the box to change it, or asked again at once. */
+  const branch = async (before: number, question: string, again: boolean) => {
+    const from = convRef.current;
+    if (!from || running) return;
+    setError('');
+    try {
+      const { id } = await chat.fork(from, before);
+      // The next message goes to the copy.
+      convRef.current = id;
+      await open(id);
+      if (!props.dashboard) navigate(pageChatHref(props.mode === 'analysis' ? 'analysis' : 'assistant', id), { silent: true });
+      props.onConversation?.(id);
+      void refreshList();
+      if (again) await send(question, []);
+      else {
+        setText(question);
+        input.current?.focus();
+      }
+    } catch (err) {
+      setError(errorText(err, t('app.error')));
+    }
+  };
+
   const undo = useCallback(async (item: Extract<ChatItem, { kind: 'change' }>) => {
     const id = convRef.current;
     if (!id) return;
@@ -901,6 +937,7 @@ export function ChatPanel(props: ChatPanelProps) {
           readOnly={shared !== null}
           hasShow={Boolean(props.onShow)}
           onSuggest={suggest}
+          onBranch={analysis && shared === null && conv ? (before: number, question: string, again: boolean) => void branch(before, question, again) : undefined}
           onEvidence={openEvidence}
           onUndo={undo}
           onShow={show}

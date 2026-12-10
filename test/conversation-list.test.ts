@@ -150,3 +150,45 @@ describe('files of a conversation', () => {
     expect((await luis.req('DELETE', `/api/chat/${conv.id}/files/${sent.id}`)).status).toBe(404);
   });
 });
+
+describe('branching an analysis', () => {
+  it('copies it up to a turn, with the evidence and files those turns use, and says where it came from', async () => {
+    const browser = await signIn('ana@demo.com');
+    const conv = await mine.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'analysis' });
+    await mine.update(conv.id, { title: 'Why did sales drop?' });
+    const used = await mine.addFile(conv.id, readUpload('sales.csv', new TextEncoder().encode('a,b\n1,2\n')));
+    await mine.addFile(conv.id, readUpload('other.csv', new TextEncoder().encode('a,b\n1,2\n')));
+    await mine.append(conv.id, 1, [
+      { role: 'user', content: [{ type: 'platform_file', id: used.id } as never, { type: 'text', text: 'Why did sales drop?' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Because of the North.' }] },
+    ]);
+    const data = { columns: [{ name: 'n', type: 'UInt64' }], rows: [[1]], truncated: false };
+    await mine.addEvidence(conv.id, 1, 'run_query', { sql: 'SELECT 1' }, data);
+    await mine.append(conv.id, 2, [
+      { role: 'user', content: [{ type: 'text', text: 'And in May?' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Also the North.' }] },
+    ]);
+    await mine.addEvidence(conv.id, 2, 'run_query', { sql: 'SELECT 2' }, data);
+
+    const r = await browser.req('POST', `/api/chat/${conv.id}/fork`, { before_turn: 2 });
+    expect(r.status).toBe(200);
+    const copy = r.json.id as string;
+    const view = await browser.req('GET', `/api/chat/${copy}`);
+    expect(view.json.items.filter((i: { kind: string }) => i.kind === 'user').map((i: { text: string }) => i.text)).toEqual(['Why did sales drop?']);
+    expect(view.json.forked_from).toEqual({ id: conv.id, title: 'Why did sales drop?' });
+    expect((await browser.req('GET', `/api/chat/${copy}/evidence/E1`)).status).toBe(200);
+    expect((await browser.req('GET', `/api/chat/${copy}/evidence/E2`)).status).toBe(404);
+    expect([...(await mine.files(copy)).values()].map((f) => f.name)).toEqual(['sales.csv']);
+    // The next turn of the copy is its second; the original keeps its own.
+    expect(await mine.lastTurn(copy)).toBe(1);
+    expect(await mine.lastTurn(conv.id)).toBe(2);
+    expect((await mine.list({ mode: 'analysis' })).conversations.find((c) => c.id === copy)).toMatchObject({ forked: true });
+
+    expect((await browser.req('POST', `/api/chat/${conv.id}/fork`, { before_turn: 3 })).json.code).toBe('chat.bad_turn');
+    const build = await mine.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'build' });
+    await mine.append(build.id, 1, [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }]);
+    expect((await browser.req('POST', `/api/chat/${build.id}/fork`, { before_turn: 1 })).json.code).toBe('chat.fork_mode');
+    const luis = await signIn('luis@demo.com');
+    expect((await luis.req('POST', `/api/chat/${conv.id}/fork`, { before_turn: 1 })).status).toBe(404);
+  });
+});

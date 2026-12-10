@@ -158,6 +158,8 @@ export interface Conversation {
   model_id?: string | null;
   /** What it has cost so far and how many tokens its last request held: for its owner. */
   usage?: ConversationUsage;
+  /** The conversation it was branched from, while its owner has it. */
+  forked_from?: { id: string; title: string } | null;
   dashboard: string | null;
   running: boolean;
   items: ChatItem[];
@@ -229,6 +231,8 @@ export interface ConversationListItem {
   shared: boolean;
   /** The assistant is answering in it now. */
   running: boolean;
+  /** Branched from another conversation. */
+  forked?: boolean;
 }
 
 export interface ConversationUsage {
@@ -315,6 +319,8 @@ export const chat = {
     return request<{ conversations: ConversationListItem[]; next: string | null }>('GET', `/api/chat${qs ? `?${qs}` : ''}`, undefined, signal ? { signal } : undefined);
   },
   rename: (id: string, title: string) => request<{ ok: true; title: string }>('PATCH', `/api/chat/${enc(id)}`, { title }),
+  /** A copy of an analysis up to a turn (not included), to ask again or ask otherwise. */
+  fork: (id: string, beforeTurn: number) => request<{ id: string }>('POST', `/api/chat/${enc(id)}/fork`, { before_turn: beforeTurn }),
   setPinned: (id: string, pinned: boolean) => request<{ ok: true; pinned: boolean }>('PATCH', `/api/chat/${enc(id)}`, { pinned }),
   create: (dashboard?: string, mode: ConversationMode = 'build', modelId?: string | null) =>
     request<{ id: string }>('POST', '/api/chat', { ...(dashboard ? { dashboard } : {}), mode, ...(modelId ? { model_id: modelId } : {}) }),

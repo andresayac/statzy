@@ -45,6 +45,9 @@ export interface ConversationRow {
   crossed: Crossed[];
   /** When it first read a sensitive tool of the team's applications: it is not shared with the team. */
   sensitive_at?: string | Date | null;
+  /** The conversation it was branched from, and before which of its turns. */
+  forked_from?: string | null;
+  forked_at_turn?: number | null;
 }
 
 /** An earlier investigation an analysis builds on. */
@@ -160,6 +163,8 @@ export interface ConversationListItem {
   shared: boolean;
   /** The assistant is answering in it now. */
   running: boolean;
+  /** Branched from another conversation. */
+  forked: boolean;
 }
 
 /** Conversations per page of the list. */
@@ -220,10 +225,20 @@ export class Conversations {
     const limit = Math.min(Math.max(Math.trunc(input.limit ?? LIST_PAGE), 1), 100);
     // A page after the first: the unpinned ones older than the last one shown.
     const cursor = /^(\d{4}-\d{2}-\d{2}T[\d:.]+Z),([0-9a-f-]{36})$/i.exec(input.before ?? '');
-    const select = `SELECT c.id, c.title, d.slug, c.mode, c.updated_at, c.pinned_at, c.shared_at, c.dashboard_id,
+    const select = `SELECT c.id, c.title, d.slug, c.mode, c.updated_at, c.pinned_at, c.shared_at, c.dashboard_id, c.forked_from,
               EXISTS (SELECT 1 FROM running_turns r WHERE r.conversation_id = c.id AND r.heartbeat_at > ${FRESH_SINCE}) AS running
          FROM conversations c LEFT JOIN dashboards d ON d.id = c.dashboard_id`;
-    type Row = { id: string; title: string; slug: string | null; mode: ConversationMode; updated_at: string | Date; pinned_at: string | Date | null; shared_at: string | Date | null; running: boolean };
+    type Row = {
+      id: string;
+      title: string;
+      slug: string | null;
+      mode: ConversationMode;
+      updated_at: string | Date;
+      pinned_at: string | Date | null;
+      shared_at: string | Date | null;
+      forked_from: string | null;
+      running: boolean;
+    };
     const pinned = cursor ? [] : await this.#db.query<Row>(`${select} WHERE ${where} AND c.pinned_at IS NOT NULL ORDER BY c.pinned_at DESC LIMIT 50`, params);
     const after = cursor ? ` AND (c.updated_at, c.id) < (${arg(cursor[1])}::timestamptz, ${arg(cursor[2])}::uuid)` : '';
     const rest = await this.#db.query<Row>(
@@ -241,6 +256,7 @@ export class Conversations {
       pinned: r.pinned_at !== null,
       shared: r.shared_at !== null,
       running: Boolean(r.running),
+      forked: r.forked_from !== null,
     });
     const last = page.at(-1);
     return { conversations: [...pinned, ...page].map(view), next: more && last ? `${new Date(last.updated_at).toISOString()},${last.id}` : null };
@@ -253,6 +269,59 @@ export class Conversations {
     if (!name || name.length > TITLE_MAX) throw new UserError(`Give a name of at most ${TITLE_MAX} characters.`, 'invalid', 'chat.bad_title', { max: TITLE_MAX });
     await this.#db.query('UPDATE conversations SET title = $2, title_edited = true WHERE id = $1', [c.id, name]);
     return name;
+  }
+
+  /**
+   * A copy of one of this person's analyses up to a turn (not included): its
+   * messages, the evidence and files they use, and what it builds on, so the
+   * question can be asked again or changed. The copy starts the same, so the
+   * model's earlier reasoning stays valid. Dashboard changes, ratings and
+   * sharing stay with the original.
+   */
+  async fork(id: string, beforeTurn: unknown): Promise<string> {
+    const c = await this.get(id);
+    if (c.mode !== 'analysis') throw new UserError('Only an analysis can be branched.', 'invalid', 'chat.fork_mode');
+    const last = await this.lastTurn(c.id);
+    const before = typeof beforeTurn === 'number' ? beforeTurn : Number.NaN;
+    if (!Number.isInteger(before) || before < 1 || before > last) {
+      throw new UserError(`Give the turn to branch before, from 1 to ${last}.`, 'invalid', 'chat.bad_turn', { max: last });
+    }
+    const copy = randomUUID();
+    await this.#db.transaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO conversations (id, team_id, user_id, dashboard_id, title, title_edited, model, model_id, mode, crossed, sensitive_at, forked_from, forked_at_turn)
+         SELECT $2, team_id, user_id, dashboard_id, title, title_edited, model, model_id, mode, crossed, sensitive_at, id, $3 FROM conversations WHERE id = $1`,
+        [c.id, copy, before],
+      );
+      await tx.query(
+        'INSERT INTO conversation_messages (conversation_id, seq, role, content, turn, created_at) SELECT $2, seq, role, content, turn, created_at FROM conversation_messages WHERE conversation_id = $1 AND turn < $3',
+        [c.id, copy, before],
+      );
+      await tx.query(
+        `INSERT INTO conversation_evidence (conversation_id, id, turn, tool, input, columns, rows, truncated, origin, created_at)
+         SELECT $2, id, turn, tool, input, columns, rows, truncated, origin, created_at FROM conversation_evidence WHERE conversation_id = $1 AND turn < $3`,
+        [c.id, copy, before],
+      );
+      // Only the files the copied messages send.
+      await tx.query(
+        `INSERT INTO conversation_files (conversation_id, id, name, media_type, kind, size, data, created_at)
+         SELECT $2, f.id, f.name, f.media_type, f.kind, f.size, f.data, f.created_at FROM conversation_files f
+          WHERE f.conversation_id = $1
+            AND EXISTS (SELECT 1 FROM conversation_messages m WHERE m.conversation_id = $2 AND m.content LIKE '%"' || f.id::text || '"%')`,
+        [c.id, copy],
+      );
+    });
+    return copy;
+  }
+
+  /** The id and title of one of this person's conversations, or null when it is gone. */
+  async titleIfMine(id: string): Promise<{ id: string; title: string } | null> {
+    const rows = await this.#db.query<{ id: string; title: string }>('SELECT id, title FROM conversations WHERE id = $1 AND team_id = $2 AND user_id = $3', [
+      id,
+      this.#who.teamId,
+      this.#who.userId,
+    ]);
+    return rows[0] ?? null;
   }
 
   /** Pins one of this person's conversations to the top of their list, or unpins it. */

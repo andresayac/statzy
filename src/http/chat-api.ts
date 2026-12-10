@@ -395,6 +395,8 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
         model_id: conv.mine ? (conv.model_id ?? null) : null,
         // What it has cost so far, and how full it is: for its owner.
         ...(conv.mine ? { usage: await conversationUsage(db, conv.id) } : {}),
+        // The conversation it was branched from, while its owner still has it.
+        forked_from: conv.mine && conv.forked_from ? await conversations.titleIfMine(conv.forked_from) : null,
         dashboard: slug,
         running: await isTurnRunning(db, conv.id),
         items,
@@ -430,6 +432,20 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
   });
 
   /** A picture of a conversation (attached, or taken by the assistant to look at a dashboard), for the person who owns it. */
+  /** Branches one of the person's analyses before a turn: a copy up to there, to ask again or ask otherwise. */
+  app.post('/api/chat/:id/fork', async (c) => {
+    const ctx = withTeam(c);
+    if (ctx instanceof Response) return ctx;
+    try {
+      const conversations = new Conversations(db, ctx.who);
+      const conv = await conversations.get(c.req.param('id'));
+      if (await isTurnRunning(db, conv.id)) throw new UserError('Wait until the assistant finishes, or stop it first.', 'invalid', 'chat.busy');
+      return c.json({ id: await conversations.fork(conv.id, (await body(c))['before_turn']) });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
   /** Takes back a file uploaded to one of the person's conversations that no message has sent yet. */
   app.delete('/api/chat/:id/files/:file', async (c) => {
     const ctx = withTeam(c);

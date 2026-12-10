@@ -6,7 +6,7 @@ import { t } from '../../i18n';
 import { CrossPicker } from '../CrossPicker';
 import { Link, useNavigate } from '../../router';
 import { useTabActive, useTabTitle } from '../../tabs';
-import { CalendarClock, ChevronRight, Eye, GitMerge, History, Lock, Plus, Star, Users, X } from 'lucide-react';
+import { CalendarClock, ChevronRight, Eye, GitBranch, GitMerge, History, Lock, Plus, Star, Users, X } from 'lucide-react';
 import { AssistantOff, Breadcrumbs, Icon, Popover } from '../../ui';
 import { ChatPanel } from '../ChatPanel';
 import { ConversationList } from './ConversationList';
@@ -246,6 +246,12 @@ export function AnalysisPage({
             </Link>
           </div>
         </header>
+        {here?.forked_from && (
+          <p className="ana-crossed small">
+            <Icon icon={GitBranch} />
+            <span>{t('chat.branchedFrom')}</span> <Link href={pageChatHref('analysis', here.forked_from.id)}>{here.forked_from.title}</Link>
+          </p>
+        )}
         {here && (here.crossed?.length ?? 0) > 0 && (
           <p className="ana-crossed small">
             <Icon icon={GitMerge} />
