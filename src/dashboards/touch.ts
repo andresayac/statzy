@@ -3,9 +3,10 @@ import { isTag, isText, type Element } from 'domhandler';
 import { z } from 'zod';
 import { UserError } from '../errors.js';
 import { DESIGN_SLUG } from '../shared/design.js';
-import { ACCENT_NAMES, DENSITIES, PAGE_FORMATS, PAGE_WIDTHS, WIDTHS, type Look } from '../shared/template.js';
+import { ACCENT_NAMES, DENSITIES, PAGE_FORMATS, PAGE_WIDTHS, type Look, type Width } from '../shared/template.js';
 import { elementAt, nodeAtPlace, nodeInfo, nodePlace } from './nodes.js';
 import { MAX_BLOCK_DESCRIPTION, splitBlocks } from './validate.js';
+import { TEXT_TAGS, WIDTH_ORDER } from '../shared/blocks.js';
 
 /**
  * Edits a person makes by touching the dashboard, without AI: type over a
@@ -14,7 +15,7 @@ import { MAX_BLOCK_DESCRIPTION, splitBlocks } from './validate.js';
  * change to the page's source, so everything else stays exactly as written.
  */
 
-const WIDTH_NAMES = Object.keys(WIDTHS) as [keyof typeof WIDTHS, ...(keyof typeof WIDTHS)[]];
+const WIDTH_NAMES = WIDTH_ORDER as [Width, ...Width[]];
 
 export const TouchEditSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('text'), node: z.number().int().min(0), text: z.string().max(2_000) }),
@@ -80,8 +81,6 @@ export function lookWithoutDefaults(look: Look, underDesign = false): Look | und
   return Object.keys(out).length ? out : undefined;
 }
 
-/** Elements whose text a person can type over. */
-export const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'p', 'span', 'strong', 'em', 'b', 'i', 'small', 'mark', 'li', 'summary', 'figcaption', 'caption', 'th', 'td', 'blockquote']);
 
 function parse(html: string) {
   return parseMarkup(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: true, lowerCaseAttributeNames: true });

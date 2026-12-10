@@ -44,6 +44,7 @@ import { PLATFORM_CONTRACT } from '../../src/shared/contract.js';
 import { cleanDesign, DEFAULT_PALETTE, designVariables, MAX_PALETTE, themeColors, type DesignTokens } from '../../src/shared/design.js';
 import { countUp, finishCounting, present, type Presenter } from './present.js';
 import type { ColumnKind, ComponentContext, ComponentImpl, ComponentSize, DownloadView, SelectionPoint, Table, Theme } from '../../src/shared/component-context.js';
+import { ALLOWED_TAGS, TEXT_TAGS, WIDTH_ORDER } from '../../src/shared/blocks.js';
 export type { ColumnKind, ComponentContext, ComponentImpl, ComponentSize, DownloadView, SelectionPoint, Table, Theme };
 
 type Column = { name: string; type: string };
@@ -64,11 +65,6 @@ declare global {
   }
 }
 
-const ALLOWED_TAGS = new Set([
-  'section', 'div', 'span', 'p', 'h2', 'h3', 'h4', 'strong', 'em', 'b', 'i', 'small', 'br', 'hr', 'ul', 'ol', 'li',
-  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'figure', 'figcaption', 'blockquote', 'code',
-  'header', 'footer', 'article', 'details', 'summary', 'sup', 'sub', 'mark',
-]);
 const TEMPLATE_ATTRS = new Set(['data-each', 'data-if', 'data-when', 'data-when-style', 'data-block', 'data-width', 'data-tab', 'data-description', 'data-if-off', 'data-when-off']);
 /** The class the frame gives every component element (it is not part of the page). */
 const COMPONENT_CLASS = 'pt-component';
@@ -2035,9 +2031,6 @@ document.addEventListener('keydown', (e) => {
 
 // ---- edit mode: typing over texts and arranging blocks -----------------------
 
-/** Elements whose text a person can type over (the server checks it again). */
-const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'p', 'span', 'strong', 'em', 'b', 'i', 'small', 'mark', 'li', 'summary', 'figcaption', 'caption', 'th', 'td', 'blockquote']);
-const WIDTH_ORDER = ['full', 'two-thirds', 'half', 'third', 'quarter'] as const;
 
 let editing = false;
 let typing: { el: HTMLElement; node: number; before: string } | null = null;

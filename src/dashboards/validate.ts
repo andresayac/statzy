@@ -26,6 +26,7 @@ import {
   parseCondition,
   exprRefs,
 } from '../shared/template.js';
+import { ALLOWED_TAGS } from '../shared/blocks.js';
 
 /** Data sources and detail lists a page may declare, each. */
 export const MAX_SOURCES = 30;
@@ -177,11 +178,6 @@ export interface ValidationResult {
   doc?: DashboardDoc;
 }
 
-const ALLOWED_TAGS = new Set([
-  'section', 'div', 'span', 'p', 'h2', 'h3', 'h4', 'strong', 'em', 'b', 'i', 'small', 'br', 'hr', 'ul', 'ol', 'li',
-  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'figure', 'figcaption', 'blockquote', 'code',
-  'header', 'footer', 'article', 'details', 'summary', 'sup', 'sub', 'mark',
-]);
 export const ALLOWED_TAG_LIST = [...ALLOWED_TAGS];
 const NOT_YET: Record<string, string> = {
   a: 'Links are not supported yet.',

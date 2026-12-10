@@ -4,6 +4,7 @@ import { FRAME_MAX_HEIGHT } from '../../../../src/shared/frame-protocol';
 import { answerScriptRequest } from '../../frameScripts';
 import { t } from '../../i18n';
 import type { FramePayload } from './payload';
+import { WIDTH_ORDER } from '../../../../src/shared/blocks';
 
 /** What the page inside the frame may ask for. Everything else it sends is ignored. */
 /** What a component shows of a data source, to download as it is. */
@@ -91,7 +92,7 @@ function frameSelection(value: unknown): FrameSelection | null {
   };
 }
 
-const WIDTH_NAMES = new Set(['full', 'two-thirds', 'half', 'third', 'quarter']);
+const WIDTH_NAMES: ReadonlySet<string> = new Set(WIDTH_ORDER);
 
 /** An edit reported by the frame, checked: the frame runs page code, so nothing is taken as is. */
 function frameEdit(value: unknown): TouchEdit | null {

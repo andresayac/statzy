@@ -1,6 +1,7 @@
 import type { PageFormat } from '../../../src/shared/template';
 import type { LayoutBlock } from '../api';
 import { t, type MessageKey } from '../i18n';
+import { WIDTHS } from '../../../src/shared/template';
 
 /**
  * A template's page in a thumbnail: its blocks with their widths and what each
@@ -8,7 +9,7 @@ import { t, type MessageKey } from '../i18n';
  * page alone, so it shows no data, whoever it is offered to.
  */
 
-const SPAN = { full: 12, 'two-thirds': 8, half: 6, third: 4, quarter: 3 } as const;
+const SPAN = WIDTHS;
 /** The glyph of each kind: a few marks, as many as it needs. */
 const MARKS = { figures: 3, chart: 5, table: 3, text: 2 } as const;
 

@@ -1,7 +1,9 @@
 import { kindOf } from '../SelectionCard';
+import { WIDTH_ORDER } from '../../../../src/shared/blocks';
+import type { Width } from '../../../../src/shared/template';
 
-export const WIDTHS = ['full', 'two-thirds', 'half', 'third', 'quarter'] as const;
-export type Width = (typeof WIDTHS)[number];
+export const WIDTHS = WIDTH_ORDER;
+export type { Width };
 
 /** A block of the page as the outline lists it. */
 export interface OutlineBlock {

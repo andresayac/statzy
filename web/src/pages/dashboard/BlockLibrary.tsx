@@ -7,6 +7,8 @@ import { ErrorText, Icon, OnTop, useDialogFocus } from '../../ui';
 import { frameAddress } from './frame';
 import { useFrameHost } from './useFrameHost';
 import { blockContent, freeName, sourceName, widthFor } from './insert';
+import { WIDTH_ORDER } from '../../../../src/shared/blocks';
+import type { Width } from '../../../../src/shared/template';
 
 /**
  * What a component is for, so people find one by what they want to show rather
@@ -24,8 +26,6 @@ const PURPOSES: { id: string; label: MessageKey; tags: string[] }[] = [
   { id: 'place', label: 'lib.group.place', tags: ['pt-map'] },
 ];
 
-const WIDTHS = ['full', 'two-thirds', 'half', 'third', 'quarter'] as const;
-type Width = (typeof WIDTHS)[number];
 
 /** The first sentence of a description: what the component shows. */
 const firstSentence = (text: string) => {
@@ -264,7 +264,7 @@ function LibraryEntry(props: {
           <label className="field">
             <span>{t('studio.width')}</span>
             <select value={width} onChange={(e) => setWidth(e.target.value as Width)}>
-              {WIDTHS.map((w) => (
+              {WIDTH_ORDER.map((w) => (
                 <option key={w} value={w}>
                   {t(`studio.width.${w}` as MessageKey)}
                 </option>
