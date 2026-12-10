@@ -16,6 +16,11 @@ import { endpointFor } from '../../../apps/accounts.js';
 import { principalFor } from '../../../auth.js';
 import { NOT_FOUND, list, int, type AdminContext } from './context.js';
 
+/** A key saved for an API goes only to the address it was saved for: another address needs it again. */
+function keyAgain(): UserError {
+  return new UserError('The address changed: give the key again. A saved key is only sent to the address it was saved for.', 'invalid', 'ai.key_again');
+}
+
 /** Administration of what the assistant works with in a team: pages, components, guides and applications. */
 export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
   const { services, options, db, pool, guarded, managedTeam, managedOrganization, audited } = k;
@@ -45,11 +50,17 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
       const provider = b['provider'] === undefined ? current.provider : b['provider'];
       const baseUrlIn = str(b, 'base_url');
       if (provider === 'openai') {
-        // Another provider's API is checked whenever its address or key changes; a local server may take no key.
-        const baseUrl = baseUrlIn !== undefined ? checkBaseUrl(baseUrlIn) : current.provider === 'openai' ? current.base_url : null;
-        if (baseUrl && (apiKey?.trim() || baseUrlIn !== undefined || current.provider !== 'openai')) {
-          const key = apiKey?.trim() ? checkKeyShape(apiKey, 'openai') : current.provider === 'openai' ? (await aiCredentials(db, pool.box, org.id))?.apiKey ?? '' : '';
-          const check = await (options.checkOpenAiKey ?? checkOpenAiKey)({ baseUrl, apiKey: key });
+        // Another provider's API is checked when its address or key changes (not on every save of the form),
+        // with the kind of server it is; a local server may take no key.
+        const storedUrl = current.provider === 'openai' ? current.base_url : null;
+        const baseUrl = baseUrlIn !== undefined ? checkBaseUrl(baseUrlIn) : storedUrl;
+        const newKey = apiKey?.trim() ? checkKeyShape(apiKey, 'openai') : '';
+        const moved = baseUrl !== storedUrl;
+        if (moved && !newKey && current.provider === 'openai' && current.key_hint) throw keyAgain();
+        if (baseUrl && (newKey || moved || current.provider !== 'openai')) {
+          const stored = current.provider === 'openai' ? await aiCredentials(db, pool.box, org.id) : null;
+          const server = stored?.provider === 'openai' ? stored.server : 'standard';
+          const check = await (options.checkOpenAiKey ?? checkOpenAiKey)({ baseUrl, apiKey: newKey || (stored?.apiKey ?? ''), server });
           if (!check.ok) throw new UserError(check.message, 'invalid', `ai.key_${check.reason}`);
         }
       } else if (apiKey?.trim()) {
@@ -134,8 +145,10 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
       const baseUrlIn = current.kind === 'openai' ? str(b, 'base_url') : undefined;
       const baseUrl = baseUrlIn !== undefined ? checkBaseUrl(baseUrlIn) : current.baseUrl;
       if (apiKey) checkKeyShape(apiKey, current.kind);
+      const moved = baseUrl !== current.baseUrl;
+      if (moved && !apiKey && current.apiKey) throw keyAgain();
       const server = isServerKind(b['server']) ? b['server'] : current.server;
-      if (apiKey || baseUrlIn !== undefined || server !== current.server) await checkWithApi(current.kind, apiKey ?? current.apiKey, baseUrl, server);
+      if (apiKey || moved || server !== current.server) await checkWithApi(current.kind, apiKey ?? current.apiKey, baseUrl, server);
       await updateProvider(db, pool.box, { organizationId: org.id, id, name: b['name'], ...(baseUrlIn !== undefined ? { baseUrl: baseUrlIn } : {}), apiKey, server: b['server'] });
       return c.json(await readAiSettings(db, org.id));
     }),

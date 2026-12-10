@@ -226,12 +226,21 @@ describe('what the assistant may use', () => {
     const again = await box.call('app_crm__find_customer', { name: 'north' });
     expect(again).toMatchObject({ isError: true, text: expect.stringContaining('already used 1 times for this question') });
     await box.close();
+    // A live tile's reads of the tool (a dataset's) leave the assistant's calls a day alone.
+    await world.db.query(
+      `INSERT INTO app_calls (team_id, app_id, app, tool, user_id, conversation_id, duration_ms, outcome, error, bytes, args, source)
+       SELECT c.team_id, c.app_id, c.app, c.tool, c.user_id, NULL, 1, 'ok', NULL, 0, NULL, 'dataset'
+         FROM (SELECT * FROM app_calls WHERE tool = 'find_customer' LIMIT 1) c, generate_series(1, 5)`,
+    );
     const [{ n }] = (await world.db.query<{ n: number }>(
-      "SELECT count(*)::int AS n FROM app_calls WHERE tool = 'find_customer' AND outcome <> 'refused' AND created_at > now() - interval '1 day'",
+      "SELECT count(*)::int AS n FROM app_calls WHERE tool = 'find_customer' AND outcome <> 'refused' AND source <> 'dataset' AND created_at > now() - interval '1 day'",
     )) as [{ n: number }];
-    await classify('find_customer', 'read', { max_per_turn: 5, max_per_day: n });
+    await classify('find_customer', 'read', { max_per_turn: 5, max_per_day: n + 1 });
+    const one = await openAppTools(world.services, anaWho, { conversationId: await newConversation(), sensitive: true });
+    expect((await one.call('app_crm__find_customer', { name: 'north' })).isError).toBe(false);
+    await one.close();
     const next = await openAppTools(world.services, anaWho, { conversationId: await newConversation(), sensitive: true });
-    expect((await next.call('app_crm__find_customer', { name: 'north' })).text).toContain(`reached the ${n} calls a day`);
+    expect((await next.call('app_crm__find_customer', { name: 'north' })).text).toContain(`reached the ${n + 1} calls a day`);
     await next.close();
     await classify('find_customer', 'read', { max_per_day: 200 });
     expect((await world.db.query("SELECT 1 FROM app_calls WHERE tool = 'find_customer' AND outcome = 'refused'")).length).toBe(2);

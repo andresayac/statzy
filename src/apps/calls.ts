@@ -101,10 +101,14 @@ export async function logCall(
     .catch((err: unknown) => console.error('[apps] could not log a call', err));
 }
 
-/** Calls of a tool in the last day that reached the application, or a person confirmed. */
+/**
+ * Calls of a tool in the last day that reached the application, or a person confirmed,
+ * for the assistant's limit a day: the calls of datasets (live tiles) are bounded apart.
+ */
 export async function callsToday(db: Db, appId: string, tool: string): Promise<number> {
   const rows = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM app_calls WHERE app_id = $1 AND tool = $2 AND created_at > now() - interval '1 day' AND outcome <> 'refused'`,
+    `SELECT count(*)::int AS n FROM app_calls
+      WHERE app_id = $1 AND tool = $2 AND created_at > now() - interval '1 day' AND outcome <> 'refused' AND source IN ('assistant', 'action')`,
     [appId, tool],
   );
   return rows[0]?.n ?? 0;

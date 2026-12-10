@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import type { BetaMessage, BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { createApp } from '../src/app.js';
+import { addAreaMember, createArea, getConnection, removeAreaMember } from '../src/admin.js';
+import { clearAreaAccess, setAreaAccess } from '../src/connection-access.js';
 import { authenticate } from '../src/auth.js';
 import type { ModelCall } from '../src/ai/agent.js';
 import { saveAiSettings } from '../src/ai/registry.js';
@@ -140,5 +142,45 @@ describe('an analysis built on earlier investigations', () => {
   it('does not carry the same investigation twice', async () => {
     expect((await luis.req('POST', `/api/chat/${mine}/cross`, { investigations: [sales] })).json.crossed).toHaveLength(1);
     expect((await luis.req('GET', `/api/chat/${mine}/evidence/E2`)).status).toBe(404);
+  });
+
+  it('keeps what a sensitive tool read its owner’s: an analysis built on it is not shared either', async () => {
+    // Luis's own investigation read a sensitive tool of an application.
+    const private_ = (await luis.req('POST', '/api/chat', { mode: 'analysis' })).json.id;
+    replies.push(answer('A customer’s details.', []));
+    await luis.req('POST', `/api/chat/${private_}/messages`, { text: 'Who is customer 42?', context: {} });
+    await world.db.query('UPDATE conversations SET sensitive_at = now() WHERE id = $1', [private_]);
+    const built = (await luis.req('POST', '/api/chat', { mode: 'analysis' })).json.id;
+    expect((await luis.req('POST', `/api/chat/${built}/cross`, { investigations: [private_] })).status).toBe(200);
+    expect((await luis.req('POST', `/api/chat/${built}/share`, { shared: true })).json.code).toBe('chat.share_sensitive');
+    // An analysis already shared does not take it in.
+    const open = (await luis.req('POST', '/api/chat', { mode: 'analysis' })).json.id;
+    replies.push(answer('Nothing to add.', []));
+    await luis.req('POST', `/api/chat/${open}/messages`, { text: 'Anything new?', context: {} });
+    expect((await luis.req('POST', `/api/chat/${open}/share`, { shared: true })).status).toBe(200);
+    expect((await luis.req('POST', `/api/chat/${open}/cross`, { investigations: [private_] })).json.code).toBe('chat.cross_sensitive');
+    expect((await luis.req('GET', `/api/chat/${open}`)).json.crossed).toEqual([]);
+  });
+
+  it('shows a shared investigation only to members who read the team’s data as its owner', async () => {
+    const owner = (await authenticate(world.db, world.tokens.anaSpain))!;
+    await createArea(world.db, { team: 'demo/spain', name: 'Field', slug: 'field' });
+    await addAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'luis@demo.com' });
+    const replica = await getConnection(world.db, 'demo/spain', 'replica');
+    await setAreaAccess(world.db, world.services.pool.box, { teamId: owner.teamId, conn: replica, area: 'field', access: 'none', by: owner.userId });
+    try {
+      // Luis's area does not read the replica Ana reads: her rows would show him what his access does not.
+      expect((await luis.req('GET', '/api/chat/shared')).json.investigations.map((i: { id: string }) => i.id)).not.toContain(sales);
+      expect((await luis.req('GET', `/api/chat/${sales}`)).json.code).toBe('chat.reads_otherwise');
+      expect((await luis.req('GET', `/api/chat/${sales}/evidence/E1`)).json.code).toBe('chat.reads_otherwise');
+      const fresh = (await luis.req('POST', '/api/chat', { mode: 'analysis' })).json.id;
+      expect((await luis.req('POST', `/api/chat/${fresh}/cross`, { investigations: [sales] })).json.code).toBe('chat.reads_otherwise');
+      // Ana still has hers.
+      expect((await ana.req('GET', '/api/chat/shared')).json.investigations.map((i: { id: string }) => i.id)).toContain(sales);
+    } finally {
+      await clearAreaAccess(world.db, { teamId: owner.teamId, conn: replica, area: 'field' });
+      await removeAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'luis@demo.com' });
+    }
+    expect((await luis.req('GET', '/api/chat/shared')).json.investigations.map((i: { id: string }) => i.id)).toContain(sales);
   });
 });

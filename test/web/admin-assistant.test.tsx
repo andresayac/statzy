@@ -114,6 +114,19 @@ describe('AssistantSettings', () => {
     });
   });
 
+  it('turns the assistant off only once the admin read all it deletes', async () => {
+    const server = fakeServer({ 'GET /api/admin/orgs/demo/ai': () => settings(), 'DELETE /api/admin/orgs/demo/ai': () => ({ ok: true }) });
+    render(<AssistantSettings org="demo" />);
+    render(<ConfirmHost />);
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('button', { name: t('ai.turnOff') }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).toContain(t('ai.confirmTurnOff'));
+    expect(t('ai.confirmTurnOff')).toMatch(/every provider with its key, every model with its prices and tests/);
+    await user.click(within(dialog).getByRole('button', { name: t('ai.turnOff') }));
+    await waitFor(() => expect(server.to('DELETE /api/admin/orgs/demo/ai')).toHaveLength(1));
+  });
+
   it('shows the chosen model as it is when it is still offered', async () => {
     setup(settings({ model: 'claude-new' }));
     await waitFor(() => expect(modelSelect().value).toBe('claude-new'));
@@ -211,10 +224,35 @@ describe('more models', () => {
     expect(within(rowOf('Claude New')).queryByRole('button', { name: t('common.remove') })).toBeNull();
     expect(within(rowOf('Claude Fast')).getByRole('button', { name: t('common.remove') })).toBeTruthy();
 
-    // Unticking the only offered model for a team leaves it a list without it.
-    await user.click(screen.getByRole('checkbox', { name: t('ai.teamModels.for', { team: 'Spain', model: 'Local Llama' }) }));
+    // The only offered model of a team stays ticked: no list would let it choose every model.
+    const only = screen.getByRole('checkbox', { name: t('ai.teamModels.for', { team: 'Spain', model: 'Local Llama' }) }) as HTMLInputElement;
+    expect(only.checked).toBe(true);
+    expect(only.disabled).toBe(true);
+    expect(only.title).toBe(t('ai.teamModels.last'));
+    await user.click(only);
+    expect(server.to('PUT /api/admin/orgs/demo/teams/spain/ai/models')).toHaveLength(0);
+  });
+
+  it('narrows what a team may choose to the models left ticked, never to none', async () => {
+    const data = two();
+    data.providers![0]!.models[0]!.offered = true;
+    let narrowed = false;
+    const after = () => settings(narrowed ? { ...data, team_models: { spain: ['m1'] } } : data);
+    const server = open(data, {
+      'GET /api/admin/orgs/demo/ai': after,
+      'PUT /api/admin/orgs/demo/teams/spain/ai/models': () => {
+        narrowed = true;
+        return after();
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    const box = (model: string) => screen.getByRole('checkbox', { name: t('ai.teamModels.for', { team: 'Spain', model }) }) as HTMLInputElement;
+    await user.click(await screen.findByRole('checkbox', { name: t('ai.teamModels.for', { team: 'Spain', model: 'Local Llama' }) }));
     await waitFor(() => expect(server.to('PUT /api/admin/orgs/demo/teams/spain/ai/models')).toHaveLength(1));
-    expect(server.to('PUT /api/admin/orgs/demo/teams/spain/ai/models')[0]!.body).toEqual({ models: [] });
+    expect(server.to('PUT /api/admin/orgs/demo/teams/spain/ai/models')[0]!.body).toEqual({ models: ['m1'] });
+    await waitFor(() => expect(box('Local Llama').checked).toBe(false));
+    expect(box('Claude New')).toMatchObject({ checked: true, disabled: true });
+    expect(box('Local Llama').disabled).toBe(false);
   });
 
   it('adds a model at a new provider: the provider first, with its key, then the model with its prices', async () => {

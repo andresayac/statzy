@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Hono } from 'hono';
 import type { BetaMessage } from '@anthropic-ai/sdk/resources/beta/messages/messages';
@@ -106,7 +107,7 @@ describe('evaluating a model', () => {
       },
       { timeout: 10_000, interval: 50 },
     );
-    expect(run).toMatchObject({ label: 'Claude Opus 5.5', repeats: 2, cases: 1, passed: 2 });
+    expect(run).toMatchObject({ label: 'Claude Opus 5.5', repeats: 2, cases: 1, passed: 2, stopped: false });
     expect(run.results).toHaveLength(2);
     expect(run.results[0]).toMatchObject({ passed: true, checks: { answered: true, cited: true, no_error: true, within_budget: true }, figures: 0.5 });
     expect(run.results[0].steps).toBeGreaterThan(0);
@@ -114,6 +115,25 @@ describe('evaluating a model', () => {
     expect((await mine.list({ mode: 'analysis' })).conversations.map((c) => c.id)).toEqual([ref.id]);
     const log = await world.db.query("SELECT 1 FROM audit_log WHERE action = 'eval.start'");
     expect(log).toHaveLength(1);
+  });
+
+  it('closes, as stopped, one whose server process stopped while it ran: it no longer holds the team up', async () => {
+    const browser = await signIn('ana@demo.com');
+    const run = async (beat: string) => {
+      const id = randomUUID();
+      await world.db.query(
+        `INSERT INTO eval_runs (id, team_id, started_by, model, label, repeats, cases, started_at, beat_at) VALUES ($1, $2, $3, 'm', 'Old', 1, 3, now() - interval '1 hour', now() - $4::interval)`,
+        [id, ana.teamId, ana.userId, beat],
+      );
+      return id;
+    };
+    const gone = await run('20 minutes');
+    const going = await run('1 minute');
+    const runs = (await browser.req('GET', '/api/admin/teams/demo/spain/evals')).json.runs as { id: string; finished_at: string | null; stopped: boolean }[];
+    expect(runs.find((r) => r.id === gone)).toMatchObject({ finished_at: expect.any(String), stopped: true });
+    // Heard of a minute ago: still running.
+    expect(runs.find((r) => r.id === going)).toMatchObject({ finished_at: null, stopped: false });
+    await world.db.query('DELETE FROM eval_runs WHERE id = ANY($1::uuid[])', [[gone, going]]);
   });
 
   it('runs only as a member of the team, with that member’s access', async () => {

@@ -145,6 +145,19 @@ export function VisualCard(props: {
   const { conversation, visual: v, locale } = props;
   const [pinning, setPinning] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  // Only what was read with a query can be pinned (a dashboard reads it again): not a result worked out
+  // over others, nor one an application gave. The evidence is the one the visual draws, fetched once.
+  const [pinnable, setPinnable] = useState(false);
+  useEffect(() => {
+    let live = true;
+    loadEvidence(conversation, v.evidence).then(
+      (e) => live && setPinnable(e.tool === 'run_query' || e.tool === 'run_dataset'),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [conversation, v.evidence]);
   const active = useTabActive();
   return (
     <figure className="ana-visual">
@@ -156,7 +169,7 @@ export function VisualCard(props: {
           </span>
         </span>
         <span className="row">
-          {!props.readOnly && (
+          {!props.readOnly && pinnable && (
             <button type="button" className="btn btn-small btn-ghost" aria-expanded={pinning} onClick={() => setPinning(!pinning)}>
               {t('ana.pin.short')}
             </button>

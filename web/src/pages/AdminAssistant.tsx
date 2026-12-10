@@ -92,7 +92,7 @@ export function AssistantSettings({ org }: { org: string }) {
   };
 
   const remove = async () => {
-    if (!(await confirmAction(t('ai.confirmRemove'), { danger: true, confirm: t('common.remove') }))) return;
+    if (!(await confirmAction(t('ai.confirmTurnOff'), { danger: true, confirm: t('ai.turnOff') }))) return;
     setNotice('');
     void action.run(async () => {
       await admin.removeOrganizationAi(org);
@@ -223,7 +223,7 @@ export function AssistantSettings({ org }: { org: string }) {
                     {t('ai.replaceKey')}
                   </button>
                   <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" onClick={remove} disabled={action.busy}>
-                    {t('ai.removeKey')}
+                    {t('ai.turnOff')}
                   </button>
                 </>
               )

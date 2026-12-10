@@ -73,7 +73,7 @@ The rules:
 
 - They are not offered in questions that run on a schedule (nobody is there, and the answer goes by email), nor in an investigation shared with the team.
 - What they return is not kept as evidence, and the log keeps neither the arguments of their calls nor the text of their errors.
-- An investigation that used one stays its owner's: it cannot be shared with the team (it shows **Private**), so others cannot build on it either.
+- An investigation that used one stays its owner's: it cannot be shared with the team (it shows **Private**), so others cannot build on it either. An analysis its owner builds on it stays theirs the same way, and one already shared cannot build on it.
 - The assistant is told never to copy what they return into dashboards, datasets or guides.
 
 ## Live tiles: a dataset that reads a tool

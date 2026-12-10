@@ -124,9 +124,21 @@ function slug(text: string): string {
   );
 }
 
+/** The tools whose evidence is a query of the team's data, which a dashboard can read again. */
+export const PINNABLE_TOOLS = ['run_query', 'run_dataset'];
+
 export async function pinVisual(services: PlatformServices, who: Principal, conversations: Conversations, conversationId: string, input: PinInput) {
   const v = input.visual;
   const evidence = await conversations.evidence(conversationId, v.evidence);
+  // Worked out over other results (compute) or read from an application: no query a dashboard could run again.
+  if (!PINNABLE_TOOLS.includes(evidence.tool)) {
+    throw new UserError(
+      `${v.evidence} was not read from the team's databases (it came from ${evidence.tool}), so it cannot be pinned to a dashboard. Ask the assistant for a query that gives it, and pin that.`,
+      'invalid',
+      'pin.not_query',
+      { p1: v.evidence, p2: evidence.tool },
+    );
+  }
   const known = new Set(evidence.columns.map((c) => c.name));
   for (const col of [...(v.kind === 'table' ? v.columns : [v.x, ...v.y]), v.sort_by].filter(Boolean)) {
     if (!known.has(col)) throw new UserError(`${v.evidence} has no column "${col}".`, 'invalid', 'pin.no_column', { p1: v.evidence, p2: col });

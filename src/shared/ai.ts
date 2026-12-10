@@ -31,7 +31,7 @@ export function isServerKind(value: unknown): value is ServerKind {
 
 /** One check of a model's probe: what it asked, whether the answer was right, and what went wrong. */
 export interface ProbeCheck {
-  check: 'text' | 'tool' | 'tool_result' | 'picture' | 'mid_system';
+  check: 'text' | 'tool' | 'tool_result' | 'picture' | 'mid_system' | 'output';
   ok: boolean;
   /** The error, or what the model answered when it was not right. */
   detail?: string;

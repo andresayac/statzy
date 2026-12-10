@@ -136,3 +136,21 @@ describe('AnalysisPage', () => {
     expect(within(menu[0]!).getByText(QUESTION)).toBeTruthy();
   });
 });
+
+describe('pinning a table or chart of an answer', () => {
+  it('is offered only for what a query read, which a dashboard can read again', async () => {
+    const evidence = (id: string, tool: string) => ({ id, tool, input: {}, columns: [{ name: 'campaign', type: 'String' }], rows: [['campaign_6']], truncated: false });
+    fakeServer({
+      'GET /api/chat/c1/evidence/E1': () => evidence('E1', 'run_query'),
+      'GET /api/chat/c1/evidence/E2': () => evidence('E2', 'compute'),
+      'GET /api/chat/c1/evidence/E3': () => evidence('E3', 'app_crm__find_customer'),
+    });
+    const visual = (evidence: string, title: string) => ({ evidence, kind: 'table' as const, title, x: '', y: [], columns: ['campaign'] });
+    const visuals = [visual('E1', 'Read'), visual('E2', 'Worked out'), visual('E3', 'From the CRM')];
+    render(<AnalysisAnswer answer={{ ...answer, visuals }} conversation="c1" onEvidence={() => undefined} turn={1} rating={none} />);
+    const card = (title: string) => screen.getByText(title).closest('figure') as HTMLElement;
+    await waitFor(() => expect(within(card('Read')).getByRole('button', { name: t('ana.pin.short') })).toBeTruthy());
+    expect(within(card('Worked out')).queryByRole('button', { name: t('ana.pin.short') })).toBeNull();
+    expect(within(card('From the CRM')).queryByRole('button', { name: t('ana.pin.short') })).toBeNull();
+  });
+});

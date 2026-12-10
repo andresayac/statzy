@@ -28,8 +28,9 @@ someone else wrote.
   connections as the person who set it: the same database user on each
   connection that person reaches. Choosing someone else is refused, and someone
   whose area changes since is left out of the next answer. Sharing an
-  investigation with the team, scheduled or not, opens it to every member
-  whatever their area reads: share only answers all of them may see.
+  investigation with the team, scheduled or not, opens it to the members who
+  read the team's connections as its owner; the others do not find it in the
+  team's list, cannot open it and cannot build an analysis on it.
 - Someone in an area with no access to a connection has no access, whatever
   their other areas say. Someone in two areas with different users of their own
   for the same connection is refused until a lead leaves them in one: the

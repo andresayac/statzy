@@ -105,6 +105,8 @@ let eva: Principal;
 const orgId = () => ana.organizationId;
 const box = () => world.services.pool.box;
 const seen: BetaMessageStreamParams[] = [];
+/** Where the routes checked an OpenAI-compatible API, with which key and kind of server. */
+const probed: { baseUrl: string; apiKey?: string; server?: string }[] = [];
 let replies: string[] = [];
 
 /** Answers each call with the next queued text, and remembers the request. */
@@ -147,7 +149,10 @@ beforeAll(async () => {
     ai: {
       model: () => scripted,
       checkKey: async (key) => (key.includes('bad') ? { ok: false, reason: 'rejected', message: 'The API rejected this key.' } : { ok: true }),
-      checkOpenAiKey: async (target) => (target.baseUrl.includes('down') ? { ok: false, reason: 'unreachable', message: 'Could not reach it.' } : { ok: true }),
+      checkOpenAiKey: async (target) => {
+        probed.push({ baseUrl: target.baseUrl, apiKey: target.apiKey, ...(target.server ? { server: target.server } : {}) });
+        return target.baseUrl.includes('down') ? { ok: false, reason: 'unreachable', message: 'Could not reach it.' } : { ok: true };
+      },
     },
   }).app as unknown as Hono;
   ana = (await authenticate(world.db, world.tokens.anaSpain))!;
@@ -321,6 +326,39 @@ describe('several providers and models', () => {
     expect((await luis.req('POST', '/api/admin/orgs/demo/ai/providers', { kind: 'anthropic', api_key: KEY })).status).toBe(404);
     const log = await world.db.query<{ action: string }>("SELECT action FROM audit_log WHERE action LIKE 'ai.%' ORDER BY id");
     expect(log.map((r) => r.action)).toEqual(expect.arrayContaining(['ai.provider_add', 'ai.model_add', 'ai.roles', 'ai.provider_change', 'ai.team_models']));
+  });
+
+  it('sends a saved key only to the address it was saved for, and checks the API only when something changed', async () => {
+    const browser = await signIn('ana@demo.com');
+    const added = await browser.req('POST', '/api/admin/orgs/demo/ai/providers', { kind: 'openai', base_url: 'https://keep.example.com/v1', api_key: 'sk-keep', server: 'azure', name: 'Kept' });
+    expect(added.status).toBe(200);
+    const id = added.json.id as string;
+    probed.length = 0;
+    // Another address without the key: refused, and the key goes nowhere.
+    const moved = await browser.req('PATCH', `/api/admin/orgs/demo/ai/providers/${id}`, { base_url: 'https://elsewhere.example.com/v1' });
+    expect(moved.json.code).toBe('ai.key_again');
+    expect(probed).toEqual([]);
+    // The same address, written otherwise, is no change: nothing is checked.
+    expect((await browser.req('PATCH', `/api/admin/orgs/demo/ai/providers/${id}`, { base_url: 'https://keep.example.com/v1/', name: 'Renamed' })).status).toBe(200);
+    expect(probed).toEqual([]);
+    // With the key again it moves, checked with its kind of server.
+    expect((await browser.req('PATCH', `/api/admin/orgs/demo/ai/providers/${id}`, { base_url: 'https://elsewhere.example.com/v1', api_key: 'sk-again' })).status).toBe(200);
+    expect(probed).toEqual([{ baseUrl: 'https://elsewhere.example.com/v1', apiKey: 'sk-again', server: 'azure' }]);
+    expect((await browser.req('DELETE', `/api/admin/orgs/demo/ai/providers/${id}`)).status).toBe(200);
+
+    // The main model at an OpenAI-compatible API: saving the form as it is (a team's limit) checks nothing.
+    await saveAiSettings(world.db, box(), { organizationId: orgId(), userId: ana.userId, provider: 'openai', baseUrl: 'https://main.example.com/v1', apiKey: 'sk-main', model: 'gpt-main', priceInput: 1, priceOutput: 2 });
+    await world.db.query("UPDATE ai_providers SET server = 'azure' WHERE organization_id = $1 AND kind = 'openai'", [orgId()]);
+    probed.length = 0;
+    const limit = await browser.req('PUT', '/api/admin/orgs/demo/ai', { provider: 'openai', base_url: 'https://main.example.com/v1', model: 'gpt-main', team_monthly_limit_usd: 40 });
+    expect(limit.status).toBe(200);
+    expect(probed).toEqual([]);
+    expect((await browser.req('PUT', '/api/admin/orgs/demo/ai', { provider: 'openai', base_url: 'https://other.example.com/v1', model: 'gpt-main' })).json.code).toBe('ai.key_again');
+    expect(probed).toEqual([]);
+    expect((await browser.req('PUT', '/api/admin/orgs/demo/ai', { provider: 'openai', base_url: 'https://main.example.com/v1', model: 'gpt-main', api_key: 'sk-main-2' })).status).toBe(200);
+    expect(probed).toEqual([{ baseUrl: 'https://main.example.com/v1', apiKey: 'sk-main-2', server: 'azure' }]);
+    // Back to Claude, for the tests after.
+    await saveAiSettings(world.db, box(), { organizationId: orgId(), userId: ana.userId, provider: 'anthropic', apiKey: KEY, model: 'claude-opus-5-5' });
   });
 
   it("counts Haiku's dearer tier once a request's prompt passes 100K tokens", () => {

@@ -405,6 +405,8 @@ export interface TeamEvalRun {
   cases: number;
   started_at: string;
   finished_at: string | null;
+  /** It ended before every question was asked: an error, or its server process stopped. */
+  stopped?: boolean;
   passed: number;
   usd: number;
   results: {

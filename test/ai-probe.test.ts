@@ -58,13 +58,14 @@ describe('kinds of server', () => {
   });
 });
 
-/** A model that answers each check as a good one would; `fail` names checks it gets wrong. */
-function fakeModel(fail: string[] = []): ModelCall & { calls: BetaMessageStreamParams[] } {
+/** A model that answers each check as a good one would; `fail` names checks it gets wrong; `most`, the output it takes at most. */
+function fakeModel(fail: string[] = [], most = Infinity): ModelCall & { calls: BetaMessageStreamParams[] } {
   const calls: BetaMessageStreamParams[] = [];
   const reply = (content: unknown[]) =>
     ({ id: 'msg', type: 'message', role: 'assistant', model: 'm', content, stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 2 } }) as unknown as BetaMessage;
   const call = (async (p: BetaMessageStreamParams) => {
     calls.push(p);
+    if (p.max_tokens > most) throw new Error(`max_tokens is too large: ${p.max_tokens}. This model supports at most ${most} completion tokens.`);
     const last = p.messages.at(-1)!;
     const text = JSON.stringify(last.content);
     if (p.messages.some((m) => (m.role as string) === 'system')) return reply([{ type: 'text', text: 'BLUE' }]);
@@ -94,8 +95,11 @@ describe("a model's test", () => {
       ['tool_result', true],
       ['picture', true],
       ['mid_system', true],
+      ['output', true],
     ]);
-    expect(usage).toHaveLength(5);
+    expect(usage).toHaveLength(6);
+    // The last asks with the assistant's own limit.
+    expect(model.calls.at(-1)!.max_tokens).toBe(64_000);
     // The tool's result goes back after the model's own call.
     expect(model.calls[2]!.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
   });
@@ -106,6 +110,12 @@ describe("a model's test", () => {
     expect(checks.find((c) => c.check === 'tool_result')).toMatchObject({ ok: false, detail: 'Needs the tool call above.' });
     expect(checks.find((c) => c.check === 'picture')).toMatchObject({ ok: false, detail: 'This model does not read images.' });
     expect(checks.find((c) => c.check === 'text')!.ok).toBe(true);
+  });
+
+  it('finds a server that refuses the room the assistant asks for its answers, though it answers small calls', async () => {
+    const { checks } = await probeModel(fakeModel([], 8_192), 'm');
+    expect(checks.filter((c) => !c.ok).map((c) => c.check)).toEqual(['output']);
+    expect(checks.find((c) => c.check === 'output')!.detail).toMatch(/at most 8192 completion tokens\. — The assistant asks for up to 64000 output tokens: set the model's most output tokens/);
   });
 });
 
@@ -158,10 +168,10 @@ describe('the settings', () => {
     const r = await browser.req('POST', `/api/admin/orgs/demo/ai/models/${main.id}/test`);
     expect(r.status).toBe(200);
     const tested = r.json.providers[0].models[0];
-    expect(tested.probe.map((c: { check: string; ok: boolean }) => c.ok)).toEqual([true, true, true, true, true]);
+    expect(tested.probe.map((c: { check: string; ok: boolean }) => c.ok)).toEqual([true, true, true, true, true, true]);
     expect(tested.probed_at).toBeTruthy();
     const spent = await world.db.query<{ purpose: string; n: number }>("SELECT purpose, count(*)::int AS n FROM ai_usage WHERE purpose = 'probe' GROUP BY purpose");
-    expect(spent).toEqual([{ purpose: 'probe', n: 5 }]);
+    expect(spent).toEqual([{ purpose: 'probe', n: 6 }]);
     const log = await world.db.query<{ action: string }>("SELECT action FROM audit_log WHERE action = 'ai.model_test'");
     expect(log).toHaveLength(1);
   });

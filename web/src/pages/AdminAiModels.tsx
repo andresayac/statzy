@@ -232,6 +232,8 @@ export function AiModelsSettings({ org, data, reload }: { org: string; data: Org
                   const list = data.team_models[team.team] ?? [];
                   // No list: every offered model.
                   const allowed = (id: string) => list.length === 0 || list.includes(id);
+                  // The server reads no list as every model: the last one ticked stays, or unticking it would allow them all.
+                  const ticked = offered.filter((o) => allowed(o.id)).length;
                   return (
                     <tr key={team.team}>
                       <td>{team.name}</td>
@@ -241,7 +243,8 @@ export function AiModelsSettings({ org, data, reload }: { org: string; data: Org
                             type="checkbox"
                             aria-label={t('ai.teamModels.for', { team: team.name, model: m.name })}
                             checked={allowed(m.id)}
-                            disabled={action.busy}
+                            disabled={action.busy || (allowed(m.id) && ticked === 1)}
+                            title={allowed(m.id) && ticked === 1 ? t('ai.teamModels.last') : undefined}
                             onChange={(e) => {
                               const next = offered.filter((o) => (o.id === m.id ? e.target.checked : allowed(o.id))).map((o) => o.id);
                               // Every offered model ticked is the same as no list.

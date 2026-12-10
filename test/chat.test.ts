@@ -488,6 +488,9 @@ describe('computing in the chat', () => {
     const total = (e2.json.rows as [string, number][]).reduce((n, row) => n + row[1], 0);
     expect(total).toBeGreaterThan(99);
     expect(total).toBeLessThan(101);
+    // Worked out over other results: no query a dashboard could read again, so it is not pinned.
+    const visual = { evidence: 'E2', kind: 'table', title: 'Share of sales', x: '', y: [], columns: ['campaign', 'share'], where: [], sort_by: 'share', order: 'desc', limit: 0 };
+    expect((await ana.req('POST', `/api/chat/${c}/pin`, { dashboard: 'sales', visual })).json.code).toBe('pin.not_query');
   });
 });
 

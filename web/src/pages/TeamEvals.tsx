@@ -132,6 +132,7 @@ function RunRows({ run, open, onToggle }: { run: TeamEvalRun; open: boolean; onT
         <td>{formatDate(run.started_at)}</td>
         <td>
           {run.finished_at ? t('eval.passedOf', { passed: run.passed, total }) : t('eval.running', { done: run.results.length, total })}
+          {run.stopped && <span className="muted"> · {t('eval.stopped', { done: run.results.length })}</span>}
           {found !== null && <span className="muted"> · {t('eval.figures', { pct: `${Math.round(found * 100)} %` })}</span>}
         </td>
         <td>{formatUsd(run.usd)}</td>

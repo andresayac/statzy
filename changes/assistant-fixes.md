@@ -1,0 +1,5 @@
+---
+section: Fixes
+upgrade: false
+---
+Unticking a team's last allowed model no longer lets it choose every model: the last one stays ticked. A live tile's reads of an application's tool no longer use up the assistant's calls a day for it. Saving the assistant's settings checks an OpenAI-compatible API only when its address or key changed, with its kind of server, so a team's limit can be changed while the API is down. A table or chart worked out over other results, or read from an application, is no longer offered to pin (it failed with the wrong query). An evaluation that ends before every question (an error, or its server process stopped) shows as stopped instead of running for ever, and another can be started. A model's test asks once with the room the assistant asks for its answers, so a server that refuses it fails the test instead of the assistant. Two live tiles of an application refreshing a person's sign-in at once no longer disconnect them. "Remove key" is now **Turn the assistant off**, and says all it deletes.

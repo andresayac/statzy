@@ -129,6 +129,21 @@ export interface EvalAi {
 }
 
 /**
+ * How long an evaluation may go without a sign of life before it counts as stopped: a question
+ * takes six minutes at most, after waiting a minute at most for a free place.
+ */
+export const EVAL_STALE_MS = 15 * 60_000;
+
+/** Closes the team's evaluations whose server process stopped while they ran: as stopped, when last heard of. */
+async function closeStale(db: Db, teamId: string): Promise<void> {
+  await db.query(
+    `UPDATE eval_runs SET finished_at = beat_at, stopped = true
+      WHERE team_id = $1 AND finished_at IS NULL AND beat_at < now() - $2::double precision * interval '1 millisecond'`,
+    [teamId, EVAL_STALE_MS],
+  );
+}
+
+/**
  * Starts an evaluation of one of the organization's models on the team's
  * reference questions, asked `repeats` times each; it runs in the background.
  * Returns its id, how many questions, and what it may cost at most.
@@ -142,6 +157,7 @@ export async function startEval(
   const repeats = typeof input.repeats === 'number' && Number.isInteger(input.repeats) && input.repeats >= 1 && input.repeats <= MAX_EVAL_REPEATS ? input.repeats : null;
   if (!repeats) throw new UserError(`Ask each question 1 to ${MAX_EVAL_REPEATS} times.`, 'invalid', 'eval.bad_repeats', { max: MAX_EVAL_REPEATS });
   const creds = await modelToProbe(services.db, services.pool.box, { organizationId: who.organizationId, id: input.modelId });
+  await closeStale(services.db, who.teamId);
   const cases = await referenceCases(services.db, who.teamId);
   if (!cases.length) throw new UserError('The team has no reference questions yet. A lead marks shared investigations as reference questions in Analysis.', 'invalid', 'eval.no_cases');
   const id = randomUUID();
@@ -160,6 +176,19 @@ export async function startEval(
 }
 
 async function runEval(services: McpServices, who: Principal, runId: string, cases: EvalCase[], creds: ResolvedModel, repeats: number, ai: EvalAi): Promise<void> {
+  let complete = false;
+  try {
+    await askAll(services, who, runId, cases, creds, repeats, ai);
+    complete = true;
+  } finally {
+    // Whatever happened, it ends: stopped when not every question was asked.
+    await services.db
+      .query('UPDATE eval_runs SET finished_at = now(), stopped = $2 WHERE id = $1 AND finished_at IS NULL', [runId, !complete])
+      .catch((err: unknown) => log.error('evals', 'could not close an evaluation', err));
+  }
+}
+
+async function askAll(services: McpServices, who: Principal, runId: string, cases: EvalCase[], creds: ResolvedModel, repeats: number, ai: EvalAi): Promise<void> {
   const { db } = services;
   const conversations = new Conversations(db, who);
   // What the platform says, as for a scheduled question: the team's place and guides.
@@ -178,6 +207,7 @@ async function runEval(services: McpServices, who: Principal, runId: string, cas
     for (let attempt = 1; attempt <= repeats; attempt++) {
       const conv = await conversations.create({ model: creds.model, dashboardId: null, mode: 'analysis' });
       await db.query('UPDATE conversations SET eval_run = $2 WHERE id = $1', [conv.id, runId]);
+      await db.query('UPDATE eval_runs SET beat_at = now() WHERE id = $1', [runId]);
       // The person's own answers may be running: wait for a free place, a little.
       let turn = await claimTurn(db, { conversationId: conv.id, userId: who.userId, teamId: who.teamId });
       for (let i = 0; i < 30 && typeof turn === 'string'; i++) {
@@ -233,14 +263,14 @@ async function runEval(services: McpServices, who: Principal, runId: string, cas
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [runId, c.id, c.question, attempt, ok, JSON.stringify(checks), figuresFound(c.reference, answer), usd, steps, (Date.now() - started) / 1000, conv.id],
       );
-      await db.query('UPDATE eval_runs SET passed = $2, usd = $3 WHERE id = $1', [runId, passed, total]);
+      await db.query('UPDATE eval_runs SET passed = $2, usd = $3, beat_at = now() WHERE id = $1', [runId, passed, total]);
     }
   }
-  await db.query('UPDATE eval_runs SET finished_at = now() WHERE id = $1', [runId]);
 }
 
 /** A team's evaluations, the latest first, with each answer's checks. */
 export async function teamEvals(db: Db, teamId: string) {
+  await closeStale(db, teamId);
   const runs = await db.query<{
     id: string;
     model: string;
@@ -249,9 +279,10 @@ export async function teamEvals(db: Db, teamId: string) {
     cases: number;
     started_at: string | Date;
     finished_at: string | Date | null;
+    stopped: boolean;
     passed: number;
     usd: number;
-  }>('SELECT id, model, label, repeats, cases, started_at, finished_at, passed, usd FROM eval_runs WHERE team_id = $1 ORDER BY started_at DESC LIMIT 20', [teamId]);
+  }>('SELECT id, model, label, repeats, cases, started_at, finished_at, stopped, passed, usd FROM eval_runs WHERE team_id = $1 ORDER BY started_at DESC LIMIT 20', [teamId]);
   const results = runs.length
     ? await db.query<{ run_id: string; question: string; attempt: number; passed: boolean; checks: EvalChecks; figures: number | null; usd: number; steps: number; seconds: number; conversation_id: string | null }>(
         'SELECT run_id, question, attempt, passed, checks, figures, usd, steps, seconds, conversation_id FROM eval_results WHERE run_id = ANY($1::uuid[]) ORDER BY question, attempt',
@@ -266,6 +297,7 @@ export async function teamEvals(db: Db, teamId: string) {
     cases: r.cases,
     started_at: new Date(r.started_at).toISOString(),
     finished_at: r.finished_at ? new Date(r.finished_at).toISOString() : null,
+    stopped: r.stopped,
     passed: r.passed,
     usd: Number(r.usd),
     results: results

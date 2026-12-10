@@ -1,7 +1,7 @@
 import { crc32, deflateSync } from 'node:zlib';
 import type { BetaMessage, BetaMessageParam, BetaMessageStreamParams, BetaToolUseBlock, BetaUsage } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ProbeCheck } from '../shared/ai.js';
-import type { ModelCall, StreamHandlers } from './agent.js';
+import { MAX_TOKENS as ASSISTANT_MAX_TOKENS, type ModelCall, type StreamHandlers } from './agent.js';
 
 /**
  * A model's test: a few tiny calls through the same client the assistant
@@ -53,8 +53,8 @@ const short = (s: string) => (s.length > 200 ? `${s.slice(0, 199)}…` : s);
 export async function probeModel(call: ModelCall, model: string, signal?: AbortSignal): Promise<{ checks: ProbeCheck[]; usage: BetaUsage[] }> {
   const checks: ProbeCheck[] = [];
   const usage: BetaUsage[] = [];
-  const ask = async (messages: unknown[], tools?: (typeof ADD)[]): Promise<BetaMessage> => {
-    const params = { model, max_tokens: MAX_TOKENS, messages: messages as BetaMessageParam[], ...(tools ? { tools } : {}) } as BetaMessageStreamParams;
+  const ask = async (messages: unknown[], tools?: (typeof ADD)[], maxTokens = MAX_TOKENS): Promise<BetaMessage> => {
+    const params = { model, max_tokens: maxTokens, messages: messages as BetaMessageParam[], ...(tools ? { tools } : {}) } as BetaMessageStreamParams;
     const timeout = AbortSignal.timeout(CALL_MS);
     const message = await call(params, QUIET, signal ? AbortSignal.any([signal, timeout]) : timeout);
     usage.push(message.usage);
@@ -113,6 +113,18 @@ export async function probeModel(call: ModelCall, model: string, signal?: AbortS
     ]);
     const text = textOf(m);
     return { ok: text.length > 0, detail: '(no text)' };
+  });
+
+  // The assistant asks for room to think and answer (its own limit, or the model's most when the admin set one):
+  // a server whose model or memory is smaller refuses that, though it answers the small calls above.
+  await run('output', async () => {
+    try {
+      const m = await ask([{ role: 'user', content: 'Reply with the single word OK.' }], undefined, ASSISTANT_MAX_TOKENS);
+      return { ok: textOf(m).length > 0, detail: '(no text)' };
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      return { ok: false, detail: `${why} — The assistant asks for up to ${ASSISTANT_MAX_TOKENS} output tokens: set the model's most output tokens to what its server gives.` };
+    }
   });
 
   return { checks, usage };

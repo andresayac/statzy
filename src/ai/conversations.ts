@@ -3,6 +3,7 @@ import type { BetaContentBlockParam, BetaMessageParam } from '@anthropic-ai/sdk/
 import type { Principal } from '../auth.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
+import { readOtherwise } from '../connection-access.js';
 import { EDITABLE_SQL } from '../dashboards/access.js';
 import { diffDashboards, type BlockChanges } from '../dashboards/diff.js';
 import { AnalysisAnswerSchema, SHOW_VISUAL, SUBMIT_ANALYSIS, VisualSchema, type AnalysisAnswer, type EvidenceData, type Visual } from './analysis.js';
@@ -351,7 +352,16 @@ export class Conversations {
         )
       : [];
     if (!rows[0]) throw new UserError('This conversation does not exist.', 'not_found', 'chat.not_found');
-    return { ...rows[0], mine: rows[0].user_id === this.#who.userId };
+    const mine = rows[0].user_id === this.#who.userId;
+    // A shared investigation shows rows read as its owner: only to whoever reads the team's data the same way.
+    if (!mine && (await readOtherwise(this.#db, this.#who.teamId, rows[0].user_id, [this.#who.userId])).length) {
+      throw new UserError(
+        'This investigation read the team’s data with access other than yours (another database user for your area, or none), so it is not shown to you.',
+        'forbidden',
+        'chat.reads_otherwise',
+      );
+    }
+    return { ...rows[0], mine };
   }
 
   /** Shares one of this person's investigations with the team, or stops; stopping also takes it off the reference questions. */
@@ -409,7 +419,11 @@ export class Conversations {
         ORDER BY (c.reference_at IS NOT NULL) DESC, c.shared_at DESC LIMIT 100`,
       [this.#who.teamId],
     );
-    return rows.map((r) => ({
+    // Not the ones read with access other than this person's: they could not open them.
+    const owners = [...new Set(rows.map((r) => r.user_id))].filter((u) => u !== this.#who.userId);
+    const otherwise = new Set<string>();
+    for (const owner of owners) if ((await readOtherwise(this.#db, this.#who.teamId, owner, [this.#who.userId])).length) otherwise.add(owner);
+    return rows.filter((r) => !otherwise.has(r.user_id)).map((r) => ({
       id: r.id,
       title: r.title,
       owner: r.owner,
@@ -661,9 +675,22 @@ export class Conversations {
     const turn = (await this.lastTurn(id)) + 1;
     const added: Crossed[] = [];
     const notes: string[] = [];
+    let sensitive = false;
     for (const source of fresh) {
       const src = await this.readable(source);
       if (src.mode !== 'analysis') throw new UserError('Only an investigation of the analysis assistant can be built on.', 'invalid', 'chat.cross_analysis');
+      // What a sensitive tool read stays its owner's: an analysis built on it is sensitive too, so never shared.
+      if (src.sensitive_at) {
+        if (conv.shared_at) {
+          throw new UserError(
+            `"${src.title}" read a sensitive tool of one of the team’s applications, and this analysis is shared with the team: stop sharing it first.`,
+            'invalid',
+            'chat.cross_sensitive',
+            { p1: src.title },
+          );
+        }
+        sensitive = true;
+      }
       const items = await this.transcript(src.id);
       const answers = items.flatMap((i) => (i.kind === 'analysis' ? [i.answer] : []));
       if (!answers.length) throw new UserError(`"${src.title}" has no answer yet to build on.`, 'invalid', 'chat.cross_no_answer', { p1: src.title });
@@ -702,7 +729,10 @@ export class Conversations {
     }
     if (!added.length) return conv.crossed;
     const crossed = [...conv.crossed, ...added];
-    await this.#db.query('UPDATE conversations SET crossed = $2, updated_at = now() WHERE id = $1', [id, JSON.stringify(crossed)]);
+    await this.#db.query(
+      'UPDATE conversations SET crossed = $2, sensitive_at = CASE WHEN $3 THEN COALESCE(sensitive_at, now()) ELSE sensitive_at END, updated_at = now() WHERE id = $1',
+      [id, JSON.stringify(crossed), sensitive],
+    );
     for (const n of notes) await this.addNote(id, n);
     return crossed;
   }

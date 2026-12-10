@@ -76,16 +76,21 @@ class AccountProvider implements OAuthClientProvider {
     await this.db.query('UPDATE apps SET oauth_client = $2 WHERE id = $1', [this.app.id, this.box.seal(JSON.stringify(info))]);
   }
 
+  /** The person's tokens as this call last read or saved them: only those are ever forgotten (invalidateCredentials). */
+  #seen: string | undefined;
+
   async tokens(): Promise<StoredOAuthTokens | undefined> {
     const rows = await this.db.query<{ tokens: string }>('SELECT tokens FROM app_accounts WHERE app_id = $1 AND user_id = $2', [this.app.id, this.userId]);
-    return rows[0] ? (JSON.parse(this.box.open(rows[0].tokens)) as StoredOAuthTokens) : undefined;
+    this.#seen = rows[0] ? this.box.open(rows[0].tokens) : undefined;
+    return this.#seen !== undefined ? (JSON.parse(this.#seen) as StoredOAuthTokens) : undefined;
   }
 
   async saveTokens(tokens: StoredOAuthTokens): Promise<void> {
+    this.#seen = JSON.stringify(tokens);
     await this.db.query(
       `INSERT INTO app_accounts (app_id, user_id, tokens) VALUES ($1, $2, $3)
        ON CONFLICT (app_id, user_id) DO UPDATE SET tokens = EXCLUDED.tokens, updated_at = now()`,
-      [this.app.id, this.userId, this.box.seal(JSON.stringify(tokens))],
+      [this.app.id, this.userId, this.box.seal(this.#seen)],
     );
   }
 
@@ -111,7 +116,17 @@ class AccountProvider implements OAuthClientProvider {
   }
 
   async invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery'): Promise<void> {
-    if (scope === 'all' || scope === 'tokens') await this.db.query('DELETE FROM app_accounts WHERE app_id = $1 AND user_id = $2', [this.app.id, this.userId]);
+    if (scope === 'tokens') {
+      // Two calls of the person's (two live tiles) may refresh at once with the same refresh token: an application
+      // that rotates them refuses the second, whose tokens are then no longer the stored ones. Only the tokens this
+      // call read are forgotten, never newer ones another call saved meanwhile.
+      await this.db.transaction(async (tx) => {
+        const rows = await tx.query<{ tokens: string }>('SELECT tokens FROM app_accounts WHERE app_id = $1 AND user_id = $2 FOR UPDATE', [this.app.id, this.userId]);
+        if (!rows[0] || (this.#seen !== undefined && this.box.open(rows[0].tokens) !== this.#seen)) return;
+        await tx.query('DELETE FROM app_accounts WHERE app_id = $1 AND user_id = $2', [this.app.id, this.userId]);
+      });
+    }
+    if (scope === 'all') await this.db.query('DELETE FROM app_accounts WHERE app_id = $1 AND user_id = $2', [this.app.id, this.userId]);
     if (scope === 'all' || scope === 'client') await this.db.query('UPDATE apps SET oauth_client = NULL WHERE id = $1', [this.app.id]);
   }
 }

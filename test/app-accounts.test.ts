@@ -160,6 +160,21 @@ describe('an application of each person’s account', () => {
     expect((await connect('ana')).location).toBe('/security?app=crm#apps');
   });
 
+  it('keeps the account when two calls refresh it at once and the application refuses the second refresh token', async () => {
+    const o = fake.state.oauth!;
+    for (const t of o.tokens.values()) if (t.person === 'ana') t.until = 0;
+    const refreshed = o.refreshed;
+    const [one, two] = await Promise.all([tools('ana'), tools('ana')]);
+    await Promise.all([one.call('app_crm__whoami', {}), two.call('app_crm__whoami', {})]);
+    await Promise.all([one.close(), two.close()]);
+    // The application refused one of them the refresh token the other had used: that call tried again with the new one.
+    expect(o.refreshed).toBeGreaterThan(refreshed);
+    expect((await browsers['ana']!.req('GET', '/api/me/apps')).json.apps[0].connected_at).not.toBeNull();
+    const again = await tools('ana');
+    expect((await again.call('app_crm__whoami', {})).text).toContain('ana');
+    await again.close();
+  });
+
   it('reads a live tile with each viewer’s account, never serving one person’s rows to another', async () => {
     const sql = "SELECT name FROM {{app:crm.find_customer(name = '')}} ORDER BY name";
     await new Workspace(world.services, who['ana']!).saveDataset({ name: 'my_customers', description: 'Customers the viewer may see.', sql, parameters: [] });
