@@ -205,7 +205,7 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
   return (
     <SettingsSection
       cards
-      title={guides.length ? t('team.guides.summary.guides', { n: number(guides.length), max: number(GUIDE_LIMITS.perTeam) }) : t('sec.guides.title')}
+      title={t('sec.guides.title')}
       description={t('team.guides.lead')}
       info={`${t('team.guides.empty.body')} ${t('team.guides.empty.format')}`}
       action={actions}

@@ -5,7 +5,7 @@ import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
 import { Breadcrumbs, DeliveryNote, ErrorText, Icon, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SettingRow, SettingsSection, Switch } from '../ui';
 import { Archive, History, Palette, ShieldCheck, Sparkles, Users, type LucideIcon } from 'lucide-react';
-import { PendingInvitations } from './AdminTeam';
+import { PendingInvitations } from './TeamPeople';
 import { AssistantSettings } from './AdminAssistant';
 import { AuditLog } from './AdminAudit';
 import { DesignSystemsSetting } from './AdminDesignSystems';

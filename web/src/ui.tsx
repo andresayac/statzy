@@ -459,11 +459,23 @@ export function SettingsSection(props: {
  * One setting: its name and a line on the left, its control on the right, anything longer (a list, a form, what
  * to copy) below across the row. id names the control, so the name labels it and the line describes it:
  * the control takes id and aria-describedby={`${id}-desc`}. A row whose control is a few buttons, not one
- * field, is plain: its name is text, and the buttons say what they do.
+ * field, is plain: its name is text, and the buttons say what they do. lead goes before the name (a checkbox
+ * that selects the row, in a list whose rows can be acted on together).
  */
-export function SettingRow(props: { id: string; label: ReactNode; description?: ReactNode; info?: string; control?: ReactNode; children?: ReactNode; plain?: boolean }) {
+export function SettingRow(props: {
+  id: string;
+  label: ReactNode;
+  description?: ReactNode;
+  info?: string;
+  control?: ReactNode;
+  children?: ReactNode;
+  plain?: boolean;
+  lead?: ReactNode;
+  selected?: boolean;
+}) {
   return (
-    <div className="set-row">
+    <div className={`set-row${props.lead ? ' has-lead' : ''}${props.selected ? ' is-selected' : ''}`}>
+      {props.lead && <div className="set-lead">{props.lead}</div>}
       <div className="set-label">
         <span className="set-name">
           {props.plain ? <span id={`${props.id}-name`}>{props.label}</span> : <label htmlFor={props.id}>{props.label}</label>}

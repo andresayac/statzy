@@ -893,7 +893,9 @@ svg.lucide.chat-mark { width: 14px; height: 14px; }
 }
 
 /* ───────────── The guide reader: the files' tree, the document as the canvas, its sections ───────────── */
+/* A guide opened to read takes the settings' room, starting where they start (beside the app's menu), not centred. */
 .guide-page { gap: var(--space-4); }
+.page.wide.guide-page { margin: 0; }
 .guide-reader { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .guide-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .guide-back { margin-left: -11px; }
@@ -1897,6 +1899,40 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .set-head p { margin: 2px 0 0; max-width: 65ch; color: var(--muted); font-size: 13px; line-height: 18px; }
 .set-box { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .set-cards { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+/* A row that can be picked: its box before the name, and a mint ground while picked. */
+.set-row.has-lead { grid-template-columns: auto minmax(0, 1fr) auto; }
+.set-row.has-lead > .set-extra { grid-column: 2 / -1; }
+.set-lead { align-self: start; display: flex; padding-top: 2px; }
+.set-lead input[type='checkbox'] { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.set-lead-gap { display: block; width: 16px; }
+.set-row.is-selected { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+
+/* A team's people (TeamPeople): search and filters over the list, what to do with those picked, invitations. */
+.people-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.people-tools .search-field { flex: 1 1 220px; min-width: 0; }
+.people-tools .search-field input, .people-tools select { min-height: 32px; font-size: 13px; }
+.people-tools .seg .count { background: transparent; padding: 0 0 0 2px; }
+/* On a narrow box the roles wrap to a second line rather than run out of it. */
+.people-tools .seg { flex-wrap: wrap; max-width: 100%; }
+.people-bulk { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); background: var(--accent-soft); }
+.people-bulk > strong { margin-right: var(--space-2); color: var(--accent); }
+.people-bulk select { min-height: 28px; font-size: 13px; }
+.people-all { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
+.people-all + .set-row { border-top: 0; }
+.bulk-invite { display: flex; flex-direction: column; gap: var(--space-3); }
+.bulk-invite textarea { min-height: 96px; font-size: 13px; }
+.invite-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.invite-links li { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.invite-links code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+/* Picking several people at once: a search, a box each, one button. */
+.people-picker { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); }
+.people-picker .search-field input { min-height: 32px; font-size: 13px; }
+.people-picker-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 2px 12px; max-height: 280px; overflow-y: auto; }
+.people-picker-list .check { padding: 6px 4px; border-radius: var(--radius-sm); }
+.people-picker-list .check:hover { background: var(--sunken); }
+.people-picker-list .check { min-width: 0; overflow-wrap: normal; }
+.people-picker-list .check > span:first-of-type { flex: none; white-space: nowrap; }
+.people-picker-list .check .muted { flex: 1 1 auto; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A line in place of a list with nothing yet. */
 .set-empty { margin: 0; padding: var(--space-4); border: 1px dashed var(--line-button); border-radius: var(--radius-lg); color: var(--muted); font-size: 14px; }
 .set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3) var(--space-6); padding: var(--space-4); }
@@ -1937,6 +1973,13 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .set-control > form.row .set-input { flex: 1 1 100%; width: auto; }
   /* A switch is small: it stays on the right of its name, as phones' settings have it. */
   .set-row:has(> .set-control > .switch-btn:only-child) { grid-template-columns: minmax(0, 1fr) auto; }
+  /* A section's button goes under its title and line, not squeezing them. */
+  .set-head { flex-wrap: wrap; align-items: flex-start; }
+  /* A row that can be picked keeps its box on the left; its control goes under its name. */
+  .set-row.has-lead { grid-template-columns: auto minmax(0, 1fr); }
+  .set-row.has-lead > .set-control { grid-column: 2; }
+  .invite-links li { grid-template-columns: minmax(0, 1fr) auto; }
+  .invite-links li > span { grid-column: 1 / -1; }
 }
 
 /* A switch (Switch): on is emerald with the knob on the right. Corners as everywhere, not a pill. */
