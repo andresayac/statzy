@@ -70,6 +70,7 @@ import {
   type OpenedLink,
 } from '../shares.js';
 import { TouchEditSchema } from '../dashboards/touch.js';
+import { logContext } from '../log.js';
 
 /** Routes that do not act on the active team, so a window showing another team may call them. */
 const TEAM_FREE_PATH = /^\/api\/(auth|shared|me|invitations|setup|admin)(\/|$)/;
@@ -201,7 +202,15 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     }
     const token = getCookie(c, SESSION_COOKIE);
     const session = token && token.length <= 100 ? await readSession(db, token) : null;
-    if (session) c.set('session', session);
+    if (session) {
+      c.set('session', session);
+      // The log lines of this request say whose it is.
+      const ctx = logContext();
+      if (ctx) {
+        ctx.userId = session.userId;
+        if (session.principal) ctx.teamId = session.principal.teamId;
+      }
+    }
     // The active team lives on the session, shared by every window of the browser.
     // A window that still shows another team says which one it means; it is told
     // instead of acting on a team it is not showing.

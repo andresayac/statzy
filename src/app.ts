@@ -26,6 +26,7 @@ import type { Mailer } from './mail.js';
 import type { PageRenderer } from './render.js';
 import { metrics, partOf, renderMetrics, statusClass } from './metrics.js';
 import { timingSafeEqual } from 'node:crypto';
+import { log, requestIdFrom, withLogContext } from './log.js';
 
 export interface AppOptions {
   host: string;
@@ -55,6 +56,8 @@ function principalOf(auth: AuthInfo | undefined): Principal {
 }
 
 export const MCP_BODY_LIMIT = 8 * 1024 * 1024;
+/** Background jobs due longer than this make the server not ready. */
+const READY_JOB_WAIT_S = 600;
 export const API_BODY_LIMIT = 1024 * 1024;
 /** Where the web app uploads a file for the assistant, or a picture whose style a design system imitates. */
 const UPLOAD_PATH = /^\/api\/chat\/[^/]+\/files$|^\/api\/admin\/orgs\/[^/]+\/design-systems\/from-image$/;
@@ -73,12 +76,22 @@ export function createApp(input: McpServices, options: AppOptions) {
   const local = ['127.0.0.1', 'localhost', '::1'].includes(options.host);
   // Every answer is counted by part of the platform and status class; its time too, except event streams,
   // which stay open while the assistant works.
+  // Each request gets an id (a proxy's, when it is trusted), sent back in X-Request-Id and carried by
+  // every log line of the request (src/log.ts); an unexpected error quotes it as its reference.
   app.use('*', async (c, next) => {
     const started = performance.now();
-    await next();
+    const requestId = requestIdFrom(c.req.header('x-request-id'), (options.trustProxy ?? 0) > 0);
+    c.header('x-request-id', requestId);
+    await withLogContext({ requestId }, () => next());
     const part = partOf(c.req.path);
     metrics.httpRequests.inc({ part, status: statusClass(c.res.status) });
-    if (!(c.res.headers.get('content-type') ?? '').startsWith('text/event-stream')) metrics.httpSeconds.observe({ part }, (performance.now() - started) / 1000);
+    const streamed = (c.res.headers.get('content-type') ?? '').startsWith('text/event-stream');
+    const ms = Math.round(performance.now() - started);
+    if (!streamed) metrics.httpSeconds.observe({ part }, ms / 1000);
+    // One line per answer of the API and MCP, with the route as written (never the query string: a share key may be in it).
+    if (part !== 'static' && !c.req.path.startsWith('/health')) {
+      withLogContext({ requestId }, () => log.access('http', `${c.req.method} ${c.req.routePath || c.req.path} ${c.res.status}`, { ms }));
+    }
   });
   // Served over https: browsers keep to https for a year, whatever a link or a typed address says.
   if (services.publicUrl.startsWith('https://')) {
@@ -128,7 +141,7 @@ export function createApp(input: McpServices, options: AppOptions) {
   // times); the assistant's event stream is left alone so it keeps flowing.
   app.use('/api/*', compress({ contentTypeFilter: /^(application\/json|text\/csv)/ }));
   const mcp = createMcpHandler((ctx) => buildMcpServer(services, principalOf(ctx.authInfo)), {
-    onerror: (err) => console.error('[mcp]', err.message),
+    onerror: (err) => log.error('mcp', 'request failed', err),
   });
 
   // Healthy means the platform's own database answers too, within two seconds. Which version runs is
@@ -142,6 +155,22 @@ export function createApp(input: McpServices, options: AppOptions) {
       new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2_000).unref()),
     ]);
     return c.json({ ok: db, database: db }, db ? 200 : 503, { 'cache-control': 'no-store' });
+  });
+
+  // Ready to serve: the database answers, and background jobs are not piling up (the oldest due one waits under ten minutes).
+  app.get('/health/ready', async (c) => {
+    const checked = await Promise.race([
+      services.db
+        .query<{ wait: number | null }>("SELECT extract(epoch FROM now() - min(run_after))::float AS wait FROM jobs WHERE state = 'queued' AND run_after <= now()")
+        .then(
+          (rows) => ({ database: true, jobsWaitSeconds: Math.round(Number(rows[0]?.wait ?? 0)) }),
+          () => ({ database: false, jobsWaitSeconds: 0 }),
+        ),
+      new Promise<{ database: boolean; jobsWaitSeconds: number }>((resolve) => setTimeout(() => resolve({ database: false, jobsWaitSeconds: 0 }), 2_000).unref()),
+    ]);
+    const jobs = checked.jobsWaitSeconds < READY_JOB_WAIT_S;
+    const ok = checked.database && jobs;
+    return c.json({ ok, database: checked.database, jobs, jobs_wait_seconds: checked.jobsWaitSeconds }, ok ? 200 : 503, { 'cache-control': 'no-store' });
   });
 
   // What the server counts, for a scraper with the metrics token; without one set, as if it did not exist.

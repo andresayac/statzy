@@ -2,6 +2,7 @@ import type { Db } from '../db.js';
 import { chosenLanguages, dateLocale, mailLanguage, trySend, type Mailer, type MailLocale, type MailMessage } from '../mail.js';
 import type { Language } from '../shared/languages.js';
 import { DEFAULT_TEAM_LIMIT_USD } from './settings.js';
+import { log } from '../log.js';
 
 /**
  * A warning to the organization's admins and the team's leads when a team has
@@ -167,7 +168,7 @@ export function startBudgetAlerts(services: Parameters<typeof sendBudgetAlerts>[
     try {
       await sendBudgetAlerts(services, mailer);
     } catch (err) {
-      console.error('[ai budget]', err instanceof Error ? err.message : err);
+      log.error('ai budget', 'the budget warnings failed', err);
     } finally {
       running = false;
     }

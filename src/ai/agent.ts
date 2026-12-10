@@ -179,6 +179,7 @@ export type ChatEvent =
 
 export type { NoticeCode } from '../shared/chat.js';
 import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT, type NoticeCode } from '../shared/chat.js';
+import { log } from '../log.js';
 
 export interface StreamHandlers {
   /** A block starts; a tool the API runs itself (tool search) starts as 'tool' and ends with 'tool_done' when its result comes. */
@@ -482,7 +483,7 @@ function apiErrorEvent(err: unknown): Extract<ChatEvent, { type: 'error' }> {
   }
   // The request as a whole is over the API's size limit (32 MB): files and long results add up.
   if (err instanceof Anthropic.ContentTooLargeError) {
-    console.error('[ai] request too large', err.message);
+    log.error('ai', 'the request was too large for the model API', err);
     return {
       type: 'error',
       code: 'ai.request_too_large',
@@ -495,14 +496,14 @@ function apiErrorEvent(err: unknown): Extract<ChatEvent, { type: 'error' }> {
     if (/prompt is too long|maximum context length|context[_ ]length[_ ]exceeded|context window/i.test(err.apiMessage ?? err.message)) {
       return { type: 'error', code: 'ai.context_full', message: CONTEXT_FULL };
     }
-    console.error('[ai] request refused', err.message);
+    log.error('ai', 'the model API refused the request', err);
     return { type: 'error', code: 'ai.bad_request', message: 'The API refused the request. If it happens again, start a new conversation.' };
   }
   if (err instanceof Anthropic.APIError) {
-    console.error('[ai]', err.status, err.message);
+    log.error('ai', 'the model API answered an error', err, { status: err.status });
     return { type: 'error', code: 'ai.api_error', message: 'The assistant could not answer. Try again.' };
   }
-  console.error('[ai]', err);
+  log.error('ai', 'the turn stopped on an unexpected error', err);
   return { type: 'error', code: 'ai.failed', message: 'The assistant stopped because of an unexpected error. Try again.' };
 }
 
@@ -527,7 +528,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
     if (e.type === 'turn') {
       record.turn = e.turn;
       attempt = deps.conversations.startTurn(input.conversation.id, e.turn, input.about ?? null).catch((err: unknown) => {
-        console.error('[ai] could not record the turn', err);
+        log.error('ai', 'could not record the turn', err);
         return 0;
       });
     } else if (e.type === 'notice') record.notices.push({ code: e.code, message: e.message });
@@ -541,7 +542,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
     if (n) {
       await deps.conversations
         .endTurn(input.conversation.id, record.turn, n, { outcome: outcomeOf(record), notices: record.notices, error: record.error, model: record.model, usd: record.usd })
-        .catch((err: unknown) => console.error('[ai] could not record the end of the turn', err));
+        .catch((err: unknown) => log.error('ai', 'could not record the end of the turn', err));
     }
   }
 }
@@ -671,7 +672,7 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
         actions: !analysis && !input.unattended && who.role !== 'viewer',
       });
     } catch (err) {
-      console.error('[apps] could not open the applications’ tools', err);
+      log.error('apps', 'could not open the applications’ tools', err);
     }
   }
   const history = await conversations.messages(conv.id);
@@ -806,7 +807,7 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
             durationMs: Date.now() - callStarted,
             stop: signal.aborted ? 'stopped' : 'failed',
           }).catch(
-            (e: unknown) => console.error('[ai] could not record usage', e),
+            (e: unknown) => log.error('ai', 'could not record usage', e),
           );
         }
         if (signal.aborted) {
@@ -1181,7 +1182,7 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
       await conversations.update(conv.id, { dashboardId: after.id });
       emit({ type: 'change', dashboard: saved.name, title: after.title, from: start, to: saved.version, blocks: diffDashboards(before, after.doc) });
     } catch (err) {
-      console.error('[ai] could not record a change', err);
+      log.error('ai', 'could not record a change', err);
     }
     return done;
   }

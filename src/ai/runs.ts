@@ -1,4 +1,5 @@
 import type { ChatEvent } from './agent.js';
+import { log } from '../log.js';
 
 /**
  * Answers running in this server process, apart from the request that started
@@ -56,7 +57,7 @@ export function startRun(
     for (const l of run.listeners) l.event(run.events.length, e);
   };
   void work(emit, run.controller.signal)
-    .catch((err: unknown) => console.error('[chat] answer:', err))
+    .catch((err: unknown) => log.error('chat', 'an answer failed', err))
     .finally(() => {
       run.finished = true;
       if (run.orphan) clearTimeout(run.orphan);

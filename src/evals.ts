@@ -14,6 +14,7 @@ import { claimTurn } from './turns.js';
 import { listGuides } from './guides.js';
 import { todayIn } from './shared/template.js';
 import { teamRegion } from './workspace.js';
+import { log } from './log.js';
 
 /**
  * A team's reference questions asked again with one model, to see how it does
@@ -154,7 +155,7 @@ export async function startEval(
     repeats,
     cases.length,
   ]);
-  const done = runEval(services, who, id, cases, creds, repeats, ai).catch((err: unknown) => console.error('[evals]', err));
+  const done = runEval(services, who, id, cases, creds, repeats, ai).catch((err: unknown) => log.error('evals', 'an evaluation failed', err));
   return { id, cases: cases.length, max_usd: Math.round(cases.length * repeats * ANALYSIS_BUDGET.usd * 100) / 100, done };
 }
 
@@ -215,7 +216,7 @@ async function runEval(services: McpServices, who: Principal, runId: string, cas
             AbortSignal.timeout(6 * 60_000),
           );
         } catch (err) {
-          console.error('[evals] turn', err);
+          log.error('evals', 'a question of an evaluation failed', err);
           error = true;
         } finally {
           await turn.release();

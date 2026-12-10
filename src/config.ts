@@ -27,6 +27,10 @@ const Env = z.object({
   ADMIN_EMAIL: z.string().optional(),
   ADMIN_NAME: z.string().optional(),
   TRUST_PROXY: z.string().optional(),
+  /** text (the default) or json: one JSON object per line, for a log collector. */
+  LOG_FORMAT: z.enum(['text', 'json']).optional(),
+  /** debug, info (the default), warn or error. */
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).optional(),
   METRICS_TOKEN: z.string().optional(),
   OUTBOUND_PRIVATE_NETWORKS: z.string().optional(),
 });

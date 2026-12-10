@@ -35,7 +35,9 @@ describe('a route of the web API that throws', () => {
     expect(res.status).toBe(500);
     const json = (await res.json()) as { error: string; code: string; params: { p1: string } };
     expect(json.code).toBe('server.unexpected');
-    expect(json.params.p1).toMatch(/^[0-9a-f]{8}$/);
+    // The reference is the request's id, which the answer also gives in X-Request-Id.
+    expect(json.params.p1).toMatch(/^[0-9a-f]{16}$/);
+    expect(res.headers.get('x-request-id')).toBe(json.params.p1);
     expect(json.error).toContain(json.params.p1);
     // What went wrong stays in the log, with the reference; the query string (a share key may be in it) does not.
     const line = logged.mock.calls.flat().map(String).join(' ');

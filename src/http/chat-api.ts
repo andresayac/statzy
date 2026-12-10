@@ -29,6 +29,7 @@ import { chosenLanguages, type Mailer } from '../mail.js';
 import type { PageRenderer } from '../render.js';
 import { decideAction } from '../apps/actions.js';
 import { MAX_FILES_PER_CONVERSATION } from '../shared/limits.js';
+import { log } from '../log.js';
 
 /**
  * The assistant next to the dashboard. A turn streams to the browser as
@@ -724,7 +725,7 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
             signal,
           );
         } catch (err) {
-          console.error('[chat]', err);
+          log.error('chat', 'the answer stopped on an unexpected error', err);
           emit({ type: 'error', code: 'ai.failed', message: 'The assistant stopped because of an unexpected error.' });
         } finally {
           await release();

@@ -3,6 +3,7 @@ import type { Context, Hono } from 'hono';
 import { setCookie } from 'hono/cookie';
 import { isUserError } from '../errors.js';
 import { SESSION_COOKIE, type Session } from '../sessions.js';
+import { log, logContext } from '../log.js';
 
 /** Pieces shared by the web API modules. */
 
@@ -33,11 +34,11 @@ export function fail(c: Ctx, err: unknown) {
       err.kind === 'not_found' ? 404 : err.kind === 'forbidden' ? 403 : 400,
     );
   }
-  // A short reference the person can quote, found next to the error in the log. The query string is
-  // left out of the line: a share key may travel in it.
-  const ref = randomBytes(4).toString('hex');
-  console.error(`[api] ${c.req.method} ${c.req.routePath || c.req.path} failed (ref ${ref})`, err);
-  return c.json({ error: `Unexpected server error (reference ${ref}).`, code: 'server.unexpected', params: { p1: ref } }, 500);
+  // A reference the person can quote: the request's id, on every log line of it (and in X-Request-Id).
+  // The query string is left out of the line: a share key may travel in it.
+  const ref = logContext()?.requestId ?? randomBytes(4).toString('hex');
+  log.error('api', `${c.req.method} ${c.req.routePath || c.req.path} failed`, err);
+  return c.json({ error: `Unexpected server error (reference ${ref}).`, code: 'server.unexpected', params: { p1: ref }, request: ref }, 500);
 }
 
 export function setSessionCookie(c: Ctx, session: { token: string; expires: Date }, secure: boolean) {
