@@ -3,7 +3,7 @@ import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
 import { hashToken } from '../src/crypto.js';
-import { SHARE_QUERIES } from '../src/http/api.js';
+import { SHARE_QUERIES } from '../src/http/routes/sharing.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';
