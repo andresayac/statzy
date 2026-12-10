@@ -416,32 +416,39 @@ test('a part of the page is selected and says where its data comes from', async 
 });
 
 test('editing by touching saves drafts that undo and redo, with the buttons and the keys', async () => {
-  await page.getByRole('button', { name: 'Edit' }).click();
-  // Editing is always on the latest draft.
-  await expect(page).toHaveURL(/version=draft/);
-  const outline = page.getByRole('complementary', { name: 'Outline' });
-  const stores = outline.getByRole('button', { name: /Stores/ });
-  await expect(stores).toContainText('Full');
-  await stores.click();
-  const block = page.getByRole('tabpanel', { name: 'Block' });
-  await block.getByRole('radiogroup', { name: 'Width' }).getByRole('radio', { name: '1/2' }).click();
-  const status = page.locator('.edit-status');
-  await expect(status).toHaveText(/Saved as version \d+/);
-  await expect(stores).toContainText('1/2');
+  // The studio's three columns: the outline has a column of its own from 1480 px (MEDIA.outlineFolds).
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1600, height: 900 });
+  try {
+    await page.getByRole('button', { name: 'Edit' }).click();
+    // Editing is always on the latest draft.
+    await expect(page).toHaveURL(/version=draft/);
+    const outline = page.getByRole('complementary', { name: 'Outline' });
+    const stores = outline.getByRole('button', { name: /Stores/ });
+    await expect(stores).toContainText('Full');
+    await stores.click();
+    const block = page.getByRole('tabpanel', { name: 'Block' });
+    await block.getByRole('radiogroup', { name: 'Width' }).getByRole('radio', { name: '1/2' }).click();
+    const status = page.locator('.edit-status');
+    await expect(status).toHaveText(/Saved as version \d+/);
+    await expect(stores).toContainText('1/2');
 
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(stores).toContainText('Full');
-  await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect(stores).toContainText('1/2');
-  await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeDisabled();
-  // Ctrl+Z outside a text field undoes as well.
-  await page.locator('.dash-body h1').click();
-  await page.keyboard.press('Control+z');
-  await expect(stores).toContainText('Full');
-  await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(stores).toContainText('Full');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(stores).toContainText('1/2');
+    await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeDisabled();
+    // Ctrl+Z outside a text field undoes as well.
+    await page.locator('.dash-body h1').click();
+    await page.keyboard.press('Control+z');
+    await expect(stores).toContainText('Full');
+    await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeEnabled();
 
-  await page.getByRole('button', { name: 'Done' }).click();
-  await expect(outline).toBeHidden();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(outline).toBeHidden();
+  } finally {
+    await page.setViewportSize(size);
+  }
   await expectSampleDrawn(page);
 });
 
@@ -480,10 +487,14 @@ test('two people edit the same draft: each sees the other, the block they work o
   await page.request.post(`/api/admin/teams/${team}/invitations`, { headers: origin, data: { email: 'luis@example.com', role: 'editor' } });
   const token = [...readFileSync(OUTBOX, 'utf8').matchAll(/invite\/([A-Za-z0-9_-]+)/g)].at(-1)![1]!;
   const luisContext = await newContext(browser);
+  // The studio's outline has a column of its own from 1480 px (MEDIA.outlineFolds): both work in a wide window.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1600, height: 900 });
   try {
     expect((await luisContext.request.post(`/api/invitations/${token}/accept`, { headers: origin, data: { name: 'Luis Gil', password: PASSWORD } })).status()).toBe(200);
     expect((await page.request.put(`/api/dashboards/${DASHBOARD}/access`, { headers: origin, data: { grants: [{ email: 'luis@example.com', can_edit: true }] } })).status()).toBe(200);
     const luis = await luisContext.newPage();
+    await luis.setViewportSize({ width: 1600, height: 900 });
     for (const p of [page, luis]) {
       await p.goto(`/d/${DASHBOARD}?version=draft`);
       await p.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -519,13 +530,15 @@ test('two people edit the same draft: each sees the other, the block they work o
     await page.getByRole('button', { name: 'Done' }).click();
   } finally {
     await luisContext.close();
+    await page.setViewportSize(size);
   }
 });
 
 test('as an animated summary the page plays scene after scene, is moved through with its controls, and passes an accessibility check', async () => {
   const pickFormat = async (name: RegExp) => {
     await page.getByRole('button', { name: 'Edit' }).click();
-    await page.getByRole('tab', { name: 'Look' }).click();
+    // While editing, the look has its own button in the bar: the side panel opens when it is asked for.
+    await page.getByRole('button', { name: 'Look', exact: true }).click();
     await page.getByRole('radio', { name }).click();
     await expect(page.locator('.edit-status')).toHaveText(/Saved as version \d+/);
     await page.getByRole('button', { name: 'Done' }).click();

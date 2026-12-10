@@ -260,6 +260,7 @@ export const es: Record<MessageKey, string> = {
   'common.delete': 'Borrar',
   'common.remove': 'Quitar',
   'common.howItWorks': 'Cómo funciona',
+  'share.sections': 'Apartados de compartir',
   'dash.desc.more': 'Más',
   'dash.desc.less': 'Menos',
   'filter.title': 'Filtros',

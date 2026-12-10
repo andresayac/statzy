@@ -258,6 +258,7 @@ export const en = {
   'common.delete': 'Delete',
   'common.remove': 'Remove',
   'common.howItWorks': 'How it works',
+  'share.sections': 'Sections of sharing',
   'dash.desc.more': 'More',
   'dash.desc.less': 'Less',
   'filter.title': 'Filters',

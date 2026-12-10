@@ -1519,6 +1519,12 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 /* Dashboard: the report on the grey ground, one status line, and one side panel on its right, reading or in the studio */
 .dash { display: grid; grid-template-columns: minmax(0, 1fr); min-height: var(--sheet-h); background: var(--canvas); }
 .dash.has-inspector { grid-template-columns: minmax(0, 1fr) var(--inspector-width); }
+/* Sharing is a form, the people with their access and three more sections: its panel is wider, so they fit. */
+.dash.shows-share { --inspector-width: min(560px, 44vw); }
+/* A long panel's sections, a jump each at its top (SectionJump). */
+.section-jump { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
+.section-jump-body { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.section-jump-body h3 { scroll-margin-top: var(--space-3); }
 .inspector-scrim { display: none; }
 .dash-main { min-width: 0; display: flex; flex-direction: column; container: dash / inline-size; }
 .dash-top { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-3); height: var(--topbar-height); padding: 0 var(--space-4) 0 var(--space-6); background: color-mix(in srgb, var(--canvas) 92%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
@@ -1885,13 +1891,19 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .ctrl-more-body { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); }
 .ctrl-columns { grid-template-columns: 1fr; max-height: 220px; overflow-y: auto; }
 .ctrl-actions { position: sticky; bottom: calc(-1 * var(--space-4)); background: var(--surface); padding: var(--space-2) 0; align-items: center; }
-/* No room for three columns (STUDIO_NARROW in shell.tsx): the outline folds above the canvas, and the picked block's
-   properties float over the canvas on the right, without a scrim, so the block being changed stays in view and in reach. */
-@media (width < 1100px) {
-  .dash.is-editing, .dash.is-editing.has-inspector { grid-template-columns: minmax(0, 1fr); }
+/* No room for the outline's column (MEDIA.outlineFolds): it folds above the canvas, so the canvas keeps the page's own
+   width; the properties of a picked block still take a column on the right. */
+@media (width < 1480px) {
+  .dash.is-editing { grid-template-columns: minmax(0, 1fr); }
+  .dash.is-editing.has-inspector { grid-template-columns: minmax(0, 1fr) min(var(--inspector-width), 340px); }
   .studio-outline { position: static; height: auto; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-right: 0; border-bottom: 1px solid var(--line); }
   .studio-outline-body { display: flex; flex-direction: column; gap: var(--space-5); padding-bottom: var(--space-2); }
   .studio-outline-body[hidden] { display: none; }
+}
+/* No room for the properties' column either (STUDIO_NARROW in shell.tsx): they float over the canvas on the right,
+   without a scrim, so the block being changed stays in view and in reach. */
+@media (width < 1100px) {
+  .dash.is-editing.has-inspector { grid-template-columns: minmax(0, 1fr); }
   .dash.is-editing .inspector { position: fixed; top: calc(var(--shell-top) + var(--inset) + var(--topbar-height)); bottom: var(--inset); right: var(--inset); left: auto; z-index: var(--z-overlay); width: min(var(--inspector-width), calc(100vw - 48px)); height: auto; border: 1px solid var(--line); border-right: 0; border-radius: var(--radius-lg) 0 var(--radius-xl) var(--radius-lg); box-shadow: var(--shadow-lg); }
   .dash.is-editing .inspector-scrim { display: none; }
 }

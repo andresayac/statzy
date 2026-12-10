@@ -240,6 +240,7 @@ export const pt: Record<MessageKey, string> = {
   'common.delete': 'Excluir',
   'common.remove': 'Remover',
   'common.howItWorks': 'Como funciona',
+  'share.sections': 'Seções de compartilhar',
   'dash.desc.more': 'Mais',
   'dash.desc.less': 'Menos',
   'filter.title': 'Filtros',

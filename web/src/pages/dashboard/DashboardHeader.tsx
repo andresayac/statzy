@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Check, ChevronRight, MessageSquare, Pencil, Redo2, Share2, Sparkles, Undo2 } from 'lucide-react';
+import { Check, ChevronRight, MessageSquare, Palette, Pencil, Redo2, Share2, Sparkles, Undo2 } from 'lucide-react';
 import { audienceLabel, type Dashboard } from '../../api';
 import { plural, relativeTime, t } from '../../i18n';
 import { Link } from '../../router';
@@ -74,6 +74,13 @@ export function DashboardHeader(props: {
           <button type="button" className="btn" aria-pressed={props.shown === 'page'} title={t('page.editHint')} onClick={() => props.onToggle('page')}>
             <Icon icon={Pencil} />
             <span className="btn-label">{t('edit.mode')}</span>
+          </button>
+        )}
+        {/* While editing, the page's look has its own button: the side panel opens when it is asked for, not on entering. */}
+        {props.studio && (
+          <button type="button" className="btn" aria-pressed={props.shown === 'look'} title={t('look.title')} onClick={() => props.onToggle('look')}>
+            <Icon icon={Palette} />
+            <span className="btn-label">{t('look.button')}</span>
           </button>
         )}
         {dash.can_edit && !archived && !props.outside && (
