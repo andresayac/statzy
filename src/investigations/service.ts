@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { principalFor, type Principal } from '../auth.js';
+import { recordRun, sendNotice } from '../scheduled.js';
 import { runTurn, type ModelCall, type ToolBox } from '../ai/agent.js';
 import { ANALYSIS_BUDGET, type AnalysisAnswer } from '../ai/analysis.js';
 import { Conversations } from '../ai/conversations.js';
@@ -459,12 +460,9 @@ export async function runDueInvestigations(services: McpServices, mailer: Mailer
     }
     if ('retry' in outcome) continue;
     counts[outcome.status]++;
-    await db.query('UPDATE analysis_schedules SET last_run_at = now(), last_status = $2, last_error = $3, paused = paused OR $4 WHERE id = $1', [
-      r.id,
-      outcome.status,
-      outcome.error,
-      outcome.pause === true,
-    ]);
+    // A question that stops, or fails a third time in a row, is told to its author (scheduled.ts).
+    const notice = await recordRun(db, 'investigation', r.id, { status: outcome.status, error: outcome.error, pause: outcome.pause === true });
+    if (notice) await sendNotice(services, mailer, { kind: 'investigation', notice, id: r.id, error: outcome.error });
   }
   return counts;
 }

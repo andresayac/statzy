@@ -1,5 +1,6 @@
 import { addAreaMember, createArea, deleteArea, findTeam, removeAreaMember, removeMember, renameArea, ROLES, setMember, setPluginEnabled, teamAdminView, type Role } from '../../../admin.js';
 import { canManageOrganization, createInvitation, listInvitations, renewInvitation, revokeInvitation } from '../../../access.js';
+import { removeScheduled, setScheduledPaused, teamScheduled } from '../../../scheduled.js';
 import { teamUsage } from '../../../ai/settings.js';
 import { UserError } from '../../../errors.js';
 import { allowRemovedFiles, deleteGuide, deleteGuideFile, GUIDE_ADMIN_MATCHES, importGuide, guideZip, listGuideFiles, listGuidesForAdmin, readGuide, removedGuideFiles, readGuideFile, saveGuide, searchGuides, searchWords } from '../../../guides.js';
@@ -506,6 +507,42 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
       return c.json({ ok: true });
     }),
   );
+
+  // --------------------------------------------------------------- scheduled
+
+  /** Everything the team has scheduled: deliveries and alerts, questions for the analysis assistant, extracts. */
+  app.get(
+    '/api/admin/teams/:org/:team/scheduled',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await teamScheduled(db, team.id));
+    }),
+  );
+
+  // A lead pauses, resumes or deletes any of them, as from its dashboard or its author's page.
+  for (const [kind, path, action] of [
+    ['delivery', 'deliveries', 'schedule'],
+    ['investigation', 'investigations', 'investigation'],
+  ] as const) {
+    app.patch(
+      `/api/admin/teams/:org/:team/scheduled/${path}/:id`,
+      audited(`${action}.update`),
+      guarded(async (c, s) => {
+        const team = await managedTeam(c, s.userId);
+        const paused = (await body(c))['paused'];
+        if (typeof paused !== 'boolean') throw new UserError('paused must be true or false.', 'invalid', 'schedule.bad_paused');
+        return c.json(await setScheduledPaused(services, team.id, kind, c.req.param('id') ?? '', paused));
+      }),
+    );
+    app.delete(
+      `/api/admin/teams/:org/:team/scheduled/${path}/:id`,
+      audited(`${action}.delete`),
+      guarded(async (c, s) => {
+        const team = await managedTeam(c, s.userId);
+        return c.json(await removeScheduled(db, team.id, kind, c.req.param('id') ?? ''));
+      }),
+    );
+  }
 
   // ----------------------------------------------------------------- plugins
 

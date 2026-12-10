@@ -15,6 +15,7 @@ import { AreaAccess } from './AreaAccess';
 import { OwnComponents } from './AdminComponents';
 import { Apps } from './AdminApps';
 import { Extracts } from './AdminExtracts';
+import { Scheduled } from './AdminScheduled';
 import { AdminPages } from './AdminPages';
 import { AgentsPanel } from './AdminAgents';
 import { Areas, Members } from './TeamPeople';
@@ -198,7 +199,7 @@ function AssistantUsageRow({ usage }: { usage: TeamAdmin['ai'] }) {
   );
 }
 
-const TABS = ['general', 'members', 'areas', 'connections', 'agents', 'datasets', 'extracts', 'plugins', 'components', 'pages', 'guides', 'apps', 'evals', 'activity'] as const;
+const TABS = ['general', 'members', 'areas', 'connections', 'agents', 'datasets', 'extracts', 'plugins', 'components', 'pages', 'guides', 'apps', 'evals', 'scheduled', 'activity'] as const;
 type Tab = (typeof TABS)[number];
 
 /** Sections whose count is what waits for a lead's review, not a total. */
@@ -211,7 +212,7 @@ const GROUPS: { key: string; tabs: { tab: Tab; icon: LucideIcon }[] }[] = [
   { key: 'data', tabs: [{ tab: 'connections', icon: Plug }, { tab: 'agents', icon: Network }, { tab: 'datasets', icon: Database }, { tab: 'extracts', icon: CalendarClock }] },
   { key: 'dashboards', tabs: [{ tab: 'plugins', icon: Puzzle }, { tab: 'components', icon: Blocks }, { tab: 'pages', icon: FileCode2 }] },
   { key: 'assistant', tabs: [{ tab: 'guides', icon: BookOpen }, { tab: 'apps', icon: AppWindow }, { tab: 'evals', icon: FlaskConical }] },
-  { key: 'record', tabs: [{ tab: 'activity', icon: History }] },
+  { key: 'record', tabs: [{ tab: 'scheduled', icon: CalendarClock }, { tab: 'activity', icon: History }] },
 ];
 
 /** A team's administration: members, areas, connections, plugins and the assistant's guides. */
@@ -334,6 +335,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
           {tab === 'agents' && <AgentsPanel team={team} agents={data.agents ?? []} reload={reload} />}
           {tab === 'datasets' && <Datasets team={team} data={data} reload={reload} />}
           {tab === 'extracts' && <Extracts team={team} datasets={data.datasets.map((d) => d.name)} />}
+          {tab === 'scheduled' && <Scheduled team={team} />}
           {tab === 'apps' && <Apps team={team} reload={reload} />}
           {tab === 'plugins' && <Plugins team={team} data={data} reload={reload} />}
           {tab === 'components' && <OwnComponents team={team} data={data} reload={reload} />}

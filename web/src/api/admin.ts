@@ -222,6 +222,30 @@ export interface TeamDataset {
 /** append: each run's rows added with its time (a history); replace: the table is the last run (a copy). */
 export type ExtractMode = 'append' | 'replace';
 
+/** How a scheduled thing runs and how it last went. */
+interface ScheduledRun {
+  id: string;
+  frequency: 'hourly' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
+  weekday: number | null;
+  month_day: number | null;
+  hour: number;
+  by: string;
+  recipients: number;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
+  failures: number;
+  paused: boolean;
+}
+
+/** What a team has scheduled: deliveries and alerts, questions for the analysis assistant, extracts. */
+export interface TeamScheduled {
+  deliveries: (ScheduledRun & { dashboard: string; title: string; kind: 'delivery' | 'alert'; personal: boolean; outside: number })[];
+  investigations: (ScheduledRun & { question: string })[];
+  extracts: { id: string; dataset: string; table_name: string; every_minutes: number; next_run_at: string | null; last_run_at: string | null; last_status: string | null; last_error: string | null; paused: boolean }[];
+}
+
 /** A dataset saved on a schedule into a table of imported files. */
 export interface DatasetExtract {
   id: string;
@@ -761,6 +785,11 @@ export const admin = {
   datasetRuns: (team: string, name: string) => request<DatasetRuns>('GET', `${teamPath(team)}/datasets/${enc(name)}/runs`),
   /** Datasets saved on a schedule into tables of imported files. */
   extracts: (team: string) => request<{ extracts: DatasetExtract[] }>('GET', `${teamPath(team)}/extracts`),
+  /** Everything the team has scheduled, for its leads. */
+  scheduled: (team: string) => request<TeamScheduled>('GET', `${teamPath(team)}/scheduled`),
+  pauseScheduled: (team: string, kind: 'deliveries' | 'investigations', id: string, paused: boolean) =>
+    request<{ id: string; paused: boolean }>('PATCH', `${teamPath(team)}/scheduled/${kind}/${enc(id)}`, { paused }),
+  deleteScheduled: (team: string, kind: 'deliveries' | 'investigations', id: string) => request<{ id: string }>('DELETE', `${teamPath(team)}/scheduled/${kind}/${enc(id)}`),
   createExtract: (team: string, input: { dataset: string; table: string; mode: ExtractMode; every_minutes: number; keep_days?: number }) =>
     request<{ extract: DatasetExtract }>('POST', `${teamPath(team)}/extracts`, input),
   updateExtract: (team: string, id: string, input: { every_minutes?: number; keep_days?: number; paused?: boolean }) =>

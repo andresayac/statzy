@@ -14,6 +14,7 @@ import { paperFor, type PageRenderer } from '../render.js';
 import { DATE_PRESETS, type DatePreset, type DateRange } from '../shared/template.js';
 import { investigationStopLink } from '../investigations/service.js';
 import { teamRegion } from '../workspace.js';
+import { recordRun, sendNotice } from '../scheduled.js';
 import { alertEvent, checkCondition, conditionSources, figuresIn, pageFigures, parseCondition, type AlertCondition, type Check } from './alerts.js';
 import { figuresOf } from './figures.js';
 import { deliveryMail, pdfText, type AlertMail } from './mail.js';
@@ -811,11 +812,10 @@ export class Schedules {
 }
 
 /** Marks how the last run went; some failures also pause the delivery until someone looks at it. */
-async function record(services: McpServices, id: string, status: 'sent' | 'failed' | 'checked', error: ScheduleError | null, pause = false) {
-  await services.db.query(
-    `UPDATE dashboard_schedules SET last_run_at = now(), last_status = $2, last_error = $3, paused = paused OR $4 WHERE id = $1`,
-    [id, status, error, pause],
-  );
+/** Records a run; one that stops the delivery, or a third failure in a row, is told to its author (scheduled.ts). */
+async function record(services: McpServices, mailer: Mailer, id: string, status: 'sent' | 'failed' | 'checked', error: ScheduleError | null, pause = false) {
+  const notice = await recordRun(services.db, 'delivery', id, { status, error, pause });
+  if (notice) await sendNotice(services, mailer, { kind: 'delivery', notice, id, error });
 }
 
 /** Keeps what an alert's check found: its state, since when, the figures it read, and when it last went out. */
@@ -848,7 +848,7 @@ export async function runDueSchedules(services: McpServices, mailer: Mailer, now
     if (!claimed.length) continue;
     const fail = async (error: ScheduleError, pause = false) => {
       failed++;
-      await record(services, r.id, 'failed', error, pause);
+      await record(services, mailer, r.id, 'failed', error, pause);
     };
     try {
       const who = await principalFor(services.db, r.created_by, r.team_id);
@@ -915,7 +915,7 @@ export async function runDueSchedules(services: McpServices, mailer: Mailer, now
         const event = alertEvent(r.condition, r.alert_state, check.holds);
         if (!event) {
           await settle(services, r.id, check, false);
-          await record(services, r.id, 'checked', null);
+          await record(services, mailer, r.id, 'checked', null);
           continue;
         }
         alert = { event, condition: r.condition, check, sources: sourceNames(read.page.doc) };
@@ -945,7 +945,7 @@ export async function runDueSchedules(services: McpServices, mailer: Mailer, now
       }
       if (alert) await settle(services, r.id, alert.check, true);
       sent++;
-      await record(services, r.id, 'sent', delivered < messages.length ? 'send_failed' : failedSources ? 'data_failed' : pdfFailed ? 'pdf_failed' : null);
+      await record(services, mailer, r.id, 'sent', delivered < messages.length ? 'send_failed' : failedSources ? 'data_failed' : pdfFailed ? 'pdf_failed' : null);
     } catch (err) {
       console.error('[schedules]', err instanceof Error ? err.message : err);
       await fail('data_failed');
