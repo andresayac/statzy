@@ -69,7 +69,7 @@ describe('Applications', () => {
       [`PUT ${BASE}/crm/tools/delete_customer`]: () => ({ ok: true, status: 'action' }),
       [`PUT ${BASE}/crm/tools/customer_notes`]: () => ({ ok: true, status: 'enabled' }),
     });
-    render(<Apps team="demo/spain" reload={() => undefined} />);
+    render(<Apps team="demo/spain" reload={() => undefined} active />);
     const table = await screen.findByRole('table', { name: t('apps.toolsOf', { name: 'crm' }) });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(within(rows[0]!).getByText(t('apps.status.enabled'))).toBeTruthy();
@@ -105,7 +105,7 @@ describe('Applications', () => {
       [`GET ${BASE}`]: () => ({ apps: [], calls: [] }),
       [`POST ${BASE}`]: () => (fail ? new Fail(400, 'The server refused the key: check the header and its value.', 'app.rejected') : { ok: true, tools: 4 }),
     });
-    render(<Apps team="demo/spain" reload={() => undefined} />);
+    render(<Apps team="demo/spain" reload={() => undefined} active />);
     const user = userEvent.setup({ delay: null });
     await user.click(await screen.findByRole('button', { name: t('apps.new') }));
     await user.type(screen.getByLabelText(t('apps.name')), 'crm');
@@ -118,6 +118,20 @@ describe('Applications', () => {
     await user.click(screen.getByRole('button', { name: t('apps.connect') }));
     expect(await screen.findByText(t('apps.added', { n: 4 }))).toBeTruthy();
     expect(server.to(`POST ${BASE}`)[1]?.body).toEqual({ name: 'crm', url: 'https://crm.example.com/mcp', description: '', header_name: 'X-API-Key', secret: 'k-1', timeout_s: 30, sign_in: 'team' });
+  });
+});
+
+describe('an application each person signs in to', () => {
+  it('offers to connect an account only in the team the session has open', async () => {
+    const personal: TeamApp = { ...crm([]), header_name: null, has_secret: false, sign_in: 'person' };
+    fakeServer({ [`GET ${BASE}`]: () => ({ apps: [personal], calls: [] }) });
+    const { unmount } = render(<Apps team="demo/spain" reload={() => undefined} active />);
+    expect(await screen.findByRole('button', { name: t('myApps.connect') })).toBeTruthy();
+    unmount();
+    // Another team's page: signing in would happen in the team that is open, so it says to switch first.
+    render(<Apps team="demo/spain" reload={() => undefined} active={false} />);
+    expect(await screen.findByText(t('apps.readOther'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('myApps.connect') })).toBeNull();
   });
 });
 
@@ -138,7 +152,7 @@ describe('many tools', () => {
       }),
       [`PUT ${BASE}/crm/tools`]: () => ({ ok: true, decided: 3 }),
     });
-    render(<Apps team="demo/spain" reload={() => undefined} />);
+    render(<Apps team="demo/spain" reload={() => undefined} active />);
     const user = userEvent.setup({ delay: null });
     const filters = await screen.findByRole('radiogroup', { name: t('apps.filter', { name: 'crm' }) });
     const table = () => screen.getByRole('table', { name: t('apps.toolsOf', { name: 'crm' }) });

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { admin, api, type DashboardReadership } from '../api';
+import { admin, type DashboardReadership } from '../api';
 import { plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link } from '../router';
 import { ErrorText, ListTable, LoadFailed, Notice, PageLoading, SectionIntro, SettingsSection, StaleNotice, useAction, useLoad, type ListColumn } from '../ui';
@@ -32,12 +32,17 @@ export function Readership({ team }: { team: string }) {
   if (!data) return error ? <LoadFailed error={error} retry={reload} compact /> : <PageLoading />;
 
   const allShown = shown.length > 0 && shown.every((d) => picked.includes(d.name));
+  // Another period or filter shows other rows: what was picked is let go, so Archive acts only on rows in view.
+  const showOther = (change: () => void) => {
+    change();
+    setPicked([]);
+  };
   const toggle = (name: string) => setPicked((p) => (p.includes(name) ? p.filter((x) => x !== name) : [...p, name]));
   const archive = () =>
     void action.confirmRun(t('usage.archiveConfirm', { n: picked.length }), { danger: true, confirm: plural(picked.length, 'usage.archive.one', 'usage.archive.other') }, async () => {
       const failed: string[] = [];
       for (const name of picked) {
-        await api.archive(name).catch(() => failed.push(data.dashboards.find((d) => d.name === name)?.title ?? name));
+        await admin.archiveDashboard(team, name).catch(() => failed.push(data.dashboards.find((d) => d.name === name)?.title ?? name));
       }
       const archived = picked.length - failed.length;
       setPicked([]);
@@ -106,7 +111,7 @@ export function Readership({ team }: { team: string }) {
           <div className="row">
             <label className="field inline">
               <span>{t('usage.period')}</span>
-              <select value={days} onChange={(e) => setDays(Number(e.target.value) as 30 | 90)}>
+              <select value={days} onChange={(e) => showOther(() => setDays(Number(e.target.value) as 30 | 90))}>
                 {([30, 90] as const).map((n) => (
                   <option key={n} value={n}>
                     {t('usage.days', { n })}
@@ -116,7 +121,7 @@ export function Readership({ team }: { team: string }) {
             </label>
             <label className="field inline">
               <span>{t('usage.filter')}</span>
-              <select value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+              <select value={filter} onChange={(e) => showOther(() => setFilter(e.target.value as Filter))}>
                 {FILTERS.map((f) => (
                   <option key={f} value={f}>
                     {t(`usage.filter.${f}` as MessageKey)}

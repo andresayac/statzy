@@ -351,9 +351,9 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
             {tab === 'usage' && <Readership team={team} />}
             {tab === 'scheduled' && <Scheduled team={team} />}
             {tab === 'channels' && <Channels team={team} />}
-            {tab === 'apps' && <Apps team={team} reload={reload} />}
+            {tab === 'apps' && <Apps team={team} reload={reload} active={me.active_team === team} />}
             {tab === 'plugins' && <Plugins team={team} data={data} reload={reload} />}
-            {tab === 'components' && <OwnComponents team={team} data={data} reload={reload} />}
+            {tab === 'components' && <OwnComponents team={team} data={data} reload={reload} active={me.active_team === team} />}
             {tab === 'pages' && <AdminPages team={team} reload={reload} />}
             {tab === 'guides' && <Guides team={team} data={data} reload={reload} />}
             {tab === 'evals' && <TeamEvals team={team} />}

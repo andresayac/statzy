@@ -46,11 +46,11 @@ describe('a team’s usage', () => {
     });
     const server = fakeServer({
       'GET /api/admin/teams/demo/spain/usage': (req) => usage(Number(req.query.get('days'))),
-      'POST /api/dashboards/old/archive': () => {
+      'POST /api/admin/teams/demo/spain/dashboards/old/archive': () => {
         archived = [...archived, 'old'];
         return { name: 'old' };
       },
-      'POST /api/dashboards/idea/archive': () => {
+      'POST /api/admin/teams/demo/spain/dashboards/idea/archive': () => {
         archived = [...archived, 'idea'];
         return { name: 'idea' };
       },
@@ -64,14 +64,18 @@ describe('a team’s usage', () => {
     expect(screen.getByText('leftover')).toBeTruthy();
     expect(screen.getByText(t('usage.members.never'))).toBeTruthy();
 
+    // What was picked goes with the rows in view: another filter lets it go.
+    await user.click(screen.getByLabelText(t('usage.select', { title: 'Sales' })));
+    expect(screen.getByRole('button', { name: t('usage.archive.one', { n: 1 }) })).toBeTruthy();
     // Nobody opened two of them in the period: chosen and archived together.
     await user.selectOptions(screen.getByLabelText(t('usage.filter')), 'unread');
+    expect(screen.queryByRole('button', { name: t('usage.archive.one', { n: 1 }) })).toBeNull();
     expect(screen.queryByText('Sales')).toBeNull();
     await user.click(screen.getByLabelText(t('usage.selectShown')));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     await user.click(screen.getByRole('button', { name: t('usage.archive.other', { n: 2 }) }));
     expect(await screen.findByText(t('usage.archived.other', { n: 2 }))).toBeTruthy();
-    expect(server.requests.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual(['/api/dashboards/old/archive', '/api/dashboards/idea/archive']);
+    expect(server.requests.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual(['/api/admin/teams/demo/spain/dashboards/old/archive', '/api/admin/teams/demo/spain/dashboards/idea/archive']);
     await waitFor(() => expect(screen.getByText(t('usage.none'))).toBeTruthy());
 
     // Another period asks again.

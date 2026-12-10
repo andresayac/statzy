@@ -16,6 +16,7 @@ import { canonicalLocale, DEFAULT_CURRENCY, isCurrency, isTimeZone } from '../..
 import { toolsWaiting } from '../../../apps/apps.js';
 import { NOT_FOUND, type AdminContext } from './context.js';
 import { readership } from '../../../readership.js';
+import { Dashboards } from '../../../dashboards/service.js';
 
 /** Administration of a team: its view, region, design, activity log, invitations, members, areas, datasets and plugins. */
 export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
@@ -632,6 +633,30 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       return c.json(await readership(db, team, c.req.query('days') === '90' ? 90 : 30));
+    }),
+  );
+
+  /**
+   * Archives a dashboard of this team from its usage list, whichever team the person has open: as a lead of
+   * it, under the same rules (a team or area dashboard, or one whose owner left).
+   */
+  app.post(
+    '/api/admin/teams/:org/:team/dashboards/:name/archive',
+    audited('dashboard.archive', (r) => ({ details: { title: r['title'] } })),
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const lead = {
+        userId: s.userId,
+        email: s.email,
+        userName: s.name,
+        teamId: team.id,
+        teamSlug: team.slug,
+        teamName: team.name,
+        organizationId: team.organizationId,
+        organizationSlug: team.organizationSlug,
+        role: 'lead' as const,
+      };
+      return c.json(await new Dashboards(services, lead).archive(c.req.param('name') ?? ''));
     }),
   );
 

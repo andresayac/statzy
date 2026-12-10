@@ -127,4 +127,27 @@ describe('who reads what', () => {
     // This month's visits stay.
     expect((await readership(world.db, team, 30)).dashboards.find((d) => d.name === 'sales')!.opens).toBe(2);
   });
+  it('archives from another team’s usage in that team, not the one the lead has open', async () => {
+    // Colombia has its own "sales", Eva's; Ana, an organization admin, has Spain open.
+    const eva = (await authenticate(world.db, (await createToken(world.db, { team: 'demo/colombia', email: 'eva@demo.com' })).token))!;
+    await new Workspace(world.services, eva).saveDataset(DATASET);
+    const theirs = new Dashboards(world.services, eva);
+    const saved = await theirs.save({ name: 'sales', doc: sampleDashboard(), source: 'web' });
+    await theirs.publish('sales', 'team', saved.version);
+    await theirs.save({ name: 'notes', doc: { ...sampleDashboard(), title: 'Notes' }, source: 'web' });
+    const archived = async () =>
+      (await world.db.query<{ team: string }>("SELECT t.slug AS team FROM dashboards d JOIN teams t ON t.id = d.team_id WHERE d.archived_at IS NOT NULL ORDER BY t.slug")).map((r) => r.team);
+
+    const res = await lead.req('POST', '/api/admin/teams/demo/colombia/dashboards/sales/archive', {});
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ name: 'sales' });
+    expect(await archived()).toEqual(['colombia']);
+    const logged = await world.db.query<{ team_id: string; target: string }>("SELECT team_id, target FROM audit_log WHERE action = 'dashboard.archive'");
+    expect(logged).toEqual([{ team_id: eva.teamId, target: 'sales' }]);
+
+    // As a lead of the team would: not someone's private draft, and nothing for a member who does not run it.
+    expect((await lead.req('POST', '/api/admin/teams/demo/colombia/dashboards/notes/archive', {})).status).toBe(404);
+    expect((await viewer.req('POST', '/api/admin/teams/demo/spain/dashboards/sales/archive', {})).status).toBe(404);
+    expect(await archived()).toEqual(['colombia']);
+  });
 });

@@ -64,7 +64,7 @@ describe('the team’s own components', () => {
       'POST /api/admin/teams/demo/spain/components/pt-x-goal-ring/2/review': () => ({ tag: 'pt-x-goal-ring', versions: [version({ status: 'approved' })] }),
     });
     const reload = vi.fn();
-    render(<OwnComponents team="demo/spain" data={team()} reload={reload} />);
+    render(<OwnComponents team="demo/spain" data={team()} reload={reload} active />);
     expect(screen.getByText(t('own.waiting', { n: 2 }))).toBeTruthy();
     expect(screen.getByText(t('own.approved', { n: 1 }))).toBeTruthy();
     const user = userEvent.setup({ delay: null });
@@ -79,5 +79,17 @@ describe('the team’s own components', () => {
     await user.click(screen.getByRole('button', { name: t('own.approve') }));
     await waitFor(() => expect(server.to('POST /api/admin/teams/demo/spain/components/pt-x-goal-ring/2/review')[0]?.body).toEqual({ decision: 'approve', note: 'Looks right' }));
     await waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+  it('says to switch team for the preview of a team the session does not have open, and still shows the settings and code', async () => {
+    fakeServer({
+      'GET /api/admin/teams/demo/spain/components/pt-x-goal-ring': () => ({ tag: 'pt-x-goal-ring', versions: [version(), version({ version: 1, status: 'approved' })] }),
+    });
+    // Opened from its address, as a link to the review does.
+    history.replaceState(null, '', '/admin/t/demo/spain?tab=components&component=pt-x-goal-ring');
+    render(<OwnComponents team="demo/spain" data={team()} reload={vi.fn()} active={false} />);
+    // The frame would load the open team's components, not this one's.
+    expect(await screen.findByText(t('own.previewOther'))).toBeTruthy();
+    expect(screen.queryByTitle(t('own.preview'))).toBeNull();
+    expect(screen.getByText("platform.defineComponent('pt-x-goal-ring', { render(ctx) {} });")).toBeTruthy();
   });
 });

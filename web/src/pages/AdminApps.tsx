@@ -14,7 +14,7 @@ import { FormActions, useForm } from '../forms';
 
 const CLASSES: AppToolClass[] = ['read', 'sensitive', 'action', 'blocked'];
 
-export function Apps({ team, reload }: { team: string; reload: () => Promise<void> | void }) {
+export function Apps({ team, reload, active }: { team: string; reload: () => Promise<void> | void; active: boolean }) {
   const { data, error, reload: reloadApps } = useLoad(() => admin.apps(team), [team]);
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
@@ -58,7 +58,7 @@ export function Apps({ team, reload }: { team: string; reload: () => Promise<voi
         )}
         {data.apps.length === 0 && !adding && <p className="set-empty">{t('apps.emptyTitle')}</p>}
         {data.apps.map((a) => (
-          <AppCard key={a.name} team={team} app={a} reload={refresh} setNotice={setNotice} />
+          <AppCard key={a.name} team={team} app={a} reload={refresh} setNotice={setNotice} active={active} />
         ))}
       </SettingsSection>
       {/* What the assistant called: only once it has called something. */}
@@ -84,7 +84,20 @@ const FILTERS: ToolFilter[] = ['all', 'enabled', 'pending', 'blocked'];
 const inFilter = (tool: AppTool, f: ToolFilter) =>
   f === 'all' || (f === 'enabled' ? tool.status === 'enabled' : f === 'blocked' ? tool.status === 'blocked' : tool.status === 'unclassified' || tool.status === 'changed');
 
-function AppCard({ team, app, reload, setNotice }: { team: string; app: TeamApp; reload: () => Promise<void>; setNotice: (n: { text: string; warn: boolean }) => void }) {
+function AppCard({
+  team,
+  app,
+  reload,
+  setNotice,
+  active,
+}: {
+  team: string;
+  app: TeamApp;
+  reload: () => Promise<void>;
+  setNotice: (n: { text: string; warn: boolean }) => void;
+  /** The session has this team open: signing in to the application is done in it. */
+  active: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const action = useAction();
   const bulk = useAction();
@@ -117,7 +130,8 @@ function AppCard({ team, app, reload, setNotice }: { team: string; app: TeamApp;
             {app.checked_at ? ` · ${t('apps.meta.checked', { when: relativeTime(app.checked_at) })}` : ''}
           </span>
           {waiting > 0 && <WarnTag>{t('apps.waiting', { n: waiting })}</WarnTag>}
-          {app.sign_in !== 'team' && !app.has_secret && app.tools.length === 0 && (
+          {app.sign_in !== 'team' && !app.has_secret && app.tools.length === 0 && !active && <span className="muted small">{t('apps.readOther')}</span>}
+          {app.sign_in !== 'team' && !app.has_secret && app.tools.length === 0 && active && (
             <span className="row">
               <span className="muted small">{t('apps.readWithAccount')}</span>
               <button

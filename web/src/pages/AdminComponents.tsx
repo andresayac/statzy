@@ -14,14 +14,14 @@ import { useLocation, useNavigate } from '../router';
  * published. The code runs inside the dashboard's isolated frame, like a
  * plugin's: it gets its attributes and data and reaches nothing else.
  */
-export function OwnComponents({ team, data, reload }: { team: string; data: TeamAdmin; reload: () => Promise<void> | void }) {
+export function OwnComponents({ team, data, reload, active }: { team: string; data: TeamAdmin; reload: () => Promise<void> | void; active: boolean }) {
   // The component under review is in the address (?component=), so Back, a reload or a link opens it again.
   const { query } = useLocation();
   const go = useNavigate();
   const open = query.get('component');
   const setOpen = (tag: string | null) => go(`/admin/t/${team}?tab=components${tag ? `&component=${encodeURIComponent(tag)}` : ''}`);
   const locale = data.region.locale ?? data.region_defaults.locale;
-  if (open) return <OwnComponentReview team={team} tag={open} locale={locale} onBack={() => setOpen(null)} reload={reload} />;
+  if (open) return <OwnComponentReview team={team} tag={open} locale={locale} active={active} onBack={() => setOpen(null)} reload={reload} />;
   return (
     <SettingsSection wide title={t('sec.own.title')} description={t('sec.own.desc')} info={t('own.intro')}>
       {data.own_components.length === 0 && (
@@ -80,7 +80,15 @@ export function OwnComponents({ team, data, reload }: { team: string; data: Team
   );
 }
 
-function OwnComponentReview(props: { team: string; tag: string; locale: string; onBack: () => void; reload: () => Promise<void> | void }) {
+function OwnComponentReview(props: {
+  team: string;
+  tag: string;
+  locale: string;
+  /** The session has this team open: the frame loads the components of the open team, so only then is the preview this one. */
+  active: boolean;
+  onBack: () => void;
+  reload: () => Promise<void> | void;
+}) {
   const { data, error, reload } = useLoad(() => admin.ownComponent(props.team, props.tag), [props.team, props.tag]);
   const [chosen, setChosen] = useState<number | null>(null);
   const [note, setNote] = useState('');
@@ -133,7 +141,13 @@ function OwnComponentReview(props: { team: string; tag: string; locale: string; 
 
       <h3>{t('own.preview')}</h3>
       {/* Each version has its own script: a frame of its own, whose policy names that script's hash. */}
-      {version.frame ? <Preview key={version.frame.sha256} version={version} locale={props.locale} /> : <p className="muted small">{t('own.noPreview')}</p>}
+      {!version.frame ? (
+        <p className="muted small">{t('own.noPreview')}</p>
+      ) : props.active ? (
+        <Preview key={version.frame.sha256} version={version} locale={props.locale} />
+      ) : (
+        <p className="muted small">{t('own.previewOther')}</p>
+      )}
 
       <h3>{t('own.attributes')}</h3>
       <div className="table-wrap">

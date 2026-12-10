@@ -779,6 +779,8 @@ export const admin = {
   scheduled: (team: string) => request<TeamScheduled>('GET', `${teamPath(team)}/scheduled`),
   /** Who reads what in the team, over the last 30 or 90 days. */
   readership: (team: string, days: 30 | 90) => request<Readership>('GET', `${teamPath(team)}/usage?days=${days}`),
+  /** Archives a dashboard of that team, whichever team the session has open. */
+  archiveDashboard: (team: string, name: string) => request<{ name: string }>('POST', `${teamPath(team)}/dashboards/${enc(name)}/archive`, {}),
   setReaderNames: (org: string, on: boolean) => request<{ on: boolean }>('PUT', `/api/admin/orgs/${enc(org)}/usage-names`, { on }),
   pauseScheduled: (team: string, kind: 'deliveries' | 'investigations', id: string, paused: boolean) =>
     request<{ id: string; paused: boolean }>('PATCH', `${teamPath(team)}/scheduled/${kind}/${enc(id)}`, { paused }),
