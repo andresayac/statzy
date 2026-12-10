@@ -1089,7 +1089,6 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .dataset-item { align-items: flex-start; }
 .dataset-detail { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* What a dataset reads, who uses it and how long its results are kept, under its name. */
-.dataset-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; }
 .dataset-detail .sel-sql { max-height: 360px; overflow: auto; }
 .dataset-runs { margin-top: var(--space-2); }
 .dataset-runs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -1105,13 +1104,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .agent-command { margin: 0; padding: 8px 10px; background: var(--sunken); border-radius: var(--radius-md); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
 /* The audit log */
-.audit-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.audit-list li { padding: 10px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
-.audit-list li:first-child { border-top: 0; padding-top: 0; }
-.audit-list p { margin: 0; }
-.audit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.audit-head code { font-size: 12px; overflow-wrap: anywhere; }
-.audit-details { overflow-wrap: anywhere; }
+.audit-target { font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.audit-details, .audit-details p { margin: 0; overflow-wrap: anywhere; }
 .audit-question { color: var(--ink); }
 
 /* Creation wizard */
@@ -1886,9 +1880,14 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 }
 /* A team's or an organization's settings start beside the app's menu, not as a column centred in a wide window:
    their own menu next to it, the sections after it, as wide as rows read well. */
-.page.settings-page { max-width: calc(220px + 32px + 880px + 2 * var(--space-8)); margin: 0; }
-/* Rows read across: a name on the left, its control on the right, close enough to go together. */
-.settings-page .settings-body { max-width: 880px; }
+/* Width by what a section holds: settings stay as wide as a name and its control read together (880 px); a list
+   (SettingsSection wide) takes the room there is, up to 1600 px, for its columns side by side. */
+.page.settings-page { max-width: calc(220px + 32px + 1600px + 2 * var(--space-8)); margin: 0; }
+.settings-page .settings-body { max-width: 1600px; }
+.set-section { max-width: 880px; }
+.set-section.wide { max-width: none; }
+/* A setting in a list's section (a new one's name) keeps its field by its name, not across the width. */
+.set-section.wide .set-row:has(> .set-control) { grid-template-columns: minmax(0, 360px) auto; justify-content: start; }
 
 /* A settings section (SettingsSection): title and one line, its settings in rows in one box (SettingRow). */
 .set-section { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -1899,17 +1898,65 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .set-head p { margin: 2px 0 0; max-width: 65ch; color: var(--muted); font-size: 13px; line-height: 18px; }
 .set-box { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .set-cards { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-/* A row that can be picked: its box before the name, and a mint ground while picked. */
-.set-row.has-lead { grid-template-columns: auto minmax(0, 1fr) auto; }
-.set-row.has-lead > .set-extra { grid-column: 2 / -1; }
-.set-lead { align-self: start; display: flex; padding-top: 2px; }
-.set-lead input[type='checkbox'] { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--accent); }
-.set-lead-gap { display: block; width: 16px; }
-.set-row.is-selected { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+/* Cards in a list's section (connections, applications): side by side where there is room, each as wide as a card
+   reads well. A form being filled, a notice or a note takes the whole width. */
+.set-section.wide > .set-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(560px, 100%), 1fr)); align-items: start; }
+.set-section.wide > .set-cards > :not(div.panel) { grid-column: 1 / -1; }
+.set-section.wide .pending-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(560px, 100%), 1fr)); align-items: start; }
+/* A list as a table (ListTable): columns under their headings where there is room, every row on the same tracks
+   (subgrid); where there is not (.stacked), each row stacks, its name first, the rest under it with their headings. */
+.list-table { display: grid; grid-template-columns: var(--lt-cols); column-gap: var(--space-4); min-width: 0; }
+.lt-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; row-gap: var(--space-2); padding: 12px var(--space-4); border-top: 1px solid var(--line); min-width: 0; }
+.lt-head { padding-block: 8px; border-top: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: color-mix(in srgb, var(--sunken) 45%, var(--surface)); color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.set-box > :not(.list-table) + .list-table > .lt-head { border-radius: 0; }
+.set-box > .set-row + .list-table > .lt-head, .list-table + .set-row { border-top: 1px solid var(--line); }
+.lt-cell { min-width: 0; }
+.lt-text, .lt-name { overflow-wrap: anywhere; }
+.lt-text { font-size: 13px; color: var(--muted); }
+.lt-name { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--ink); }
+.lt-name .lt-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-weight: 500; }
+.lt-name .lt-sub { color: var(--muted); font-size: 13px; }
+/* A name that opens what it names: the accent says so, the underline comes on hover. */
+.lt-name a.lt-title { align-self: flex-start; color: var(--accent); text-decoration: none; }
+.lt-name a.lt-title:hover { text-decoration: underline; }
+.lt-controls { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); white-space: nowrap; }
+.lt-controls > * { flex-shrink: 0; }
+.lt-head .lt-controls { justify-content: flex-end; }
+.lt-head > .lt-cell { font-size: inherit; color: inherit; }
+.lt-head > .lt-name { flex-direction: row; align-items: center; }
+.lt-select { display: flex; }
+.lt-select input[type='checkbox'] { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
+.lt-row.is-selected { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+.lt-detail { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding-top: var(--space-2); }
+.lt-cell select { min-height: 32px; font-size: 13px; }
+.lt-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.lt-tags > * { white-space: nowrap; }
+.lt-line { display: block; }
+/* A reason in place of a button: it wraps rather than widen the column. */
+.lt-note { max-width: 24ch; white-space: normal; }
+.list-table:last-child > .lt-row:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+/* Stacked (narrower than the table's columns need, measured by ListTable): the headings are read, not shown; where
+   rows can be picked, the box that picks them all stays, by the name's heading. */
+.list-table.stacked { display: block; }
+.list-table.stacked:not(.has-select) > .lt-head,
+.list-table.stacked.has-select > .lt-head > .lt-cell:not(.lt-select, .lt-name) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.stacked > .lt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.list-table.stacked:not(.has-select):first-child > .lt-head + .lt-row { border-top: 0; }
+/* The box hangs before the row, so all the row's lines start under its name. */
+.stacked.has-select > .lt-row { padding-left: calc(var(--space-4) + 28px); }
+.stacked.has-select .lt-select { width: 16px; margin-left: -28px; }
+.stacked .lt-name { flex: 1 1 0; min-width: 60%; }
+.stacked .lt-text { flex: 1 1 100%; }
+.stacked .lt-text:empty { display: none; }
+.stacked .lt-text[data-label]::before { content: attr(data-label) ': '; font-weight: 500; }
+.stacked .lt-controls { flex: 0 1 auto; justify-content: flex-start; flex-wrap: wrap; }
+.stacked .lt-controls:empty { display: none; }
+.stacked .lt-detail { flex: 1 1 100%; }
+
 
 /* A team's people (TeamPeople): search and filters over the list, what to do with those picked, invitations. */
 .people-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
-.people-tools .search-field { flex: 1 1 220px; min-width: 0; }
+.people-tools .search-field { flex: 1 1 220px; min-width: 0; max-width: 420px; }
 .people-tools .search-field input, .people-tools select { min-height: 32px; font-size: 13px; }
 .people-tools .seg .count { background: transparent; padding: 0 0 0 2px; }
 /* On a narrow box the roles wrap to a second line rather than run out of it. */
@@ -1917,8 +1964,6 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .people-bulk { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); background: var(--accent-soft); }
 .people-bulk > strong { margin-right: var(--space-2); color: var(--accent); }
 .people-bulk select { min-height: 28px; font-size: 13px; }
-.people-all { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
-.people-all + .set-row { border-top: 0; }
 .bulk-invite { display: flex; flex-direction: column; gap: var(--space-3); }
 .bulk-invite textarea { min-height: 96px; font-size: 13px; }
 .invite-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -1954,9 +1999,6 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .set-foot-start { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-right: auto; min-width: 0; font-size: 13px; }
 .set-foot-start .form-error { margin: 0; }
 .set-foot-note { color: var(--good); }
-/* A log as a section's box. */
-.set-box > .audit-list { padding: 0 var(--space-4); }
-.set-box > .audit-list li, .set-box > .audit-list li:first-child { padding: 12px 0; }
 /* A table as a section's box: its rows are the box's. */
 .set-box > .table-wrap { margin: 0; border: 0; }
 .set-box > .table-wrap .admin-table th:first-child, .set-box > .table-wrap .admin-table td:first-child { padding-left: var(--space-4); }
@@ -1975,9 +2017,6 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .set-row:has(> .set-control > .switch-btn:only-child) { grid-template-columns: minmax(0, 1fr) auto; }
   /* A section's button goes under its title and line, not squeezing them. */
   .set-head { flex-wrap: wrap; align-items: flex-start; }
-  /* A row that can be picked keeps its box on the left; its control goes under its name. */
-  .set-row.has-lead { grid-template-columns: auto minmax(0, 1fr); }
-  .set-row.has-lead > .set-control { grid-column: 2; }
   .invite-links li { grid-template-columns: minmax(0, 1fr) auto; }
   .invite-links li > span { grid-column: 1 / -1; }
 }

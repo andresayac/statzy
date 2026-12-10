@@ -294,7 +294,7 @@ export function AssistantSettings({ org }: { org: string }) {
       </form>
 
       {data.configured && (
-        <SettingsSection title={t('ai.usageTitle')} description={t('ai.limitHint')}>
+        <SettingsSection wide title={t('ai.usageTitle')} description={t('ai.limitHint')}>
           <div className="table-wrap">
             <table className="admin-table">
               <thead>

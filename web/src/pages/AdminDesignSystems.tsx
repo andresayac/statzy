@@ -17,7 +17,7 @@ import {
 } from '../../../src/shared/design';
 import { admin, type DesignSuggestion, type DesignSystem, type DesignTokens, type PluginTheme } from '../api';
 import { currentLanguage, localized, plural, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, SettingRow, SettingsSection, useAction, WarnTag } from '../ui';
+import { confirmAction, ErrorText, Icon, ListTable, SettingsSection, useAction, WarnTag } from '../ui';
 
 /**
  * The organization's design systems: colors, type and component styles its
@@ -72,6 +72,7 @@ export function DesignSystemsSetting({
   return (
     <>
       <SettingsSection
+        wide
         title={t('sec.ds.own')}
         description={t('sec.ds.desc')}
         info={`${t('ds.intro')} ${t('ds.fromImage.hint')}`}
@@ -106,35 +107,49 @@ export function DesignSystemsSetting({
             <p className="muted">{t('sec.ds.none')}</p>
           </div>
         )}
-        {systems.map((s) => (
-          <SettingRow
-            key={s.id}
-            id={`ds-${s.id}`}
-            plain
-            label={
-              <>
-                <Swatches tokens={s.tokens} />
-                {s.name}
-              </>
-            }
-            description={
-              <>
-                <code>{s.id}</code> · {s.teams.length ? t('ds.usedBy', { teams: s.teams.join(', ') }) : t('ds.unused')}
-              </>
-            }
-            control={
-              <>
-                <button type="button" className="btn btn-small" disabled={action.busy || editing !== null} onClick={() => setEditing({ id: s.id, name: s.name, tokens: s.tokens })}>
-                  <Icon icon={Pencil} />
-                  {t('ds.edit')}
-                </button>
-                <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy || editing !== null} aria-label={t('ds.deleteNamed', { name: s.name })} onClick={() => void remove(s)}>
-                  <Icon icon={Trash2} />
-                </button>
-              </>
-            }
+        {systems.length > 0 && (
+          <ListTable
+            label={t('sec.ds.own')}
+            rows={systems}
+            rowKey={(s) => s.id}
+            columns={[
+              {
+                key: 'system',
+                kind: 'name',
+                width: 'minmax(220px, 1.2fr)',
+                title: t('ds.col.system'),
+                cell: (s) => (
+                  <>
+                    <span className="lt-title">
+                      <Swatches tokens={s.tokens} />
+                      {s.name}
+                    </span>
+                    <code className="lt-sub">{s.id}</code>
+                  </>
+                ),
+              },
+              { key: 'teams', kind: 'text', width: 'minmax(0, 2fr)', title: t('ds.col.teams'), cell: (s) => (s.teams.length ? t('ds.usedBy', { teams: s.teams.join(', ') }) : t('ds.unused')) },
+              {
+                key: 'actions',
+                kind: 'controls',
+                width: 'max-content',
+                title: t('common.actions'),
+                quietTitle: true,
+                cell: (s) => (
+                  <>
+                    <button type="button" className="btn btn-small" disabled={action.busy || editing !== null} onClick={() => setEditing({ id: s.id, name: s.name, tokens: s.tokens })}>
+                      <Icon icon={Pencil} />
+                      {t('ds.edit')}
+                    </button>
+                    <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy || editing !== null} aria-label={t('ds.deleteNamed', { name: s.name })} onClick={() => void remove(s)}>
+                      <Icon icon={Trash2} />
+                    </button>
+                  </>
+                ),
+              },
+            ]}
           />
-        ))}
+        )}
         {editing && (
           <div className="set-row">
             <div className="set-extra">
@@ -173,33 +188,55 @@ export function DesignSystemsSetting({
         )}
       </SettingsSection>
       {themes.length > 0 && !editing && (
-        <SettingsSection title={t('ds.fromPlugins')} description={t('ds.fromPlugins.hint')}>
-          {themes.map((theme) => (
-            <SettingRow
-              key={`${theme.plugin}/${theme.id}`}
-              id={`theme-${theme.plugin}-${theme.id}`}
-              plain
-              label={
-                <>
-                  <Swatches tokens={theme.tokens} />
-                  {localized(theme, 'name')}
-                </>
-              }
-              description={`${theme.description ? `${localized(theme, 'description')} · ` : ''}${t('ds.fromPlugin', { plugin: localized({ title: theme.plugin_title, texts: theme.plugin_texts }, 'title') })}`}
-              control={
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  disabled={action.busy}
-                  aria-label={t('ds.addThemeNamed', { name: localized(theme, 'name') })}
-                  onClick={() => setEditing({ id: null, name: systems.some((s) => s.name === theme.name) ? `${theme.name} 2` : theme.name, tokens: theme.tokens })}
-                >
-                  <Icon icon={Puzzle} />
-                  {t('ds.addTheme')}
-                </button>
-              }
-            />
-          ))}
+        <SettingsSection wide title={t('ds.fromPlugins')} description={t('ds.fromPlugins.hint')}>
+          <ListTable
+            label={t('ds.fromPlugins')}
+            rows={themes}
+            rowKey={(theme) => `${theme.plugin}/${theme.id}`}
+            columns={[
+              {
+                key: 'theme',
+                kind: 'name',
+                width: 'minmax(220px, 1.2fr)',
+                title: t('ds.col.system'),
+                cell: (theme) => (
+                  <>
+                    <span className="lt-title">
+                      <Swatches tokens={theme.tokens} />
+                      {localized(theme, 'name')}
+                    </span>
+                    {theme.description && <span className="lt-sub">{localized(theme, 'description')}</span>}
+                  </>
+                ),
+              },
+              {
+                key: 'plugin',
+                kind: 'text',
+                width: 'minmax(0, 2fr)',
+                title: t('plugins.col.source'),
+                cell: (theme) => t('ds.fromPlugin', { plugin: localized({ title: theme.plugin_title, texts: theme.plugin_texts }, 'title') }),
+              },
+              {
+                key: 'actions',
+                kind: 'controls',
+                width: 'max-content',
+                title: t('common.actions'),
+                quietTitle: true,
+                cell: (theme) => (
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={action.busy}
+                    aria-label={t('ds.addThemeNamed', { name: localized(theme, 'name') })}
+                    onClick={() => setEditing({ id: null, name: systems.some((s) => s.name === theme.name) ? `${theme.name} 2` : theme.name, tokens: theme.tokens })}
+                  >
+                    <Icon icon={Puzzle} />
+                    {t('ds.addTheme')}
+                  </button>
+                ),
+              },
+            ]}
+          />
         </SettingsSection>
       )}
     </>

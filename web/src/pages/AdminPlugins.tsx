@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { admin, type PluginAdds, type PluginsAdmin } from '../api';
 import { localized, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, Notice, SettingRow, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
+import { confirmAction, ErrorText, Icon, ListTable, Notice, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
 
 const ADDS: Record<PluginAdds, MessageKey> = {
   components: 'plugins.adds.components',
@@ -51,17 +51,17 @@ export function PluginsSetting() {
   };
 
   const name = (p: { name: string; version: string; title: string; texts?: unknown }) => (
-    <>
+    <span className="lt-title">
       {localized(p as Parameters<typeof localized>[0], 'title')}
       <span className="muted small">
         {p.name} {p.version}
       </span>
-    </>
+    </span>
   );
 
   return (
     <>
-      <SettingsSection title={t('plugins.title')} description={t('plugins.here')} info={t('plugins.intro')}>
+      <SettingsSection wide title={t('plugins.title')} description={t('plugins.here')} info={t('plugins.intro')}>
         {(done || restart.length > 0 || action.error) && (
           <div className="set-row">
             {done && (
@@ -82,30 +82,45 @@ export function PluginsSetting() {
             <ErrorText>{action.error}</ErrorText>
           </div>
         )}
-        {data.installed.map((p) => (
-          <SettingRow
-            key={p.name}
-            id={`installed-${p.name}`}
-            plain
-            label={name(p)}
-            description={t('plugins.adds', { list: adds(p.adds) })}
-            control={
-              <>
-                <span className="tag">{t(p.source === 'installed' ? 'plugins.fromGallery' : 'plugins.shipped')}</span>
-                {p.source === 'installed' && !p.removed && (
-                  <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} aria-label={t('plugins.removeNamed', { name: p.title })} onClick={() => void remove(p)}>
-                    <Icon icon={Trash2} />
-                  </button>
-                )}
-              </>
-            }
-          >
-            {p.server && !p.server_runs && <WarnTag>{t('plugins.serverOff')}</WarnTag>}
-          </SettingRow>
-        ))}
+        {data.installed.length > 0 && (
+          <ListTable
+            label={t('plugins.title')}
+            rows={data.installed}
+            rowKey={(p) => p.name}
+            columns={[
+              { key: 'plugin', kind: 'name', width: 'minmax(220px, 1.2fr)', title: t('plugins.col.plugin'), cell: (p) => name(p) },
+              { key: 'adds', kind: 'text', width: 'minmax(0, 1.5fr)', title: t('plugins.col.adds'), cell: (p) => t('plugins.adds', { list: adds(p.adds) }) },
+              {
+                key: 'source',
+                kind: 'text',
+                width: 'minmax(min-content, 1fr)',
+                title: t('plugins.col.source'),
+                cell: (p) => (
+                  <span className="lt-tags">
+                    <span className="tag">{t(p.source === 'installed' ? 'plugins.fromGallery' : 'plugins.shipped')}</span>
+                    {p.server && !p.server_runs && <WarnTag>{t('plugins.serverOff')}</WarnTag>}
+                  </span>
+                ),
+              },
+              {
+                key: 'actions',
+                kind: 'controls',
+                width: 'max-content',
+                title: t('common.actions'),
+                quietTitle: true,
+                cell: (p) =>
+                  p.source === 'installed' && !p.removed ? (
+                    <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} aria-label={t('plugins.removeNamed', { name: p.title })} onClick={() => void remove(p)}>
+                      <Icon icon={Trash2} />
+                    </button>
+                  ) : null,
+              },
+            ]}
+          />
+        )}
       </SettingsSection>
 
-      <SettingsSection title={t('plugins.gallery')} description={data.gallery ? t('plugins.galleryFrom', { url: data.gallery.url }) : t('plugins.noGallery')}>
+      <SettingsSection wide title={t('plugins.gallery')} description={data.gallery ? t('plugins.galleryFrom', { url: data.gallery.url }) : t('plugins.noGallery')}>
         {data.gallery && (data.gallery.error || data.gallery.problems.length > 0 || data.gallery.plugins.length === 0) && (
           <div className="set-row">
             {data.gallery.error && <ErrorText>{data.gallery.error}</ErrorText>}
@@ -113,32 +128,59 @@ export function PluginsSetting() {
             {!data.gallery.error && data.gallery.plugins.length === 0 && <p className="muted">{t('plugins.galleryEmpty')}</p>}
           </div>
         )}
-        {data.gallery?.plugins.map((p) => (
-          <SettingRow
-            key={p.name}
-            id={`gallery-${p.name}`}
-            plain
-            label={name(p)}
-            description={p.description}
-            control={
-              p.status === 'available' || p.status === 'update' ? (
-                <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void install(p)}>
-                  <Icon icon={Download} />
-                  {p.status === 'update' ? t('plugins.updateTo', { version: p.version }) : t('plugins.install')}
-                </button>
-              ) : (
-                <span className="tag">{t(p.status === 'shipped' ? 'plugins.shipped' : 'plugins.isInstalled')}</span>
-              )
-            }
-          >
-            <span className="muted small">
-              {t('plugins.adds', { list: adds(p.adds) })}
-              {p.author ? ` · ${p.author}` : ''}
-              {p.license ? ` · ${p.license}` : ''}
-            </span>
-            {p.server && <WarnTag>{t('plugins.hasServer')}</WarnTag>}
-          </SettingRow>
-        ))}
+        {data.gallery && data.gallery.plugins.length > 0 && (
+          <ListTable
+            label={t('plugins.gallery')}
+            rows={data.gallery.plugins}
+            rowKey={(p) => p.name}
+            columns={[
+              {
+                key: 'plugin',
+                kind: 'name',
+                width: 'minmax(220px, 1.5fr)',
+                title: t('plugins.col.plugin'),
+                cell: (p) => (
+                  <>
+                    {name(p)}
+                    {p.description && <span className="lt-sub">{p.description}</span>}
+                  </>
+                ),
+              },
+              {
+                key: 'adds',
+                kind: 'text',
+                width: 'minmax(0, 1.2fr)',
+                title: t('plugins.col.adds'),
+                cell: (p) => (
+                  <>
+                    <span className="lt-line">
+                      {t('plugins.adds', { list: adds(p.adds) })}
+                      {p.author ? ` · ${p.author}` : ''}
+                      {p.license ? ` · ${p.license}` : ''}
+                    </span>
+                    {p.server && <WarnTag>{t('plugins.hasServer')}</WarnTag>}
+                  </>
+                ),
+              },
+              {
+                key: 'actions',
+                kind: 'controls',
+                width: 'max-content',
+                title: t('common.actions'),
+                quietTitle: true,
+                cell: (p) =>
+                  p.status === 'available' || p.status === 'update' ? (
+                    <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void install(p)}>
+                      <Icon icon={Download} />
+                      {p.status === 'update' ? t('plugins.updateTo', { version: p.version }) : t('plugins.install')}
+                    </button>
+                  ) : (
+                    <span className="tag">{t(p.status === 'shipped' ? 'plugins.shipped' : 'plugins.isInstalled')}</span>
+                  ),
+              },
+            ]}
+          />
+        )}
       </SettingsSection>
     </>
   );

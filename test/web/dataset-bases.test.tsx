@@ -42,7 +42,7 @@ describe('the team’s datasets', () => {
       ],
     } as unknown as TeamAdmin;
     render(<Datasets team="demo/spain" data={data} reload={async () => undefined} />);
-    const [base, built] = Array.from(document.querySelectorAll<HTMLElement>('.set-row'));
+    const [base, built] = Array.from(document.querySelectorAll<HTMLElement>('.lt-row:not(.lt-head)'));
     expect(within(base!).getByText(t('team.datasets.baseOf', { names: 'orders_by_campaign' }))).toBeTruthy();
     expect(within(base!).queryByRole('button', { name: `${t('team.datasets.delete')} valid_orders` })).toBeNull();
     expect(within(base!).queryByRole('button', { name: t('team.datasets.rename') })).toBeNull();

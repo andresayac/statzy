@@ -1,11 +1,11 @@
 import { useCallback, useState, type FormEvent } from 'react';
-import { admin, RETENTION_CHOICES, SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES, type Delivery, type Retention, type SessionLimits } from '../api';
+import { admin, RETENTION_CHOICES, SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES, type Delivery, type Invitation, type OrganizationAdmin, type Retention, type SessionLimits } from '../api';
 import { plural, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { Breadcrumbs, DeliveryNote, ErrorText, Icon, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SettingRow, SettingsSection, Switch } from '../ui';
+import { Breadcrumbs, DeliveryNote, ErrorText, Icon, ListTable, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SettingRow, SettingsSection, Switch } from '../ui';
 import { Archive, History, Palette, ShieldCheck, Sparkles, Users, type LucideIcon } from 'lucide-react';
-import { PendingInvitations } from './TeamPeople';
+import { InvitationActions, InvitationName } from './TeamPeople';
 import { AssistantSettings } from './AdminAssistant';
 import { AuditLog } from './AdminAudit';
 import { DesignSystemsSetting } from './AdminDesignSystems';
@@ -265,6 +265,8 @@ const ORG_TABS: { tab: OrgTab; icon: LucideIcon }[] = [
   { tab: 'appearance', icon: Palette },
   { tab: 'activity', icon: History },
 ];
+/** A row of the organization's admins: one of them, or an invitation pending. */
+type AdminRow = { kind: 'admin'; a: OrganizationAdmin['admins'][number] } | { kind: 'invite'; inv: Invitation };
 type OrgTab = 'general' | 'assistant' | 'security' | 'privacy' | 'appearance' | 'activity';
 
 export function AdminOrganization({ org, onChanged }: { org: string; onChanged: () => Promise<void> }) {
@@ -339,55 +341,75 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
         <div className="settings-body">
       {tab === 'general' && (
       <>
-      <SettingsSection title={t('org.teams')} description={t('org.leadsHint')}>
+      <SettingsSection wide title={t('org.teams')} description={t('org.leadsHint')}>
         {data.teams.length === 0 && (
           <div className="set-row">
             <p className="muted">{t('org.noTeams')}</p>
           </div>
         )}
-        {data.teams.map((team) =>
-          editing?.id === team.id ? (
-            <div key={team.id} className="set-row">
-              <form className="set-extra row" onSubmit={saveRename}>
-                <label className="field grow">
-                  <span>{t('org.teamName')}</span>
-                  <input required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-                </label>
-                <label className="field">
-                  <span>{t('org.teamId')}</span>
-                  <input
-                    required
-                    pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                    value={editing.newId}
-                    onChange={(e) => setEditing({ ...editing, newId: e.target.value })}
-                    aria-describedby="team-id-hint"
-                  />
-                </label>
-                <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
-                  {t('common.save')}
-                </button>
-                <button type="button" className="btn btn-ghost field-button" onClick={() => setEditing(null)}>
-                  {t('common.cancel')}
-                </button>
-                <p id="team-id-hint" className="muted small full">
-                  {t('org.teamIdHint')}
-                </p>
-              </form>
-            </div>
-          ) : (
-            <SettingRow
-              key={team.id}
-              id={`team-${team.id}`}
-              plain
-              label={<Link href={`/admin/t/${data.id}/${team.id}`}>{team.name}</Link>}
-              description={t('org.teamMeta', { members: team.members, leads: team.leads.join(', ') || t('org.noLeads') })}
-              control={
-                <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing({ id: team.id, name: team.name, newId: team.id })}>
-                  {t('org.rename')}
-                </button>
-              }
-            />
-          ),
+        {data.teams.length > 0 && (
+          <ListTable
+            label={t('org.teams')}
+            rows={data.teams}
+            rowKey={(team) => team.id}
+            columns={[
+              {
+                key: 'team',
+                kind: 'name',
+                width: 'minmax(200px, 1.2fr)',
+                title: t('team.group.team'),
+                cell: (team) => (
+                  <Link className="lt-title" href={`/admin/t/${data.id}/${team.id}`}>
+                    {team.name}
+                  </Link>
+                ),
+              },
+              { key: 'people', kind: 'text', width: 'minmax(0, 0.5fr)', title: t('team.group.people'), cell: (team) => String(team.members) },
+              { key: 'leads', kind: 'text', width: 'minmax(0, 2fr)', title: t('org.col.leads'), cell: (team) => team.leads.join(', ') || t('org.noLeads') },
+              {
+                key: 'actions',
+                kind: 'controls',
+                width: 'max-content',
+                title: t('common.actions'),
+                quietTitle: true,
+                cell: (team) => (
+                  <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing({ id: team.id, name: team.name, newId: team.id })}>
+                    {t('org.rename')}
+                  </button>
+                ),
+              },
+            ]}
+            // A team's new name and address, written under it.
+            detail={(team) =>
+              editing?.id === team.id ? (
+                <form className="row" onSubmit={saveRename}>
+                  <label className="field grow">
+                    <span>{t('org.teamName')}</span>
+                    <input required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} autoFocus />
+                  </label>
+                  <label className="field">
+                    <span>{t('org.teamId')}</span>
+                    <input
+                      required
+                      pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                      value={editing.newId}
+                      onChange={(e) => setEditing({ ...editing, newId: e.target.value })}
+                      aria-describedby="team-id-hint"
+                    />
+                  </label>
+                  <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
+                    {t('common.save')}
+                  </button>
+                  <button type="button" className="btn btn-ghost field-button" onClick={() => setEditing(null)}>
+                    {t('common.cancel')}
+                  </button>
+                  <p id="team-id-hint" className="muted small full">
+                    {t('org.teamIdHint')}
+                  </p>
+                </form>
+              ) : null
+            }
+          />
         )}
         <SettingRow
           id="team-new"
@@ -403,46 +425,71 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
         />
       </SettingsSection>
 
-      <SettingsSection title={t('org.admins')}>
-        {data.admins.map((a) => (
-          <SettingRow
-            key={a.email}
-            id={`admin-${a.email}`}
-            plain
-            label={a.name}
-            description={a.email}
-            control={
-              <button
-                type="button"
-                className="btn btn-small btn-ghost btn-danger-quiet"
-                disabled={action.busy}
-                aria-label={`${t('common.remove')} ${a.name}`}
-                onClick={async () => {
-                  if (!(await confirmAction(t('org.confirmRemoveAdmin', { name: a.name, organization: data.name }), { danger: true, confirm: t('common.remove') }))) return;
-                  void action.run(async () => {
-                    await admin.removeAdmin(org, a.email);
-                    await reload();
-                    await onChanged();
-                  });
-                }}
-              >
-                {t('common.remove')}
-              </button>
-            }
-          />
-        ))}
-        <PendingInvitations
-          invitations={data.invitations}
-          busy={action.busy}
-          onRenew={(id) => void action.run(async () => {
-            setDelivery(await admin.renewAdminInvitation(org, id));
-            await reload();
-          })}
-          onWithdraw={(id) => void action.run(async () => {
-            await admin.withdrawAdminInvitation(org, id);
-            await reload();
-          })}
-          mail={data.mail}
+      <SettingsSection wide title={t('org.admins')}>
+        <ListTable<AdminRow>
+          label={t('org.admins')}
+          rows={[...data.admins.map((a) => ({ kind: 'admin' as const, a })), ...data.invitations.map((inv) => ({ kind: 'invite' as const, inv }))]}
+          rowKey={(r) => (r.kind === 'admin' ? r.a.email : `invitation-${r.inv.id}`)}
+          rowClass={(r) => (r.kind === 'invite' ? 'is-invite' : undefined)}
+          columns={[
+            {
+              key: 'person',
+              kind: 'name',
+              width: 'minmax(200px, 1fr)',
+              title: t('admin.people.person'),
+              cell: (r) => (r.kind === 'admin' ? (
+                <>
+                  <span className="lt-title">{r.a.name}</span>
+                  <span className="lt-sub">{r.a.email}</span>
+                </>
+              ) : (
+                <InvitationName invitation={r.inv} />
+              )),
+            },
+            {
+              key: 'actions',
+              kind: 'controls',
+              width: 'max-content',
+              title: t('common.actions'),
+              quietTitle: true,
+              cell: (r) =>
+                r.kind === 'admin' ? (
+                  <button
+                    type="button"
+                    className="btn btn-small btn-ghost btn-danger-quiet"
+                    disabled={action.busy}
+                    aria-label={`${t('common.remove')} ${r.a.name}`}
+                    onClick={async () => {
+                      if (!(await confirmAction(t('org.confirmRemoveAdmin', { name: r.a.name, organization: data.name }), { danger: true, confirm: t('common.remove') }))) return;
+                      void action.run(async () => {
+                        await admin.removeAdmin(org, r.a.email);
+                        await reload();
+                        await onChanged();
+                      });
+                    }}
+                  >
+                    {t('common.remove')}
+                  </button>
+                ) : (
+                  <InvitationActions
+                    busy={action.busy}
+                    mail={data.mail}
+                    onRenew={() =>
+                      void action.run(async () => {
+                        setDelivery(await admin.renewAdminInvitation(org, r.inv.id));
+                        await reload();
+                      })
+                    }
+                    onWithdraw={() =>
+                      void action.run(async () => {
+                        await admin.withdrawAdminInvitation(org, r.inv.id);
+                        await reload();
+                      })
+                    }
+                  />
+                ),
+            },
+          ]}
         />
         <SettingRow
           id="admin-invite"

@@ -31,7 +31,7 @@ export function AdminPages({ team, reload }: { team: string; reload: () => Promi
   const fileUrl = (p: PendingPage, path: string) => `${p.folder}${path.split('/').map(encodeURIComponent).join('/')}`;
 
   return (
-    <SettingsSection cards title={plural(data.pages.length, 'sec.pages.one', 'sec.pages.other')} description={t('sec.pages.desc')} info={t('team.pages.lead')}>
+    <SettingsSection wide cards title={plural(data.pages.length, 'sec.pages.one', 'sec.pages.other')} description={t('sec.pages.desc')} info={t('team.pages.lead')}>
       <ErrorText>{action.error}</ErrorText>
       {data.pages.length === 0 ? (
         // A review queue with nothing in it: all caught up.

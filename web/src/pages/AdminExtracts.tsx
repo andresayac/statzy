@@ -32,6 +32,7 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
     });
   return (
     <SettingsSection
+      wide
       title={plural(data.extracts.length, 'sec.ext.one', 'sec.ext.other')}
       description={t('sec.ext.desc')}
       info={t('ext.intro')}

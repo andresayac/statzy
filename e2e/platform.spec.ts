@@ -838,8 +838,8 @@ test('an installation admin installs a plugin from the gallery, and is told it l
   const installed = page.getByRole('region', { name: 'Plugins', exact: true });
   const gallery = page.getByRole('region', { name: 'Gallery', exact: true });
   // The platform's own plugins, and the gallery's (the repository's, read from disk here).
-  await expect(installed.locator('.set-row').filter({ hasText: 'Excel' })).toContainText('Comes with the platform');
-  const gauge = gallery.locator('.set-row').filter({ hasText: 'A figure on a half-circle dial' });
+  await expect(installed.getByRole('row').filter({ hasText: 'Excel' })).toContainText('Comes with the platform');
+  const gauge = gallery.getByRole('row').filter({ hasText: 'A figure on a half-circle dial' });
   await expect(gauge).toContainText('Adds components.');
   await gauge.getByRole('button', { name: 'Install' }).click();
   await expect(installed.getByText('Gauge is installed. Start the server again to load it.')).toBeVisible();

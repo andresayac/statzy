@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AuditEntry, AuditPage } from '../api';
 import { currentLanguage, hasMessage, relativeTime, t } from '../i18n';
-import { ErrorText, SettingsSection } from '../ui';
+import { ErrorText, ListTable, SettingsSection } from '../ui';
 
 /**
  * The audit log: who shared or published what, who changed people,
@@ -34,7 +34,7 @@ export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>;
   }, [fetchPage]);
 
   return (
-    <SettingsSection title={t('sec.audit.recent')} description={t('sec.audit.desc')} info={t('audit.intro')}>
+    <SettingsSection wide title={t('sec.audit.recent')} description={t('sec.audit.desc')} info={t('audit.intro')}>
       {(error || !entries || entries.length === 0) && (
         <div className="set-row">
           <ErrorText>{error}</ErrorText>
@@ -43,24 +43,45 @@ export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>;
         </div>
       )}
       {entries && entries.length > 0 && (
-        <ol className="audit-list">
-          {entries.map((e) => (
-            <li key={e.id}>
-              <div className="audit-head">
-                <strong>{actionLabel(e.action)}</strong>
-                {e.target && !e.action.startsWith('ai.') && <code>{e.target}</code>}
-                {props.showTeam && e.team && <span className="tag">{e.team.name}</span>}
-              </div>
-              <p className="muted small">
-                <span title={e.actor?.email}>{e.actor?.name ?? (e.action.startsWith('scim.') ? t('audit.directory') : t('audit.someone'))}</span> ·{' '}
+        <ListTable
+          label={t('sec.audit.recent')}
+          rows={entries}
+          rowKey={(e) => String(e.id)}
+          columns={[
+            {
+              key: 'what',
+              kind: 'name',
+              width: 'minmax(220px, 1.3fr)',
+              title: t('audit.col.what'),
+              cell: (e) => (
+                <span className="lt-title">
+                  {actionLabel(e.action)}
+                  {e.target && !e.action.startsWith('ai.') && <code className="audit-target">{e.target}</code>}
+                  {props.showTeam && e.team && <span className="tag">{e.team.name}</span>}
+                </span>
+              ),
+            },
+            {
+              key: 'who',
+              kind: 'text',
+              width: 'minmax(0, 0.7fr)',
+              title: t('audit.col.who'),
+              cell: (e) => <span title={e.actor?.email}>{e.actor?.name ?? (e.action.startsWith('scim.') ? t('audit.directory') : t('audit.someone'))}</span>,
+            },
+            {
+              key: 'when',
+              kind: 'text',
+              width: 'minmax(0, 0.6fr)',
+              title: t('audit.col.when'),
+              cell: (e) => (
                 <time dateTime={e.at} title={new Date(e.at).toLocaleString(currentLanguage())}>
                   {relativeTime(e.at)}
                 </time>
-              </p>
-              <Details entry={e} />
-            </li>
-          ))}
-        </ol>
+              ),
+            },
+            { key: 'details', kind: 'text', width: 'minmax(0, 2fr)', title: t('audit.col.details'), cell: (e) => <Details entry={e} /> },
+          ]}
+        />
       )}
       {more && entries && (
         <div className="set-foot">

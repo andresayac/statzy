@@ -3,7 +3,7 @@ import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
 import { admin, type OwnComponentVersion, type TeamAdmin } from '../api';
 import { answerScriptRequest } from '../frameScripts';
 import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, SettingRow, SettingsSection } from '../ui';
+import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, ListTable, SettingsSection } from '../ui';
 import { frameAddress } from './dashboard/frame';
 import { useLocation, useNavigate } from '../router';
 
@@ -23,33 +23,59 @@ export function OwnComponents({ team, data, reload }: { team: string; data: Team
   const locale = data.region.locale ?? data.region_defaults.locale;
   if (open) return <OwnComponentReview team={team} tag={open} locale={locale} onBack={() => setOpen(null)} reload={reload} />;
   return (
-    <SettingsSection title={t('sec.own.title')} description={t('sec.own.desc')} info={t('own.intro')}>
+    <SettingsSection wide title={t('sec.own.title')} description={t('sec.own.desc')} info={t('own.intro')}>
       {data.own_components.length === 0 && (
         <div className="set-row">
           <p className="muted">{t('own.noneTitle')}</p>
         </div>
       )}
-      {data.own_components.map((c) => (
-        <SettingRow
-          key={c.tag}
-          id={`own-${c.tag}`}
-          plain
-          label={
-            <>
-              {c.title}
-              {c.pending && <WarnTag>{t('own.waiting', { n: c.pending.version })}</WarnTag>}
-              {c.approved && <span className="tag good">{t('own.approved', { n: c.approved.version })}</span>}
-              {c.rejected && <span className="tag">{t('own.rejected', { n: c.rejected.version })}</span>}
-            </>
-          }
-          description={<code>{`<${c.tag}>`}</code>}
-          control={
-            <button type="button" className={`btn btn-small${c.pending ? ' btn-primary' : ''}`} onClick={() => setOpen(c.tag)}>
-              {c.pending ? t('own.review') : t('own.open')}
-            </button>
-          }
+      {data.own_components.length > 0 && (
+        <ListTable
+          label={t('sec.own.title')}
+          rows={data.own_components}
+          rowKey={(c) => c.tag}
+          columns={[
+            {
+              key: 'component',
+              kind: 'name',
+              width: 'minmax(200px, 1.2fr)',
+              title: t('own.col.component'),
+              cell: (c) => (
+                <>
+                  <span className="lt-title">{c.title}</span>
+                  <code className="lt-sub">{`<${c.tag}>`}</code>
+                </>
+              ),
+            },
+            {
+              key: 'versions',
+              kind: 'text',
+              width: 'minmax(min-content, 2fr)',
+              title: t('own.col.versions'),
+              cell: (c) =>
+                c.pending || c.approved || c.rejected ? (
+                  <span className="lt-tags">
+                    {c.pending && <WarnTag>{t('own.waiting', { n: c.pending.version })}</WarnTag>}
+                    {c.approved && <span className="tag good">{t('own.approved', { n: c.approved.version })}</span>}
+                    {c.rejected && <span className="tag">{t('own.rejected', { n: c.rejected.version })}</span>}
+                  </span>
+                ) : null,
+            },
+            {
+              key: 'actions',
+              kind: 'controls',
+              width: 'max-content',
+              title: t('common.actions'),
+              quietTitle: true,
+              cell: (c) => (
+                <button type="button" className={`btn btn-small${c.pending ? ' btn-primary' : ''}`} onClick={() => setOpen(c.tag)}>
+                  {c.pending ? t('own.review') : t('own.open')}
+                </button>
+              ),
+            },
+          ]}
         />
-      ))}
+      )}
     </SettingsSection>
   );
 }

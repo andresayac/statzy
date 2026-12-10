@@ -26,6 +26,7 @@ export function Apps({ team, reload }: { team: string; reload: () => Promise<voi
   return (
     <>
       <SettingsSection
+        wide
         cards
         title={plural(data.apps.length, 'sec.apps.one', 'sec.apps.other')}
         description={t('sec.apps.desc')}
@@ -482,7 +483,7 @@ function EditApp({ team, app, onDone, onCancel }: { team: string; app: TeamApp; 
 function Calls({ calls }: { calls: AppCall[] }) {
   const lang = currentLanguage();
   return (
-    <SettingsSection title={t('apps.calls')}>
+    <SettingsSection wide title={t('apps.calls')}>
       {calls.length === 0 ? (
         <div className="set-row">
           <p className="muted">{t('apps.callsNone')}</p>

@@ -204,6 +204,7 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
 
   return (
     <SettingsSection
+      wide
       cards
       title={t('sec.guides.title')}
       description={t('team.guides.lead')}

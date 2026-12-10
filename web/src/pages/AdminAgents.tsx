@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, type DatabaseAgent } from '../api';
 import { plural, relativeTime, t } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, Icon, SettingRow, SettingsSection, useAction, WarnTag } from '../ui';
+import { confirmAction, CopyButton, ErrorText, Icon, ListTable, SettingsSection, useAction, WarnTag } from '../ui';
 
 /**
  * How to start the agent with a token: by its environment, which no process
@@ -55,6 +55,7 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
 
   return (
     <SettingsSection
+      wide
       title={plural(agents.length, 'sec.agents.one', 'sec.agents.other')}
       description={t('sec.agents.desc')}
       info={t('agents.intro')}
@@ -71,39 +72,70 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
           <p className="muted">{t('sec.agents.none')}</p>
         </div>
       )}
-      {agents.map((a) => (
-        <SettingRow
-          key={a.name}
-          id={`agent-${a.name}`}
-          plain
-          label={
-            <>
-              {a.name}
-              {a.online ? <span className="tag good">{t('agents.online')}</span> : <WarnTag>{t('agents.offline')}</WarnTag>}
-            </>
-          }
-          description={`${a.last_seen_at ? t('agents.seen', { when: relativeTime(a.last_seen_at) }) : t('agents.neverSeen')}${a.host ? ` · ${t('agents.on', { host: a.host })}` : ''}${a.version ? ` · ${a.version}` : ''}`}
-          control={
-            <>
-              <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void rotate(a)}>
-                <Icon icon={RefreshCw} />
-                {t('agents.rotate')}
-              </button>
-              {/* In use, it cannot go: the reason in words, instead of a button that cannot be reached. */}
-              {a.connections.length > 0 ? (
-                <span className="muted small">{t('agents.inUse')}</span>
-              ) : (
-                <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} aria-label={t('agents.deleteNamed', { name: a.name })} onClick={() => void remove(a)}>
-                  <Icon icon={Trash2} />
-                </button>
-              )}
-            </>
-          }
-        >
-          {a.allow.length > 0 && <span className="muted small">{t('agents.reaches', { list: a.allow.join(', ') })}</span>}
-          <span className="muted small">{a.connections.length ? t('agents.used', { list: a.connections.join(', ') }) : t('agents.unused')}</span>
-        </SettingRow>
-      ))}
+      {agents.length > 0 && (
+        <ListTable
+          label={plural(agents.length, 'sec.agents.one', 'sec.agents.other')}
+          rows={agents}
+          rowKey={(a) => a.name}
+          columns={[
+            {
+              key: 'agent',
+              kind: 'name',
+              width: 'minmax(160px, 0.8fr)',
+              title: t('agents.col.agent'),
+              cell: (a) => (
+                <span className="lt-title">
+                  {a.name}
+                  {a.online ? <span className="tag good">{t('agents.online')}</span> : <WarnTag>{t('agents.offline')}</WarnTag>}
+                </span>
+              ),
+            },
+            {
+              key: 'seen',
+              kind: 'text',
+              width: 'minmax(0, 1.2fr)',
+              title: t('agents.col.seen'),
+              cell: (a) =>
+                `${a.last_seen_at ? t('agents.seen', { when: relativeTime(a.last_seen_at) }) : t('agents.neverSeen')}${a.host ? ` · ${t('agents.on', { host: a.host })}` : ''}${a.version ? ` · ${a.version}` : ''}`,
+            },
+            {
+              key: 'reach',
+              kind: 'text',
+              width: 'minmax(0, 1.2fr)',
+              title: t('agents.col.reach'),
+              cell: (a) => (
+                <>
+                  {a.allow.length > 0 && <span className="lt-line">{t('agents.reaches', { list: a.allow.join(', ') })}</span>}
+                  <span className="lt-line">{a.connections.length ? t('agents.used', { list: a.connections.join(', ') }) : t('agents.unused')}</span>
+                </>
+              ),
+            },
+            {
+              key: 'actions',
+              kind: 'controls',
+              width: 'max-content',
+              title: t('common.actions'),
+              quietTitle: true,
+              cell: (a) => (
+                <>
+                  <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void rotate(a)}>
+                    <Icon icon={RefreshCw} />
+                    {t('agents.rotate')}
+                  </button>
+                  {/* In use, it cannot go: the reason in words, instead of a button that cannot be reached. */}
+                  {a.connections.length > 0 ? (
+                    <span className="muted small lt-note">{t('agents.inUse')}</span>
+                  ) : (
+                    <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} aria-label={t('agents.deleteNamed', { name: a.name })} onClick={() => void remove(a)}>
+                      <Icon icon={Trash2} />
+                    </button>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
+      )}
       {shown && (
         <div className="set-row">
           <div className="set-extra">

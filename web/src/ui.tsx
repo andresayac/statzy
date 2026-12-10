@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ErrorInfo,
@@ -434,11 +435,16 @@ export function SettingsSection(props: {
   action?: ReactNode;
   /** Its children are cards of their own (a connection, a guide): one under another, not rows of one box. */
   cards?: boolean;
+  /**
+   * A list (people, datasets, a log): it takes the width there is, to show its columns side by side. A section of
+   * settings stays as wide as a name and its control read together.
+   */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
   return (
-    <section className="set-section" aria-labelledby={id}>
+    <section className={`set-section${props.wide ? ' wide' : ''}`} aria-labelledby={id}>
       <div className="set-head">
         <div>
           {/* The ⓘ beside the title, not in it: the section is named by its title alone. */}
@@ -459,8 +465,8 @@ export function SettingsSection(props: {
  * One setting: its name and a line on the left, its control on the right, anything longer (a list, a form, what
  * to copy) below across the row. id names the control, so the name labels it and the line describes it:
  * the control takes id and aria-describedby={`${id}-desc`}. A row whose control is a few buttons, not one
- * field, is plain: its name is text, and the buttons say what they do. lead goes before the name (a checkbox
- * that selects the row, in a list whose rows can be acted on together).
+ * field, is plain: its name is text, and the buttons say what they do. A list of things (people, datasets) is
+ * a ListTable, not rows of settings.
  */
 export function SettingRow(props: {
   id: string;
@@ -470,12 +476,9 @@ export function SettingRow(props: {
   control?: ReactNode;
   children?: ReactNode;
   plain?: boolean;
-  lead?: ReactNode;
-  selected?: boolean;
 }) {
   return (
-    <div className={`set-row${props.lead ? ' has-lead' : ''}${props.selected ? ' is-selected' : ''}`}>
-      {props.lead && <div className="set-lead">{props.lead}</div>}
+    <div className="set-row">
       <div className="set-label">
         <span className="set-name">
           {props.plain ? <span id={`${props.id}-name`}>{props.label}</span> : <label htmlFor={props.id}>{props.label}</label>}
@@ -485,6 +488,93 @@ export function SettingRow(props: {
       </div>
       {props.control && <div className="set-control">{props.control}</div>}
       {props.children && <div className="set-extra">{props.children}</div>}
+    </div>
+  );
+}
+
+/** A column of a ListTable: its heading, how wide, what kind of cell, and what each row shows in it. */
+export interface ListColumn<T> {
+  key: string;
+  title: ReactNode;
+  /** As a grid track: 'minmax(0, 2fr)', 'max-content'. The row's padding comes off the first and last tracks, so
+   * a small first column (a box) is max-content, not a fixed width. */
+  width?: string;
+  /**
+   * name: what the row is (it leads where rows stack); text: something to read (it gets its heading as a label
+   * where rows stack); controls: buttons or fields, on the right; select: the box that picks the row.
+   */
+  kind?: 'name' | 'text' | 'controls' | 'select';
+  /** Its heading is not shown (a box or buttons say what they are), only read. */
+  quietTitle?: boolean;
+  cell: (row: T) => ReactNode;
+}
+
+/**
+ * A list as a table where there is room: columns under their headings, a row each, a row's detail (a form, what
+ * it holds) across it. Where there is not (a narrow window, a panel), each row stacks: its name first, the rest
+ * under it with their headings, its controls last. Screen readers get a table either way (ARIA roles), whatever
+ * the layout. It sits in a settings section's box.
+ */
+export function ListTable<T>(props: {
+  label: string;
+  columns: ListColumn<T>[];
+  rows: T[];
+  rowKey: (row: T) => string;
+  rowClass?: (row: T) => string | undefined;
+  detail?: (row: T) => ReactNode;
+  /** Narrower than this (px), its rows stack: as wide as its columns need side by side, more with more columns. */
+  stackBelow?: number;
+}) {
+  const template = props.columns.map((c) => c.width ?? 'minmax(0, 1fr)').join(' ');
+  // Rows that can be picked keep their heading's box where rows stack: it picks them all.
+  const selectable = props.columns.some((c) => c.kind === 'select');
+  const ref = useRef<HTMLDivElement>(null);
+  const [stacked, setStacked] = useState(false);
+  const stackBelow = props.stackBelow ?? 860;
+  // Its own width, not the window's: the same list stacks in a narrow panel and spreads on a wide page.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setStacked(el.clientWidth > 0 && el.clientWidth < stackBelow);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [stackBelow]);
+  return (
+    <div
+      ref={ref}
+      className={`list-table${selectable ? ' has-select' : ''}${stacked ? ' stacked' : ''}`}
+      role="table"
+      aria-label={props.label}
+      style={{ ['--lt-cols' as string]: template }}
+    >
+      <div className="lt-row lt-head" role="row">
+        {props.columns.map((c) => (
+          <div key={c.key} role="columnheader" className={`lt-cell lt-${c.kind ?? 'text'}`}>
+            {c.quietTitle ? <span className="sr-only">{c.title}</span> : c.title}
+          </div>
+        ))}
+      </div>
+      {props.rows.map((row) => {
+        const detail = props.detail?.(row);
+        const extra = props.rowClass?.(row);
+        return (
+          <div key={props.rowKey(row)} className={`lt-row${extra ? ` ${extra}` : ''}`} role="row">
+            {props.columns.map((c) => (
+              <div key={c.key} role="cell" className={`lt-cell lt-${c.kind ?? 'text'}`} data-label={c.kind === 'text' && typeof c.title === 'string' ? c.title : undefined}>
+                {c.cell(row)}
+              </div>
+            ))}
+            {detail ? (
+              <div role="cell" aria-colspan={props.columns.length} className="lt-detail">
+                {detail}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

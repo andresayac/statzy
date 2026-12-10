@@ -392,6 +392,7 @@ function Connections({ team, data, reload, active }: { team: string; data: TeamA
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
   return (
     <SettingsSection
+      wide
       cards
       title={plural(data.connections.length, 'sec.conn.one', 'sec.conn.other')}
       description={t('sec.conn.desc')}

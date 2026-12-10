@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { admin, type Me } from '../api';
 import { t } from '../i18n';
 import { Link, useNavigate } from '../router';
-import { CopyButton, ErrorText, formatDate, Notice, SettingRow, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
+import { CopyButton, ErrorText, formatDate, ListTable, Notice, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
 import { PluginsSetting } from './AdminPlugins';
 
 /** Everything a person administers: the installation, organizations and teams. */
@@ -30,25 +30,28 @@ export function AdminHome({ me }: { me: Me }) {
       <div className="settings-body">
         {/* The teams first: where most visits go. The installation's organizations, people and plugins after. */}
         {scope.teams.length > 0 && (
-          <SettingsSection title={t('admin.teams')}>
-            {scope.teams.map((team) => (
-              <SettingRow
-                key={team.id}
-                id={`home-team-${team.id}`}
-                plain
-                label={<Link href={`/admin/t/${team.id}`}>{team.name}</Link>}
-                description={team.organization}
-              />
-            ))}
+          <SettingsSection wide title={t('admin.teams')}>
+            <ListTable
+              label={t('admin.teams')}
+              rows={scope.teams}
+              rowKey={(team) => team.id}
+              columns={[
+                { key: 'team', kind: 'name', width: 'minmax(200px, 1fr)', title: t('team.group.team'), cell: (team) => <Link className="lt-title" href={`/admin/t/${team.id}`}>{team.name}</Link> },
+                { key: 'org', kind: 'text', width: 'minmax(0, 2fr)', title: t('admin.col.organization'), cell: (team) => team.organization },
+              ]}
+            />
           </SettingsSection>
         )}
         {scope.installation && <Installation />}
         {scope.installation && <PluginsSetting />}
         {!scope.installation && scope.organizations.length > 0 && (
-          <SettingsSection title={t('admin.organizations')}>
-            {scope.organizations.map((o) => (
-              <SettingRow key={o.id} id={`home-org-${o.id}`} plain label={<Link href={`/admin/o/${o.id}`}>{o.name}</Link>} />
-            ))}
+          <SettingsSection wide title={t('admin.organizations')}>
+            <ListTable
+              label={t('admin.organizations')}
+              rows={scope.organizations}
+              rowKey={(o) => o.id}
+              columns={[{ key: 'org', kind: 'name', title: t('admin.col.organization'), cell: (o) => <Link className="lt-title" href={`/admin/o/${o.id}`}>{o.name}</Link> }]}
+            />
           </SettingsSection>
         )}
       </div>
@@ -84,6 +87,7 @@ function Installation() {
   return (
     <>
       <SettingsSection
+        wide
         title={t('admin.organizations')}
         action={
           creating ? undefined : (
@@ -93,15 +97,18 @@ function Installation() {
           )
         }
       >
-        {data.organizations.map((o) => (
-          <SettingRow
-            key={o.id}
-            id={`home-org-${o.id}`}
-            plain
-            label={<Link href={`/admin/o/${o.id}`}>{o.name}</Link>}
-            description={t('admin.orgMeta', { teams: o.teams, admins: o.admins.join(', ') || t('admin.noAdmins') })}
+        {data.organizations.length > 0 && (
+          <ListTable
+            label={t('admin.organizations')}
+            rows={data.organizations}
+            rowKey={(o) => o.id}
+            columns={[
+              { key: 'org', kind: 'name', width: 'minmax(200px, 1fr)', title: t('admin.col.organization'), cell: (o) => <Link className="lt-title" href={`/admin/o/${o.id}`}>{o.name}</Link> },
+              { key: 'teams', kind: 'text', width: 'minmax(0, 0.5fr)', title: t('org.teams'), cell: (o) => String(o.teams) },
+              { key: 'admins', kind: 'text', width: 'minmax(0, 2fr)', title: t('org.admins'), cell: (o) => o.admins.join(', ') || t('admin.noAdmins') },
+            ]}
           />
-        ))}
+        )}
         {creating && (
           <div className="set-row">
             <form className="set-extra row" onSubmit={add}>
@@ -130,7 +137,7 @@ function Installation() {
         )}
       </SettingsSection>
 
-      <SettingsSection title={t('admin.people')} description={data.mail ? undefined : t('admin.mailOff')}>
+      <SettingsSection wide title={t('admin.people')} description={data.mail ? undefined : t('admin.mailOff')}>
         {(link || reset.error) && (
           <div className="set-row">
             {link && (
@@ -145,36 +152,60 @@ function Installation() {
             <ErrorText>{reset.error}</ErrorText>
           </div>
         )}
-        {data.people.map((p) => (
-          <SettingRow
-            key={p.email}
-            id={`person-${p.email}`}
-            plain
-            label={p.name}
-            description={p.email}
-            control={
-              <button type="button" className="btn btn-small" disabled={reset.busy} onClick={() => void reset.run(async () => setLink(await admin.resetLink(p.email)))}>
-                {t('admin.resetLink')}
-              </button>
-            }
-          >
-            {/* What each one may do: under the name, so on a narrow screen nothing covers it. */}
-            <div className="chips">
-              {p.installation_admin && <span className="tag accent">{t('admin.people.installationAdmin')}</span>}
-              {p.admin_of.map((o) => (
-                <span key={o} className="tag">
-                  {t('admin.people.adminOf', { org: o })}
-                </span>
-              ))}
-              {p.teams.map((team) => (
-                <span key={team} className="tag">
-                  {team}
-                </span>
-              ))}
-              {p.deactivated ? <WarnTag>{t('admin.people.deactivated')}</WarnTag> : !p.active && <WarnTag>{t('admin.people.noPassword')}</WarnTag>}
-            </div>
-          </SettingRow>
-        ))}
+        {data.people.length > 0 && (
+          <ListTable
+            label={t('admin.people')}
+            rows={data.people}
+            rowKey={(p) => p.email}
+            columns={[
+              {
+                key: 'person',
+                kind: 'name',
+                width: 'minmax(200px, 1.2fr)',
+                title: t('admin.people.person'),
+                cell: (p) => (
+                  <>
+                    <span className="lt-title">
+                      {p.name}
+                      {p.deactivated ? <WarnTag>{t('admin.people.deactivated')}</WarnTag> : !p.active && <WarnTag>{t('admin.people.noPassword')}</WarnTag>}
+                    </span>
+                    <span className="lt-sub">{p.email}</span>
+                  </>
+                ),
+              },
+              {
+                key: 'access',
+                kind: 'text',
+                width: 'minmax(min-content, 1fr)',
+                title: t('admin.people.access'),
+                cell: (p) =>
+                  p.installation_admin || p.admin_of.length ? (
+                    <span className="lt-tags">
+                      {p.installation_admin && <span className="tag accent">{t('admin.people.installationAdmin')}</span>}
+                      {p.admin_of.map((o) => (
+                        <span key={o} className="tag">
+                          {t('admin.people.adminOf', { org: o })}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null,
+              },
+              { key: 'teams', kind: 'text', width: 'minmax(0, 1.4fr)', title: t('org.teams'), cell: (p) => p.teams.join(', ') || null },
+              {
+                key: 'actions',
+                kind: 'controls',
+                width: 'max-content',
+                title: t('common.actions'),
+                quietTitle: true,
+                cell: (p) => (
+                  <button type="button" className="btn btn-small" disabled={reset.busy} onClick={() => void reset.run(async () => setLink(await admin.resetLink(p.email)))}>
+                    {t('admin.resetLink')}
+                  </button>
+                ),
+              },
+            ]}
+          />
+        )}
       </SettingsSection>
     </>
   );

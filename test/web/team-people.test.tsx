@@ -37,7 +37,7 @@ const data = {
   ],
 } as unknown as TeamAdmin;
 const me = { user: { email: 'me@acme.com', name: 'Me' } } as unknown as Me;
-const names = () => Array.from(document.querySelectorAll('.set-row.has-lead .set-name > span:first-child')).map((s) => s.childNodes[0]?.textContent);
+const names = () => Array.from(document.querySelectorAll('.lt-row:not(.lt-head):not(.is-invite) .lt-title')).map((s) => s.childNodes[0]?.textContent);
 
 describe('the addresses pasted to invite', () => {
   it('finds each once, as mail programs and spreadsheets give them, and says which are not addresses', () => {
