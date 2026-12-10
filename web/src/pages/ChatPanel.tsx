@@ -22,13 +22,15 @@ import { StepMark, toolLabel } from './chat/steps';
 export { StepMark, TOOL_KEYS, toolLabel } from './chat/steps';
 import { PlanCard, ProposalList } from './PlanCard';
 import { ActionCard } from './ActionCard';
-import { currentLanguage, plural, relativeTime, t, type MessageKey } from '../i18n';
+import { currentLanguage, plural, t, type MessageKey } from '../i18n';
 import { useNavigate } from '../router';
 import { hueStyle } from '../shell';
 import { useTabBusy, useTabTitle } from '../tabs';
 import { parseInline, parseMarkdown, webAddress, type MdBlock } from '../markdown';
-import { ArrowUp, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users } from 'lucide-react';
-import { ErrorText, formatUsd, Icon } from '../ui';
+import { ArrowUp, History, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users } from 'lucide-react';
+import { ErrorText, formatUsd, Icon, Popover } from '../ui';
+import { ConversationList } from './chat/ConversationList';
+import { draftChatHref, pageChatHref } from './chat/links';
 
 /**
  * The assistant: a conversation next to a dashboard (or on its own page, to
@@ -439,7 +441,7 @@ const ChangeCard = memo(function ChangeCard(props: {
             <button
               type="button"
               className="btn btn-small btn-primary"
-              onClick={() => props.onOpen(`/d/${encodeURIComponent(item.dashboard)}?version=draft${conv ? `&chat=${encodeURIComponent(conv)}` : ''}`)}
+              onClick={() => props.onOpen(conv ? draftChatHref(item.dashboard, conv) : `/d/${encodeURIComponent(item.dashboard)}?version=draft`)}
             >
               {t('chat.change.open')}
             </button>
@@ -503,7 +505,7 @@ export function ChatPanel(props: ChatPanelProps) {
   convRef.current = conv;
 
   const refreshList = useCallback(async () => {
-    const r = await chat.list(props.dashboard).catch(() => null);
+    const r = await chat.list({ dashboard: props.dashboard }).catch(() => null);
     const list = (r?.conversations ?? []).filter((c) => props.mode !== 'analysis' || c.mode === 'analysis');
     if (r) setConversations(list);
     return list;
@@ -640,7 +642,7 @@ export function ChatPanel(props: ChatPanelProps) {
         setConvMode(mode);
         setConv(id);
         // On the assistant's own page, a reload comes back to this conversation.
-        if (!props.dashboard) navigate(`/${props.mode === 'analysis' ? 'analysis' : 'assistant'}?chat=${encodeURIComponent(id)}`, { silent: true });
+        if (!props.dashboard) navigate(pageChatHref(props.mode === 'analysis' ? 'analysis' : 'assistant', id), { silent: true });
       }
       setItems((prev) => [...prev, bubble]);
       const about = props.selection;
@@ -730,20 +732,39 @@ export function ChatPanel(props: ChatPanelProps) {
       <header className="chat-head" hidden={props.hideHistory || (props.embedded && conversations.length === 0 && !conv)}>
         {!props.embedded && <strong>{title}</strong>}
         {conversations.length > 0 && (
-          <label>
-            <span className="sr-only">{t('chat.history')}</span>
-            <select value={conv ?? ''} disabled={running} onChange={(e) => (e.target.value ? void open(e.target.value) : startNew())}>
-              <option value="">{t('chat.new')}</option>
-              {conversations.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.mode === 'analysis' && props.mode !== 'analysis' ? `${t('ana.prefix')} · ` : ''}
-                  {c.title} · {relativeTime(c.updated_at)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Popover
+            role="dialog"
+            panelClass="menu recent-menu conv-menu"
+            className="chat-history"
+            disabled={running}
+            label={
+              <>
+                <Icon icon={History} />
+                <span className="btn-label">{t('chat.history')}</span>
+              </>
+            }
+          >
+            {(close) => (
+              <ConversationList
+                dashboard={props.dashboard}
+                mode={props.mode === 'analysis' ? 'analysis' : undefined}
+                showMode={props.mode !== 'analysis'}
+                current={conv}
+                onOpen={(c) => {
+                  close();
+                  void open(c.id);
+                  // On the assistant's own page, a reload comes back to it.
+                  if (!props.dashboard) navigate(pageChatHref(props.mode === 'analysis' ? 'analysis' : 'assistant', c.id), { silent: true });
+                }}
+                onRemoved={(id) => {
+                  void refreshList();
+                  if (id === conv) startNew();
+                }}
+              />
+            )}
+          </Popover>
         )}
-        {conv && conversations.length === 0 && (
+        {conv && (
           <button type="button" className="btn btn-small btn-ghost" onClick={startNew} disabled={running}>
             {t('chat.new')}
           </button>

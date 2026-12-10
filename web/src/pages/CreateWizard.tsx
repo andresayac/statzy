@@ -27,6 +27,7 @@ import { applyItems, nextCursor, type LiveItem } from './chat/events';
 import { StepMark, toolLabel } from './chat/steps';
 import { LookPicker, useDesignChoices } from './LookPicker';
 import { PlanCard, ProposalList } from './PlanCard';
+import { draftChatHref, pageChatHref } from './chat/links';
 
 /**
  * Creating a dashboard, step by step: how to start, where the data comes
@@ -220,7 +221,7 @@ export function CreateWizard({
         const proposals = [...c.items].reverse().find((i) => i.kind === 'proposals');
         const change = c.items.find((i) => i.kind === 'change');
         if (change && change.kind === 'change') {
-          navigate(`/d/${encodeURIComponent(change.dashboard)}?version=draft&chat=${encodeURIComponent(c.id)}`, { replace: true });
+          navigate(draftChatHref(change.dashboard, c.id), { replace: true });
           return;
         }
         convRef.current = c.id;
@@ -281,7 +282,7 @@ export function CreateWizard({
       ({ id }) => {
         convRef.current = id;
         set({ conv: id });
-        navigate(`/new?chat=${encodeURIComponent(id)}`, { silent: true });
+        navigate(pageChatHref('new', id), { silent: true });
         return id;
       },
       (err: unknown) => {
@@ -424,7 +425,7 @@ export function CreateWizard({
         } catch {
           // ignore
         }
-        navigate(`/d/${encodeURIComponent(got.change.dashboard)}?version=draft&chat=${encodeURIComponent(conv)}`, { replace: true });
+        navigate(draftChatHref(got.change.dashboard, conv), { replace: true });
       }
     });
   };
@@ -822,7 +823,7 @@ export function CreateWizard({
                   {t('wizard.back')}
                 </button>
                 {s.conv && (
-                  <Link href={`/assistant?chat=${encodeURIComponent(s.conv)}`} className="btn btn-ghost">
+                  <Link href={pageChatHref('assistant', s.conv)} className="btn btn-ghost">
                     {t('wizard.draft.continue')}
                   </Link>
                 )}

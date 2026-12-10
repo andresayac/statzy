@@ -2,13 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { chat, type AiUsage, type Conversation, type SharedInvestigation } from '../../api';
 import { EvidenceBody } from '../AnalysisAnswer';
 import { InvestigationsPanel } from '../InvestigationsPanel';
-import { relativeTime, t } from '../../i18n';
+import { t } from '../../i18n';
 import { CrossPicker } from '../CrossPicker';
 import { Link, useNavigate } from '../../router';
 import { useTabActive, useTabTitle } from '../../tabs';
 import { CalendarClock, ChevronRight, Eye, GitMerge, History, Lock, Plus, Star, Users, X } from 'lucide-react';
 import { AssistantOff, Breadcrumbs, Icon, Popover } from '../../ui';
 import { ChatPanel } from '../ChatPanel';
+import { ConversationList } from './ConversationList';
+import { pageChatHref } from './links';
 
 /** The assistant's own pages: Analysis, with its conversations and evidence, and Talk freely. */
 
@@ -74,8 +76,8 @@ export function AnalysisPage({
   const references = useMemo(() => team.filter((i) => i.reference).map((i) => ({ question: i.question, owner: i.owner })), [team]);
   const refresh = useCallback(
     () =>
-      chat.list().then(
-        (r) => setList(r.conversations.filter((c) => c.mode === 'analysis')),
+      chat.list({ mode: 'analysis' }).then(
+        (r) => setList(r.conversations),
         () => undefined,
       ),
     [],
@@ -166,7 +168,7 @@ export function AnalysisPage({
                         aria-current={c.id === current ? 'true' : undefined}
                         onClick={() => {
                           close();
-                          navigate(`/analysis?chat=${encodeURIComponent(c.id)}`);
+                          navigate(pageChatHref('analysis', c.id));
                         }}
                       >
                         {c.reference && <Icon icon={Star} />}
@@ -191,14 +193,15 @@ export function AnalysisPage({
                   // A new analysis is made for it first, then opened with what it builds on.
                   const id = current ?? (await chat.create(undefined, 'analysis')).id;
                   await chat.cross(id, ids);
-                  if (id !== current) navigate(`/analysis?chat=${encodeURIComponent(id)}`);
+                  if (id !== current) navigate(pageChatHref('analysis', id));
                   else setMeta(await chat.get(id));
                 }}
               />
             )}
             {list.length > 0 && (
               <Popover
-                panelClass="menu recent-menu"
+                role="dialog"
+                panelClass="menu recent-menu conv-menu"
                 label={
                   <>
                     <Icon icon={History} />
@@ -207,25 +210,21 @@ export function AnalysisPage({
                 }
               >
                 {(close) => (
-                  <>
-                    <p className="menu-label">{t('ana.recent')}</p>
-                    {list.slice(0, 15).map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="menuitem"
-                        className="menu-item"
-                        aria-current={c.id === current ? 'true' : undefined}
-                        onClick={() => {
-                          close();
-                          navigate(`/analysis?chat=${encodeURIComponent(c.id)}`);
-                        }}
-                      >
-                        <span className="ellipsis">{c.title}</span>
-                        <span className="menu-hint muted small">{relativeTime(c.updated_at)}</span>
-                      </button>
-                    ))}
-                  </>
+                  <ConversationList
+                    mode="analysis"
+                    current={current}
+                    onOpen={(c) => {
+                      close();
+                      navigate(pageChatHref('analysis', c.id));
+                    }}
+                    onRemoved={(id) => {
+                      void refresh();
+                      if (id === current) {
+                        close();
+                        navigate('/analysis');
+                      }
+                    }}
+                  />
                 )}
               </Popover>
             )}
@@ -254,7 +253,7 @@ export function AnalysisPage({
             {here.crossed!.map((c, i) => (
               <span key={c.id}>
                 {i > 0 && ' · '}
-                <Link href={`/analysis?chat=${encodeURIComponent(c.id)}`}>{c.title}</Link> <span className="muted">({c.owner})</span>
+                <Link href={pageChatHref('analysis', c.id)}>{c.title}</Link> <span className="muted">({c.owner})</span>
               </span>
             ))}
           </p>

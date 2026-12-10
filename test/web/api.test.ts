@@ -111,8 +111,10 @@ describe('calls', () => {
     expect(call().url).toBe('/api/admin/orgs/acme/audit');
     await api.dashboard('sales', 'draft');
     expect(call().url).toBe('/api/dashboards/sales?version=draft');
-    await chat.list('a b');
+    await chat.list({ dashboard: 'a b' });
     expect(call().url).toBe('/api/chat?dashboard=a%20b');
+    await chat.list({ q: 'returns & refunds', mode: 'analysis', before: '2026-12-01T10:00:00.000Z,c1' });
+    expect(call().url).toBe('/api/chat?q=returns%20%26%20refunds&mode=analysis&before=2026-12-01T10%3A00%3A00.000Z%2Cc1');
     await chat.create(undefined, 'analysis');
     expect(call().body).toBe('{"mode":"analysis"}');
   });

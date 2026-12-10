@@ -24,7 +24,8 @@ export const TURN_STALE_MS = 60_000;
 export const PROCESS_ID = randomUUID();
 
 /** Rows with a heartbeat after this still run. */
-const FRESH_SINCE = `now() - interval '${TURN_STALE_MS} milliseconds'`;
+/** In SQL: since when a turn's heartbeat counts as alive. */
+export const FRESH_SINCE = `now() - interval '${TURN_STALE_MS} milliseconds'`;
 /** Claims take turns, on every process: each counts the rows of the ones before it. */
 const CLAIM_LOCK = 727_275;
 

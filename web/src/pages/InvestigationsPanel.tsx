@@ -5,6 +5,7 @@ import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
 import { Link } from '../router';
 import { confirmAction, ErrorText, formatUsd, Icon, Notice } from '../ui';
 import { nextText, scheduleText, weekdayName } from './dashboard/SchedulePanel';
+import { pageChatHref } from './chat/links';
 
 /**
  * Scheduled investigations, next to the analysis assistant: questions it
@@ -29,7 +30,7 @@ function LastRun({ item }: { item: Investigation }) {
   const open = item.last_conversation && (
     <>
       {' '}
-      <Link href={`/analysis?chat=${encodeURIComponent(item.last_conversation)}`}>{t('inv.openLast')}</Link>
+      <Link href={pageChatHref('analysis', item.last_conversation)}>{t('inv.openLast')}</Link>
     </>
   );
   if (item.last_status === 'failed') {

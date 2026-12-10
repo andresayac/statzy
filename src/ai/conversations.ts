@@ -10,6 +10,7 @@ import { planView, PlanSchema, ProposalsSchema, SUBMIT_PLAN, SUBMIT_PROPOSALS, t
 import { conversationFilesFull, MAX_CONVERSATION_FILE_CHARS, SENT_CHARS_SQL, sentChars, type FileKind, type ReadFile } from '../files.js';
 import type { DashboardDoc } from '../dashboards/validate.js';
 import { SELECTION_HEADER } from './prompt.js';
+import { FRESH_SINCE } from '../turns.js';
 import { actionsOf } from '../apps/actions.js';
 import type { ActionView } from '../apps/calls.js';
 
@@ -94,7 +95,8 @@ export function questionOf(content: string | null): string | null {
 
 export type StoredRole = 'user' | 'assistant' | 'system';
 /** build: the assistant next to a dashboard. analysis: read-only questions. create: started in the creation wizard. */
-export type ConversationMode = 'build' | 'analysis' | 'create';
+export const CONVERSATION_MODES = ['build', 'analysis', 'create'] as const;
+export type ConversationMode = (typeof CONVERSATION_MODES)[number];
 
 export interface Evidence extends EvidenceData {
   id: string;
@@ -143,6 +145,26 @@ export function titleFrom(text: string): string {
   return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1)}…` : line;
 }
 
+/** A conversation in its owner's list. */
+export interface ConversationListItem {
+  id: string;
+  title: string;
+  /** The dashboard it is about, while it exists. */
+  dashboard: string | null;
+  mode: ConversationMode;
+  updated_at: string;
+  pinned: boolean;
+  /** An investigation shared with the team. */
+  shared: boolean;
+  /** The assistant is answering in it now. */
+  running: boolean;
+}
+
+/** Conversations per page of the list. */
+export const LIST_PAGE = 30;
+/** The longest name a person can give a conversation. */
+export const TITLE_MAX = 120;
+
 export class Conversations {
   readonly #db: Db;
   readonly #who: Principal;
@@ -176,19 +198,65 @@ export class Conversations {
   }
 
   /** This person's conversations, the latest first; only those about one dashboard when it is given. */
-  async list(input: { dashboardId?: string | null } = {}) {
+  /**
+   * This person's conversations: pinned ones first (all of them, on the first
+   * page), then the rest, the latest first, a page at a time. q finds words in
+   * the title or the first question; mode and a dashboard narrow it. `next`
+   * asks for the page after this one; null when there is none.
+   */
+  async list(input: { dashboardId?: string | null; q?: string; mode?: string; before?: string; limit?: number } = {}): Promise<{ conversations: ConversationListItem[]; next: string | null }> {
     const params: unknown[] = [this.#who.teamId, this.#who.userId];
-    let where = 'c.team_id = $1 AND c.user_id = $2';
-    if (input.dashboardId) {
-      params.push(input.dashboardId);
-      where += ' AND c.dashboard_id = $3';
+    const arg = (v: unknown) => `$${params.push(v)}`;
+    let where = "c.team_id = $1 AND c.user_id = $2 AND c.title <> ''";
+    if (input.dashboardId) where += ` AND c.dashboard_id = ${arg(input.dashboardId)}`;
+    if (input.mode && CONVERSATION_MODES.includes(input.mode as ConversationMode)) where += ` AND c.mode = ${arg(input.mode)}`;
+    const q = input.q?.trim().slice(0, 100);
+    if (q) {
+      const like = arg(`%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+      where += ` AND (c.title ILIKE ${like} OR EXISTS (SELECT 1 FROM conversation_messages m WHERE m.conversation_id = c.id AND m.role = 'user' AND m.turn = 1 AND m.content ILIKE ${like}))`;
     }
-    const rows = await this.#db.query<{ id: string; title: string; slug: string | null; mode: ConversationMode; updated_at: string | Date }>(
-      `SELECT c.id, c.title, d.slug, c.mode, c.updated_at FROM conversations c LEFT JOIN dashboards d ON d.id = c.dashboard_id
-        WHERE ${where} AND c.title <> '' ORDER BY c.updated_at DESC LIMIT 50`,
+    const limit = Math.min(Math.max(Math.trunc(input.limit ?? LIST_PAGE), 1), 100);
+    // A page after the first: the unpinned ones older than the last one shown.
+    const cursor = /^(\d{4}-\d{2}-\d{2}T[\d:.]+Z),([0-9a-f-]{36})$/i.exec(input.before ?? '');
+    const select = `SELECT c.id, c.title, d.slug, c.mode, c.updated_at, c.pinned_at, c.shared_at, c.dashboard_id,
+              EXISTS (SELECT 1 FROM running_turns r WHERE r.conversation_id = c.id AND r.heartbeat_at > ${FRESH_SINCE}) AS running
+         FROM conversations c LEFT JOIN dashboards d ON d.id = c.dashboard_id`;
+    type Row = { id: string; title: string; slug: string | null; mode: ConversationMode; updated_at: string | Date; pinned_at: string | Date | null; shared_at: string | Date | null; running: boolean };
+    const pinned = cursor ? [] : await this.#db.query<Row>(`${select} WHERE ${where} AND c.pinned_at IS NOT NULL ORDER BY c.pinned_at DESC LIMIT 50`, params);
+    const after = cursor ? ` AND (c.updated_at, c.id) < (${arg(cursor[1])}::timestamptz, ${arg(cursor[2])}::uuid)` : '';
+    const rest = await this.#db.query<Row>(
+      `${select} WHERE ${where} AND c.pinned_at IS NULL${after} ORDER BY c.updated_at DESC, c.id DESC LIMIT ${limit + 1}`,
       params,
     );
-    return rows.map((r) => ({ id: r.id, title: r.title, dashboard: r.slug, mode: r.mode, updated_at: new Date(r.updated_at).toISOString() }));
+    const more = rest.length > limit;
+    const page = rest.slice(0, limit);
+    const view = (r: Row): ConversationListItem => ({
+      id: r.id,
+      title: r.title,
+      dashboard: r.slug,
+      mode: r.mode,
+      updated_at: new Date(r.updated_at).toISOString(),
+      pinned: r.pinned_at !== null,
+      shared: r.shared_at !== null,
+      running: Boolean(r.running),
+    });
+    const last = page.at(-1);
+    return { conversations: [...pinned, ...page].map(view), next: more && last ? `${new Date(last.updated_at).toISOString()},${last.id}` : null };
+  }
+
+  /** Renames one of this person's conversations; the name stays when the wizard would give it another. */
+  async rename(id: string, title: unknown): Promise<string> {
+    const c = await this.get(id);
+    const name = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : '';
+    if (!name || name.length > TITLE_MAX) throw new UserError(`Give a name of at most ${TITLE_MAX} characters.`, 'invalid', 'chat.bad_title', { max: TITLE_MAX });
+    await this.#db.query('UPDATE conversations SET title = $2, title_edited = true WHERE id = $1', [c.id, name]);
+    return name;
+  }
+
+  /** Pins one of this person's conversations to the top of their list, or unpins it. */
+  async pin(id: string, on: boolean): Promise<void> {
+    const c = await this.get(id);
+    await this.#db.query('UPDATE conversations SET pinned_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id = $1', [c.id, on]);
   }
 
   /**
@@ -315,6 +383,8 @@ export class Conversations {
 
   async remove(id: string): Promise<void> {
     const c = await this.get(id);
+    // The team reads a reference question: a lead takes it off the list first.
+    if (c.reference_at) throw new UserError('This investigation is a reference question of the team. Take it off the reference questions first.', 'invalid', 'chat.is_reference');
     await this.#db.query('DELETE FROM conversations WHERE id = $1', [c.id]);
   }
 
@@ -434,7 +504,7 @@ export class Conversations {
     // The model the person chose; null goes back to the task's.
     if (fields.modelId !== undefined) await this.#db.query('UPDATE conversations SET model_id = $2 WHERE id = $1', [id, fields.modelId]);
     // The wizard names its conversation after the dashboard it plans.
-    if (fields.retitle) await this.#db.query('UPDATE conversations SET title = $2 WHERE id = $1', [id, titleFrom(fields.retitle)]);
+    if (fields.retitle) await this.#db.query('UPDATE conversations SET title = $2 WHERE id = $1 AND NOT title_edited', [id, titleFrom(fields.retitle)]);
     if (fields.lastContext !== undefined) await this.#db.query('UPDATE conversations SET last_context = $2 WHERE id = $1', [id, fields.lastContext]);
     if (fields.dashboardId !== undefined) {
       await this.#db.query('UPDATE conversations SET dashboard_id = $2 WHERE id = $1 AND dashboard_id IS NULL', [id, fields.dashboardId]);

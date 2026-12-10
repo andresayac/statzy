@@ -279,7 +279,11 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     }
   });
 
-  /** Chooses the model of one of the person's conversations for its next turns; null goes back to its task's. */
+  /**
+   * Changes one of the person's conversations: its name (title), whether it is
+   * pinned to the top of their list, and the model of its next turns (model_id;
+   * null goes back to its task's).
+   */
   app.patch('/api/chat/:id', async (c) => {
     const ctx = withTeam(c);
     if (ctx instanceof Response) return ctx;
@@ -287,10 +291,19 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
       const conversations = new Conversations(db, ctx.who);
       const conv = await conversations.get(c.req.param('id'));
       const b = await body(c);
-      if (!('model_id' in b)) throw new UserError('Say which model to use.', 'invalid', 'ai.model_not_offered');
-      const modelId = b['model_id'] === null ? null : await checkChoice(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, modelId: b['model_id'] });
-      await conversations.update(conv.id, { modelId });
-      return c.json({ ok: true, model_id: modelId });
+      const changed: Record<string, unknown> = {};
+      if ('model_id' in b) {
+        const modelId = b['model_id'] === null ? null : await checkChoice(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, modelId: b['model_id'] });
+        await conversations.update(conv.id, { modelId });
+        changed['model_id'] = modelId;
+      }
+      if ('title' in b) changed['title'] = await conversations.rename(conv.id, b['title']);
+      if ('pinned' in b) {
+        await conversations.pin(conv.id, b['pinned'] === true);
+        changed['pinned'] = b['pinned'] === true;
+      }
+      if (!Object.keys(changed).length) throw new UserError('Say what to change: title, pinned or model_id.', 'invalid', 'chat.nothing_to_change');
+      return c.json({ ok: true, ...changed });
     } catch (err) {
       return fail(c, err);
     }
@@ -305,9 +318,18 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
       if (name) {
         const rows = await db.query<{ id: string }>('SELECT id FROM dashboards WHERE team_id = $1 AND slug = $2', [ctx.who.teamId, name]);
         dashboardId = rows[0]?.id ?? null;
-        if (!dashboardId) return c.json({ conversations: [] });
+        if (!dashboardId) return c.json({ conversations: [], next: null });
       }
-      return c.json({ conversations: await new Conversations(db, ctx.who).list({ dashboardId }) });
+      const limit = Number(c.req.query('limit'));
+      return c.json(
+        await new Conversations(db, ctx.who).list({
+          dashboardId,
+          q: c.req.query('q'),
+          mode: c.req.query('mode'),
+          before: c.req.query('before'),
+          ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
+        }),
+      );
     } catch (err) {
       return fail(c, err);
     }

@@ -211,6 +211,19 @@ export type ChatEvent =
   | { type: 'error'; code: string; message: string; params?: Record<string, string | number> }
   | { type: 'done'; turn: number };
 
+/** A conversation in its owner's list. */
+export interface ConversationListItem {
+  id: string;
+  title: string;
+  dashboard: string | null;
+  mode: ConversationMode;
+  updated_at: string;
+  pinned: boolean;
+  shared: boolean;
+  /** The assistant is answering in it now. */
+  running: boolean;
+}
+
 export interface ConversationUsage {
   usd: number;
   context_tokens: number;
@@ -286,11 +299,16 @@ async function readEvents(res: Response, onEvent: (e: ChatEvent) => void) {
 
 export const chat = {
   status: () => request<AiUsage>('GET', '/api/ai/status'),
-  list: (dashboard?: string) =>
-    request<{ conversations: { id: string; title: string; dashboard: string | null; mode: ConversationMode; updated_at: string }[] }>(
-      'GET',
-      `/api/chat${dashboard ? `?dashboard=${enc(dashboard)}` : ''}`,
-    ),
+  /** The person's conversations: pinned first, then the latest, a page at a time (next: where the following page starts). */
+  list: (opts: { dashboard?: string | undefined; q?: string; mode?: ConversationMode; before?: string; limit?: number } = {}, signal?: AbortSignal) => {
+    const qs = Object.entries(opts)
+      .filter(([, v]) => v !== undefined && v !== '')
+      .map(([k, v]) => `${k}=${enc(String(v))}`)
+      .join('&');
+    return request<{ conversations: ConversationListItem[]; next: string | null }>('GET', `/api/chat${qs ? `?${qs}` : ''}`, undefined, signal ? { signal } : undefined);
+  },
+  rename: (id: string, title: string) => request<{ ok: true; title: string }>('PATCH', `/api/chat/${enc(id)}`, { title }),
+  setPinned: (id: string, pinned: boolean) => request<{ ok: true; pinned: boolean }>('PATCH', `/api/chat/${enc(id)}`, { pinned }),
   create: (dashboard?: string, mode: ConversationMode = 'build', modelId?: string | null) =>
     request<{ id: string }>('POST', '/api/chat', { ...(dashboard ? { dashboard } : {}), mode, ...(modelId ? { model_id: modelId } : {}) }),
   /** The models the team may choose for a conversation, and the one each task uses otherwise. */

@@ -8,6 +8,7 @@ import {
   House,
   LayoutDashboard,
   LogOut,
+  MessageSquare,
   Monitor,
   Moon,
   PanelLeft,
@@ -32,6 +33,7 @@ import type { ThemeChoice } from './theme';
 import { Icon, initials, Popover, shortcutLabel, useDialogFocus } from './ui';
 import { MEDIA } from './breakpoints';
 import { fold } from './lib/text';
+import { conversationHref } from './pages/chat/links';
 
 /** What pages may ask of the frame around them. */
 interface ShellApi {
@@ -738,6 +740,36 @@ function CommandPalette(props: { library: DashboardSummary[]; assistant: boolean
     page('security', t('nav.security'), '/security'),
     page('connect', t('nav.connect'), '/connect'),
   ];
+  // The person's conversations whose title or first question has the words: asked as they type.
+  const [talks, setTalks] = useState<PaletteItem[]>([]);
+  const words = q.trim();
+  useEffect(() => {
+    if (!props.assistant || words.length < 2) {
+      setTalks([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      chat.list({ q: words, limit: 5 }, controller.signal).then(
+        (r) =>
+          setTalks(
+            r.conversations.map((c) => ({
+              key: `c:${c.id}`,
+              label: c.title,
+              hint: c.dashboard ?? undefined,
+              icon: MessageSquare,
+              hue: 'var(--hue-create)',
+              href: conversationHref(c),
+            })),
+          ),
+        () => undefined,
+      );
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [words, props.assistant]);
   const recent = recentDashboards(props.team.id);
   const dashboards: PaletteItem[] = props.library
     .filter((d) => !needle || norm(`${d.title} ${d.area?.name ?? ''} ${d.owner}`).includes(needle))
@@ -757,7 +789,7 @@ function CommandPalette(props: { library: DashboardSummary[]; assistant: boolean
       href: `/d/${encodeURIComponent(d.name)}${d.published ? '' : '?version=draft'}`,
     }));
   const shownPages = pages.filter((p) => p.key === 'ask' || !needle || norm(`${p.label} ${p.keywords ?? ''}`).includes(needle));
-  const items = [...dashboards, ...shownPages];
+  const items = [...dashboards, ...talks, ...shownPages];
   const current = Math.min(at, Math.max(items.length - 1, 0));
 
   const go = useCallback(
@@ -828,12 +860,18 @@ function CommandPalette(props: { library: DashboardSummary[]; assistant: boolean
             </li>
           )}
           {dashboards.map((d, i) => row(d, i))}
+          {talks.length > 0 && (
+            <li className="palette-group" role="presentation">
+              {t('palette.conversations')}
+            </li>
+          )}
+          {talks.map((c, i) => row(c, dashboards.length + i))}
           {shownPages.length > 0 && (
             <li className="palette-group" role="presentation">
               {t('palette.pages')}
             </li>
           )}
-          {shownPages.map((p, i) => row(p, dashboards.length + i))}
+          {shownPages.map((p, i) => row(p, dashboards.length + talks.length + i))}
           {items.length === 0 && (
             <li className="palette-empty" role="presentation">
               <Icon icon={Clock} />
