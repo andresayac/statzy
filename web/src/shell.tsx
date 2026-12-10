@@ -118,7 +118,11 @@ export function forgetStoredWork(signingOut: boolean) {
   }
 }
 
-/* Dashboards opened lately, per person and team, kept in this browser. */
+/*
+ * Dashboards opened lately, per person and team. The server keeps them with the
+ * account (they follow the person to every browser); this browser keeps a copy
+ * to show at once, and adds a dashboard as soon as it opens.
+ */
 
 const RECENT_EVENT = 'recent-dashboards';
 const recentKey = (team: string) => userKey('recent', team);
@@ -165,7 +169,26 @@ function useRecent(team: string | null): RecentDashboard[] {
     const read = () => setList(team ? recentDashboards(team) : []);
     read();
     window.addEventListener(RECENT_EVENT, read);
-    return () => window.removeEventListener(RECENT_EVENT, read);
+    let live = true;
+    // The account's list: what was opened in another browser shows here too.
+    if (team) {
+      api.recentDashboards().then(
+        (r) => {
+          if (!live) return;
+          try {
+            localStorage.setItem(recentKey(team), JSON.stringify(r.dashboards));
+          } catch {
+            // Storage blocked: the list still shows.
+          }
+          setList(r.dashboards);
+        },
+        () => undefined,
+      );
+    }
+    return () => {
+      live = false;
+      window.removeEventListener(RECENT_EVENT, read);
+    };
   }, [team]);
   return list;
 }

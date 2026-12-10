@@ -124,16 +124,35 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
     const scope = c.req.query('scope');
     return c.json(
       await ctx.dashboards.list({
-        scope: scope === 'mine' || scope === 'team' || scope === 'shared' || scope === 'archived' ? scope : 'all',
+        scope: scope === 'mine' || scope === 'team' || scope === 'shared' || scope === 'favourites' || scope === 'archived' ? scope : 'all',
         ...(c.req.query('q') ? { query: c.req.query('q')! } : {}),
         ...(c.req.query('area') ? { area: c.req.query('area')! } : {}),
       }),
     );
   });
 
+  /** The dashboards the person opened last in this team, kept with their account: they follow them to every browser. */
+  app.get('/api/recent-dashboards', async (c) => {
+    const ctx = withTeam(c);
+    return c.json({ dashboards: await ctx.dashboards.recent() });
+  });
+
+  /** Kept among the person's favourites, or no longer. */
+  for (const [method, on] of [
+    ['put', true],
+    ['delete', false],
+  ] as const) {
+    app[method]('/api/dashboards/:name/favourite', async (c) => {
+      const ctx = withTeam(c);
+      return c.json(await ctx.dashboards.setFavourite(c.req.param('name'), on));
+    });
+  }
+
   app.get('/api/dashboards/:name', async (c) => {
     const ctx = withTeam(c);
     const dashboard = await ctx.dashboards.get(c.req.param('name'), versionOf(c.req.query('version')));
+    // Opening it in the app is kept with the person: their recents (a visit counts once in half an hour).
+    await ctx.dashboards.opened(c.req.param('name'));
     const region = await ctx.dashboards.regionOf(dashboard.doc);
     return c.json({
       ...dashboard,

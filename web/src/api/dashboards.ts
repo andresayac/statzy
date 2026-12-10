@@ -92,6 +92,9 @@ export interface DashboardSummary {
   archived_by: string | null;
   /** Offered as a template of the team: what it is good for, who offered it and when. */
   template: { note: string; by: string | null; at: string } | null;
+  /** Among the person's favourites; when they last opened it (null: never). */
+  favourite: boolean;
+  opened_at: string | null;
 }
 
 /** A block of a template's page, as its picture in the gallery draws it: no data. */
@@ -331,6 +334,9 @@ export const api = {
   switchTeam: (team: string) => request<{ ok: true }>('POST', '/api/me/team', { team }),
   dashboards: (scope: string, query: string) =>
     request<{ dashboards: DashboardSummary[] }>('GET', `/api/dashboards?scope=${encodeURIComponent(scope)}&q=${encodeURIComponent(query)}`),
+  /** The dashboards the person opened last in the active team, kept with their account. */
+  recentDashboards: () => request<{ dashboards: { name: string; title: string; at: string }[] }>('GET', '/api/recent-dashboards'),
+  setFavourite: (name: string, on: boolean) => request<{ favourite: boolean }>(on ? 'PUT' : 'DELETE', `/api/dashboards/${encodeURIComponent(name)}/favourite`),
   dashboard: (name: string, version?: string) =>
     request<Dashboard>('GET', `/api/dashboards/${encodeURIComponent(name)}${version ? `?version=${version}` : ''}`),
   /** The threads of comments on a dashboard's blocks, and the people a comment may mention. */

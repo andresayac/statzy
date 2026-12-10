@@ -5,6 +5,7 @@ import { plural, relativeTime, t } from '../../i18n';
 import { Link } from '../../router';
 import { Icon, shortcutLabel } from '../../ui';
 import type { Panel } from './Inspector';
+import { FavouriteButton } from './FavouriteButton';
 
 /**
  * The bar over a dashboard: where it is (the library, its area, its title),
@@ -126,6 +127,8 @@ export function DashboardHeader(props: {
  * published), who saved it and when, its description, and the way to "How to read it".
  */
 export function DashboardTitle({ dash, copied, onRead, titleRef }: { dash: Dashboard; copied: boolean; onRead?: (() => void) | undefined; titleRef?: Ref<HTMLHeadingElement> }) {
+  // Kept here: the dashboard is read again only when it changes, not when it is starred.
+  const [favourite, setFavourite] = useState(dash.favourite);
   const status = dash.archived ? (
     <span className="tag">{t('home.card.archived')}</span>
   ) : dash.version.kind === 'history' ? (
@@ -140,6 +143,7 @@ export function DashboardTitle({ dash, copied, onRead, titleRef }: { dash: Dashb
     <div className="dash-head">
       <div className="dash-titles">
         <h1 ref={titleRef}>{dash.doc.title}</h1>
+        <FavouriteButton name={dash.name} title={dash.doc.title} on={favourite} onChange={setFavourite} small />
         {status}
         {copied && (
           <span className="tag accent" role="status">

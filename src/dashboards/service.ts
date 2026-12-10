@@ -181,6 +181,9 @@ interface DashboardRow {
   template_at: Date | string | null;
   template_by_name: string | null;
   template_note: string | null;
+  /** The person asking keeps it among their favourites, and last opened it then. */
+  favourite: boolean;
+  opened_at: Date | string | null;
 }
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -192,9 +195,11 @@ const selectFor = (user: string) => `SELECT d.id, d.team_id, d.slug, d.title, d.
                        NOT EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = d.team_id AND m.user_id = d.owner_id) AS owner_gone,
                        EXISTS (SELECT 1 FROM area_members am WHERE am.area_id = d.area_id AND am.user_id = ${user}) AS in_area,
                        (SELECT CASE WHEN g.can_edit THEN 'edit' ELSE 'view' END FROM dashboard_access g
-                         WHERE g.dashboard_id = d.id AND g.user_id = ${user}) AS my_access
+                         WHERE g.dashboard_id = d.id AND g.user_id = ${user}) AS my_access,
+                       coalesce(mk.favourite, false) AS favourite, mk.last_opened_at AS opened_at
                   FROM dashboards d
                   JOIN users u ON u.id = d.owner_id
+                  LEFT JOIN dashboard_marks mk ON mk.dashboard_id = d.id AND mk.user_id = ${user}
                   LEFT JOIN areas a ON a.id = d.area_id
                   LEFT JOIN users au ON au.id = d.archived_by
                   LEFT JOIN users tu ON tu.id = d.template_by`;
@@ -400,6 +405,9 @@ export class Dashboards {
       archived: d.archived_at !== null,
       archived_at: d.archived_at ? new Date(d.archived_at).toISOString() : null,
       archived_by: d.archived_by_name,
+      // The person's own marks: a favourite, and when they last opened it.
+      favourite: d.favourite,
+      opened_at: d.opened_at ? new Date(d.opened_at).toISOString() : null,
       // Offered as a template, while it is published for the team or an area: those who see it may start from it.
       template:
         d.template_at !== null && d.published_version !== null && d.visibility !== 'private'
@@ -461,7 +469,7 @@ export class Dashboards {
    * shared: dashboards of others that someone gave me access to.
    * archived: archived dashboards I can restore; every other list leaves them out.
    */
-  async list(input: { scope?: 'mine' | 'team' | 'shared' | 'all' | 'archived'; query?: string; area?: string } = {}) {
+  async list(input: { scope?: 'mine' | 'team' | 'shared' | 'favourites' | 'all' | 'archived'; query?: string; area?: string } = {}) {
     const scope = input.scope ?? 'all';
     const where = ['d.team_id = $1', scope === 'archived' ? 'd.archived_at IS NOT NULL' : 'd.archived_at IS NULL'];
     const params: unknown[] = [this.#who.teamId];
@@ -491,6 +499,8 @@ export class Dashboards {
     const user = `$${params.length}`;
     if (scope === 'shared') {
       where.push(`d.owner_id <> ${user} AND EXISTS (SELECT 1 FROM dashboard_access g WHERE g.dashboard_id = d.id AND g.user_id = ${user})`);
+    } else if (scope === 'favourites') {
+      where.push('mk.favourite');
     }
     const rows = (await this.#s.db.query<DashboardRow>(`${selectFor(user)} WHERE ${where.join(' AND ')} ORDER BY d.updated_at DESC`, params)).filter(
       (d) => this.canView(d, 'published') || this.canView(d, 'draft'),
@@ -515,6 +525,43 @@ export class Dashboards {
 
   async get(slug: string, ref?: VersionRef) {
     return (await this.#load(slug, ref)).dashboard;
+  }
+
+  /**
+   * The person opened a dashboard they see: when, kept with their account
+   * (their recents), and a visit counted when the last open was half an hour
+   * ago or more, so reloads and edits do not count again.
+   */
+  async opened(slug: string) {
+    const d = await this.#visible(slug);
+    await this.#s.db.query(
+      `INSERT INTO dashboard_marks (user_id, dashboard_id, last_opened_at, opens) VALUES ($1, $2, now(), 1)
+       ON CONFLICT (user_id, dashboard_id) DO UPDATE SET
+         opens = dashboard_marks.opens + CASE WHEN dashboard_marks.last_opened_at IS NULL OR dashboard_marks.last_opened_at < now() - interval '30 minutes' THEN 1 ELSE 0 END,
+         last_opened_at = now()`,
+      [this.#who.userId, d.id],
+    );
+  }
+
+  /** A dashboard the person sees, kept among their favourites or no longer. */
+  async setFavourite(slug: string, on: boolean) {
+    const d = await this.#visible(slug);
+    await this.#s.db.query(
+      `INSERT INTO dashboard_marks (user_id, dashboard_id, favourite) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, dashboard_id) DO UPDATE SET favourite = EXCLUDED.favourite`,
+      [this.#who.userId, d.id, on],
+    );
+    return { favourite: on };
+  }
+
+  /** The dashboards of the team the person opened last, newest first, as they may see them now. */
+  async recent(limit = 8) {
+    const { dashboards } = await this.list();
+    return dashboards
+      .filter((d) => d.opened_at !== null)
+      .sort((a, b) => b.opened_at!.localeCompare(a.opened_at!))
+      .slice(0, limit)
+      .map(({ name, title, opened_at }) => ({ name, title, at: opened_at! }));
   }
 
   /**

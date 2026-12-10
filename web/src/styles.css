@@ -2426,3 +2426,12 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
   .qe-param-grid { grid-template-columns: 1fr 1fr; }
   .qe-param-head { display: none; }
 }
+
+/* A dashboard kept among the person's favourites: its star filled in the accent. */
+.fav-btn svg.lucide { color: var(--muted); }
+.fav-btn.on svg.lucide { color: var(--accent); fill: var(--accent); }
+.lib-name-cell .fav-btn:not(.on) { opacity: 0; }
+.lib-row:hover .fav-btn, .lib-row:focus-within .fav-btn { opacity: 1; }
+@media (hover: none) {
+  .lib-name-cell .fav-btn { opacity: 1; }
+}

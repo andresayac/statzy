@@ -24,6 +24,8 @@ export function dashboard(over: Partial<Omit<Dashboard, 'version' | 'doc'>> & { 
     archived_at: null,
     archived_by: null,
     template: null,
+    favourite: false,
+    opened_at: null,
     can_publish_team: true,
     can_publish_area: false,
     can_publish_private: true,

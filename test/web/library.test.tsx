@@ -62,6 +62,26 @@ describe('the library', () => {
     expect(names()).toEqual(['Stock']);
   });
 
+  it('stars a dashboard: it shows under Favourites, kept with the account', async () => {
+    const server = fakeServer({
+      'GET /api/ai/status': () => ({ enabled: false, used_usd: 0, limit_usd: 0, default_limit: true }),
+      'GET /api/getting-started': () => ({ team: 'demo/sales', organization: 'demo', connection: true, ai: true, dashboard: true, can_connect: true, can_set_ai: true, can_import: true }),
+      'GET /api/team-shares': () => ({ shares: [] }),
+      'GET /api/dashboards': (req) => ({ dashboards: req.query.get('scope') === 'archived' ? [] : [mineDraft, minePublished] }),
+      'PUT /api/dashboards/margin/favourite': () => ({ favourite: true }),
+    });
+    render(<Home team={team} />);
+    const user = userEvent.setup({ delay: null });
+    await waitFor(() => expect(names()).toEqual(['Returns', 'Margin']));
+    // No favourites yet: the tab stays out of the way.
+    expect(screen.queryByRole('tab', { name: new RegExp(t('home.tab.favourites')) })).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('fav.add', { title: 'Margin' }) }));
+    expect(server.requests.some((r) => r.method === 'PUT' && r.path === '/api/dashboards/margin/favourite')).toBe(true);
+    await user.click(await screen.findByRole('tab', { name: new RegExp(t('home.tab.favourites')) }));
+    expect(names()).toEqual(['Margin']);
+    expect(screen.getByRole('button', { name: t('fav.remove', { title: 'Margin' }) }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('opens the archive from the address it had before (?scope=archived)', async () => {
     window.history.replaceState(null, '', '/?scope=archived');
     library();

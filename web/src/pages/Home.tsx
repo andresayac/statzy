@@ -10,6 +10,7 @@ import { GettingStarted } from './GettingStarted';
 import { PageUploadMenu } from './PageUpload';
 import { Wireframe } from './Wireframe';
 import { fold } from '../lib/text';
+import { FavouriteButton } from './dashboard/FavouriteButton';
 
 /**
  * The library: every dashboard the person can open in the team, the ones
@@ -20,8 +21,8 @@ import { fold } from '../lib/text';
  */
 
 /** Whose: the tabs. Templates are a tab of their own, the gallery to start from. */
-type Scope = 'all' | 'mine' | 'shared' | 'templates';
-const SCOPES: Scope[] = ['all', 'mine', 'shared', 'templates'];
+type Scope = 'all' | 'favourites' | 'mine' | 'shared' | 'templates';
+const SCOPES: Scope[] = ['all', 'favourites', 'mine', 'shared', 'templates'];
 /** In what state, a filter beside the tabs: '' is everything not archived. */
 type State = '' | 'published' | 'drafts' | 'archived';
 const STATES: State[] = ['', 'published', 'drafts', 'archived'];
@@ -210,7 +211,9 @@ export function Home({ team }: { team: Me['teams'][number] }) {
     return i >= 0 ? areaColor(i) : 'var(--chart-neutral)';
   };
   // Whose (the tab) and in what state (the filter beside it) are asked apart: my drafts, the team's archived ones.
-  const ofTab = (d: Entry, s: Scope) => (s === 'mine' ? d.mine : s === 'shared' ? d.scopes.has('shared') : true);
+  const ofTab = (d: Entry, s: Scope) => (s === 'mine' ? d.mine : s === 'shared' ? d.scopes.has('shared') : s === 'favourites' ? d.favourite : true);
+  /** A star turned on or off: the list shows it at once (the button tells the server). */
+  const starred = (name: string, on: boolean) => setItems((list) => list && list.map((d) => (d.name === name ? { ...d, favourite: on } : d)));
   // Archived dashboards show only when asked for.
   const ofState = (d: Entry, st: State) => (st === 'archived' ? d.archived : !d.archived && (st === '' || (st === 'published' ? d.published : hasDraft(d))));
   const inArea = (d: Entry) => !area || d.area?.id === area;
@@ -384,6 +387,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
                         </Link>
                         {/* By its name, only when it asks for something: most are published as they are. */}
                         <Status d={d} />
+                        <FavouriteButton name={d.name} title={d.title} on={d.favourite} onChange={(on) => starred(d.name, on)} small />
                         <button type="button" className="btn btn-icon btn-ghost btn-small lib-open-tab" title={t('tabs.openAnother')} aria-label={`${t('tabs.openAnother')}: ${d.title}`} onClick={() => navigate(href(d), { tab: 'focus' })}>
                           <Icon icon={AppWindow} />
                         </button>
@@ -420,7 +424,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
               <ul className="lib-gallery">
                 {g.items.map((d) => (
                   <li key={d.name}>
-                    <Card d={d} color={colorOf(d.area?.id)} />
+                    <Card d={d} color={colorOf(d.area?.id)} onStar={(on) => starred(d.name, on)} />
                   </li>
                 ))}
               </ul>
@@ -530,7 +534,7 @@ function FromTeams({ shares }: { shares: ReceivedShare[] }) {
 }
 
 /** A dashboard as a card: its icon in its area's color, its title and state. */
-function Card({ d, color }: { d: Entry; color: string }) {
+function Card({ d, color, onStar }: { d: Entry; color: string; onStar: (on: boolean) => void }) {
   const navigate = useNavigate();
   return (
     <div className="lib-card-wrap">
@@ -545,6 +549,7 @@ function Card({ d, color }: { d: Entry; color: string }) {
       </span>
     </Link>
       {/* Beside the link, not in it: a button inside a link is not allowed. */}
+      <FavouriteButton name={d.name} title={d.title} on={d.favourite} onChange={onStar} small />
       <button type="button" className="btn btn-icon btn-small lib-open-tab" title={t('tabs.openAnother')} aria-label={`${t('tabs.openAnother')}: ${d.title}`} onClick={() => navigate(href(d), { tab: 'focus' })}>
         <Icon icon={AppWindow} />
       </button>
