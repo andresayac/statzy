@@ -1,0 +1,4 @@
+#!/bin/sh
+# Before a push: the types and the lint, the quick part of `pnpm run check`.
+# Turned on with `pnpm run hooks`; skipped once with `git push --no-verify`.
+exec pnpm run check:fast

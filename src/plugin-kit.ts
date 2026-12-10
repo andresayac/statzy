@@ -106,8 +106,8 @@ A plugin of components for Statzy: \`plugin.json\` says what each component is (
 
 From the platform's folder (built: \`pnpm build\`):
 
-- \`npm run cli -- plugin preview ${o.dir}/${o.name}\`: opens a page that draws each component's example with the sample data, light and dark, and draws it again each time you save.
-- \`npm run cli -- plugin check ${o.dir}/${o.name}\`: reads the plugin as the server will, and draws every example in the server's browser; it says what is wrong, and exits with an error when something is. \`--pictures <folder>\` keeps the drawings.
+- \`pnpm run cli plugin preview ${o.dir}/${o.name}\`: opens a page that draws each component's example with the sample data, light and dark, and draws it again each time you save.
+- \`pnpm run cli plugin check ${o.dir}/${o.name}\`: reads the plugin as the server will, and draws every example in the server's browser; it says what is wrong, and exits with an error when something is. \`--pictures <folder>\` keeps the drawings.
 
 To install it, put the folder in the platform's plugins folder (PLUGINS_DIR) and restart: team leads enable it in their team's settings.
 

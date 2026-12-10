@@ -138,7 +138,7 @@ with its fingerprint (sha256). The platform reads the project's own gallery
 (an https address or a file) or is `off`.
 
 Installation admins see it in **Administration › Plugins**, next to the
-plugins the installation has. **Install** (or `npm run cli -- plugin install
+plugins the installation has. **Install** (or `pnpm run cli plugin install
 <name>`, `--upgrade` for a newer version) downloads the zip and checks it
 before anything is written:
 
@@ -176,7 +176,7 @@ To trust it less:
   server's process with its rights, and only when `SERVER_PLUGINS` names them,
   so leave them out of it until someone has read that code.
 
-To publish one, `npm run cli -- plugin pack <folder> --index <gallery>/index.json`
+To publish one, `pnpm run cli plugin pack <folder> --index <gallery>/index.json`
 writes its zip beside the index and adds (or replaces) its entry. The same
 files always make the same zip. An index is JSON:
 
@@ -194,11 +194,11 @@ takes plugins by pull request: see [gallery/README.md](../gallery/README.md).
 
 From the platform's folder, built (`pnpm build`):
 
-- `npm run cli -- plugin new <name> [--dir <folder>]`: a new plugin with one working component, sample data and a README, to start from.
-- `npm run cli -- plugin check <folder> [--pictures <folder>] [--browser <path>]`: reads it as the server will (manifest, contract version, code that compiles, tags no other plugin has, themes' colors), loads its server module and writes a file in each format with the sample data, and draws every component's example with the sample data, light and dark, in a headless Chromium; it lists what is wrong and exits with an error when something is. `--pictures` keeps the drawings and the files.
-- `npm run cli -- plugin preview <folder> [--port <n>]`: a page (http://127.0.0.1:4180 by default) that draws each example in the real frame, wide and narrow, light or dark, and draws it again on every save.
-- `npm run cli -- plugin guide`: the contract, as below.
-- `npm run cli -- plugin pack <folder> [--index <index.json>]`: the plugin as a zip for a gallery, and its entry (see the gallery above).
+- `pnpm run cli plugin new <name> [--dir <folder>]`: a new plugin with one working component, sample data and a README, to start from.
+- `pnpm run cli plugin check <folder> [--pictures <folder>] [--browser <path>]`: reads it as the server will (manifest, contract version, code that compiles, tags no other plugin has, themes' colors), loads its server module and writes a file in each format with the sample data, and draws every component's example with the sample data, light and dark, in a headless Chromium; it lists what is wrong and exits with an error when something is. `--pictures` keeps the drawings and the files.
+- `pnpm run cli plugin preview <folder> [--port <n>]`: a page (http://127.0.0.1:4180 by default) that draws each example in the real frame, wide and narrow, light or dark, and draws it again on every save.
+- `pnpm run cli plugin guide`: the contract, as below.
+- `pnpm run cli plugin pack <folder> [--index <index.json>]`: the plugin as a zip for a gallery, and its entry (see the gallery above).
 
 None of them needs the platform's database. `check` (for components) and `preview` need a browser: Playwright's Chromium (`npx playwright install chromium`) or `--browser`.
 

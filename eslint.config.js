@@ -37,7 +37,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['src/**/*.ts', 'test/**/*.ts', 'e2e/**/*.ts', '*.config.{js,ts}'],
+    files: ['src/**/*.ts', 'test/**/*.ts', 'e2e/**/*.ts', 'scripts/**/*.{ts,mjs}', '*.config.{js,ts}'],
     languageOptions: { globals: globals.node },
   },
   {
@@ -49,6 +49,68 @@ export default defineConfig(
       'react-hooks/rules-of-hooks': 'error',
       // useLoad(load, deps) takes its dependencies like useCallback: they are checked the same way.
       'react-hooks/exhaustive-deps': ['error', { additionalHooks: '^useLoad$' }],
+    },
+  },
+  /*
+   * Where code may import from. The web app and the frame run in browsers:
+   * of the server they take only src/shared, so no server code (and nothing
+   * that handles secrets) ends up in a bundle. src/shared runs on both sides
+   * and imports only itself. The server never imports the web app, tests or
+   * plugins.
+   */
+  {
+    files: ['web/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { regex: '^(\\.\\./)+src/(?!shared/)', message: 'The web app imports server code only from src/shared.' },
+            { regex: '^(\\.\\./)+frame/', message: 'The web app and the frame are built apart: share code through src/shared.' },
+            { regex: '^node:', message: 'The web app runs in browsers: no Node modules.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['web/frame/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { regex: '^(\\.\\./)+src/(?!shared/)', message: 'The frame imports server code only from src/shared.' },
+            { regex: '^\\.\\./src/', message: 'The frame and the web app are built apart: share code through src/shared.' },
+            { regex: '^node:', message: 'The frame runs in browsers: no Node modules.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['src/shared/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ regex: '^(\\.\\./)+(web|test|e2e|plugins)/', message: 'The server does not import the web app, tests or plugins.' }] },
+      ],
+    },
+  },
+  {
+    files: ['src/shared/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { regex: '^\\.\\./', message: 'src/shared runs in browsers and on the server: it imports only from src/shared.' },
+            { regex: '^node:', message: 'src/shared runs in browsers too: no Node modules.' },
+            { regex: '^[^./]', message: 'src/shared imports no package: the frame and the web app would carry it.' },
+          ],
+        },
+      ],
     },
   },
 );

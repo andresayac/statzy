@@ -45,7 +45,7 @@ import { addOrganizationAdmin, createPasswordReset, listPeopleAdmins, removeOrga
 
 const HELP = `Statzy administration
 
-Usage: npm run cli -- <command> [options]
+Usage: pnpm run cli <command> [options]
 
   show                                   Organizations, teams, members, areas, connections, plugins, tokens
   org create --name <text> [--id <id>]
@@ -372,7 +372,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       });
       console.log(`Connection "${name}" saved in ${team}. The password is stored encrypted.`);
       if (!databases.length) {
-        console.log(`Choose the databases the team will use: npm run cli -- connection databases --team ${team} --name ${name} --databases <db1,db2>`);
+        console.log(`Choose the databases the team will use: pnpm run cli connection databases --team ${team} --name ${name} --databases <db1,db2>`);
       }
       return;
     }
@@ -460,7 +460,7 @@ async function gallery(action: string, target: string | undefined, flags: Flags 
   const config = loadConfig();
   const source = flags.gallery ?? config.pluginGallery;
   if (action === 'remove') {
-    if (!target) throw new UserError('Name the plugin: npm run cli -- plugin remove <name>');
+    if (!target) throw new UserError('Name the plugin: pnpm run cli plugin remove <name>');
     removePlugin({ name: target, installedDir: config.installedPluginsDir });
     console.log(`Plugin "${target}" removed. It goes when the server starts again.`);
     return;
@@ -478,7 +478,7 @@ async function gallery(action: string, target: string | undefined, flags: Flags 
     }
     return;
   }
-  if (!target) throw new UserError('Name the plugin: npm run cli -- plugin install <name>');
+  if (!target) throw new UserError('Name the plugin: pnpm run cli plugin install <name>');
   const done = await installPlugin({ gallery: g, name: target, shippedDir: config.pluginsDir, installedDir: config.installedPluginsDir, upgrade: Boolean(flags.upgrade) });
   console.log(`Plugin "${done.name}" ${done.version} ${done.replaced ? `installed over ${done.replaced}` : 'installed'} in ${config.installedPluginsDir}. Start the server again to load it.`);
   if (done.server) {
@@ -498,7 +498,7 @@ async function kit(action: string, target: string | undefined, flags: Flags) {
     return;
   }
   if (action === 'pack') {
-    if (!target) throw new UserError("Name the plugin's folder: npm run cli -- plugin pack <folder>");
+    if (!target) throw new UserError("Name the plugin's folder: pnpm run cli plugin pack <folder>");
     const { zip, entry } = packPlugin(target);
     const out = flags.out ?? (flags.index ? dirname(flags.index) : '.');
     mkdirSync(out, { recursive: true });
@@ -514,11 +514,11 @@ async function kit(action: string, target: string | undefined, flags: Flags) {
     console.log(JSON.stringify(listed, null, 2));
     return;
   }
-  if (!target) throw new UserError(`Name the plugin${action === 'new' ? '' : "'s folder"}: npm run cli -- plugin ${action} <${action === 'new' ? 'name' : 'folder'}>`);
+  if (!target) throw new UserError(`Name the plugin${action === 'new' ? '' : "'s folder"}: pnpm run cli plugin ${action} <${action === 'new' ? 'name' : 'folder'}>`);
   if (action === 'new') {
     const files = newPlugin({ name: target, dir: flags.dir ?? pluginsDir });
     const folder = dirname(files[0]!);
-    console.log(['A new plugin, ready to try:', ...files.map((f) => `  ${f}`), `Next: npm run cli -- plugin preview ${folder}`].join('\n'));
+    console.log(['A new plugin, ready to try:', ...files.map((f) => `  ${f}`), `Next: pnpm run cli plugin preview ${folder}`].join('\n'));
     return;
   }
   if (action === 'check') {

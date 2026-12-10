@@ -8,14 +8,14 @@ Node 22.19 or later and pnpm 12 (`npm install -g pnpm@12.9.1`, the version the D
 
 ```bash
 pnpm install
-npm run build:web
-npm run cli -- org create --name "My company" --id acme
-npm run cli -- team create --org acme --name "Sales"
-npm run cli -- user create --email you@example.com --name "Your name"
-npm run cli -- user password --email you@example.com
-npm run cli -- member set --team acme/sales --email you@example.com --role lead
-npm run cli -- admin grant --email you@example.com
-npm run dev
+pnpm run build:web
+pnpm run cli org create --name "My company" --id acme
+pnpm run cli team create --org acme --name "Sales"
+pnpm run cli user create --email you@example.com --name "Your name"
+pnpm run cli user password --email you@example.com
+pnpm run cli member set --team acme/sales --email you@example.com --role lead
+pnpm run cli admin grant --email you@example.com
+pnpm run dev
 ```
 
 Open http://127.0.0.1:4000 and sign in. In **Admin** you create teams, invite people, register the ClickHouse connection and choose its databases. Everything also works from the command line (below).
@@ -28,7 +28,7 @@ claude mcp add --transport http statzy http://127.0.0.1:4000/mcp --header "Autho
 
 Then ask Claude for a dashboard. It explores the data, saves datasets and a draft; you review the draft in the web app and publish it.
 
-To call the MCP tools without Claude: `PLATFORM_TOKEN=pt_... npm run mcp:try -- --list`.
+To call the MCP tools without Claude: `PLATFORM_TOKEN=pt_... pnpm run mcp:try --list`.
 
 Without `DATABASE_URL` an embedded PostgreSQL keeps its files in `./data`. Only one process can open it: stop the server before using `npm run cli`.
 
@@ -64,7 +64,7 @@ TEST_SQLSERVER='sqlserver://sa:Test_pass_2026!@127.0.0.1:14330/?trustServerCerti
 
 `pnpm test` also runs the unit tests of the web app, the frame and the plugins (`test/web/`), in a browser-like document (jsdom) with the API answered by the test: no browser and no server, a few seconds.
 
-`pnpm run test:coverage` runs the tests with coverage of `src/`, `web/` and `plugins/` (report in `coverage/`). `pnpm lint` runs ESLint. `npm run typecheck` checks the server, the web app and the end-to-end suite. `.github/workflows/ci.yml` runs all of it on every push: types, lint, tests, the ClickHouse tests on each of those versions, the end-to-end suite and a Docker build.
+`pnpm run test:coverage` runs the tests with coverage of `src/`, `web/` and `plugins/` (report in `coverage/`). `pnpm lint` runs ESLint. `pnpm run typecheck` checks the server, the web app and the end-to-end suite. `.github/workflows/ci.yml` runs all of it on every push: types, lint, tests, the ClickHouse tests on each of those versions, the end-to-end suite and a Docker build.
 
 Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run test:e2e` for web changes.
 

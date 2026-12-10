@@ -1,0 +1,9 @@
+# Text files are kept with LF line endings, also in a clone on Windows.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.zip binary
+*.woff binary
+*.woff2 binary

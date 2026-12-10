@@ -1,0 +1,14 @@
+# Editors keep the files as they are written: UTF-8, LF, two spaces, a final new line.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+# Two spaces at the end of a line break it in Markdown.
+trim_trailing_whitespace = false

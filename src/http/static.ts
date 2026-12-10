@@ -505,7 +505,7 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
         'permissions-policy': PERMISSIONS_POLICY,
         'x-content-type-options': 'nosniff',
       };
-      return (await sendFile(c, WEB_DIR, 'index.html', headers)) ?? c.text('The web app is not built yet. Run: npm run build:web', 503, headers);
+      return (await sendFile(c, WEB_DIR, 'index.html', headers)) ?? c.text('The web app is not built yet. Run: pnpm run build:web', 503, headers);
     });
   }
 
@@ -521,6 +521,6 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
       'referrer-policy': 'same-origin',
       ...APP_DOCUMENT,
     });
-    return res ?? c.text('The web app is not built yet. Run: npm run build:web', 503);
+    return res ?? c.text('The web app is not built yet. Run: pnpm run build:web', 503);
   });
 }

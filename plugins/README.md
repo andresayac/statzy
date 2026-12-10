@@ -13,8 +13,8 @@ The folder name must match `name` in the manifest. A `translations` field gives 
 After adding a plugin, restart the server, then enable it for a team:
 
 ```bash
-npm run cli -- plugin list
-npm run cli -- plugin enable --team acme/sales --plugin my-plugin
+pnpm run cli plugin list
+pnpm run cli plugin enable --team acme/sales --plugin my-plugin
 ```
 
 ## A plugin is code you trust

@@ -5,7 +5,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes }
  * installation's key (SECRET_KEY). While the key is being replaced, the
  * keys it replaces (SECRET_KEY_PREVIOUS) still open what they sealed and
  * still pass what they signed; everything new uses the current key, and
- * `npm run cli -- secret-key reseal` seals again what the old ones sealed.
+ * `pnpm run cli secret-key reseal` seals again what the old ones sealed.
  */
 export class SecretBox {
   readonly #key: Buffer;

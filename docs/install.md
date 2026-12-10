@@ -18,7 +18,7 @@ The log shows a one-time link to choose the admin's password (valid 24 hours; re
 Imported files are kept in the `app-data` volume (`/app/data/files`, one DuckDB file per team).
 
 - Keep a copy of `SECRET_KEY`: without it, saved connection passwords cannot be read.
-- To replace `SECRET_KEY` (it leaked, or by policy): put the new key in `SECRET_KEY` and the old one in `SECRET_KEY_PREVIOUS`, restart, and run `npm run cli -- secret-key reseal` (with Docker, the old key goes in `deploy/.env` too, then `docker compose up -d` and `docker compose exec app node dist/cli.js secret-key reseal`). It seals every kept secret again with the new key and says when `SECRET_KEY_PREVIOUS` can go. Until then the old key still opens what it sealed. Recovery codes of two-step sign-in made before work only while the old key is set: people can make new ones in **Security**.
+- To replace `SECRET_KEY` (it leaked, or by policy): put the new key in `SECRET_KEY` and the old one in `SECRET_KEY_PREVIOUS`, restart, and run `pnpm run cli secret-key reseal` (with Docker, the old key goes in `deploy/.env` too, then `docker compose up -d` and `docker compose exec app node dist/cli.js secret-key reseal`). It seals every kept secret again with the new key and says when `SECRET_KEY_PREVIOUS` can go. Until then the old key still opens what it sealed. Recovery codes of two-step sign-in made before work only while the old key is set: people can make new ones in **Security**.
 - By default the port is only published on this machine. To open it, set `BIND_ADDRESS=0.0.0.0` and `PUBLIC_URL` to the address people use, ideally https behind a reverse proxy, and then set `TRUST_PROXY=1`.
 - The command line runs inside the container: `docker compose exec app node dist/cli.js show`.
 - The data lives in the `db-data` volume. Back it up with `docker compose exec -T db pg_dump -U dashboards dashboards > backup.sql`.
@@ -80,4 +80,4 @@ With Docker the variables go in `deploy/.env` (see its `.env.example`); from the
 | `plugin gallery`, `plugin install`, `plugin remove` | The plugin gallery: what it offers, installing (checked first) or removing one in `DATA_DIR/plugins`; it applies at the next start |
 | `agent` | The database agent, without the platform's database: run in another network with `AGENT_URL`, `AGENT_TOKEN` and `AGENT_ALLOW` ([docs/agents.md](agents.md)) |
 
-Run `npm run cli -- help` for the options.
+Run `pnpm run cli help` for the options.
