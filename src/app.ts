@@ -15,6 +15,7 @@ import { MAX_PAGE_UPLOAD_BYTES } from './pages.js';
 import { pageFileRoutes } from './http/pages.js';
 import { authenticate, type Principal } from './auth.js';
 import { apiRoutes, type ApiOptions } from './http/api.js';
+import { fail, type Ctx } from './http/common.js';
 import { staticRoutes } from './http/static.js';
 import { embedSitesByPrefix, embedSitesOf } from './shares.js';
 import { unsubscribeRoutes } from './http/unsubscribe.js';
@@ -186,6 +187,9 @@ export function createApp(input: McpServices, options: AppOptions) {
   });
 
   apiRoutes(app, services, { publicUrl: services.publicUrl, locale: options.locale, mailer: options.mailer, pdf: options.pdf, ai: options.ai, trustProxy: options.trustProxy });
+  // Whatever a route of the web API throws gets its usual answer: a person's mistake its own message and
+  // code, anything else an unexpected error with a reference; never Hono's plain-text page.
+  app.onError((err, c) => (c.req.path.startsWith('/api/') ? fail(c as unknown as Ctx, err) : c.text('Internal Server Error', 500)));
   // The link in delivery emails to stop receiving them: no session, its own page.
   unsubscribeRoutes(app, services);
   // Organizations' directories (SCIM 2.0), each with its organization's token.

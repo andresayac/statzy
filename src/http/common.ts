@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { Context, Hono } from 'hono';
 import { setCookie } from 'hono/cookie';
 import { isUserError } from '../errors.js';
@@ -32,8 +33,11 @@ export function fail(c: Ctx, err: unknown) {
       err.kind === 'not_found' ? 404 : err.kind === 'forbidden' ? 403 : 400,
     );
   }
-  console.error('[api]', err);
-  return c.json({ error: 'Unexpected server error.' }, 500);
+  // A short reference the person can quote, found next to the error in the log. The query string is
+  // left out of the line: a share key may travel in it.
+  const ref = randomBytes(4).toString('hex');
+  console.error(`[api] ${c.req.method} ${c.req.routePath || c.req.path} failed (ref ${ref})`, err);
+  return c.json({ error: `Unexpected server error (reference ${ref}).`, code: 'server.unexpected', params: { p1: ref } }, 500);
 }
 
 export function setSessionCookie(c: Ctx, session: { token: string; expires: Date }, secure: boolean) {

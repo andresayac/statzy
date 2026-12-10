@@ -2677,6 +2677,7 @@ export const fr: Record<MessageKey, string> = {
  * and the command line; the web app shows them in the person's language.
  */
 export const errorsFr: Record<string, string> = {
+  'server.unexpected': 'Erreur inattendue du serveur (référence {p1}).',
   'chat.no_file': 'Cette image n’existe pas.',
   'dashboard.base_required': 'Ce tableau de bord existe déjà et a changé depuis que vous l’avez ouvert : rouvrez-le pour ne pas écraser ces changements.',
   'ai.limit': 'Cette équipe a utilisé le budget de l’assistant de ce mois.',
