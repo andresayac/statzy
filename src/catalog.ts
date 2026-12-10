@@ -212,7 +212,8 @@ export async function renameDataset(db: Db, teamId: string, name: string, next: 
 }
 
 /** How long a dataset's results may be kept: not at all, a minute, five (the default), fifteen, an hour, six hours, a day. */
-export const CACHE_CHOICES = [0, 10, 30, 60, 300, 900, 3600, 21600, 86400] as const;
+export { CACHE_CHOICES } from './shared/limits.js';
+import { CACHE_CHOICES } from './shared/limits.js';
 
 /**
  * How long dashboards are served a dataset's results before its query runs

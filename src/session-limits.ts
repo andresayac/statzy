@@ -9,12 +9,8 @@ import { UserError } from './errors.js';
  * last longer, so the limit holds for every token from then on.
  */
 
-/** Hours a session may go unused when no organization of the person sets fewer: a week. */
-export const SESSION_IDLE_HOURS = 168;
-/** Hours a session may go unused: an hour, a working day, a day, three days, or a week. */
-export const SESSION_IDLE_CHOICES = [1, 8, 24, 72, SESSION_IDLE_HOURS] as const;
-/** Days a personal token may last at most; null: as long as its owner chooses, or until revoked. */
-export const TOKEN_MAX_CHOICES = [30, 90, 365, null] as const;
+export { SESSION_IDLE_CHOICES, SESSION_IDLE_HOURS, TOKEN_MAX_CHOICES } from './shared/limits.js';
+import { SESSION_IDLE_CHOICES, SESSION_IDLE_HOURS, TOKEN_MAX_CHOICES } from './shared/limits.js';
 
 export interface SessionLimits {
   idle_hours: number;

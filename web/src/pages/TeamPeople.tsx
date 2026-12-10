@@ -14,7 +14,9 @@ import { matches } from '../lib/text';
 export const ROLES: Role[] = ['lead', 'editor', 'viewer'];
 
 /** The most a person may invite in an hour (the server's brake): more than this, pasted at once, is said before. */
-export const INVITATIONS_PER_HOUR = 50;
+import { INVITATIONS_PER_HOUR } from '../../../src/shared/limits';
+
+export { INVITATIONS_PER_HOUR };
 
 /**
  * The addresses in what was pasted, one per line or separated by commas, semicolons or spaces, the same one

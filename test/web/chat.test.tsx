@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import agentSource from '../../src/ai/agent.ts?raw';
 import mcpSource from '../../src/mcp.ts?raw';
+import { NOTICE_CODES } from '../../src/shared/chat';
 import type { AiUsage, ChatChange } from '../../web/src/api';
 import { loadLanguage, setLanguage, t } from '../../web/src/i18n';
 import { en } from '../../web/src/locales/en';
@@ -39,7 +39,7 @@ describe('toolLabel', () => {
 
 describe('noticeText', () => {
   /** The notice codes the server sends, as its NoticeCode type lists them. */
-  const serverCodes = [.../export type NoticeCode =([^;]*);/.exec(agentSource)![1]!.matchAll(/'(\w+)'/g)].map((m) => m[1]!);
+  const serverCodes = [...NOTICE_CODES];
 
   it('has a text of its own, in every language, for each notice the server sends', async () => {
     expect(serverCodes).toContain('model_changed');

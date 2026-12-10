@@ -1,3 +1,4 @@
+import { isNoticeCode } from '../../src/shared/chat';
 import { t, type MessageKey } from './i18n';
 
 /**
@@ -6,9 +7,7 @@ import { t, type MessageKey } from './i18n';
  * text for each, in every language; a notice it does not know yet (from a newer
  * server) shows as the server wrote it. The chat and the creation wizard both use it.
  */
-const NOTICES = new Set(['refusal', 'limit', 'max_steps', 'truncated', 'stopped', 'fallback', 'budget', 'turn_budget', 'model_changed', 'long_conversation', 'compacted', 'context_full']);
-
 /** A notice of the assistant in the interface language, when there is a text for its code. */
 export function noticeText(code: string, message: string): string {
-  return NOTICES.has(code) ? t(`chat.notice.${code}` as MessageKey) : message;
+  return isNoticeCode(code) ? t(`chat.notice.${code}` satisfies MessageKey) : message;
 }

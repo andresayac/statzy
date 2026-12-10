@@ -10,11 +10,8 @@ import { UserError } from './errors.js';
  */
 
 /** The lengths an admin may choose, in days; null keeps them as long as the organization exists. */
-export const RETENTION_CHOICES = {
-  conversations: [30, 90, 180, 365, 730, null],
-  query_log: [7, 30, 90, 180, 365],
-  activity: [90, 365, 730, 1825, null],
-} as const;
+export { RETENTION_CHOICES } from './shared/limits.js';
+import { RETENTION_CHOICES } from './shared/limits.js';
 
 export type RetentionKind = keyof typeof RETENTION_CHOICES;
 

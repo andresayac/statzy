@@ -62,7 +62,8 @@ export interface EvidenceOrigin {
 }
 
 /** Earlier investigations one analysis may build on, and the evidence carried from each. */
-export const MAX_CROSSED = 5;
+export { MAX_CROSSED } from '../shared/limits.js';
+import { MAX_CROSSED } from '../shared/limits.js';
 export const MAX_CARRIED = 10;
 
 /** What readers thought of one answer: how many found it useful or not, this person's own word, and the notes. */

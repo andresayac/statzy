@@ -5,10 +5,10 @@ import { Link, navigate } from '../router';
 import { ErrorText, formatDate, Notice, useAction, PageLoading } from '../ui';
 import { AuthFrame } from './AuthFrame';
 import { SecondStepCard } from './TwoFactor';
+import { MIN_PASSWORD_LENGTH } from '../../../src/shared/limits';
 
 /** Pages reached from links: forgotten password, new password, invitations. They work signed in or out. */
 
-const MIN_PASSWORD = 10;
 
 /** A link read from the server: only a 404 means the link itself does not work; anything else can be tried again. */
 type Read<T> = T | 'invalid' | { error: string } | null;
@@ -64,7 +64,7 @@ function NewPassword({ onSubmit, busy, submit, extra }: { onSubmit: (password: s
           type="password"
           autoComplete="new-password"
           required
-          minLength={MIN_PASSWORD}
+          minLength={MIN_PASSWORD_LENGTH}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           aria-describedby="password-hint"
@@ -72,10 +72,10 @@ function NewPassword({ onSubmit, busy, submit, extra }: { onSubmit: (password: s
       </label>
       <label className="field">
         <span>{t('reset.repeat')}</span>
-        <input type="password" autoComplete="new-password" required minLength={MIN_PASSWORD} value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+        <input type="password" autoComplete="new-password" required minLength={MIN_PASSWORD_LENGTH} value={repeat} onChange={(e) => setRepeat(e.target.value)} />
       </label>
       <p id="password-hint" className="muted small">
-        {t('reset.hint', { n: MIN_PASSWORD })}
+        {t('reset.hint', { n: MIN_PASSWORD_LENGTH })}
       </p>
       <ErrorText>{mismatch ? t('reset.mismatch') : ''}</ErrorText>
       <button type="submit" className="btn btn-primary" disabled={busy}>

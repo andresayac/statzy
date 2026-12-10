@@ -1,0 +1,35 @@
+/**
+ * Limits and choices the server enforces and the web app offers, written
+ * once: the web app shows exactly what the server accepts, and a change on
+ * one side cannot leave the other behind.
+ */
+
+/** Characters a password needs at least. */
+export const MIN_PASSWORD_LENGTH = 10;
+
+/** Invitations one person may make or renew in an hour. */
+export const INVITATIONS_PER_HOUR = 50;
+
+/** Earlier investigations an analysis may build on at most. */
+export const MAX_CROSSED = 5;
+
+/** The lengths a lead can choose to keep a dataset's results for, in seconds. */
+export const CACHE_CHOICES = [0, 10, 30, 60, 300, 900, 3600, 21600, 86400] as const;
+
+/** How often an extract can run, in minutes, and how many days an appended one keeps. */
+export const EXTRACT_EVERY = [15, 30, 60, 360, 1440] as const;
+export const EXTRACT_KEEP = [7, 30, 90, 365] as const;
+
+/** The lengths an admin may choose to keep each kind of record, in days; null keeps them as long as the organization exists. */
+export const RETENTION_CHOICES = {
+  conversations: [30, 90, 180, 365, 730, null],
+  query_log: [7, 30, 90, 180, 365],
+  activity: [90, 365, 730, 1825, null],
+} as const;
+
+/** Hours a session may go unused when no organization of the person sets fewer: a week. */
+export const SESSION_IDLE_HOURS = 168;
+/** Hours a session may go unused: an hour, a working day, a day, three days, or a week. */
+export const SESSION_IDLE_CHOICES = [1, 8, 24, 72, SESSION_IDLE_HOURS] as const;
+/** Days a personal token may last at most; null: as long as its owner chooses, or until revoked. */
+export const TOKEN_MAX_CHOICES = [30, 90, 365, null] as const;

@@ -18,8 +18,8 @@ import { COMBINE_ROW_LIMIT, teamRegion, Workspace, type Services } from './works
  * source. The table is read like any imported one.
  */
 
-export const EXTRACT_EVERY = [15, 30, 60, 360, 1440] as const;
-export const EXTRACT_KEEP = [7, 30, 90, 365] as const;
+export { EXTRACT_EVERY, EXTRACT_KEEP } from './shared/limits.js';
+import { EXTRACT_EVERY, EXTRACT_KEEP } from './shared/limits.js';
 /** Rows an extract's table holds at most; past it, a run is refused. */
 export const MAX_EXTRACT_ROWS = 1_000_000;
 /** The column with the time of each run. */

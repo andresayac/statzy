@@ -12,8 +12,9 @@ export interface CrossChoice {
   owner?: string | undefined;
 }
 
-/** Earlier investigations an analysis may build on at most (the server's MAX_CROSSED). */
-export const MAX_CROSSED = 5;
+import { MAX_CROSSED } from '../../../src/shared/limits';
+
+export { MAX_CROSSED };
 
 /**
  * "Cross-reference": choose earlier investigations, the person's own or the

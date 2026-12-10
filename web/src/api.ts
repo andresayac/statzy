@@ -1,5 +1,6 @@
 import { currentLanguage, t, translateError, type Language, type PluginTexts } from './i18n';
 import type { Look } from '../../src/shared/template';
+import type { NoticeCode } from '../../src/shared/chat';
 import type { DesignTokens } from '../../src/shared/design';
 import type { GuideFileProblem, GuideReadMode } from '../../src/shared/skill';
 export type { Look, DesignTokens };
@@ -1217,12 +1218,7 @@ export interface DatasetExtract {
   paused: boolean;
 }
 
-/** How often an extract can run, in minutes, and how many days an appended one keeps. */
-export const EXTRACT_EVERY = [15, 30, 60, 360, 1440] as const;
-export const EXTRACT_KEEP = [7, 30, 90, 365] as const;
-
-/** The lengths a lead can choose to keep a dataset's results for, in seconds. */
-export const CACHE_CHOICES = [0, 10, 30, 60, 300, 900, 3600, 21600, 86400] as const;
+export { CACHE_CHOICES, EXTRACT_EVERY, EXTRACT_KEEP } from '../../src/shared/limits';
 
 /** How a dataset's runs went: the last day, and its latest runs. */
 export interface DatasetRuns {
@@ -1414,12 +1410,7 @@ export interface Retention {
   activity: number | null;
 }
 
-/** The lengths an admin may choose for each, in days. */
-export const RETENTION_CHOICES = {
-  conversations: [30, 90, 180, 365, 730, null],
-  query_log: [7, 30, 90, 180, 365],
-  activity: [90, 365, 730, 1825, null],
-} as const;
+export { RETENTION_CHOICES } from '../../src/shared/limits';
 
 /** How long an organization's people stay signed in: hours a session may go unused, and days a personal token may last (null: no limit). */
 export interface SessionLimits {
@@ -1427,9 +1418,7 @@ export interface SessionLimits {
   token_max_days: number | null;
 }
 
-/** The choices an admin has for each: a week unused is the default, and no limit on tokens. */
-export const SESSION_IDLE_CHOICES = [1, 8, 24, 72, 168] as const;
-export const TOKEN_MAX_CHOICES = [30, 90, 365, null] as const;
+export { SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES } from '../../src/shared/limits';
 
 export interface CreateOptions {
   connections: { name: string; kind: string; databases: string[] }[];
@@ -1504,8 +1493,9 @@ export type ChatEvent =
   | ({ type: 'change' } & ChatChange)
   | { type: 'action'; id: string; action: AppAction }
   | { type: 'usage'; used_usd: number; limit_usd: number }
-  | { type: 'notice'; code: string; message: string }
-  | { type: 'error'; code: string; message: string; params?: Record<string, unknown> }
+  /** code: a NoticeCode, or one a newer server sends, shown as it wrote it. */
+  | { type: 'notice'; code: NoticeCode | (string & {}); message: string }
+  | { type: 'error'; code: string; message: string; params?: Record<string, string | number> }
   | { type: 'done'; turn: number };
 
 /** Where the person is, so the assistant knows what "this chart" means. */

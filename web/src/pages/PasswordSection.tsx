@@ -3,8 +3,8 @@ import { KeyRound } from 'lucide-react';
 import { errorText, security } from '../api';
 import { t } from '../i18n';
 import { ErrorText, Icon, Notice, useAction } from '../ui';
+import { MIN_PASSWORD_LENGTH } from '../../../src/shared/limits';
 
-const MIN_PASSWORD = 10;
 
 /**
  * Changing one's own password while signed in, with the current one: no need to sign out and ask for a
@@ -77,7 +77,7 @@ export function PasswordSection() {
               type="password"
               autoComplete="new-password"
               required
-              minLength={MIN_PASSWORD}
+              minLength={MIN_PASSWORD_LENGTH}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-describedby={hint}
@@ -89,14 +89,14 @@ export function PasswordSection() {
               type="password"
               autoComplete="new-password"
               required
-              minLength={MIN_PASSWORD}
+              minLength={MIN_PASSWORD_LENGTH}
               value={repeat}
               onChange={(e) => setRepeat(e.target.value)}
               aria-invalid={mismatch ? true : undefined}
             />
           </label>
           <p id={hint} className="muted small">
-            {t('reset.hint', { n: MIN_PASSWORD })} {t('password.effect')}
+            {t('reset.hint', { n: MIN_PASSWORD_LENGTH })} {t('password.effect')}
           </p>
           <ErrorText>{mismatch ? t('reset.mismatch') : action.error}</ErrorText>
           <div className="row">

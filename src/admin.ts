@@ -25,7 +25,8 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CONNECTION_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 /** Dots split the domain, so each part of the pattern has one way to match: checking stays linear. */
 export const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
-export const MIN_PASSWORD_LENGTH = 10;
+export { MIN_PASSWORD_LENGTH } from './shared/limits.js';
+import { MIN_PASSWORD_LENGTH } from './shared/limits.js';
 /** Longest name of a person, organization, team or area. */
 export const MAX_NAME_LENGTH = 120;
 

@@ -93,6 +93,7 @@ import { adminAction, audit, listAudit, redact } from '../audit.js';
 import { chosenLanguages, invitationMail, trySend, type Mailer } from '../mail.js';
 import { body, fail, str, type ApiApp, type Ctx } from './common.js';
 import { canonicalLocale, DEFAULT_CURRENCY, isCurrency, isTimeZone } from '../shared/template.js';
+import { INVITATIONS_PER_HOUR } from '../shared/limits.js';
 import { clearTwoFactor } from '../two-factor.js';
 import { retentionOf, setRetention } from '../retention.js';
 import { clearAreaAccess, setAreaAccess } from '../connection-access.js';
@@ -124,7 +125,7 @@ export interface AdminApiOptions {
 const NOT_FOUND = 'Not found, or you cannot manage it.';
 
 /** Invitations one person may make or renew in an hour: enough to bring a whole team in, not to send the platform's email to anyone at will. */
-export const INVITATIONS = new Limiter('invitations', 50, 3_600_000);
+export const INVITATIONS = new Limiter('invitations', INVITATIONS_PER_HOUR, 3_600_000);
 
 /**
  * Why a connection could not be made, in words that say what to check and

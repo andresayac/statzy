@@ -175,19 +175,8 @@ export type ChatEvent =
   | { type: 'error'; code: string; message: string; params?: Record<string, string | number> }
   | { type: 'done'; turn: number };
 
-export type NoticeCode =
-  | 'refusal'
-  | 'limit'
-  | 'max_steps'
-  | 'truncated'
-  | 'stopped'
-  | 'fallback'
-  | 'budget'
-  | 'turn_budget'
-  | 'model_changed'
-  | 'long_conversation'
-  | 'compacted'
-  | 'context_full';
+export type { NoticeCode } from '../shared/chat.js';
+import type { NoticeCode } from '../shared/chat.js';
 
 export interface StreamHandlers {
   /** A block starts; a tool the API runs itself (tool search) starts as 'tool' and ends with 'tool_done' when its result comes. */
