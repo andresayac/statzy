@@ -13,8 +13,13 @@ import type { Db } from './db.js';
  * people may want new ones (Security › New recovery codes).
  */
 
-/** Every column that holds a sealed secret, with what names its row. */
-const SEALED: { table: string; column: string; key: string[] }[] = [
+/**
+ * Every column that holds a sealed secret, with what names its row. A column
+ * left out here stays sealed with the old key, and breaks once
+ * SECRET_KEY_PREVIOUS goes: test/key-rotation.test.ts fails when code seals
+ * in a file it does not know.
+ */
+export const SEALED: readonly { table: string; column: string; key: string[] }[] = [
   { table: 'connections', column: 'secret', key: ['id'] },
   { table: 'connection_access', column: 'secret', key: ['id'] },
   { table: 'ai_providers', column: 'api_key_sealed', key: ['id'] },
@@ -27,6 +32,8 @@ const SEALED: { table: string; column: string; key: string[] }[] = [
   { table: 'app_accounts', column: 'tokens', key: ['app_id', 'user_id'] },
   { table: 'app_sign_ins', column: 'verifier', key: ['state'] },
   { table: 'agent_jobs', column: 'job', key: ['id'] },
+  { table: 'team_channels', column: 'secret', key: ['id'] },
+  { table: 'organization_audit_sinks', column: 'secret', key: ['organization_id'] },
 ];
 
 export interface ResealReport {

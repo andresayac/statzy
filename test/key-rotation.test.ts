@@ -1,9 +1,11 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { SecretBox } from '../src/crypto.js';
 import { pageToken, readPageToken } from '../src/pages.js';
-import { resealAll } from '../src/secret-key.js';
+import { resealAll, SEALED } from '../src/secret-key.js';
 import { base32, checkCode } from '../src/two-factor.js';
 import { buildWorld, type World } from './helpers.js';
 
@@ -81,6 +83,56 @@ describe('sealing again with the new key', () => {
     const [e] = await world.db.query<{ totp_secret: string }>('SELECT totp_secret FROM users WHERE id = $1', [eva!.id]);
     expect(e!.totp_secret).toBe(lost);
     await world.db.query('UPDATE users SET totp_secret = NULL WHERE id IN ($1, $2)', [luis!.id, eva!.id]);
+  });
+
+  it("seals a team's channels and an organization's activity-log receiver again", async () => {
+    const [team] = await world.db.query<{ id: string; organization_id: string }>('SELECT id, organization_id FROM teams LIMIT 1');
+    const channel = JSON.stringify({ url: 'https://hooks.example.com/abc', key: 'signing key' });
+    const sink = JSON.stringify({ url: 'https://logs.example.com/in', key: 'sink key' });
+    await world.db.query("INSERT INTO team_channels (id, team_id, name, kind, host, secret) VALUES ($1, $2, 'Alerts', 'webhook', 'hooks.example.com', $3)", [
+      randomUUID(),
+      team!.id,
+      before.seal(channel),
+    ]);
+    await world.db.query("INSERT INTO organization_audit_sinks (organization_id, host, secret) VALUES ($1, 'logs.example.com', $2)", [team!.organization_id, before.seal(sink)]);
+
+    const report = await resealAll(world.db, during);
+    expect(report.sealed).toMatchObject({ 'team_channels.secret': 1, 'organization_audit_sinks.secret': 1 });
+    const [c] = await world.db.query<{ secret: string }>('SELECT secret FROM team_channels WHERE team_id = $1', [team!.id]);
+    expect(after.open(c!.secret)).toBe(channel);
+    const [s] = await world.db.query<{ secret: string }>('SELECT secret FROM organization_audit_sinks WHERE organization_id = $1', [team!.organization_id]);
+    expect(after.open(s!.secret)).toBe(sink);
+    await world.db.query('DELETE FROM team_channels WHERE team_id = $1', [team!.id]);
+    await world.db.query('DELETE FROM organization_audit_sinks WHERE organization_id = $1', [team!.organization_id]);
+  });
+
+  it('knows every file that seals a secret, so a new sealed column is not left out', () => {
+    // A file here seals into the columns of SEALED (src/secret-key.ts). Code that seals somewhere new fails
+    // this test: add its column to SEALED, then the file (or its new count) here.
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []));
+    const src = resolve(import.meta.dirname, '../src');
+    const seals: Record<string, number> = {};
+    for (const file of files(src)) {
+      const n = (readFileSync(file, 'utf8').match(/\.seal\(/g) ?? []).length;
+      const name = file.slice(src.length + 1).replaceAll('\\', '/');
+      if (n && name !== 'crypto.ts' && name !== 'secret-key.ts') seals[name] = n;
+    }
+    expect(seals).toEqual({
+      'admin.ts': 2, // connections.secret
+      'agents/relay.ts': 1, // agent_jobs.job
+      'ai/registry.ts': 5, // ai_providers.api_key_sealed
+      'apps/accounts.ts': 3, // apps.oauth_client, app_accounts.tokens, app_sign_ins.verifier
+      'apps/apps.ts': 2, // apps.secret
+      'audit-sink.ts': 1, // organization_audit_sinks.secret
+      'channels.ts': 1, // team_channels.secret
+      'connection-access.ts': 1, // connection_access.secret
+      'imports.ts': 1, // connections.secret (the files connection)
+      'shares.ts': 1, // share_links.embed_secret
+      'sso.ts': 1, // organization_sso.client_secret
+      'two-factor.ts': 2, // users.totp_secret, sign_in_tickets.pending_secret
+    });
+    expect(SEALED.map((s) => `${s.table}.${s.column}`)).toEqual(expect.arrayContaining(['team_channels.secret', 'organization_audit_sinks.secret']));
   });
 });
 
