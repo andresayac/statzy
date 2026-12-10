@@ -431,6 +431,34 @@ describe('a question in the chat', () => {
   });
 });
 
+describe('the record of each turn', () => {
+  it('keeps when each question was asked, about what, which model answered, and the notices and error shown, for a reload', async () => {
+    const c = (await ana.req('POST', '/api/chat', {})).json.id as string;
+    replies.push({ content: [{ type: 'text', text: 'The North sold less.' }], stop_reason: 'end_turn' });
+    await ana.req('POST', `/api/chat/${c}/messages`, { text: 'Why is this low?', about: 'Sales chart' });
+    // The second turn answers a little, then the API fails for good.
+    replies.push(
+      { content: [{ type: 'text', text: 'Looking.' }, { type: 'tool_use', id: 'toolu_r1', name: 'list_dashboards', input: {} }], stop_reason: 'tool_use' },
+      { fail: true },
+    );
+    const second = await ana.say(c, 'And last week?');
+    expect(second.events.find((e) => e.type === 'error')).toBeTruthy();
+    const items = (await ana.req('GET', `/api/chat/${c}`)).json.items as { kind: string; turn: number; [k: string]: unknown }[];
+    const first = items.find((i) => i.kind === 'user' && i.turn === 1)!;
+    expect(first).toMatchObject({ text: 'Why is this low?', about: 'Sales chart', model: 'claude-opus-5-5' });
+    expect(Date.parse(first['at'] as string)).toBeGreaterThan(Date.now() - 60_000);
+    // The error stays after the turn it ended, as it was shown.
+    const last = items.at(-1)!;
+    expect(last).toMatchObject({ kind: 'error', turn: 2 });
+    const rows = await world.db.query<{ turn: number; outcome: string; usd: number }>('SELECT turn, outcome, usd FROM conversation_turns WHERE conversation_id = $1 ORDER BY turn, attempt', [c]);
+    expect(rows.map((r) => [r.turn, r.outcome])).toEqual([
+      [1, 'done'],
+      [2, 'error'],
+    ]);
+    expect(rows[0]!.usd).toBeGreaterThan(0);
+  });
+});
+
 describe('computing in the chat', () => {
   it('works figures out over results it read, in a sandbox, and keeps the result as evidence', async () => {
     const c = (await ana.req('POST', '/api/chat', {})).json.id as string;

@@ -330,6 +330,8 @@ export interface TurnInput {
   files?: string[] | undefined;
   /** An analysis run on a schedule with a condition: its answer must say whether the condition holds (alert). */
   requireAlert?: boolean | undefined;
+  /** A short label of what the person selected in the dashboard, kept with the turn. */
+  about?: string | undefined;
   /** Nobody is there (a run on a schedule): sensitive tools of the team's applications are not offered. */
   unattended?: boolean | undefined;
 }
@@ -517,6 +519,50 @@ export function roleOf(mode: string, phase: WizardPhase | undefined, unattended:
  * answer, so the stored conversation is always one the API accepts.
  */
 export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+  // Each turn is kept as it went (conversation_turns): when, how it ended, its notices and error, the model and the cost.
+  const record: TurnRecord = { turn: 0, notices: [], error: null, model: null, usd: 0 };
+  let attempt: Promise<number> | null = null;
+  const watched = (e: ChatEvent) => {
+    if (e.type === 'turn') {
+      record.turn = e.turn;
+      attempt = deps.conversations.startTurn(input.conversation.id, e.turn, input.about ?? null).catch((err: unknown) => {
+        console.error('[ai] could not record the turn', err);
+        return 0;
+      });
+    } else if (e.type === 'notice') record.notices.push({ code: e.code, message: e.message });
+    else if (e.type === 'error') record.error = { code: e.code, message: e.message, ...(e.params ? { params: e.params } : {}) };
+    emit(e);
+  };
+  try {
+    await turnBody(deps, input, watched, signal, record);
+  } finally {
+    const n = attempt ? await attempt : 0;
+    if (n) {
+      await deps.conversations
+        .endTurn(input.conversation.id, record.turn, n, { outcome: outcomeOf(record), notices: record.notices, error: record.error, model: record.model, usd: record.usd })
+        .catch((err: unknown) => console.error('[ai] could not record the end of the turn', err));
+    }
+  }
+}
+
+/** What is kept of a turn while it runs. */
+interface TurnRecord {
+  turn: number;
+  notices: { code: string; message: string }[];
+  error: { code: string; message: string; params?: Record<string, string | number> } | null;
+  model: string | null;
+  usd: number;
+}
+
+/** Notices that end a turn, and so say how it ended. */
+const ENDINGS = new Set(['stopped', 'limit', 'refusal', 'max_steps', 'budget', 'turn_budget', 'truncated', 'context_full']);
+
+function outcomeOf(record: TurnRecord): string {
+  if (record.error) return 'error';
+  return record.notices.findLast((n) => ENDINGS.has(n.code))?.code ?? 'done';
+}
+
+async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) => void, signal: AbortSignal, record: TurnRecord): Promise<void> {
   const { services, who, conversations } = deps;
   const conv = input.conversation;
   const turn = (await conversations.lastTurn(conv.id)) + 1;
@@ -559,6 +605,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
       emit({ type: 'notice', code: 'model_changed', message: 'This conversation goes on with another model. Earlier reasoning is not carried over.' });
     }
   }
+  record.model = model;
   /** What the model can do: the loop asks this, not which provider it is. */
   const capabilities = capabilitiesOf(provider);
 
@@ -920,6 +967,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   const usage = await teamUsage(services.db, { teamId: who.teamId, timeZone: services.timeZone });
   const here = await conversationUsage(services.db, conv.id);
   emit({ type: 'usage', used_usd: usage.used_usd, limit_usd: usage.limit_usd, conversation_usd: here.usd, context_tokens: here.context_tokens });
+  record.usd = spent;
   emit({ type: 'done', turn, stored: opened });
 
   /** One tool the model asked for: the platform's own, or one of the MCP tools. */

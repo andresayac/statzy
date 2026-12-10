@@ -111,7 +111,11 @@ export interface Evidence extends EvidenceData {
 
 /** One entry of the transcript the web app shows. */
 export type ChatItem =
-  | { kind: 'user'; turn: number; text: string }
+  /** at: when it was asked; about: what was selected; model: the model that answered. */
+  | { kind: 'user'; turn: number; text: string; at?: string; about?: string; model?: string }
+  /** What the turn said as it went (the assistant was stopped, the budget is spent), and its error. */
+  | { kind: 'notice'; turn: number; code: string; message: string }
+  | { kind: 'error'; turn: number; code: string; message: string; params?: Record<string, string | number> }
   | { kind: 'text'; turn: number; text: string }
   | { kind: 'progress'; turn: number; text: string }
   | { kind: 'tool'; turn: number; id: string; name: string; ok: boolean | null; evidence?: string; images?: string[] }
@@ -148,6 +152,15 @@ const TITLE_LENGTH = 80;
 export function titleFrom(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1)}…` : line;
+}
+
+/** How a turn ended, kept with it. */
+export interface TurnEnd {
+  outcome: string;
+  notices: { code: string; message: string }[];
+  error: { code: string; message: string; params?: Record<string, string | number> } | null;
+  model: string | null;
+  usd: number;
 }
 
 /** A conversation in its owner's list. */
@@ -302,6 +315,11 @@ export class Conversations {
          SELECT $2, id, turn, tool, input, columns, rows, truncated, origin, created_at FROM conversation_evidence WHERE conversation_id = $1 AND turn < $3`,
         [c.id, copy, before],
       );
+      await tx.query(
+        `INSERT INTO conversation_turns (conversation_id, turn, attempt, started_at, ended_at, outcome, notices, error, about, model, usd)
+         SELECT $2, turn, attempt, started_at, ended_at, outcome, notices, error, about, model, usd FROM conversation_turns WHERE conversation_id = $1 AND turn < $3`,
+        [c.id, copy, before],
+      );
       // Only the files the copied messages send.
       await tx.query(
         `INSERT INTO conversation_files (conversation_id, id, name, media_type, kind, size, data, created_at)
@@ -312,6 +330,26 @@ export class Conversations {
       );
     });
     return copy;
+  }
+
+  /** A turn starts: its attempt number (a turn asked again after one that kept nothing is the next attempt). */
+  async startTurn(id: string, turn: number, about: string | null): Promise<number> {
+    const rows = await this.#db.query<{ attempt: number }>(
+      `INSERT INTO conversation_turns (conversation_id, turn, attempt, about)
+       SELECT $1, $2, COALESCE(max(attempt), 0) + 1, $3 FROM conversation_turns WHERE conversation_id = $1 AND turn = $2
+       RETURNING attempt`,
+      [id, turn, about],
+    );
+    return rows[0]!.attempt;
+  }
+
+  /** A turn ends: how, with which notices and error, which model answered, and what it cost. */
+  async endTurn(id: string, turn: number, attempt: number, record: TurnEnd): Promise<void> {
+    await this.#db.query(
+      `UPDATE conversation_turns SET ended_at = now(), outcome = $4, notices = $5::jsonb, error = $6::jsonb, model = $7, usd = $8
+        WHERE conversation_id = $1 AND turn = $2 AND attempt = $3`,
+      [id, turn, attempt, record.outcome, JSON.stringify(record.notices), record.error ? JSON.stringify(record.error) : null, record.model, record.usd],
+    );
   }
 
   /** The id and title of one of this person's conversations, or null when it is gone. */
@@ -802,6 +840,15 @@ export class Conversations {
     const files = rows.some((r) => r.content.includes('"platform_file"')) ? await this.files(id) : new Map<string, never>();
     const changes = await this.changes(id);
     const actions = await actionsOf(this.#db, id);
+    // The last attempt of each turn: when it was asked, about what, by which model, and how it went.
+    const turns = new Map(
+      (
+        await this.#db.query<{ turn: number; started_at: string | Date; about: string | null; model: string | null; notices: TurnEnd['notices']; error: TurnEnd['error'] }>(
+          'SELECT DISTINCT ON (turn) turn, started_at, about, model, notices, error FROM conversation_turns WHERE conversation_id = $1 ORDER BY turn, attempt DESC',
+          [id],
+        )
+      ).map((r) => [r.turn, r]),
+    );
     let shownTurn = 0;
     const flushChanges = (upTo: number) => {
       for (const c of changes) {
@@ -825,7 +872,17 @@ export class Conversations {
         }
         if (r.role === 'user') {
           // The selection that went with the message is data for the model, not the person's words.
-          if (b.type === 'text' && b.text.trim() && !b.text.startsWith(SELECTION_HEADER)) items.push({ kind: 'user', turn: r.turn, text: b.text });
+          if (b.type === 'text' && b.text.trim() && !b.text.startsWith(SELECTION_HEADER)) {
+            const t = turns.get(r.turn);
+            items.push({
+              kind: 'user',
+              turn: r.turn,
+              text: b.text,
+              ...(t ? { at: new Date(t.started_at).toISOString() } : {}),
+              ...(t?.about ? { about: t.about } : {}),
+              ...(t?.model ? { model: t.model } : {}),
+            });
+          }
           if (b.type === 'tool_result' && delivered.has(b.tool_use_id)) {
             const item = delivered.get(b.tool_use_id)!;
             if (b.is_error) items.splice(items.indexOf(item), 1);
@@ -890,6 +947,19 @@ export class Conversations {
       }
     }
     flushChanges(Number.MAX_SAFE_INTEGER);
-    return items;
+    // After each turn's last item, the notices and the error it showed.
+    const out: ChatItem[] = [];
+    const told = new Set<number>();
+    items.forEach((item, i) => {
+      out.push(item);
+      const next = items[i + 1];
+      if (next && next.turn === item.turn) return;
+      const t = turns.get(item.turn);
+      if (!t || told.has(item.turn)) return;
+      told.add(item.turn);
+      for (const n of t.notices ?? []) out.push({ kind: 'notice', turn: item.turn, code: n.code, message: n.message });
+      if (t.error) out.push({ kind: 'error', turn: item.turn, ...t.error });
+    });
+    return out;
   }
 }

@@ -9,11 +9,15 @@ import { noticeText } from '../../notices';
  * the items the log draws.
  */
 
-/** An item of the log: what the server keeps, and the notices and errors of the turns seen here. */
-export type LiveItem =
-  | ChatItem
-  | { kind: 'notice'; turn: number; code: string; message: string }
-  | { kind: 'error'; turn: number; message: string };
+/** An item of the log: what the server keeps, notices and errors included. */
+export type LiveItem = ChatItem;
+
+/** A conversation as the server keeps it, its notices and errors in the person's language. */
+export function localized(items: ChatItem[]): LiveItem[] {
+  return items.map((i) =>
+    i.kind === 'notice' ? { ...i, message: noticeText(i.code, i.message) } : i.kind === 'error' ? { ...i, message: translateError(i.message, i.code, i.params) } : i,
+  );
+}
 
 /** Where the stream is: the turn it belongs to, and whether the next text or progress starts a new block. */
 export interface Cursor {

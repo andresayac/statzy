@@ -76,7 +76,11 @@ export interface ChatChange {
 }
 
 export type ChatItem =
-  | { kind: 'user'; turn: number; text: string }
+  /** at: when it was asked; about: what was selected; model: the model that answered. */
+  | { kind: 'user'; turn: number; text: string; at?: string; about?: string; model?: string }
+  /** What a turn said as it went, and its error: kept with the conversation. */
+  | { kind: 'notice'; turn: number; code: string; message: string }
+  | { kind: 'error'; turn: number; code?: string; message: string; params?: Record<string, string | number> }
   | { kind: 'text'; turn: number; text: string }
   | { kind: 'progress'; turn: number; text: string }
   /** images: pictures the tool took (the assistant looking at a dashboard), as files of the conversation. */
@@ -355,8 +359,8 @@ export const chat = {
   decideAction: (id: string, action: string, decision: 'confirm' | 'reject') =>
     request<{ action: AppAction }>('POST', `/api/chat/${enc(id)}/actions/${enc(action)}`, { decision }),
   /** Sends a message; the answer arrives as events until the turn is done. */
-  async send(id: string, text: string, context: ChatContext, onEvent: (e: ChatEvent) => void, signal: AbortSignal, files: string[] = []) {
-    const res = await call('POST', `/api/chat/${enc(id)}/messages`, { body: { text, context, ...(files.length ? { files } : {}) }, signal });
+  async send(id: string, text: string, context: ChatContext, onEvent: (e: ChatEvent) => void, signal: AbortSignal, files: string[] = [], about?: string) {
+    const res = await call('POST', `/api/chat/${enc(id)}/messages`, { body: { text, context, ...(files.length ? { files } : {}), ...(about ? { about } : {}) }, signal });
     await readEvents(res, onEvent);
   },
 };

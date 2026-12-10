@@ -703,7 +703,7 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
             ...(creds?.price ? { price: creds.price } : {}),
             ...(options.toolBox ? { toolBox: options.toolBox } : {}),
           },
-          { conversation: conv, text, context, selection, phase: wizard?.phase, files },
+          { conversation: conv, text, context, selection, phase: wizard?.phase, files, about: shortText(b['about'], 200) },
           emit,
           controller.signal,
         );

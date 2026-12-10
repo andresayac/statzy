@@ -15,7 +15,7 @@ import {
 import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT } from '../../../src/shared/chat';
 import { ModelPicker } from './chat/ModelPicker';
 import { AnalysisAnswer, AnswerActions, EvidenceChip, EvidenceDialog, VisualCard } from './AnalysisAnswer';
-import { applyItems, nextCursor, unitsOf, type LiveItem } from './chat/events';
+import { applyItems, localized, nextCursor, unitsOf, type LiveItem } from './chat/events';
 import { StepMark, toolLabel } from './chat/steps';
 
 // Where the steps are named and marked; kept importable from here.
@@ -28,7 +28,7 @@ import { hueStyle } from '../shell';
 import { useTabBusy, useTabTitle } from '../tabs';
 import { parseInline, parseMarkdown, webAddress, type MdBlock } from '../markdown';
 import { ArrowUp, History, Paperclip, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users } from 'lucide-react';
-import { ErrorText, formatUsd, Icon, Popover } from '../ui';
+import { ErrorText, formatDate, formatUsd, Icon, Popover } from '../ui';
 import { ConversationList } from './chat/ConversationList';
 import { AttachmentTray, useAttachments } from './chat/attachments';
 import { ACCEPTED_FILES } from '../../../src/shared/limits';
@@ -368,8 +368,13 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
         switch (item.kind) {
           case 'user':
             return (
-              <div key={i} className="chat-user">
-                {props.abouts[item.turn] && <span className="chat-about">{t('chat.about', { what: props.abouts[item.turn]! })}</span>}
+              <div
+                key={i}
+                className="chat-user"
+                // When it was asked, and which model answered: on hover.
+                title={item.at ? [formatDate(item.at), item.model].filter(Boolean).join(' · ') : undefined}
+              >
+                {(item.about ?? props.abouts[item.turn]) && <span className="chat-about">{t('chat.about', { what: (item.about ?? props.abouts[item.turn])! })}</span>}
                 {item.text}
                 {props.onBranch && !running && (
                   <button type="button" className="btn btn-small btn-ghost chat-user-edit" onClick={() => props.onBranch!(item.turn, item.text, false)}>
@@ -577,7 +582,7 @@ export function ChatPanel(props: ChatPanelProps) {
       setConvMode(c.mode);
       setChosen(c.model_id ?? null);
       setMeter(c.usage ?? null);
-      setItems(c.items);
+      setItems(localized(c.items));
       const asked = c.items.find((i) => i.kind === 'user');
       setShared(c.mine === false ? { owner: c.owner ?? '', question: asked && asked.kind === 'user' ? asked.text : c.title } : null);
       latest.current.onLoaded?.(c);
@@ -763,6 +768,7 @@ export function ChatPanel(props: ChatPanelProps) {
         },
         controller.signal,
         files.map((f) => f.id),
+        props.selection ?? undefined,
       );
     } catch (err) {
       failed = true;

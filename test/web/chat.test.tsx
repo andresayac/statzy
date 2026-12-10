@@ -234,6 +234,31 @@ describe('ChatPanel', () => {
     expect(server.to('POST /api/chat/c9/messages')[0]!.body).toMatchObject({ text: 'Why did sales drop?' });
   });
 
+  it('shows again, after a reload, what each turn said and when it was asked', async () => {
+    fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'GET /api/chat/c7': () => ({
+        id: 'c7',
+        title: 'Sales',
+        mode: 'build',
+        dashboard: null,
+        running: false,
+        items: [
+          { kind: 'user', turn: 1, text: 'Why is this low?', at: '2026-12-09T10:00:00Z', about: 'Sales chart', model: 'claude-opus-5-5' },
+          { kind: 'text', turn: 1, text: 'Half an answer' },
+          { kind: 'notice', turn: 1, code: 'stopped', message: 'Stopped.' },
+          { kind: 'error', turn: 1, code: 'ai.overloaded', message: 'The API is overloaded.' },
+        ],
+      }),
+    });
+    render(<ChatPanel conversation="c7" usage={usage} context={() => ({})} />);
+    await waitFor(() => expect(within(log()).getByText(en['chat.notice.stopped'])).toBeTruthy());
+    expect(within(log()).getByText(t('chat.about', { what: 'Sales chart' }))).toBeTruthy();
+    const bubble = within(log()).getByText('Why is this low?').closest('.chat-user')!;
+    expect(bubble.getAttribute('title')).toContain('claude-opus-5-5');
+    expect(log().textContent).toContain('The API is overloaded.');
+  });
+
   it('shows no model picker when there is nothing to choose', async () => {
     fakeServer({
       'GET /api/ai/models': () => ({ models: [{ id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' }], defaults: { build: { id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' } } }),
