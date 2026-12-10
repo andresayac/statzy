@@ -297,10 +297,13 @@ export interface SourceInfo {
   based_on: { name: string; certified: boolean }[];
 }
 
+/** A page of a detail list: its rows from offset on, of total read; truncated, the data has more than was read. */
 export interface DrillRows {
   label: string;
   columns: { name: string; type: string; title: string }[];
   rows: unknown[][];
+  offset: number;
+  total: number;
   truncated: boolean;
 }
 

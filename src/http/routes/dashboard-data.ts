@@ -10,7 +10,7 @@ const PDF_PRINTS = new Limiter('pdf-print', 10, 10 * 60_000);
 
 /** A dashboard's data: figures, downloads, the PDF, detail lists and edits to the data. */
 export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
-  const { services, db, withTeam, versionOf, dataQuery, dataResponse } = k;
+  const { services, db, withTeam, versionOf, dataQuery, dataResponse, drillPage } = k;
 
   app.get('/api/dashboards/:name/data', async (c) => {
     const ctx = withTeam(c);
@@ -56,12 +56,7 @@ export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
     const ctx = withTeam(c);
     const q = dataQuery(c);
     const r = await ctx.dashboards.drill(c.req.param('name'), q.kind, q.values, c.req.param('drill'), q.inputs, c.req.raw.signal);
-    return c.json({
-      label: r.label,
-      columns: r.columns.map(({ name, type }) => ({ name, type, title: r.headers[name] ?? name })),
-      rows: r.rows,
-      truncated: r.truncated,
-    });
+    return c.json(drillPage(c, r));
   });
 
   /**
@@ -87,7 +82,7 @@ export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
     const ctx = withTeam(c);
     const q = dataQuery(c);
     const name = c.req.param('name');
-    const r = await ctx.dashboards.drill(name, q.kind, q.values, c.req.param('drill'), q.inputs, c.req.raw.signal, { limit: 5_000 });
+    const r = await ctx.dashboards.drill(name, q.kind, q.values, c.req.param('drill'), q.inputs, c.req.raw.signal);
     const columns = r.columns.map((col) => ({ name: r.headers[col.name] ?? col.name, type: col.type }));
     const { locale } = await ctx.dashboards.regionOf({});
     return await dataResponse(c, { name: [name, r.label], title: r.label, columns, rows: r.rows, truncated: r.truncated, locale });

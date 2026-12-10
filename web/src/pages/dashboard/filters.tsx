@@ -509,7 +509,10 @@ export function FilterBar(props: {
           </button>
         )}
         <ExportMenu
-          sources={loaded.map((s) => ({ id: s, label: own(props.sources, s)?.label ?? s }))}
+          sources={loaded.map((s) => {
+            const got = data?.data[s];
+            return { id: s, label: own(props.sources, s)?.label ?? s, truncated: Boolean(got && 'truncated' in got && got.truncated) };
+          })}
           onCsv={props.onCsv}
           onPdf={props.onPdf}
           pdfBusy={props.pdfBusy}

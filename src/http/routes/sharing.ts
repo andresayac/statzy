@@ -22,7 +22,7 @@ const QUERYING_SHARE_PATH = /^\/api\/shared\/[^/]+\/(data|csv\/[^/]+|drill\/[^/]
 
 /** Sharing: links, the page a link opens, and dashboards shared with other teams. */
 export function sharingRoutes(app: ApiApp, k: RouteContext) {
-  const { services, options, db, addressOf, withTeam, followedFilters, dataQuery, dataFormats, dataResponse } = k;
+  const { services, options, db, addressOf, withTeam, followedFilters, dataQuery, dataFormats, dataResponse, drillPage } = k;
 
   /** Links of a dashboard, for those who can edit it; whether its organization allows them. */
   app.get('/api/dashboards/:name/links', async (c) => {
@@ -288,12 +288,7 @@ export function sharingRoutes(app: ApiApp, k: RouteContext) {
         const r = await s.dashboards.drill(s.slug, 'published', withFixed(q.values, s.fixed), c.req.param('drill'), q.inputs, c.req.raw.signal, {
           ...(fixed ? { fixed: fixed.names } : {}),
         });
-        return c.json({
-          label: r.label,
-          columns: r.columns.map(({ name, type }) => ({ name, type, title: r.headers[name] ?? name })),
-          rows: r.rows,
-          truncated: r.truncated,
-        });
+        return c.json(drillPage(c, r));
       } catch (err) {
         return sharedFail(c, err);
       }
@@ -306,7 +301,6 @@ export function sharingRoutes(app: ApiApp, k: RouteContext) {
       try {
         const fixed = await fixedOf(s);
         const r = await s.dashboards.drill(s.slug, 'published', withFixed(q.values, s.fixed), c.req.param('drill'), q.inputs, c.req.raw.signal, {
-          limit: 5_000,
           ...(fixed ? { fixed: fixed.names } : {}),
         });
         const columns = r.columns.map((col) => ({ name: r.headers[col.name] ?? col.name, type: col.type }));

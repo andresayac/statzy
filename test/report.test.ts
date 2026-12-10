@@ -238,7 +238,8 @@ describe('detail lists and downloads at run time', () => {
     const list = await boards.drill('report', 'draft', range, 'leads', { campaign: 'campaign_3', figure: 'all' });
     expect(list.label).toBe('Leads');
     expect(world.calls.at(-1)?.options.params).toEqual({ from: '2026-11-01', campaign: 'campaign_3', figure: 'all', campaigns: [] });
-    expect(world.calls.at(-1)?.options.maxRows).toBeLessThanOrEqual(1000);
+    // Read once up to 5,000 rows, as its download is, and shown a page at a time.
+    expect(world.calls.at(-1)?.options.maxRows).toBeLessThanOrEqual(5000);
     await expect(boards.drill('report', 'draft', range, 'leads', { from: '2020-01-01' })).rejects.toThrow(/cannot be filtered by "from"/);
     await expect(boards.drill('report', 'draft', range, 'orders', {})).rejects.toThrow(/no detail list "orders"/);
   });

@@ -2472,3 +2472,6 @@ html[data-present] .edit-tips { display: none !important; }
 .present-clock { font-size: 18px; font-variant-numeric: tabular-nums; }
 .present-actions { display: inline-flex; gap: 2px; }
 .present-dialog { width: min(440px, 100%); }
+
+/* A detail list a page at a time. */
+.drill-pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-3); }

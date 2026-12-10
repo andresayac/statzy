@@ -64,8 +64,14 @@ import {
 /** What a template is good for, as its gallery card says it. */
 export const MAX_TEMPLATE_NOTE = 300;
 
-/** Rows a detail list shows at most (the most relevant first, as the dataset orders them). */
-export const DRILL_ROW_LIMIT = 1_000;
+/**
+ * Rows a detail list reads at most (the most relevant first, as the dataset
+ * orders them): read once, as its download is, and shown a page at a time.
+ */
+export const DRILL_ROW_LIMIT = 5_000;
+/** Rows of a detail list on one page, and at most when asked. */
+export const DRILL_PAGE = 100;
+export const DRILL_PAGE_MAX = 500;
 
 /**
  * Pins a version of a dashboard ($1, $2) to the latest version of every

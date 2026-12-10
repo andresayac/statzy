@@ -6,7 +6,10 @@ import { Dialog, ErrorText } from '../../ui';
 import { exportName } from '../exportPage';
 import type { FrameRequest } from './frame';
 
-/** The rows behind a figure, in a dialog over the page, with a CSV download. */
+/** Rows of a detail list on one page. */
+const PAGE = 100;
+
+/** The rows behind a figure, in a dialog over the page, a page at a time, with a CSV download. */
 export function DrillPanel(props: {
   /** Where the page came from: /api/dashboards/NAME or /api/shared/TOKEN. */
   base: string;
@@ -22,25 +25,32 @@ export function DrillPanel(props: {
 }) {
   const { base, request, onClose, shareKey } = props;
   const [rows, setRows] = useState<DrillRows | null>(null);
+  /** The first row of the page on screen. */
+  const [offset, setOffset] = useState(0);
   const [error, setError] = useState('');
   const active = useTabActive();
   const params = new URLSearchParams(props.params);
   for (const [k, v] of Object.entries(request.inputs)) params.set(`in.${k}`, v);
   const qs = params.toString();
 
+  // Another list, or other filters: from its first page.
+  useEffect(() => {
+    setOffset(0);
+    setRows(null);
+  }, [base, request.name, qs]);
   useEffect(() => {
     const controller = new AbortController();
-    setRows(null);
     setError('');
-    getJson<DrillRows>(`${base}/drill/${encodeURIComponent(request.name)}?${qs}`, shareKey, controller.signal).then(
+    getJson<DrillRows>(`${base}/drill/${encodeURIComponent(request.name)}?${qs}&offset=${offset}&limit=${PAGE}`, shareKey, controller.signal).then(
       (r) => !controller.signal.aborted && setRows(r),
       (err: unknown) => !controller.signal.aborted && setError(errorText(err, t('app.error'))),
     );
     return () => controller.abort();
-  }, [base, request.name, qs, shareKey]);
+  }, [base, request.name, qs, shareKey, offset]);
 
 
   const number = new Intl.NumberFormat(props.locale, { maximumFractionDigits: 2 });
+  const count = new Intl.NumberFormat(props.locale);
   // The rows behind a figure are mostly ids (a lead, an order) and counts: whole numbers as written, never 845.992.
   const cell = (v: unknown) =>
     v === null || v === undefined ? '' : typeof v === 'number' ? (Number.isInteger(v) ? String(v) : number.format(v)) : String(v);
@@ -58,8 +68,8 @@ export function DrillPanel(props: {
                 {request.title ? `${props.label} · ` : ''}
                 {rows
                   ? rows.truncated
-                    ? t('drill.truncated', { n: new Intl.NumberFormat(props.locale).format(rows.rows.length) })
-                    : plural(rows.rows.length, 'drill.rows.one', 'drill.rows.other', { n: new Intl.NumberFormat(props.locale).format(rows.rows.length) })
+                    ? t('drill.truncated', { n: count.format(rows.total) })
+                    : plural(rows.total, 'drill.rows.one', 'drill.rows.other', { n: count.format(rows.total) })
                   : t('app.loading')}
               </span>
             </div>
@@ -116,6 +126,19 @@ export function DrillPanel(props: {
                   ))}
                 </tbody>
               </table>
+              {rows.total > rows.rows.length && (
+                <nav className="drill-pager" aria-label={t('drill.pages')}>
+                  <button type="button" className="btn btn-small" disabled={rows.offset === 0} onClick={() => setOffset(Math.max(0, rows.offset - PAGE))}>
+                    {t('drill.previous')}
+                  </button>
+                  <span className="muted small" role="status">
+                    {t('drill.range', { from: count.format(rows.offset + 1), to: count.format(rows.offset + rows.rows.length), total: count.format(rows.total) })}
+                  </span>
+                  <button type="button" className="btn btn-small" disabled={rows.offset + rows.rows.length >= rows.total} onClick={() => setOffset(rows.offset + PAGE)}>
+                    {t('drill.next')}
+                  </button>
+                </nav>
+              )}
             </div>
           )}
     </Dialog>

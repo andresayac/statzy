@@ -1,7 +1,7 @@
 import { auditPerson } from '../../audit.js';
 import { UserError } from '../../errors.js';
 import { isReservedQueryName } from '../../shared/template.js';
-import { Dashboards, type VersionRef } from '../../dashboards/service.js';
+import { Dashboards, DRILL_PAGE, DRILL_PAGE_MAX, type VersionRef } from '../../dashboards/service.js';
 import { trySend, twoFactorAlertMail, type Mailer } from '../../mail.js';
 import type { Session, SessionFrom } from '../../sessions.js';
 import { clientAddress, Limiter } from '../../limiter.js';
@@ -152,6 +152,31 @@ export function routeContext(services: McpServices, options: ApiOptions) {
    * Rows as a file to download: CSV, or the format a plugin adds that the
    * request names (?format=xlsx). The name is made of its parts and the day.
    */
+  /**
+   * A page of a detail list's rows (?offset=, ?limit=): the rows are read once,
+   * up to DRILL_ROW_LIMIT, and sliced here, so every page and the download
+   * share one query. total is what was read; truncated, that the data has more.
+   */
+  const drillPage = (
+    c: Ctx,
+    r: { label: string; headers: Record<string, string>; columns: { name: string; type: string }[]; rows: unknown[][]; truncated: boolean },
+  ) => {
+    const number = (v: string | undefined, min: number, max: number, fallback: number) => {
+      const n = Number(v);
+      return v !== undefined && Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : fallback;
+    };
+    const limit = number(c.req.query('limit'), 1, DRILL_PAGE_MAX, DRILL_PAGE);
+    const offset = number(c.req.query('offset'), 0, Math.max(0, r.rows.length - 1), 0);
+    return {
+      label: r.label,
+      columns: r.columns.map(({ name, type }) => ({ name, type, title: r.headers[name] ?? name })),
+      rows: r.rows.slice(offset, offset + limit),
+      offset,
+      total: r.rows.length,
+      truncated: r.truncated,
+    };
+  };
+
   /** Formats plugins add, as the web app offers them next to CSV. */
   const dataFormats = () => (services.serverPlugins?.formats ?? []).map(({ id, title, extension, texts }) => ({ id, title, extension, texts: texts ?? {} }));
 
@@ -163,10 +188,12 @@ export function routeContext(services: McpServices, options: ApiOptions) {
     const locale = o.locale ?? options.locale;
     const day = new Date().toISOString().slice(0, 10);
     const common = { 'cache-control': 'no-store', ...(o.truncated ? { 'x-truncated': '1' } : {}) };
+    // A file cut at the rows read says so in its name: the data has more.
+    const name = o.truncated ? [...o.name, `first-${o.rows.length}-rows`] : o.name;
     if (id === 'csv') {
       return c.body(toCsv(o.columns, o.rows, locale), 200, {
         'content-type': 'text/csv; charset=utf-8',
-        'content-disposition': `attachment; filename="${dataFileName('csv', ...o.name, day)}"`,
+        'content-disposition': `attachment; filename="${dataFileName('csv', ...name, day)}"`,
         ...common,
       });
     }
@@ -175,12 +202,12 @@ export function routeContext(services: McpServices, options: ApiOptions) {
     const bytes = await services.serverPlugins!.write(id, { title: o.title, columns: o.columns, rows: o.rows, locale });
     return c.body(new Uint8Array(bytes), 200, {
       'content-type': format.contentType,
-      'content-disposition': `attachment; filename="${dataFileName(format.extension, ...o.name, day)}"`,
+      'content-disposition': `attachment; filename="${dataFileName(format.extension, ...name, day)}"`,
       ...common,
     });
   };
 
-  return { services, options, db, secure, addressOf, from, signedIn, codeFailed, codeRefused, needSession, withTeam, codeOf, followedFilters, versionOf, dataQuery, dataFormats, dataResponse };
+  return { services, options, db, secure, addressOf, from, signedIn, codeFailed, codeRefused, needSession, withTeam, codeOf, followedFilters, versionOf, dataQuery, dataFormats, dataResponse, drillPage };
 }
 
 export type RouteContext = ReturnType<typeof routeContext>;

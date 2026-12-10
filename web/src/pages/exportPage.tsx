@@ -76,7 +76,8 @@ export function exportName(name: string, extension: string) {
  * an image, and each data source as CSV.
  */
 export function ExportMenu(props: {
-  sources: { id: string; label: string }[];
+  /** The page's data sources; truncated: the page read only the first rows, and so does the download. */
+  sources: { id: string; label: string; truncated?: boolean | undefined }[];
   onCsv: (source: string) => void;
   /** The page as a PDF made by the server; left out, the browser prints the page. */
   onPdf?: (() => void) | undefined;
@@ -164,6 +165,7 @@ export function ExportMenu(props: {
                 >
                   <Icon icon={FileSpreadsheet} />
                   <span className="ellipsis">{s.label}</span>
+                  {s.truncated && <span className="muted small">{t('dash.download.cut')}</span>}
                 </button>
               ))}
             </>
