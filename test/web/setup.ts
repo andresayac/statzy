@@ -1,5 +1,6 @@
 import { afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { clearQueries } from '../../web/src/lib/query';
 
 /*
  * The web app's tests run in jsdom, which lacks a few things a browser has and
@@ -44,6 +45,8 @@ if (!('innerText' in HTMLElement.prototype)) {
 }
 
 afterEach(() => {
+  // What one test read from its fake server is not another's.
+  clearQueries();
   // Each test draws its own page; what one remembered in this browser is not the next one's.
   cleanup();
   localStorage.clear();

@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { api, errorText, type DashboardSummary, type Look } from '../../api';
+import { useMemo, useState } from 'react';
+import { api, errorText, type Look } from '../../api';
+import { useDashboards } from '../../queries';
 import { t } from '../../i18n';
 import { ErrorText } from '../../ui';
 
@@ -9,17 +10,15 @@ import { ErrorText } from '../../ui';
  * stays as it is. A dashboard with no look of its own copies the team's.
  */
 export function CopyLook(props: { current: string; disabled?: boolean | undefined; onCopy: (look: Look, from: string) => void }) {
-  const [list, setList] = useState<DashboardSummary[] | null>(null);
+  // Read when the list is first opened (the menu's lists are not this one: it has every dashboard the person sees).
+  const [wanted, setWanted] = useState(false);
+  const all = useDashboards(wanted ? 'all' : null);
+  const { current } = props;
+  const list = useMemo(() => all.data?.filter((d) => d.name !== current) ?? null, [all.data, current]);
   const [chosen, setChosen] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const load = () => {
-    if (list) return;
-    api.dashboards('all', '').then(
-      (r) => setList(r.dashboards.filter((d) => d.name !== props.current)),
-      (err: unknown) => setError(errorText(err, t('app.error'))),
-    );
-  };
+  const load = () => setWanted(true);
   const copy = () => {
     if (!chosen) return;
     setBusy(true);
@@ -55,7 +54,7 @@ export function CopyLook(props: { current: string; disabled?: boolean | undefine
         </button>
         <span className="muted small">{t('look.copyHint')}</span>
       </div>
-      <ErrorText small>{error}</ErrorText>
+      <ErrorText small>{error || all.error}</ErrorText>
     </div>
   );
 }

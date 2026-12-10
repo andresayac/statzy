@@ -37,10 +37,15 @@ const sessionListeners = new Set<() => void>();
 
 const teamListeners = new Set<() => void>();
 
+const changeListeners = new Set<(method: string, path: string) => void>();
+
 /** The team this window works in (me.active_team), sent with every call. */
 export function setActiveTeam(team: string | null) {
   activeTeam = team;
 }
+
+/** The team this window works in now: what keys of shared reads carry (queries.ts). */
+export const activeTeamId = () => activeTeam;
 
 /** Called when a call finds the session ended (401). */
 export function onSessionEnded(listener: () => void): () => void {
@@ -52,6 +57,17 @@ export function onSessionEnded(listener: () => void): () => void {
 export function onTeamChanged(listener: () => void): () => void {
   teamListeners.add(listener);
   return () => teamListeners.delete(listener);
+}
+
+/** Called after every call that changed something (any method but GET) and succeeded: how shared reads learn they are old. */
+export function onChanged(listener: (method: string, path: string) => void): () => void {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
+}
+
+/** Tells them of a change the server made without a call of its own: the assistant editing a dashboard in a streamed answer. */
+export function announceChange(method: string, path: string) {
+  for (const l of [...changeListeners]) l(method, path);
 }
 
 /** Calls that work signed out, or for someone outside the team: they say nothing about the session. */
@@ -102,6 +118,7 @@ export async function call(method: string, path: string, options: CallOptions = 
     ...(options.keepalive ? { keepalive: true } : {}),
   });
   if (!res.ok) throw await failure(res, path);
+  if (method !== 'GET') announceChange(method, path);
   return res;
 }
 

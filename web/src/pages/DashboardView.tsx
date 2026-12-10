@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Sparkles } from 'lucide-react';
-import { api, ApiError, chat, downloadFile, errorText, fetchFile, installationExtras, type AiUsage, type ChatChange, type ChatContext, type CreatedLink, type Me } from '../api';
+import { useChatStatus } from '../queries';
+import { api, ApiError, downloadFile, errorText, fetchFile, installationExtras, type AiUsage, type ChatChange, type ChatContext, type CreatedLink, type Me } from '../api';
 import { SharePanel } from './SharePanel';
 import { AccessPanel } from './dashboard/AccessPanel';
 import { ComponentControls, contextOf, useComponentSpecs } from './dashboard/ComponentControls';
@@ -196,9 +197,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   }, [changedBy]);
   const othersEditing = useMemo(() => present.filter((p) => p.editing && p.block).map((p) => ({ block: p.block!, name: p.name })), [present]);
 
-  useEffect(() => {
-    chat.status().then(setAiUsage, () => setAiUsage(null));
-  }, []);
+  const status = useChatStatus();
+  useEffect(() => setAiUsage(status.data ?? null), [status.data]);
 
   useEffect(() => {
     if (panel === 'assistant') setChatAlive(true);
@@ -409,7 +409,6 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     void housekeeping(async () => {
       await api.moveDashboard(name, area);
       reloadDoc();
-      shell.refreshLibrary();
     });
 
   const archive = async () => {
@@ -419,7 +418,6 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
       setEditing(false);
       setPanel(null);
       reloadDraft();
-      shell.refreshLibrary();
     });
   };
 
@@ -428,14 +426,12 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
       await api.restore(name);
       setNotice(t('dash.restored'));
       reloadDraft();
-      shell.refreshLibrary();
     });
 
   const deleteForGood = async () => {
     if (!(await confirmAction(t('dash.delete.confirm', { title: dash.doc.title }), { danger: true, confirm: t('dash.delete') }))) return;
     void housekeeping(async () => {
       await api.deleteDashboard(name);
-      shell.refreshLibrary();
       navigate('/?state=archived');
       // The dashboard is gone: its tab goes with it.
       workspaceTab?.close();
@@ -665,7 +661,6 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
         onUploaded={(saved) => {
           setNotice(saved.status === 'unchanged' ? t('page.unchanged') : t('page.uploaded', { n: saved.version }));
           reloadDraft();
-          shell.refreshLibrary();
         }}
         onAllowed={reloadDoc}
       />
@@ -743,7 +738,6 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
             assumptions={assumptions.length}
             onPublished={() => {
               setNotice(t('dash.publish.done'));
-              shell.refreshLibrary();
               go('published');
               // A dashboard never published before opens at the address of its published version already:
               // going there changes nothing, so the page is read again to show what was published.

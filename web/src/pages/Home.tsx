@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { AppWindow, ArrowRight, Eye, LayoutDashboard, LayoutGrid, LayoutList, LayoutTemplate, Plus, Search, Sparkles, X } from 'lucide-react';
-import { api, audienceLabel, chat, errorText, teamSharing, type DashboardSummary, type Me, type ReceivedShare, type SharedTemplate, type TeamTemplate } from '../api';
+import { invalidate } from '../lib/query';
+import { useChatStatus, useDashboards } from '../queries';
+import { api, audienceLabel, errorText, teamSharing, type DashboardSummary, type Me, type ReceivedShare, type SharedTemplate, type TeamTemplate } from '../api';
 import { plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation, useNavigate } from '../router';
 import { areaColor, areasOf } from '../shell';
@@ -120,7 +122,6 @@ export function Home({ team }: { team: Me['teams'][number] }) {
   const area = query.get('area') ?? '';
   const [search, setSearch] = useState(query.get('q') ?? '');
   const [startShown, setStartShown] = useState(false);
-  const [items, setItems] = useState<Entry[] | null>(null);
   const [received, setReceived] = useState<ReceivedShare[]>([]);
   /** The template gallery, read when its tab is open. */
   const [gallery, setGallery] = useState<{ team: TeamTemplate[]; shared: SharedTemplate[] } | null>(null);
@@ -134,33 +135,41 @@ export function Home({ team }: { team: Me['teams'][number] }) {
     }
   });
 
-  useEffect(() => {
-    chat.status().then(
-      (u) => setAssistant(u.enabled),
-      () => setAssistant(false),
-    );
-  }, []);
+  const status = useChatStatus();
+  useEffect(() => setAssistant(Boolean(status.data?.enabled)), [status.data]);
 
-  // Read again each time the tab comes back in front: dashboards made, deleted or published meanwhile show.
-  // What was listed stays on screen until the new list comes.
+  // The same lists as the menu (one request each), read again when a dashboard is made, moved, archived or deleted
+  // anywhere in the app, and each time the tab comes back in front. What was listed stays on screen until the new
+  // list comes.
+  const mine = useDashboards('mine');
+  const ofTeam = useDashboards('team');
+  const shared = useDashboards('shared');
+  const archived = useDashboards('archived');
+  const items = useMemo<Entry[] | null>(() => {
+    const lists = [
+      ['mine', mine.data],
+      ['team', ofTeam.data],
+      ['shared', shared.data],
+      ['archived', archived.data],
+    ] as const;
+    const all = new Map<string, Entry>();
+    for (const [s, list] of lists) {
+      if (!list) return null;
+      for (const d of list) {
+        const entry = all.get(d.name) ?? { ...d, scopes: new Set() };
+        entry.scopes.add(s);
+        all.set(d.name, entry);
+      }
+    }
+    return [...all.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }, [mine.data, ofTeam.data, shared.data, archived.data]);
+  const listError = mine.error || ofTeam.error || shared.error || archived.error;
   const returns = useTabReturns();
   useEffect(() => {
+    if (returns) invalidate(['dashboards']);
+  }, [returns]);
+  useEffect(() => {
     let live = true;
-    setError('');
-    Promise.all((['mine', 'team', 'shared', 'archived'] as const).map((s) => api.dashboards(s, '').then((r) => [s, r.dashboards] as const)))
-      .then((lists) => {
-        if (!live) return;
-        const all = new Map<string, Entry>();
-        for (const [s, list] of lists) {
-          for (const d of list) {
-            const entry = all.get(d.name) ?? { ...d, scopes: new Set() };
-            entry.scopes.add(s);
-            all.set(d.name, entry);
-          }
-        }
-        setItems([...all.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
-      })
-      .catch((e: unknown) => live && setError(errorText(e, t('app.error'))));
     teamSharing.received().then(
       (r) => live && setReceived(r.shares),
       () => live && setReceived([]),
@@ -213,7 +222,6 @@ export function Home({ team }: { team: Me['teams'][number] }) {
   // Whose (the tab) and in what state (the filter beside it) are asked apart: my drafts, the team's archived ones.
   const ofTab = (d: Entry, s: Scope) => (s === 'mine' ? d.mine : s === 'shared' ? d.scopes.has('shared') : s === 'favourites' ? d.favourite : true);
   /** A star turned on or off: the list shows it at once (the button tells the server). */
-  const starred = (name: string, on: boolean) => setItems((list) => list && list.map((d) => (d.name === name ? { ...d, favourite: on } : d)));
   // Archived dashboards show only when asked for.
   const ofState = (d: Entry, st: State) => (st === 'archived' ? d.archived : !d.archived && (st === '' || (st === 'published' ? d.published : hasDraft(d))));
   const inArea = (d: Entry) => !area || d.area?.id === area;
@@ -335,8 +343,8 @@ export function Home({ team }: { team: Me['teams'][number] }) {
         </div>
       </div>
 
-      <ErrorText>{error}</ErrorText>
-      {items === null && !error && <p className="muted">{t('app.loading')}</p>}
+      <ErrorText>{error || listError}</ErrorText>
+      {items === null && !error && !listError && <p className="muted">{t('app.loading')}</p>}
 
       {scope === 'templates' && <Templates gallery={gallery} words={words} area={area} />}
 
@@ -387,7 +395,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
                         </Link>
                         {/* By its name, only when it asks for something: most are published as they are. */}
                         <Status d={d} />
-                        <FavouriteButton name={d.name} title={d.title} on={d.favourite} onChange={(on) => starred(d.name, on)} small />
+                        <FavouriteButton name={d.name} title={d.title} on={d.favourite} small />
                         <button type="button" className="btn btn-icon btn-ghost btn-small lib-open-tab" title={t('tabs.openAnother')} aria-label={`${t('tabs.openAnother')}: ${d.title}`} onClick={() => navigate(href(d), { tab: 'focus' })}>
                           <Icon icon={AppWindow} />
                         </button>
@@ -424,7 +432,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
               <ul className="lib-gallery">
                 {g.items.map((d) => (
                   <li key={d.name}>
-                    <Card d={d} color={colorOf(d.area?.id)} onStar={(on) => starred(d.name, on)} />
+                    <Card d={d} color={colorOf(d.area?.id)} />
                   </li>
                 ))}
               </ul>
@@ -534,7 +542,7 @@ function FromTeams({ shares }: { shares: ReceivedShare[] }) {
 }
 
 /** A dashboard as a card: its icon in its area's color, its title and state. */
-function Card({ d, color, onStar }: { d: Entry; color: string; onStar: (on: boolean) => void }) {
+function Card({ d, color }: { d: Entry; color: string }) {
   const navigate = useNavigate();
   return (
     <div className="lib-card-wrap">
@@ -549,7 +557,7 @@ function Card({ d, color, onStar }: { d: Entry; color: string; onStar: (on: bool
       </span>
     </Link>
       {/* Beside the link, not in it: a button inside a link is not allowed. */}
-      <FavouriteButton name={d.name} title={d.title} on={d.favourite} onChange={onStar} small />
+      <FavouriteButton name={d.name} title={d.title} on={d.favourite} small />
       <button type="button" className="btn btn-icon btn-small lib-open-tab" title={t('tabs.openAnother')} aria-label={`${t('tabs.openAnother')}: ${d.title}`} onClick={() => navigate(href(d), { tab: 'focus' })}>
         <Icon icon={AppWindow} />
       </button>

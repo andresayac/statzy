@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState, useMemo } from 'react';
 import { CircleAlert, CircleCheck, CircleHelp, ThumbsDown, ThumbsUp, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useFrameHost } from './dashboard/useFrameHost';
-import { api, chat, errorText, type AnalysisAnswer as Answer, type ChatChange, type DashboardSummary, type Evidence, type RatingSummary } from '../api';
+import { useDashboards } from '../queries';
+import { api, chat, errorText, type AnalysisAnswer as Answer, type ChatChange, type Evidence, type RatingSummary } from '../api';
 import { useNavigate } from '../router';
 import { useTabActive } from '../tabs';
 import { currentLanguage, relativeTime, t, type Language, type MessageKey } from '../i18n';
@@ -339,7 +340,8 @@ function PinMenu({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const [dashboards, setDashboards] = useState<DashboardSummary[] | null>(null);
+  const all = useDashboards('all');
+  const dashboards = useMemo(() => all.data?.filter((d) => d.can_edit) ?? null, [all.data]);
   const [name, setName] = useState(current ?? '');
   const [tabs, setTabs] = useState<{ id: string; label: string }[]>([]);
   const [tab, setTab] = useState(currentTab ?? '');
@@ -348,16 +350,13 @@ function PinMenu({
   const [done, setDone] = useState<{ dashboard: string; title: string; version: number } | null>(null);
 
   useEffect(() => {
-    api.dashboards('all', '').then(
-      (r) => {
-        const editable = r.dashboards.filter((d) => d.can_edit);
-        setDashboards(editable);
-        // The dashboard on screen when it is one the person can edit, else the first that is.
-        setName((now) => (editable.some((d) => d.name === now) ? now : (editable[0]?.name ?? '')));
-      },
-      (err: unknown) => setError(errorText(err, t('app.error'))),
-    );
-  }, []);
+    if (all.error) setError(all.error);
+  }, [all.error]);
+  useEffect(() => {
+    if (!dashboards) return;
+    // The dashboard on screen when it is one the person can edit, else the first that is.
+    setName((now) => (dashboards.some((d) => d.name === now) ? now : (dashboards[0]?.name ?? '')));
+  }, [dashboards]);
 
   useEffect(() => {
     if (!name) return;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { chat, type AiUsage, type Conversation, type SharedInvestigation } from '../../api';
+import { useChatStatus } from '../../queries';
 import { EvidenceBody } from '../AnalysisAnswer';
 import { InvestigationsPanel } from '../InvestigationsPanel';
 import { t } from '../../i18n';
@@ -82,8 +83,11 @@ export function AnalysisPage({
       ),
     [],
   );
+  const status = useChatStatus();
   useEffect(() => {
-    chat.status().then(setUsage, () => setUsage(null));
+    if (status.data) setUsage(status.data);
+  }, [status.data]);
+  useEffect(() => {
     void refresh();
   }, [refresh]);
   const active = useTabActive();
@@ -335,10 +339,7 @@ export function AssistantPage({
   /** Where an organization admin turns the assistant on. */
   assistantSetup?: string | null;
 }) {
-  const [usage, setUsage] = useState<AiUsage | null>(null);
-  useEffect(() => {
-    chat.status().then(setUsage, () => setUsage(null));
-  }, []);
+  const usage = useChatStatus().data ?? null;
   if (usage && !usage.enabled) {
     return <AssistantOff setup={assistantSetup ?? null} />;
   }

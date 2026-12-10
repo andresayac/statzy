@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useChatStatus, useDashboards } from '../queries';
 import {
   api,
   audienceLabel,
@@ -166,7 +167,6 @@ export function CreateWizard({
   const [fileError, setFileError] = useState('');
   const [options, setOptions] = useState<CreateOptions | null>(null);
   const [usage, setUsage] = useState<AiUsage | null>(null);
-  const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
   const [correction, setCorrection] = useState('');
   /** The assistant (or the upload before it) at work: set at once, so a second click cannot start another. */
   const [running, setRunning] = useState(false);
@@ -187,11 +187,30 @@ export function CreateWizard({
   }, []);
   /** The conversation being created, so two steps at once create one. */
   const creating = useRef<Promise<string> | null>(null);
+  const status = useChatStatus();
+  useEffect(() => {
+    if (status.data) setUsage(status.data);
+  }, [status.data]);
+  // The person's and the team's dashboards, by title: the same lists as the menu.
+  const mine = useDashboards('mine');
+  const ofTeam = useDashboards('team');
+  const dashboards = useMemo(() => {
+    const all = new Map<string, DashboardSummary>();
+    for (const d of [...(mine.data ?? []), ...(ofTeam.data ?? [])]) all.set(d.name, d);
+    return [...all.values()].sort((a, b) => a.title.localeCompare(b.title));
+  }, [mine.data, ofTeam.data]);
+  // Opened from a template of the team in the library: it is the start, while nothing else was chosen.
+  const startChosen = useRef(false);
+  useEffect(() => {
+    if (startChosen.current || !startFrom.current || !mine.data || !ofTeam.data) return;
+    startChosen.current = true;
+    const chosen = dashboards.find((d) => d.name === startFrom.current);
+    if (chosen) setS((cur) => (cur.step === 'start' && !cur.template ? { ...cur, start: 'template', template: { dashboard: chosen.name, title: chosen.title } } : cur));
+  }, [dashboards, mine.data, ofTeam.data]);
   const heading = useRef<HTMLHeadingElement>(null);
   const shownStep = useRef(s.step);
 
   useEffect(() => {
-    chat.status().then(setUsage, () => setUsage(null));
     chat.createOptions().then(
       (o) => {
         setOptions(o);
@@ -203,17 +222,6 @@ export function CreateWizard({
         });
       },
       (err: Error) => setError(err.message),
-    );
-    Promise.all([api.dashboards('mine', ''), api.dashboards('team', '')]).then(
-      ([mine, team]) => {
-        const all = new Map<string, DashboardSummary>();
-        for (const d of [...mine.dashboards, ...team.dashboards]) all.set(d.name, d);
-        setDashboards([...all.values()].sort((a, b) => a.title.localeCompare(b.title)));
-        // Opened from a template of the team in the library: it is the start, while nothing else was chosen.
-        const chosen = startFrom.current ? all.get(startFrom.current) : undefined;
-        if (chosen) setS((cur) => (cur.step === 'start' && !cur.template ? { ...cur, start: 'template', template: { dashboard: chosen.name, title: chosen.title } } : cur));
-      },
-      () => setDashboards([]),
     );
     // Without the gallery, the templates other teams share are still offered, without their pictures.
     api.templates().then(setGallery, () => setGallery(null));

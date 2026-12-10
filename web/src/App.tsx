@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleHelp, Info, RefreshCw, TriangleAlert, X } from 'lucide-react';
+import { clearQueries } from './lib/query';
 import { api, errorText, isApiError, onSessionEnded, onTeamChanged, setActiveTeam, setInstallationExtras, type Me } from './api';
 import { applyLanguage, currentLanguage, keepLanguageWith, onLanguageChange, savedLanguage, t, toLanguage } from './i18n';
 import { BootLoading } from './brand';
@@ -381,6 +382,8 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
       setToast({ tone: 'warn', text: errorText(err, t('app.error')) });
       return;
     }
+    // What was read for the other team is forgotten.
+    clearQueries();
     // Past the tabs: the new team opens its own, at the home page.
     setAddress('/', 'push');
     await load();
@@ -397,6 +400,7 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
       }
     }
     forgetStoredWork(true);
+    clearQueries();
     // The next person to sign in here starts at the home page, not at what this one was looking at.
     setAddress('/', 'replace');
     signedOut();

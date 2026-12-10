@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useChatStatus, useLibrary } from './queries';
 import {
   ChevronsUpDown,
   CircleHelp,
@@ -43,11 +44,9 @@ interface ShellApi {
    * reason, or another page, hides it again.
    */
   setCompact(reason: string | false): void;
-  /** The dashboards changed (published, created): the navigation counts again. */
-  refreshLibrary(): void;
 }
 
-const ShellContext = createContext<ShellApi>({ setCompact: () => undefined, refreshLibrary: () => undefined });
+const ShellContext = createContext<ShellApi>({ setCompact: () => undefined });
 export const useShell = () => useContext(ShellContext);
 
 /** The top bar, for the workspace tabs: where they draw, and the search they open a new tab from. */
@@ -201,13 +200,8 @@ export function areaColor(index: number): string {
   return `var(--chart-${AREA_HUES[index % AREA_HUES.length]})`;
 }
 
-/** Every dashboard the person can open in the active team: theirs and the team's. */
-export async function loadLibrary(): Promise<DashboardSummary[]> {
-  const [mine, team, shared] = await Promise.all([api.dashboards('mine', ''), api.dashboards('team', ''), api.dashboards('shared', '')]);
-  const all = new Map<string, DashboardSummary>();
-  for (const d of [...mine.dashboards, ...team.dashboards, ...shared.dashboards]) all.set(d.name, d);
-  return [...all.values()];
-}
+/** Nothing to list yet: the same empty list each time, so what is worked out from it is not again. */
+const NO_DASHBOARDS: DashboardSummary[] = [];
 
 /** The areas of the active team that have dashboards, in name order, with how many. */
 export function areasOf(list: DashboardSummary[]): { id: string; name: string; count: number }[] {
@@ -289,30 +283,17 @@ export function Shell(props: {
   /** The search: closed, to go somewhere, or to open what is picked in a new tab. */
   const [palette, setPalette] = useState<false | 'go' | 'tab'>(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const [library, setLibrary] = useState<DashboardSummary[]>([]);
-  const [libraryKey, setLibraryKey] = useState(0);
+  // The menu's areas, the search and Recent read the same lists as the library: one request each, and read again when a
+  // dashboard is made, moved, archived or deleted anywhere in the app (queries.ts).
+  const library = useLibrary(Boolean(team)).data ?? NO_DASHBOARDS;
   const [assistant, setAssistant] = useState(false);
   const recent = useRecent(team?.id ?? null);
 
+  // Shared with the pages that ask the same: one request.
+  const status = useChatStatus();
   useEffect(() => {
-    if (!team) return;
-    let live = true;
-    loadLibrary().then(
-      (list) => live && setLibrary(list),
-      () => live && setLibrary([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [team, libraryKey]);
-
-  useEffect(() => {
-    if (!team) return;
-    chat.status().then(
-      (u) => setAssistant(u.enabled),
-      () => setAssistant(false),
-    );
-  }, [team]);
+    if (team) setAssistant(Boolean(status.data?.enabled));
+  }, [team, status.data]);
 
   // Opening a dashboard (another one, or the same for another reason, as editing) hides the menu again.
   useEffect(() => {
@@ -374,7 +355,7 @@ export function Shell(props: {
   // Open over the page, the menu keeps the focus until it closes; then it goes back to where it was.
   useDialogFocus(menuRef, over);
 
-  const shellApi = useMemo<ShellApi>(() => ({ setCompact, refreshLibrary: () => setLibraryKey((n) => n + 1) }), []);
+  const shellApi = useMemo<ShellApi>(() => ({ setCompact }), []);
 
   // After going to another page from the menu or the search, screen readers hear its name and the focus is on its
   // heading, not left on the link (or the menu button) far from the content. A click on a tab keeps its focus.

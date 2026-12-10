@@ -4,7 +4,7 @@ import type { AiRole } from '../../../src/shared/ai';
 import type { NoticeCode } from '../../../src/shared/chat';
 import type { Look } from '../../../src/shared/template';
 import { t } from '../i18n';
-import { call, enc, request } from './client';
+import { announceChange, call, enc, request } from './client';
 import { type FilterValues, type FrameSelection } from './dashboards';
 import { type UploadedFile } from './files';
 
@@ -303,6 +303,8 @@ async function readEvents(res: Response, onEvent: (e: ChatEvent) => void) {
         if (!data) continue;
         const event = JSON.parse(data) as ChatEvent;
         if (event.type === 'done' || event.type === 'error') finished = true;
+        // The assistant made or edited a dashboard: the lists showing it read again.
+        if (event.type === 'change') announceChange('PUT', `/api/dashboards/${enc(event.dashboard)}`);
         onEvent(event);
       }
     }

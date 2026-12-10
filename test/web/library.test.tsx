@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { DashboardSummary, GettingStartedStatus, Me } from '../../web/src/api';
+import { api, type DashboardSummary, type GettingStartedStatus, type Me } from '../../web/src/api';
 import { t } from '../../web/src/i18n';
 import { GettingStarted } from '../../web/src/pages/GettingStarted';
 import { Home } from '../../web/src/pages/Home';
@@ -82,7 +82,33 @@ describe('the library', () => {
     expect(screen.getByRole('button', { name: t('fav.remove', { title: 'Margin' }) }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('opens the archive from the address it had before (?scope=archived)', async () => {
+  it('takes in at once a dashboard archived elsewhere in the app, without being opened again', async () => {
+    let gone = false;
+    const server = fakeServer({
+      'GET /api/ai/status': () => ({ enabled: false, used_usd: 0, limit_usd: 0, default_limit: true }),
+      'GET /api/getting-started': () => ({ team: 'demo/sales', organization: 'demo', connection: true, ai: true, dashboard: true, can_connect: true, can_set_ai: true, can_import: true }),
+      'GET /api/team-shares': () => ({ shares: [] }),
+      'GET /api/dashboards': (req) => {
+        const scope = req.query.get('scope');
+        if (scope === 'archived') return { dashboards: gone ? [{ ...minePublished, archived: true }] : [] };
+        return { dashboards: gone ? [mineDraft] : [mineDraft, minePublished] };
+      },
+      'POST /api/dashboards/margin/archive': () => {
+        gone = true;
+        return { name: 'margin' };
+      },
+    });
+    render(<Home team={team} />);
+    await waitFor(() => expect(names()).toEqual(['Returns', 'Margin']));
+    const reads = server.requests.filter((r) => r.method === 'GET' && r.path === '/api/dashboards').length;
+    // Archived from the dashboard's own page, in another tab of the app: the library hears of it.
+    await api.archive('margin');
+    await waitFor(() => expect(names()).toEqual(['Returns']));
+    // The four lists once each, not more.
+    expect(server.requests.filter((r) => r.method === 'GET' && r.path === '/api/dashboards').length).toBe(reads + 4);
+  });
+
+    it('opens the archive from the address it had before (?scope=archived)', async () => {
     window.history.replaceState(null, '', '/?scope=archived');
     library();
     render(<Home team={team} />);
