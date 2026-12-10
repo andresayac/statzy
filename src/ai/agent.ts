@@ -173,7 +173,8 @@ export type ChatEvent =
   | { type: 'notice'; code: NoticeCode; message: string }
   /** params: the values in the message, for the web app's translation (as in the API's errors). */
   | { type: 'error'; code: string; message: string; params?: Record<string, string | number> }
-  | { type: 'done'; turn: number };
+  /** stored: the turn kept something in the conversation (the person's message and at least one answer). */
+  | { type: 'done'; turn: number; stored?: boolean };
 
 export type { NoticeCode } from '../shared/chat.js';
 import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT, type NoticeCode } from '../shared/chat.js';
@@ -546,7 +547,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   } catch (err) {
     if (!(err instanceof UserError)) throw err;
     emit({ type: 'error', code: err.code!, message: err.message, ...(err.params ? { params: err.params } : {}) });
-    emit({ type: 'done', turn });
+    emit({ type: 'done', turn, stored: false });
     return;
   }
   if (model !== conv.model) {
@@ -570,7 +571,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
     return true;
   };
   if (await limitReached()) {
-    emit({ type: 'done', turn });
+    emit({ type: 'done', turn, stored: false });
     return;
   }
 
@@ -919,7 +920,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   const usage = await teamUsage(services.db, { teamId: who.teamId, timeZone: services.timeZone });
   const here = await conversationUsage(services.db, conv.id);
   emit({ type: 'usage', used_usd: usage.used_usd, limit_usd: usage.limit_usd, conversation_usd: here.usd, context_tokens: here.context_tokens });
-  emit({ type: 'done', turn });
+  emit({ type: 'done', turn, stored: opened });
 
   /** One tool the model asked for: the platform's own, or one of the MCP tools. */
   async function runTool(use: BetaToolUseBlock, stepSaves: Map<string, { from: number; to: number }>): Promise<ToolOutput> {

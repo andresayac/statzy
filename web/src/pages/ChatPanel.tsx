@@ -495,6 +495,8 @@ export function ChatPanel(props: ChatPanelProps) {
   /** Someone else's investigation, shared with the team: who shared it and what it asked. */
   const [shared, setShared] = useState<{ owner: string; question: string } | null>(null);
   const [usage, setUsage] = useState<AiUsage | null>(props.usage);
+  /** An answer that did not finish: the message to ask again, or to say continue when something was kept. */
+  const [retry, setRetry] = useState<{ text: string; files: { id: string; name: string; kind: 'image' | 'pdf' | 'text' }[]; stored: boolean } | null>(null);
   /** The models the team may choose, and the conversation's choice (null: its task's model). */
   const [choices, setChoices] = useState<ModelChoices | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -531,6 +533,7 @@ export function ChatPanel(props: ChatPanelProps) {
   const open = useCallback(async (id: string) => {
     const mine = ++loadSeq.current;
     setConv(id);
+    setRetry(null);
     setLoading(true);
     setError('');
     stick.current = true;
@@ -631,6 +634,8 @@ export function ChatPanel(props: ChatPanelProps) {
   const startNew = () => {
     if (running) return;
     attachments.discard();
+    setRetry(null);
+    setQueued(null);
     loadSeq.current++;
     setConv(null);
     setChosen(null);
@@ -665,10 +670,29 @@ export function ChatPanel(props: ChatPanelProps) {
     if (conv) void chat.setModel(conv, id).catch((err: unknown) => setError(errorText(err, t('app.error'))));
   };
 
-  const send = async (message: string) => {
+  /** One message written while the assistant answers: it goes when the answer ends. */
+  const [queued, setQueuedState] = useState<string | null>(null);
+  const queuedRef = useRef<string | null>(null);
+  const setQueued = (value: string | null) => {
+    queuedRef.current = value;
+    setQueuedState(value);
+  };
+  /** The last message sent, brought back with the up arrow in an empty box. */
+  const lastSent = useRef('');
+
+  const send = async (message: string, again?: typeof attachments.ready) => {
     const body = message.trim();
+    if (!body) return;
+    // Written while the assistant answers: it waits for the answer to end.
+    if (running && !again) {
+      setQueued(body);
+      setText('');
+      return;
+    }
     // While the conversation loads, a message would be drawn and then lost.
-    if (!body || running || loading || attachments.busy) return;
+    if (running || loading || attachments.busy) return;
+    lastSent.current = body;
+    setRetry(null);
     // Whatever was still loading is for an earlier view: this message is what the log shows now.
     loadSeq.current++;
     stick.current = true;
@@ -680,9 +704,12 @@ export function ChatPanel(props: ChatPanelProps) {
     let id: string | null = conv;
     const bubble: LiveItem = { kind: 'user', turn: turn.current + 1, text: body };
     // The files go with the message: shown above it, as the conversation will show them.
-    const files = attachments.ready;
+    const files = again ?? attachments.ready;
     const attached: LiveItem[] = files.map((f) => ({ kind: 'file', turn: bubble.turn, id: f.id, name: f.name, media_type: '', file_kind: f.kind }));
     let heard = false;
+    /** The answer ended with an error, a stop or a cut; and whether the turn kept anything. */
+    let failed = false;
+    let stored = false;
     try {
       id = await ensureConversation();
       setItems((prev) => [...prev, ...attached, bubble]);
@@ -696,12 +723,15 @@ export function ChatPanel(props: ChatPanelProps) {
         (e) => {
           if (!heard) attachments.clear();
           heard = true;
+          if (e.type === 'error') failed = true;
+          if (e.type === 'done') stored = e.stored ?? true;
           onEvent(e);
         },
         controller.signal,
         files.map((f) => f.id),
       );
     } catch (err) {
+      failed = true;
       if (controller.signal.aborted) {
         setItems((prev) => [...prev, { kind: 'notice', turn: turn.current, code: 'stopped', message: t('chat.notice.stopped') }]);
       } else {
@@ -717,6 +747,13 @@ export function ChatPanel(props: ChatPanelProps) {
       abort.current = null;
       void refreshList();
       if (id) props.onConversation?.(id);
+      // Something came back but the answer did not finish: it can be asked again, or continued.
+      if (failed && heard) setRetry({ text: body, files, stored });
+      // A message written meanwhile goes now; after a failure it goes back in the box instead.
+      const waiting = queuedRef.current;
+      setQueued(null);
+      if (waiting && failed) setText((now) => (now ? now : waiting));
+      else if (waiting) setTimeout(() => void send(waiting), 0);
     }
   };
 
@@ -751,6 +788,14 @@ export function ChatPanel(props: ChatPanelProps) {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void send(text);
+    } else if (e.key === 'Escape' && running) {
+      // Escape in the box stops the answer.
+      e.preventDefault();
+      e.stopPropagation();
+      abort.current?.abort();
+    } else if (e.key === 'ArrowUp' && !text && lastSent.current) {
+      e.preventDefault();
+      setText(lastSent.current);
     }
   };
 
@@ -895,6 +940,37 @@ export function ChatPanel(props: ChatPanelProps) {
             )}
           </div>
         )}
+        {retry && !running && (
+          <div className="chat-retry">
+            <span className="muted small">{t('chat.retry.why')}</span>
+            {retry.stored ? (
+              <button type="button" className="btn btn-small" onClick={() => void send(t('chat.retry.continueText'), [])}>
+                {t('chat.retry.continue')}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-small" onClick={() => void send(retry.text, retry.files)}>
+                {t('chat.retry.again')}
+              </button>
+            )}
+          </div>
+        )}
+        {queued && (
+          <div className="chat-queued">
+            <span className="small">
+              {t('chat.queued')} <q>{queued.length > 80 ? `${queued.slice(0, 79)}…` : queued}</q>
+            </span>
+            <button
+              type="button"
+              className="btn btn-small btn-ghost"
+              onClick={() => {
+                setText((now) => (now ? now : queued));
+                setQueued(null);
+              }}
+            >
+              {t('common.cancel')}
+            </button>
+          </div>
+        )}
         <AttachmentTray files={attachments.pending} onRemove={attachments.remove} />
         <label className="sr-only" htmlFor="chat-input">
           {t('chat.placeholder')}
@@ -958,7 +1034,7 @@ export function ChatPanel(props: ChatPanelProps) {
             <ModelPicker choices={choices} role={analysis ? 'analysis' : 'build'} value={chosen} onChange={choose} disabled={running} />
           </div>
           {running ? (
-            <button type="button" className="btn btn-small" onClick={() => abort.current?.abort()}>
+            <button type="button" className="btn btn-small" title={t('chat.stopKey')} onClick={() => abort.current?.abort()}>
               <Icon icon={Square} />
               {t('chat.stop')}
             </button>

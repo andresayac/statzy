@@ -1780,6 +1780,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .meter { width: 72px; height: 4px; background: var(--sunken); overflow: hidden; display: inline-block; }
 .meter i { display: block; height: 100%; background: var(--ai); }
 .meter.context { position: relative; width: 48px; }
+.chat-retry, .chat-queued { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.chat-queued q { color: var(--muted); }
 .attach-tray ul { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .attach-tray p { margin: 0 0 6px; }
 .attach-chip { display: flex; align-items: center; gap: 6px; max-width: 260px; padding: 2px 2px 2px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: 12px; }

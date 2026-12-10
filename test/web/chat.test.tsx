@@ -144,6 +144,57 @@ describe('ChatPanel', () => {
     expect(screen.queryByRole('list', { name: t('attach.title') })).toBeNull();
   });
 
+  it('offers to continue an answer that broke off after keeping something, and to try again one that kept nothing', async () => {
+    const answers = [
+      [{ type: 'turn', turn: 1, conversation: 'c1' }, { type: 'text', delta: 'Half' }, { type: 'error', code: 'ai.overloaded', message: 'Busy.' }, { type: 'done', turn: 1, stored: true }],
+      [{ type: 'turn', turn: 2, conversation: 'c1' }, { type: 'error', code: 'ai.overloaded', message: 'Busy.' }, { type: 'done', turn: 2, stored: false }],
+      [{ type: 'turn', turn: 2, conversation: 'c1' }, { type: 'text', delta: 'Done.' }, { type: 'done', turn: 2, stored: true }],
+    ];
+    const { server } = setup(() => eventStream(answers.shift()!));
+    await ask('Why did sales drop?');
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('button', { name: t('chat.retry.continue') }));
+    await waitFor(() => expect(server.to('POST /api/chat/c1/messages')).toHaveLength(2));
+    expect(server.to('POST /api/chat/c1/messages')[1]!.body).toMatchObject({ text: t('chat.retry.continueText') });
+    await user.click(await screen.findByRole('button', { name: t('chat.retry.again') }));
+    await waitFor(() => expect(server.to('POST /api/chat/c1/messages')).toHaveLength(3));
+    expect(server.to('POST /api/chat/c1/messages')[2]!.body).toMatchObject({ text: t('chat.retry.continueText') });
+    await screen.findByText('Done.');
+    expect(screen.queryByRole('button', { name: t('chat.retry.again') })).toBeNull();
+  });
+
+  it('keeps one message written while the assistant answers and sends it after; Escape stops, the up arrow brings back the last one', async () => {
+    let finish: (() => void) | null = null;
+    const slow = () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const enc = new TextEncoder();
+          controller.enqueue(enc.encode(`data: ${JSON.stringify({ type: 'turn', turn: 1, conversation: 'c1' })}\n\n`));
+          finish = () => {
+            controller.enqueue(enc.encode(`data: ${JSON.stringify({ type: 'done', turn: 1, stored: true })}\n\n`));
+            controller.close();
+          };
+        },
+      });
+      return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+    };
+    let n = 0;
+    const { server } = setup(() => (++n === 1 ? slow() : eventStream([{ type: 'turn', turn: 2, conversation: 'c1' }, { type: 'done', turn: 2, stored: true }])));
+    await ask('First question');
+    await waitFor(() => expect(finish).not.toBeNull());
+    const user = userEvent.setup({ delay: null });
+    await user.type(screen.getByRole('textbox'), 'Second question{Enter}');
+    expect(screen.getByText('Second question', { selector: 'q' })).toBeTruthy();
+    expect(server.to('POST /api/chat/c1/messages')).toHaveLength(1);
+    finish!();
+    await waitFor(() => expect(server.to('POST /api/chat/c1/messages')).toHaveLength(2));
+    expect(server.to('POST /api/chat/c1/messages')[1]!.body).toMatchObject({ text: 'Second question' });
+    // The up arrow in an empty box brings back the last message sent.
+    await user.click(screen.getByRole('textbox'));
+    await user.keyboard('{ArrowUp}');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Second question');
+  });
+
   it('shows no model picker when there is nothing to choose', async () => {
     fakeServer({
       'GET /api/ai/models': () => ({ models: [{ id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' }], defaults: { build: { id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' } } }),

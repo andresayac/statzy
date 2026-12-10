@@ -213,7 +213,8 @@ export type ChatEvent =
   /** code: a NoticeCode, or one a newer server sends, shown as it wrote it. */
   | { type: 'notice'; code: NoticeCode | (string & {}); message: string }
   | { type: 'error'; code: string; message: string; params?: Record<string, string | number> }
-  | { type: 'done'; turn: number };
+  /** stored: the turn kept something in the conversation. */
+  | { type: 'done'; turn: number; stored?: boolean };
 
 /** A conversation in its owner's list. */
 export interface ConversationListItem {
