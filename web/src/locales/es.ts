@@ -649,6 +649,8 @@ export const es: Record<MessageKey, string> = {
   'sel.kind.status': 'Estado por día',
   'sel.kind.cohort': 'Tabla de cohortes',
   'sel.kind.boxplot': 'Dispersión por grupo',
+  'sel.kind.pace': 'Ritmo hacia un objetivo',
+  'sel.kind.board': 'Tablero por etapas',
   'sel.kind.map': 'Mapa por países',
   'sel.kind.component': 'Componente',
   'sel.kind.element': 'Elemento',

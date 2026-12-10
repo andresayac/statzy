@@ -745,5 +745,41 @@
       ["Cargo Line", 8.2],
       ["Cargo Line", 7.1]
     ]
+  },
+  "sales_this_month": {
+    "columns": [{"name": "day", "type": "Date"}, {"name": "revenue", "type": "Decimal(18, 2)"}],
+    "rows": [
+      ["2026-12-01", 3410],
+      ["2026-12-02", 3520],
+      ["2026-12-03", 3630],
+      ["2026-12-04", 3740],
+      ["2026-12-05", 2250],
+      ["2026-12-06", 2360],
+      ["2026-12-07", 4070],
+      ["2026-12-08", 4180],
+      ["2026-12-09", 3300],
+      ["2026-12-10", 3410],
+      ["2026-12-11", 3520],
+      ["2026-12-12", 2030],
+      ["2026-12-13", 2140],
+      ["2026-12-14", 3850],
+      ["2026-12-15", 3960],
+      ["2026-12-16", 4070],
+      ["2026-12-17", 4180],
+      ["2026-12-18", 3300]
+    ]
+  },
+  "open_deals": {
+    "columns": [{"name": "deal", "type": "String"}, {"name": "client", "type": "String"}, {"name": "stage", "type": "String"}, {"name": "amount", "type": "Decimal(18, 2)"}, {"name": "owner", "type": "String"}, {"name": "days_in_stage", "type": "UInt16"}],
+    "rows": [
+      ["Fleet renewal", "North depot", "Negotiation", 42000, "Ana Ruiz", 6],
+      ["New branch fit-out", "Riverside clinic", "Proposal", 28500, "Luis Gómez", 19],
+      ["Annual support", "City library", "Proposal", 9600, "Marta Díaz", 4],
+      ["Garden kiosks", "Garden centre", "Qualified", 15200, "Pedro Sanz", 11],
+      ["Point of sale", "Harbour café", "Qualified", 4300, "Ana Ruiz", 23],
+      ["Second site", "Old mill", "New", 18000, "Lucía Vidal", 2],
+      ["Pilot", "Hill school", "New", 3200, "Jon Arana", 1],
+      ["Upgrade", "North depot", "Negotiation", 12500, "Marta Díaz", 16]
+    ]
   }
 }

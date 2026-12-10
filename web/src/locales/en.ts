@@ -647,6 +647,8 @@ export const en = {
   'sel.kind.status': 'Status by day',
   'sel.kind.cohort': 'Cohort table',
   'sel.kind.boxplot': 'Spread by group',
+  'sel.kind.pace': 'Pace toward a target',
+  'sel.kind.board': 'Board by stage',
   'sel.kind.map': 'Map by country',
   'sel.kind.component': 'Component',
   'sel.kind.element': 'Element',

@@ -558,6 +558,51 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-box-axis > span { grid-column: 2; display: flex; justify-content: space-between; margin: 0 4px; }
 .pt-box.is-single .pt-box-axis > span { grid-column: 1; }
 
+/* Pace toward a target: three figures, a sentence with its sign, and the chart. */
+.pt-pace-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 8px 16px; }
+.pt-pace-figure { display: flex; flex-direction: column; min-width: 0; }
+.pt-pace-label { color: var(--muted); font-size: 12px; }
+.pt-pace-value { font-family: var(--display); font-size: 22px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pt-pace-value.good { color: var(--good); }
+.pt-pace-value.bad { color: var(--bad); }
+.pt-pace-note { color: var(--muted); font-size: 12px; }
+.pt-pace-says { margin: 10px 0 4px; font-size: 13px; }
+.pt-pace-says.good { color: var(--good); }
+.pt-pace-says.bad { color: var(--bad); }
+
+/* A board by stage: a column per stage, side by side (the board scrolls sideways when they do not fit). */
+.pt-board { display: grid; grid-template-columns: repeat(var(--pt-board-cols, 4), minmax(200px, 1fr)); gap: 12px; align-items: start; }
+.pt-board-col { background: var(--sunken); border-radius: var(--radius-card); padding: 10px; min-width: 0; }
+.pt-board-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin: 0 2px 8px; }
+.pt-board-stage { font-weight: 600; font-size: 13px; }
+.pt-board-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pt-board-total { margin-left: auto; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pt-board-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pt-board-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 9px 10px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.pt-board-card.is-stuck { border-left: 3px solid var(--warn); }
+.pt-board-top { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 10px; flex-wrap: wrap; }
+.pt-board-name { font-weight: 600; overflow-wrap: anywhere; }
+.pt-board-value { margin-left: auto; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pt-board-sub { color: var(--muted); overflow-wrap: anywhere; }
+.pt-board-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.pt-board-age { font-variant-numeric: tabular-nums; }
+.pt-board-more, .pt-board-none { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+
+/* Rings of progress, side by side: the share in the middle, the name and the figures under it. */
+.pt-progress-list.is-rings { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px 16px; }
+.pt-progress-item.is-ring { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.pt-progress-ring { position: relative; width: 92px; margin-bottom: 6px; }
+.pt-progress-ring svg { display: block; width: 100%; height: auto; }
+.pt-progress-ring circle { fill: none; stroke-width: 8; stroke-linecap: butt; }
+.pt-progress-ring-ground { stroke: var(--sunken); }
+.pt-progress-ring-fill { stroke: var(--accent); }
+.pt-progress-ring-fill.bad { stroke: var(--bad); }
+.pt-progress-ring-share { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
+.is-ring .pt-progress-head { flex-direction: column; align-items: center; gap: 0; }
+.is-ring .pt-progress-foot { justify-content: center; }
+/* The ring says the share already. */
+.is-ring .pt-progress-foot strong { display: none; }
+
 /* In a narrow block the name and the figure share a line and the drawing takes the next one. */
 @container block (width < 480px) {
   .pt-dumbbell-rows, .pt-waterfall, .pt-box { grid-template-columns: minmax(0, 1fr) auto; }

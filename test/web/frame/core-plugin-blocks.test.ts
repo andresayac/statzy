@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../web/frame/runtime';
 import '../../../plugins/core/index.js';
-import { charts, fakeEcharts } from './fake-echarts';
+import { charts, fakeEcharts, lastChart } from './fake-echarts';
 import { click, draw, listen, page, send, sent, source, text } from './harness';
 
 /*
@@ -12,7 +12,7 @@ import { click, draw, listen, page, send, sent, source, text } from './harness';
 
 // The theme's colours, as the frame's style sheet gives them: cells are shaded from the accent.
 const sheet = document.createElement('style');
-sheet.textContent = ':root { --accent: #047857; --accent-soft: #e6f4ed; --surface: #ffffff; --bad: #b93d0a; }';
+sheet.textContent = ':root { --accent: #047857; --accent-soft: #e6f4ed; --surface: #ffffff; --bad: #b93d0a; --muted: #585e68; }';
 document.head.appendChild(sheet);
 
 beforeEach(() => {
@@ -529,5 +529,181 @@ describe('pt-boxplot', () => {
     expect(rows(one)).toHaveLength(1);
     expect(one.querySelector('.pt-box-name')).toBeNull();
     expect(part(one, '.pt-box-value')).toBe('4');
+  });
+});
+
+describe('pt-pace', () => {
+  // Ten days of April at 100 a day: 1,000 so far, 100 a day, 20 days to go.
+  const april = source(
+    { day: 'Date', revenue: 'Int32' },
+    Array.from({ length: 10 }, (_, i) => [`2026-04-${String(i + 1).padStart(2, '0')}`, 100]),
+  );
+  const html = (more: string) => `<pt-pace data="april" x="day" value="revenue" ${more}></pt-pace>`;
+  const figures = (el: Element) => all(el, '.pt-pace-figure').map(text);
+  const says = (el: Element) => text(el.querySelector('.pt-pace-says')).replace(/︎/g, '');
+
+  it('says where the period is heading at the pace of the days gone, and what it needs a day', () => {
+    const el = show(html('target="3600"'), { april });
+    expect(figures(el)).toEqual(['So far 1,000 through Apr 10', 'At this pace 3,000 by Apr 30', 'Target 3,600']);
+    expect(el.querySelector('.pt-pace-value.bad')).not.toBeNull();
+    expect(says(el)).toBe('⚠ At this pace it ends 600 short of the target. From now on it needs 130 a day.');
+    const ahead = show(html('target="2500"'), { april });
+    expect(says(ahead)).toBe('✓ At this pace it reaches the target on Apr 25. From now on it needs 75 a day.');
+    expect(says(show(html('target="800"'), { april }))).toBe('✓ Target reached on Apr 8.');
+  });
+
+  it('draws the running total, its projection, an even pace and the target', () => {
+    show(html('target="3600"'), { april });
+    const o = lastChart().option;
+    expect(o.series.map((s: { name: string }) => s.name)).toEqual(['Even pace', 'At this pace', 'So far']);
+    const [even, ahead, soFar] = o.series as { data: (number | null)[] }[];
+    expect(o.xAxis.data).toHaveLength(30);
+    expect(soFar!.data.slice(0, 10)).toEqual([100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]);
+    expect(soFar!.data.slice(10).every((v) => v === null)).toBe(true);
+    // The projection starts at the last day with data.
+    expect(ahead!.data.slice(8, 11)).toEqual([null, 1000, 1100]);
+    expect(ahead!.data.at(-1)).toBe(3000);
+    expect(even!.data[0]).toBe(120);
+    expect(even!.data.at(-1)).toBe(3600);
+    expect(o.series[2].markLine.data).toEqual([{ yAxis: 3600 }]);
+    expect(o.series[2].markLine.label.formatter).toBe('Target 3,600');
+    // The axis reaches the target, which the data stays under.
+    expect(o.yAxis.max).toBe(4000);
+    expect(lastChart().getDom().getAttribute('aria-label')).toMatch(/At this pace it ends 600 short of the target\. From now on it needs 130 a day\.$/);
+  });
+
+  it('reads a limit with better="down"', () => {
+    const over = show(html('target="2500" better="down" target-label="Budget"'), { april });
+    expect(figures(over)[2]).toBe('Budget 2,500');
+    expect(says(over)).toBe('⚠ At this pace it goes over on Apr 25, ending 500 over. 75 a day left to stay within it.');
+    expect(says(show(html('target="4000" better="down"'), { april }))).toBe('✓ At this pace it ends 1,000 under. 150 a day left to stay within it.');
+    expect(says(show(html('target="900" better="down"'), { april }))).toBe('⚠ Over the limit since Apr 9.');
+  });
+
+  it('takes its period from start and end, and leaves out the days outside it', () => {
+    const el = show(html('target="3600" start="2026-04-01" end="2026-04-20"'), { april });
+    expect(figures(el)[1]).toBe('At this pace 2,000 by Apr 20');
+    const before = source({ day: 'Date', revenue: 'Int32' }, [['2026-03-31', 500], ...april.rows]);
+    const month = show('<pt-pace data="before" x="day" value="revenue" target="3600"></pt-pace>', { before });
+    expect(figures(month)[0]).toBe('So far 1,000 through Apr 10');
+    expect(part(month, '.pt-chart-note')).toBe('Days outside Apr 1 – Apr 30 are left out: 1.');
+  });
+
+  it('needs a target, and reads it from a column with goal', () => {
+    expect(text(show(html(''), { april }))).toContain(FAILED);
+    const withGoal = source({ day: 'Date', revenue: 'Int32', goal: 'Int32' }, april.rows.map((r) => [...r, 2500]));
+    expect(says(show('<pt-pace data="withGoal" x="day" value="revenue" goal="goal"></pt-pace>', { withGoal }))).toMatch(/reaches the target on Apr 25/);
+  });
+});
+
+describe('pt-board', () => {
+  const deals = source({ deal: 'String', stage: 'String', amount: 'Int32', owner: 'String', age: 'Int32', state: 'String' }, [
+    ['A', 'Proposal', 10, 'Ana', 3, 'Hot'],
+    ['B', 'New', 5, 'Luis', 20, 'Cold'],
+    ['C', 'Proposal', 30, 'Ana', 15, 'Hot'],
+    ['D', 'Lost', 7, 'Marta', 1, 'Cold'],
+  ]);
+  const html = (more = '') =>
+    `<pt-board data="deals" stage="stage" name="deal" value="amount" who="owner" age="age" stuck="14" status="state" tones="Hot:good" stages="New, Proposal, Won" ${more}></pt-board>`;
+  const columns = (el: Element) => all(el, '.pt-board-col').map((c) => [part(c, '.pt-board-head'), all(c, '.pt-board-name').map(text)]);
+
+  it('puts the cards in the columns the page names, in its order and even empty, then the others', () => {
+    const el = show(html(), { deals });
+    expect(columns(el)).toEqual([
+      ['New 1 5', ['B']],
+      ['Proposal 2 40', ['A', 'C']],
+      ['Won 0 0', []],
+      ['Lost 1 7', ['D']],
+    ]);
+    expect(all(el, '.pt-board-count').map((c) => c.getAttribute('aria-label'))).toEqual(['1 item', '2 items', '0 items', '1 item']);
+    expect(el.querySelector<HTMLElement>('.pt-board')!.style.getPropertyValue('--pt-board-cols')).toBe('4');
+    expect(part(el.querySelectorAll('.pt-board-col')[2]!, '.pt-board-none')).toBe('–');
+  });
+
+  it('shows on each card its amount, who has it, its status and how long it has waited, marked past stuck', () => {
+    const el = show(html(), { deals });
+    const cards = all(el, '.pt-board-card');
+    expect(cards.map((c) => text(c).replace(/︎/g, ''))).toEqual(['B 5 Luis Cold 20 days', 'A 10 Ana Hot 3 days', 'C 30 Ana Hot 15 days', 'D 7 Marta Cold 1 day']);
+    expect(cards.map((c) => c.classList.contains('is-stuck'))).toEqual([true, false, true, false]);
+    expect(all(el, '.pt-board-meta .chip').map((c) => c.className)).toEqual(['chip pt-plain', 'chip warn', 'chip good', 'chip good', 'chip warn', 'chip pt-plain']);
+  });
+
+  it('orders the cards by amount or by age, and says how many more a column has', () => {
+    expect(columns(show(html('sort="value"'), { deals }))[1]![1]).toEqual(['C', 'A']);
+    expect(columns(show(html('sort="age"'), { deals }))[1]![1]).toEqual(['C', 'A']);
+    const el = show(html('limit="1"'), { deals });
+    expect(columns(el)[1]![1]).toEqual(['A']);
+    expect(part(el.querySelectorAll('.pt-board-col')[1]!, '.pt-board-more')).toBe('+1 more');
+  });
+
+  it('makes a card’s name a link that sets the page’s filters', () => {
+    const el = show(html('click-filters="deal:deal" click-tab="deal"'), { deals });
+    click(el.querySelectorAll('.pt-board-name')[2]);
+    expect(sent('filter')).toEqual([{ type: 'filter', values: { deal: 'C' }, tab: 'deal' }]);
+  });
+});
+
+describe('a line across a chart, dashed lines, lines on a scatter and rings', () => {
+  const sales = source({ k: 'String', v: 'Int32', w: 'Int32' }, [['a', 20, 10], ['b', 40, 15]]);
+
+  it('draws a target across bars, and the value axis reaches it', () => {
+    const el = show('<pt-bar-chart data="sales" x="k" y="v" target="50" target-label="Goal"></pt-bar-chart>', { sales });
+    let o = lastChart().option;
+    expect(o.series[0].markLine.data).toEqual([{ yAxis: 50 }]);
+    expect(o.series[0].markLine.label.formatter).toBe('Goal 50');
+    expect(o.yAxis.max).toBe(60);
+    expect(lastChart().getDom().getAttribute('aria-label')).toMatch(/A line at Goal: 50\.$/);
+    expect(el.querySelector('.pt-error')).toBeNull();
+    // Across horizontal bars; and stacked, against the height of each stack.
+    show('<pt-bar-chart data="sales" x="k" y="v" orientation="horizontal" target="30"></pt-bar-chart>', { sales });
+    o = lastChart().option;
+    expect([o.series[0].markLine.data, o.xAxis.max, o.series[0].markLine.label.formatter]).toEqual([[{ xAxis: 30 }], undefined, 'Target 30']);
+    show('<pt-bar-chart data="sales" x="k" y="v, w" stacked target="50"></pt-bar-chart>', { sales });
+    expect(lastChart().option.yAxis.max).toBeUndefined();
+    // Never over shares of 100 %.
+    show('<pt-bar-chart data="sales" x="k" y="v, w" percent target="50"></pt-bar-chart>', { sales });
+    expect(lastChart().option.series[0].markLine).toBeUndefined();
+  });
+
+  it('draws a line chart’s dashed columns dashed, in grey against one line in the accent', () => {
+    show('<pt-line-chart data="sales" x="k" y="v, w" dashed="w" area target="45"></pt-line-chart>', { sales });
+    const [now, before] = lastChart().option.series;
+    expect([now.color, now.lineStyle.type, Boolean(now.areaStyle)]).toEqual(['#047857', undefined, true]);
+    expect([before.color, before.lineStyle.type, before.areaStyle]).toEqual(['#585e68', 'dashed', undefined]);
+    expect(now.markLine.data).toEqual([{ yAxis: 45 }]);
+    expect(lastChart().option.yAxis.max).toBe(50);
+    // Without dashed lines, the palette as before.
+    show('<pt-line-chart data="sales" x="k" y="v, w"></pt-line-chart>', { sales });
+    expect(lastChart().option.series.map((s: { color?: string }) => s.color)).toEqual([undefined, undefined]);
+  });
+
+  it('draws lines across a scatter at a value, the median or the mean', () => {
+    const points = source({ x: 'Int32', y: 'Int32' }, [[1, 10], [2, 20], [3, 30], [4, 40]]);
+    show('<pt-scatter data="points" x="x" y="y" x-line="median" y-line="25"></pt-scatter>', { points });
+    expect(lastChart().option.series[0].markLine.data).toEqual([
+      { xAxis: 2.5, label: { formatter: 'median 2.5', position: 'end' } },
+      { yAxis: 25, label: { formatter: '25', position: 'insideEndTop' } },
+    ]);
+    expect(lastChart().getDom().getAttribute('aria-label')).toMatch(/; a line at x median 2\.5; a line at y 25\.$/);
+    show('<pt-scatter data="points" x="x" y="y" y-line="mean"></pt-scatter>', { points });
+    expect(lastChart().option.series[0].markLine.data).toEqual([{ yAxis: 25, label: { formatter: 'mean 25', position: 'insideEndTop' } }]);
+    expect(text(show('<pt-scatter data="points" x="x" y="y" x-line="middle"></pt-scatter>', { points }))).toContain('x-line: "middle" is not valid. Write a number, median or mean.');
+  });
+
+  it('draws progress as rings, the share in the middle', () => {
+    const budget = source({ k: 'String', spend: 'Int32', budget: 'Int32' }, [['a', 50, 100], ['b', 150, 100]]);
+    const el = show('<pt-progress data="budget" by="k" value="spend" goal="budget" better="down" shape="ring"></pt-progress>', { budget });
+    expect(el.querySelector('.pt-progress-list')!.className).toBe('pt-progress-list is-rings');
+    const rings = all(el, '.pt-progress-ring');
+    expect(rings.map((r) => [r.getAttribute('role'), r.getAttribute('aria-valuenow'), part(r, '.pt-progress-ring-share')])).toEqual([
+      ['progressbar', '50', '50.0%'],
+      ['progressbar', '100', '150.0%'],
+    ]);
+    const around = 2 * Math.PI * 34;
+    expect(rings.map((r) => Number(r.querySelector('.pt-progress-ring-fill')!.getAttribute('stroke-dasharray')!.split(' ')[0]))).toEqual([Number((around / 2).toFixed(2)), Number(around.toFixed(2))]);
+    expect(rings[1]!.querySelector('.pt-progress-ring-fill')!.getAttribute('class')).toBe('pt-progress-ring-fill bad');
+    // The ring comes before the name; bars stay as they were without shape.
+    expect(el.querySelector('.pt-progress-item')!.firstElementChild!.className).toBe('pt-progress-ring');
+    expect(show('<pt-progress data="budget" by="k" value="spend" goal="budget"></pt-progress>', { budget }).querySelector('.pt-progress-ring')).toBeNull();
   });
 });

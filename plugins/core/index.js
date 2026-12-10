@@ -3,7 +3,7 @@
  * pt-combo-chart, pt-sparkline, pt-progress, pt-pivot, pt-treemap, pt-sankey,
  * pt-scatter, pt-histogram, pt-heatmap, pt-calendar, pt-timeline, pt-profile,
  * pt-leaderboard, pt-breakdown, pt-dumbbell, pt-waterfall, pt-feed, pt-status,
- * pt-cohort and pt-boxplot.
+ * pt-cohort, pt-boxplot, pt-pace and pt-board.
  * Runs inside the sandboxed dashboard frame and uses the same plugin
  * contract as any other plugin: window.platform.defineComponent(tag, { render(ctx) }).
  */
@@ -100,7 +100,7 @@
   var COLUMN_ATTRIBUTES = {
     'pt-kpi': ['value', 'compare', 'compare-value'],
     'pt-bar-chart': ['x', 'y'],
-    'pt-line-chart': ['x', 'y', 'series'],
+    'pt-line-chart': ['x', 'y', 'series', 'dashed'],
     'pt-tree': ['levels', 'value'],
     'pt-combo-chart': ['x', 'bars', 'lines'],
     'pt-sparkline': ['x', 'y'],
@@ -122,6 +122,8 @@
     'pt-status': ['name', 'date', 'status'],
     'pt-cohort': ['cohort', 'period', 'value'],
     'pt-boxplot': ['value', 'group'],
+    'pt-pace': ['x', 'value', 'goal'],
+    'pt-board': ['stage', 'name', 'subtitle', 'value', 'who', 'status', 'age'],
   };
 
   /** Registers a component whose column attributes are checked against its data before it draws. */
@@ -938,6 +940,14 @@
       }
       // Fewer ticks on a narrow value axis, so its labels keep even gaps.
       valueAxis.splitNumber = widthOf(chart) < 360 ? 3 : undefined;
+      // target="…": a line across the bars at a goal or a limit (not over shares of 100 %).
+      if (!percent && series.length) {
+        var reached = stacked
+          ? rows.map(function (_, ri) { return series.reduce(function (acc, s) { return acc + Math.max(0, s.data[ri] || 0); }, 0); })
+          : [].concat.apply([], series.map(function (s) { return s.data; }));
+        var mark = chartTarget(ctx, valueAxis, format, horizontal, reached);
+        if (mark) series[0].markLine = mark;
+      }
       option.xAxis = horizontal ? valueAxis : categoryAxis;
       option.yAxis = horizontal ? categoryAxis : valueAxis;
       option.series = series;
@@ -978,6 +988,7 @@
         chart.setOption(horizontal ? { yAxis: axis, xAxis: { splitNumber: now < 360 ? 3 : undefined } } : { xAxis: axis, yAxis: { splitNumber: now < 360 ? 3 : undefined }, grid: grid });
       });
       describe(ctx, chart, 'chart.bar', categories, ys.map(function (col, i) { return { name: labels[i] || col, data: series[i].data }; }), percent ? 'ratio' : format);
+      if (!percent) saidTarget(ctx, chart, format);
       var clickBar = clickOf(ctx, columnSet(table));
       if (clickBar) {
         chart.on('click', function (p) {
@@ -1123,16 +1134,27 @@
           lines.push({ name: ctx.t('chart.other'), data: other });
         }
       } else {
+        // dashed="previous": columns drawn as dashed lines, such as the same days of the period before.
+        var dashed = new Set(ctx.list('dashed'));
         ys.forEach(function (col, n) {
           var data = categories.map(function () { return null; });
           table.rows.forEach(function (r) { data[index.get(keyOf(r))] = ctx.toNumber(r[col]); });
-          lines.push({ name: labels[n] || col, data: data });
+          lines.push({ name: labels[n] || col, data: data, dashed: dashed.has(col) });
         });
       }
       // Two to four lines are named at their ends, when there is room; then the legend would only repeat them.
       var direct = lines.length >= 2 && lines.length <= 4 && widthOf(chart) >= 420;
       var endRoom = Math.min(120, Math.max(40, longest(lines.map(function (l) { return l.name; })) * 6.5 + 12));
-      var area = ctx.bool('area', false) && lines.length === 1;
+      var solid = lines.filter(function (l) { return !l.dashed; });
+      var area = ctx.bool('area', false) && solid.length === 1;
+      // One line against what it is compared with: the line in the page's accent, a lone dashed one in grey.
+      var against = solid.length === 1 && lines.length > 1;
+      var dashedCount = lines.length - solid.length;
+      var colorOf = function (line) {
+        if (!against) return undefined;
+        if (!line.dashed) return ctx.theme.single || ctx.theme.series[0];
+        return dashedCount === 1 ? c.muted : undefined;
+      };
       var dateLabel = dateLabels(ctx, x, categories);
       var labelAt = function (i) { return dateLabel ? dateLabel(categories[i]) : categories[i]; };
       var option = baseOption(ctx);
@@ -1158,11 +1180,12 @@
           name: chartText(line.name),
           type: 'line',
           data: line.data,
+          color: colorOf(line),
           showSymbol: points < 2,
           symbolSize: 8,
-          lineStyle: { width: 2 },
+          lineStyle: line.dashed ? { width: 1.5, type: 'dashed' } : { width: 2 },
           emphasis: { focus: 'series' },
-          areaStyle: area ? { opacity: 0.12 } : undefined,
+          areaStyle: area && !line.dashed ? { opacity: 0.12 } : undefined,
           endLabel: direct ? { show: true, formatter: '{a}', color: c.ink, fontSize: 11, width: endRoom - 8, overflow: 'truncate' } : undefined,
           labelLayout: direct ? { moveOverlap: 'shiftY' } : undefined,
         };
@@ -1175,10 +1198,14 @@
         option.grid.top = 36;
       }
       if (direct) option.grid.right = endRoom;
+      // target="…": a line across at a goal or a limit, in the measure shown.
+      var mark = chartTarget(ctx, option.yAxis, format, false, [].concat.apply([], lines.map(function (l) { return l.data; })));
+      if (mark && option.series.length) option.series[0].markLine = mark;
       chart.setOption(option, true);
       // Only two to four lines can be named at their ends; for the others the room changes nothing.
       directDrawn = lines.length >= 2 && lines.length <= 4 ? direct : null;
       describe(ctx, chart, 'chart.line', categories.map(function (_, i) { return labelAt(i); }), lines, format);
+      saidTarget(ctx, chart, format);
       var byCategory = new Map();
       if (!split) table.rows.forEach(function (r) { if (!byCategory.has(keyOf(r))) byCategory.set(keyOf(r), r); });
       pointsOnHover(ctx, chart, 'x', function (i) {
@@ -2220,13 +2247,38 @@
     track.setAttribute('aria-valuenow', String(Math.round(Math.max(0, Math.min(ratio, 1)) * 100)));
     track.setAttribute('aria-valuetext', ctx.t('progress.aria', { pct: pct }));
     track.setAttribute('aria-label', group.label || o.value);
-    var fill = document.createElement('div');
-    fill.className = 'pt-progress-fill';
-    fill.style.width = Math.max(0, Math.min(ratio, 1)) * 100 + '%';
     var overLimit = o.limit && ratio > 1;
-    if (overLimit) fill.classList.add('bad');
-    track.appendChild(fill);
-    item.appendChild(track);
+    if (o.ring) {
+      // A ring that closes as the goal is reached, the share in its middle, above the name.
+      item.classList.add('is-ring');
+      track.className = 'pt-progress-ring';
+      var svg = document.createElementNS(SVG, 'svg');
+      svg.setAttribute('viewBox', '0 0 80 80');
+      svg.setAttribute('aria-hidden', 'true');
+      var around = 2 * Math.PI * 34;
+      [['pt-progress-ring-ground', around], ['pt-progress-ring-fill' + (overLimit ? ' bad' : ''), Math.max(0, Math.min(ratio, 1)) * around]].forEach(function (p) {
+        var circle = document.createElementNS(SVG, 'circle');
+        circle.setAttribute('class', p[0]);
+        circle.setAttribute('cx', '40');
+        circle.setAttribute('cy', '40');
+        circle.setAttribute('r', '34');
+        circle.setAttribute('stroke-dasharray', p[1].toFixed(2) + ' ' + around.toFixed(2));
+        circle.setAttribute('transform', 'rotate(-90 40 40)');
+        svg.appendChild(circle);
+      });
+      track.appendChild(svg);
+      var middle = make('span', 'pt-progress-ring-share', ctx.format(ratio, 'ratio'));
+      middle.setAttribute('aria-hidden', 'true');
+      track.appendChild(middle);
+      item.insertBefore(track, head);
+    } else {
+      var fill = document.createElement('div');
+      fill.className = 'pt-progress-fill';
+      fill.style.width = Math.max(0, Math.min(ratio, 1)) * 100 + '%';
+      if (overLimit) fill.classList.add('bad');
+      track.appendChild(fill);
+      item.appendChild(track);
+    }
     var foot = document.createElement('div');
     foot.className = 'pt-progress-foot';
     var share = document.createElement('strong');
@@ -2263,6 +2315,7 @@
         goalAgg: ctx.attr('goal-aggregate') || 'first',
         format: ctx.attr('format'),
         limit: ctx.attr('better') === 'down',
+        ring: ctx.attr('shape') === 'ring',
       };
       if (!o.goal && !(target > 0)) fail(ctx, 'progress.noGoal');
       addTitle(ctx);
@@ -2285,7 +2338,7 @@
         groups.push({ label: ctx.attr('label') || '', rows: table.rows });
       }
       var list = document.createElement('div');
-      list.className = 'pt-progress-list';
+      list.className = 'pt-progress-list' + (o.ring ? ' is-rings' : '');
       groups.slice(0, PROGRESS_LIMIT).forEach(function (group) { list.appendChild(progressItem(ctx, group, o)); });
       ctx.el.appendChild(list);
       if (groups.length > PROGRESS_LIMIT) {
@@ -2960,6 +3013,34 @@
         };
       });
       if (series.length > 1) option.legend = legend(ctx);
+      // x-line and y-line: a line across at a value, at the median or at the mean, to split the points in four.
+      var cuts = [];
+      var cut = function (attribute, column, label) {
+        var asked = (ctx.attr(attribute) || '').trim();
+        if (!asked) return;
+        var values = rows.map(function (r) { return ctx.toNumber(r[column]); }).sort(function (a, b) { return a - b; });
+        var value = asked === 'median' ? quantile(values, 0.5)
+          : asked === 'mean' ? values.reduce(function (a, b) { return a + b; }, 0) / values.length
+          : ctx.toNumber(asked);
+        if (value === null) fail(ctx, 'scatter.line', { attribute: attribute, value: asked });
+        var word = asked === 'median' ? ctx.t('box.median') + ' ' : asked === 'mean' ? ctx.t('scatter.mean') + ' ' : '';
+        var text = word + ctx.format(value, column === x ? xFormat : format);
+        var at = {};
+        at[column === x ? 'xAxis' : 'yAxis'] = value;
+        at.label = { formatter: chartText(text), position: column === x ? 'end' : 'insideEndTop' };
+        cuts.push({ mark: at, said: ctx.t('scatter.cut', { name: label, value: text }) });
+      };
+      cut('x-line', x, ctx.attr('x-label') || x);
+      cut('y-line', y, ctx.attr('y-label') || y);
+      if (cuts.length) {
+        option.series[0].markLine = {
+          silent: true,
+          symbol: 'none',
+          lineStyle: { color: c.muted, type: 'dashed', width: 1 },
+          label: { color: c.muted, fontSize: 11, position: 'end' },
+          data: cuts.map(function (k) { return k.mark; }),
+        };
+      }
       option.tooltip.trigger = 'item';
       option.tooltip.formatter = function (p) {
         var r = p.data.row;
@@ -2981,7 +3062,7 @@
         n: ctx.format(rows.length, 'int'),
         x: ctx.attr('x-label') || x,
         y: ctx.attr('y-label') || y,
-      }) + '.');
+      }) + cuts.map(function (k) { return '; ' + k.said; }).join('') + '.');
       if (allPoints > rows.length) note(ctx, ctx.t('scatter.limited', { n: ctx.format(rows.length, 'int'), total: ctx.format(allPoints, 'int') }));
       truncatedNote(ctx, table);
       return function () { chart.dispose(); };
@@ -4534,4 +4615,321 @@
       truncatedNote(ctx, table, true);
     },
   });
+
+  // ---- pt-pace ---------------------------------------------------------------
+
+  /** The first and last day (in days since 1970) of the month, quarter or year a day falls in. */
+  function periodOf(day, period) {
+    var d = new Date(day * DAY_MS);
+    var m = d.getUTCMonth();
+    var from = period === 'year' ? 0 : period === 'quarter' ? m - (m % 3) : m;
+    var months = period === 'year' ? 12 : period === 'quarter' ? 3 : 1;
+    return [Date.UTC(d.getUTCFullYear(), from, 1) / DAY_MS, Date.UTC(d.getUTCFullYear(), from + months, 1) / DAY_MS - 1];
+  }
+
+  /** A day given in an attribute (2026-12-31), in days since 1970, or null. */
+  function dayAttr(ctx, name) {
+    var d = parseDate(ctx.attr(name) || '');
+    return d ? Math.floor(d.getTime() / DAY_MS) : null;
+  }
+
+  define('pt-pace', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var xCol = ctx.attr('x');
+      var valueCol = ctx.attr('value');
+      var goalCol = ctx.attr('goal');
+      var limit = ctx.attr('better') === 'down';
+      addTitle(ctx);
+      // Each day's total.
+      var byDay = new Map();
+      table.rows.forEach(function (r) {
+        var d = parseDate(r[xCol]);
+        var v = ctx.toNumber(r[valueCol]);
+        if (!d || v === null) return;
+        var day = Math.floor(d.getTime() / DAY_MS);
+        byDay.set(day, (byDay.get(day) || 0) + v);
+      });
+      if (!byDay.size) return empty(ctx);
+      var format = fixFormat(ctx, ctx.attr('format'), table.rows);
+      if (format === null) return mixedCurrencies(ctx);
+      var target = goalCol ? ctx.toNumber(table.rows[0][goalCol]) : ctx.number('target', NaN);
+      if (!(target > 0)) fail(ctx, 'progress.noGoal');
+      // The period is the one the latest day falls in, unless the page names its first and last day.
+      var latest = Math.max.apply(null, Array.from(byDay.keys()));
+      var range = periodOf(latest, ctx.attr('period') || 'month');
+      var start = dayAttr(ctx, 'start');
+      var end = dayAttr(ctx, 'end');
+      if (start === null) start = range[0];
+      if (end === null) end = range[1];
+      if (end < start) fail(ctx, 'pace.range');
+      var outside = 0;
+      byDay.forEach(function (_, day) { if (day < start || day > end) outside++; });
+      var through = Math.min(latest, end);
+      if (through < start) return empty(ctx);
+      var total = end - start + 1;
+      var elapsed = through - start + 1;
+      var remaining = end - through;
+      // The running total, day by day, and the day it first reached the target.
+      var running = [];
+      var actual = 0;
+      var reachedOn = null;
+      for (var day = start; day <= through; day++) {
+        actual += byDay.get(day) || 0;
+        running.push(actual);
+        if (reachedOn === null && actual >= target) reachedOn = day;
+      }
+      var rate = actual / elapsed;
+      var projected = actual + rate * remaining;
+      // At this rate, the day the running total gets to the target (when it has not yet).
+      var crossing = reachedOn === null && rate > 0 ? through + Math.ceil((target - actual) / rate) : null;
+      var dayFormat = new Intl.DateTimeFormat(ctx.locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      var dayText = function (d) { return dayFormat.format(new Date(d * DAY_MS)); };
+      var show = function (v) { return ctx.format(v, format, table.rows); };
+      var good = limit ? projected <= target : projected >= target;
+      var targetName = ctx.attr('target-label') || ctx.t(limit ? 'chart.limit' : 'chart.target');
+
+      // Three figures: so far, where it is heading, and the target.
+      var figures = make('div', 'pt-pace-figures');
+      var figure = function (label, value, note, tone) {
+        var box = make('div', 'pt-pace-figure');
+        var number = make('span', 'pt-pace-value' + (tone ? ' ' + tone : ''), value);
+        return join(box, [make('span', 'pt-pace-label', label), number, note ? make('span', 'pt-pace-note', note) : null]);
+      };
+      join(figures, [
+        figure(ctx.t('pace.sofar'), show(actual), ctx.t('pace.through', { date: dayText(through) })),
+        figure(ctx.t('pace.projected'), show(projected), ctx.t('pace.atEnd', { date: dayText(end) }), good ? 'good' : 'bad'),
+        figure(targetName, show(target)),
+      ]);
+      ctx.el.appendChild(figures);
+      // Where that leaves it, in a sentence; the sign says it as well as the colour.
+      var sentence = [];
+      if (limit) {
+        if (reachedOn !== null) sentence.push(ctx.t('pace.overSince', { date: dayText(reachedOn) }));
+        else if (!good && crossing !== null) sentence.push(ctx.t('pace.over', { date: dayText(crossing), value: show(projected - target) }));
+        else sentence.push(ctx.t('pace.under', { value: show(target - projected) }));
+        if (reachedOn === null && remaining > 0) sentence.push(ctx.t('pace.left', { value: show((target - actual) / remaining) }));
+      } else {
+        if (reachedOn !== null) sentence.push(ctx.t('pace.reached', { date: dayText(reachedOn) }));
+        else if (good && crossing !== null) sentence.push(ctx.t('pace.reaches', { date: dayText(crossing) }));
+        else sentence.push(ctx.t('pace.short', { value: show(target - projected) }));
+        if (reachedOn === null && remaining > 0) sentence.push(ctx.t('pace.needed', { value: show((target - actual) / remaining) }));
+      }
+      var says = make('p', 'pt-pace-says ' + (good ? 'good' : 'bad'), (good ? '✓ ' : '⚠︎ ') + sentence.join(' '));
+      ctx.el.appendChild(says);
+
+      var chart = startChart(ctx, 220);
+      if (!chart) return;
+      var c = ctx.theme.color;
+      var labels = [];
+      var soFar = [];
+      var ahead = [];
+      var even = [];
+      for (var i = 0; i < total; i++) {
+        labels.push(dayText(start + i));
+        soFar.push(i < elapsed ? running[i] : null);
+        // The projection starts where the running total is now.
+        ahead.push(i < elapsed - 1 ? null : actual + rate * (i - elapsed + 1));
+        even.push((target * (i + 1)) / total);
+      }
+      var accent = ctx.theme.single || ctx.theme.series[0];
+      var option = baseOption(ctx);
+      option.xAxis = {
+        type: 'category',
+        data: labels.map(chartText),
+        boundaryGap: false,
+        axisLine: { lineStyle: { color: c.line } },
+        axisTick: { show: false },
+        axisLabel: { color: c.muted, hideOverlap: true },
+      };
+      option.yAxis = {
+        type: 'value',
+        axisLabel: { formatter: axisFormat(ctx, format), color: c.muted, hideOverlap: true },
+        splitLine: { lineStyle: { color: c.line } },
+      };
+      reachTarget(option.yAxis, target, 0, Math.max(projected, actual));
+      var line = function (name, data, style) {
+        return Object.assign({ name: chartText(name), type: 'line', data: data, showSymbol: false, emphasis: { disabled: true } }, style);
+      };
+      var named = { sofar: ctx.t('pace.sofar'), projected: ctx.t('pace.projected'), even: ctx.t('pace.even') };
+      option.series = [
+        line(named.even, even, { color: c.muted, lineStyle: { width: 1, type: 'dotted' }, z: 1 }),
+        line(named.projected, ahead, { color: good ? accent : c.bad, lineStyle: { width: 2, type: 'dashed' }, z: 2 }),
+        line(named.sofar, soFar, {
+          color: accent,
+          lineStyle: { width: 2 },
+          areaStyle: { opacity: 0.12 },
+          z: 3,
+          markLine: targetMark(ctx, target, targetName, format, false, 'insideStartTop'),
+        }),
+      ];
+      option.tooltip.trigger = 'axis';
+      option.tooltip.axisPointer = { type: 'line', lineStyle: { color: c.muted, type: 'dashed' } };
+      option.tooltip.valueFormatter = function (v) { return show(v); };
+      option.grid.right = 24;
+      chart.setOption(option);
+      describe(ctx, chart, 'chart.pace', labels, [
+        { name: named.sofar, data: soFar },
+        { name: named.projected, data: ahead },
+        { name: named.even, data: even },
+      ], format);
+      // The drawing in words leads with where it is heading.
+      var host = chart.getDom();
+      host.setAttribute('aria-label', host.getAttribute('aria-label') + ' ' + says.textContent.replace(/^\S+ /, ''));
+      pointsOnHover(ctx, chart, 'x', function (k) {
+        return k < elapsed ? { label: labels[k], column: valueCol } : null;
+      });
+      if (outside) note(ctx, ctx.t('pace.outside', { n: ctx.format(outside, 'int'), from: dayText(start), to: dayText(end) }));
+      truncatedNote(ctx, table, true);
+      return function () { chart.dispose(); };
+    },
+  });
+
+  // ---- pt-board --------------------------------------------------------------
+
+  /** Cards a column shows at most, and columns a board draws at most. */
+  var BOARD_CARDS = 8;
+  var BOARD_STAGES = 12;
+
+  define('pt-board', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var stageCol = ctx.attr('stage');
+      var nameCol = ctx.attr('name');
+      var subCol = ctx.attr('subtitle');
+      var valueCol = ctx.attr('value');
+      var whoCol = ctx.attr('who');
+      var statusCol = ctx.attr('status');
+      var ageCol = ctx.attr('age');
+      var stuck = ctx.number('stuck', NaN);
+      var tones = tonesOf(ctx);
+      var open = clickOf(ctx, columnSet(table));
+      var titleEl = addTitle(ctx);
+      if (!table.rows.length) return empty(ctx);
+      var format = fixFormat(ctx, ctx.attr('format'), table.rows);
+      if (format === null) return mixedCurrencies(ctx);
+      // The stages the page names, in its order and even when empty; then the others, as they come.
+      var index = new Map();
+      var stages = [];
+      var stage = function (name) {
+        var s = index.get(name);
+        if (!s) {
+          s = { name: name, rows: [], total: 0 };
+          index.set(name, s);
+          stages.push(s);
+        }
+        return s;
+      };
+      ctx.list('stages').forEach(stage);
+      table.rows.forEach(function (r) {
+        var s = stage(nameOf(r[stageCol]));
+        s.rows.push(r);
+        if (valueCol) s.total += ctx.toNumber(r[valueCol]) || 0;
+      });
+      var sort = ctx.attr('sort') || 'none';
+      var key = sort === 'value' ? valueCol : sort === 'age' ? ageCol : null;
+      if (key) {
+        stages.forEach(function (s) {
+          s.rows = s.rows.slice().sort(function (a, b) { return (ctx.toNumber(b[key]) || 0) - (ctx.toNumber(a[key]) || 0); });
+        });
+      }
+      var perStage = between(ctx, 'limit', BOARD_CARDS, 1, 50);
+      var shown = stages.slice(0, BOARD_STAGES);
+      var board = make('div', 'pt-board');
+      shown.forEach(function (s) {
+        var column = make('section', 'pt-board-col');
+        var head = make('div', 'pt-board-head');
+        var name = make('span', 'pt-board-stage', s.name);
+        name.id = 'pt-board-' + ++lastId;
+        column.setAttribute('aria-labelledby', name.id);
+        var count = make('span', 'pt-board-count', ctx.format(s.rows.length, 'int'));
+        count.setAttribute('aria-label', ctx.t('board.items', { n: s.rows.length }));
+        join(head, [name, count, valueCol ? make('span', 'pt-board-total', ctx.format(s.total, format, s.rows)) : null]);
+        column.appendChild(head);
+        var list = make('ul', 'pt-board-cards');
+        s.rows.slice(0, perStage).forEach(function (r) {
+          var card = make('li', 'pt-board-card');
+          var title = make('span', 'pt-board-name', nameOf(r[nameCol]));
+          if (open) linkable(ctx, title, function () { open(r); });
+          var top = join(make('div', 'pt-board-top'), [title, valueCol ? make('span', 'pt-board-value', ctx.format(r[valueCol], format, r)) : null]);
+          var sub = subCol && nameOf(r[subCol]) !== '–' ? make('div', 'pt-board-sub', String(r[subCol])) : null;
+          // Who has it, its status, and how long it has waited: past stuck days, a warning with its sign.
+          var age = ageCol ? ctx.toNumber(r[ageCol]) : null;
+          var waited = null;
+          if (age !== null) {
+            var late = age >= stuck;
+            waited = make('span', late ? 'chip warn' : 'pt-board-age', ctx.t('board.days', { n: Math.round(age) }));
+          }
+          var status = statusCol && nameOf(r[statusCol]) !== '–' ? statusTag(String(r[statusCol]), tones.get(String(r[statusCol]))) : null;
+          var meta = join(make('div', 'pt-board-meta'), [whoCol && nameOf(r[whoCol]) !== '–' ? make('span', '', String(r[whoCol])) : null, status, waited]);
+          join(card, [top, sub, meta.childNodes.length ? meta : null]);
+          if (age !== null && age >= stuck) card.classList.add('is-stuck');
+          if (ctx.mark) ctx.mark(card, { label: nameOf(r[nameCol]), column: valueCol || stageCol, row: r });
+          list.appendChild(card);
+        });
+        column.appendChild(list);
+        if (!s.rows.length) column.appendChild(make('div', 'pt-board-none', '–'));
+        if (s.rows.length > perStage) column.appendChild(make('div', 'pt-board-more', ctx.t('board.more', { n: ctx.format(s.rows.length - perStage, 'int') })));
+        board.appendChild(column);
+      });
+      board.style.setProperty('--pt-board-cols', String(shown.length));
+      var scroll = scrollable(ctx, board, titleEl);
+      ctx.el.appendChild(scroll.frame);
+      scroll.update();
+      if (stages.length > shown.length) note(ctx, ctx.t('board.stagesLimited', { n: ctx.format(shown.length, 'int'), total: ctx.format(stages.length, 'int') }));
+      truncatedNote(ctx, table, Boolean(valueCol));
+    },
+  });
+
+  // ---- reference lines, shared by the charts above ------------------------------
+
+  /** A dashed line across a chart at a value (a goal, a budget), with its name and value at its end. */
+  function targetMark(ctx, value, name, format, horizontal, position) {
+    var c = ctx.theme.color;
+    var at = {};
+    at[horizontal ? 'xAxis' : 'yAxis'] = value;
+    return {
+      silent: true,
+      symbol: 'none',
+      lineStyle: { color: c.ink, type: 'dashed', width: 1, opacity: 0.75 },
+      label: { color: c.ink, fontSize: 11, position: position || 'insideEndTop', formatter: chartText(name + ' ' + ctx.format(value, format)) },
+      data: [at],
+    };
+  }
+
+  /** A value axis that reaches a line drawn across it, when the data stays short of it (with room for its label). */
+  function reachTarget(axis, value, lo, hi) {
+    var room = function (v) {
+      var step = niceStep(Math.abs(v) / 5);
+      return Math.ceil((Math.abs(v) * 1.08) / step) * step;
+    };
+    if (value > hi) axis.max = room(value);
+    if (value < lo) axis.min = -room(value);
+  }
+
+  /**
+   * target="10000" on a bar or line chart: the line across it, named by target-label, the value axis
+   * reaching it, and the chart's description saying it. Returns the mark for the first series, or null.
+   */
+  function chartTarget(ctx, axis, format, horizontal, values) {
+    var target = ctx.number('target', NaN);
+    if (!Number.isFinite(target)) return null;
+    var lo = 0;
+    var hi = 0;
+    values.forEach(function (v) {
+      if (v === null || v === undefined || !Number.isFinite(v)) return;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    });
+    reachTarget(axis, target, lo, hi);
+    return targetMark(ctx, target, ctx.attr('target-label') || ctx.t('chart.target'), format, horizontal);
+  }
+
+  /** The chart's description, with its reference line said too. */
+  function saidTarget(ctx, chart, format) {
+    var target = ctx.number('target', NaN);
+    if (!Number.isFinite(target)) return;
+    var host = chart.getDom();
+    host.setAttribute('aria-label', (host.getAttribute('aria-label') || '') + ' ' + ctx.t('chart.targetAria', { name: ctx.attr('target-label') || ctx.t('chart.target'), value: ctx.format(target, format) }));
+  }
 })();

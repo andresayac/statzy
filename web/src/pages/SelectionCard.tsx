@@ -60,6 +60,8 @@ const KINDS: Record<string, MessageKey> = {
   'pt-status': 'sel.kind.status',
   'pt-cohort': 'sel.kind.cohort',
   'pt-boxplot': 'sel.kind.boxplot',
+  'pt-pace': 'sel.kind.pace',
+  'pt-board': 'sel.kind.board',
   'pt-map': 'sel.kind.map',
 };
 

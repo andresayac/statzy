@@ -1,8 +1,8 @@
 {
   "name": "core",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "title": "Core components",
-  "description": "Key figures and trends, bar, line and combined charts, progress toward goals, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms, heat maps, calendars, timelines per person, profile cards, rankings, parts of a whole, before-and-after comparisons, bridges between totals, event lists, status by day, cohort tables and spread by group. Built in and available to every team.",
+  "description": "Key figures and trends, bar, line and combined charts with target lines, progress toward goals as bars or rings, pace toward a target, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms, heat maps, calendars, timelines per person, profile cards, rankings, parts of a whole, before-and-after comparisons, bridges between totals, event lists, status by day, cohort tables, spread by group and boards by stage. Built in and available to every team.",
   "entry": "index.js",
   "components": [
     {
@@ -97,7 +97,7 @@
     {
       "tag": "pt-bar-chart",
       "title": "Bar chart",
-      "description": "Compares values across categories. One bar per row; several y columns make grouped (or stacked) bars. Horizontal bars suit long category names and rankings. percent stacks them as shares of each category (100 %).",
+      "description": "Compares values across categories. One bar per row; several y columns make grouped (or stacked) bars. Horizontal bars suit long category names and rankings. percent stacks them as shares of each category (100 %). target draws a line across at a goal or a limit.",
       "attributes": {
         "data": {
           "type": "data",
@@ -177,6 +177,14 @@
         "click-tab": {
           "type": "tab",
           "description": "Tab a click on a bar opens, with click-filters set."
+        },
+        "target": {
+          "type": "number",
+          "description": "A line across the chart at this value (a goal, a budget, a limit), dashed, with its name and value at its end. The value axis reaches it when the bars stay short of it. Not with percent."
+        },
+        "target-label": {
+          "type": "string",
+          "description": "Name of the line drawn at target. Default: Target."
         }
       },
       "example": "<pt-bar-chart data=\"by_campaign\" x=\"campaign\" y=\"sales\" orientation=\"horizontal\" sort=\"desc\" format=\"num\" title=\"Sales by campaign\"></pt-bar-chart>"
@@ -184,7 +192,7 @@
     {
       "tag": "pt-line-chart",
       "title": "Line chart",
-      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows.",
+      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows. dashed draws some columns as dashed lines (the period before); target draws a line across at a goal.",
       "attributes": {
         "data": {
           "type": "data",
@@ -235,6 +243,19 @@
         "choices": {
           "type": "string",
           "description": "A switch between measures: column:Label:format items, e.g. \"spend:Spend:eur, clicks:Clicks:int\". The first column in y is selected at first."
+        },
+        "target": {
+          "type": "number",
+          "description": "A line across the chart at this value (a goal, a budget, a limit), dashed, with its name and value at its end. The value axis reaches it when the lines stay short of it."
+        },
+        "target-label": {
+          "type": "string",
+          "description": "Name of the line drawn at target. Default: Target."
+        },
+        "dashed": {
+          "type": "columns",
+          "of": "data",
+          "description": "Columns of y drawn as dashed lines, such as the same days of the period before: one line against what it is compared with is drawn in the page’s accent, a lone dashed one in grey. Not with series."
         }
       },
       "example": "<pt-line-chart data=\"daily_by_campaign\" x=\"day\" y=\"leads\" series=\"campaign\" format=\"num\" title=\"Leads per day\"></pt-line-chart>"
@@ -568,7 +589,7 @@
     {
       "tag": "pt-progress",
       "title": "Progress toward a goal",
-      "description": "How far a figure has come toward its goal: a bar, the share reached and what is left. With better=\"down\" it is a limit to stay under instead (a budget): passing it is marked. With by, one bar per group (a campaign, a brand…), each against its own goal. The goal comes from a column (goal) or is a fixed number (target).",
+      "description": "How far a figure has come toward its goal: a bar, the share reached and what is left. With better=\"down\" it is a limit to stay under instead (a budget): passing it is marked. With by, one bar per group (a campaign, a brand…), each against its own goal. The goal comes from a column (goal) or is a fixed number (target). shape=\"ring\" draws rings instead of bars.",
       "attributes": {
         "label": {
           "type": "string",
@@ -643,6 +664,15 @@
         "title": {
           "type": "string",
           "description": "Title above the bars."
+        },
+        "shape": {
+          "type": "enum",
+          "values": [
+            "bar",
+            "ring"
+          ],
+          "default": "bar",
+          "description": "bar: one bar per goal. ring: a ring per goal that closes as it is reached, with the share in its middle; several rings sit side by side."
         }
       },
       "example": "<pt-progress data=\"spend_by_campaign\" by=\"campaign\" value=\"spend\" goal=\"budget\" better=\"down\" format=\"money0\" title=\"Spend against budget\"></pt-progress>"
@@ -843,7 +873,7 @@
     {
       "tag": "pt-scatter",
       "title": "Scatter chart",
-      "description": "How two measures relate, one point per row (spend against sales per campaign). size makes bubbles; series colours points by group. It draws up to 3,000 points and says how many there were.",
+      "description": "How two measures relate, one point per row (spend against sales per campaign). size makes bubbles; series colours points by group. It draws up to 3,000 points and says how many there were. x-line and y-line draw lines across (at a value, the median or the mean) that split the points in four.",
       "attributes": {
         "data": {
           "type": "data",
@@ -911,6 +941,14 @@
           "min": 160,
           "max": 800,
           "description": "Height in pixels."
+        },
+        "x-line": {
+          "type": "string",
+          "description": "A dashed line across at this value of x: a number, median or mean. With y-line, the points are split in four."
+        },
+        "y-line": {
+          "type": "string",
+          "description": "A dashed line across at this value of y: a number, median or mean."
         }
       },
       "example": "<pt-scatter data=\"campaigns\" x=\"spend\" y=\"sales\" label=\"campaign\" size=\"leads\" x-format=\"money0\" format=\"int\" x-label=\"Spend\" y-label=\"Sales\"></pt-scatter>"
@@ -1711,20 +1749,197 @@
         }
       },
       "example": "<pt-boxplot data=\"delivery_days\" group=\"carrier\" value=\"days\" format=\"dec1\" sort=\"median\" title=\"Delivery days by carrier\"></pt-boxplot>"
+    },
+    {
+      "tag": "pt-pace",
+      "title": "Pace toward a target",
+      "description": "Whether a period is on track for its target: the running total so far, where it ends at the pace of the days gone (dashed), an even pace to the target (dotted) and the target as a line; above it, the total so far, the projection and the target, and a sentence on when it reaches the target or how short it falls, and how much a day it needs. With better=\"down\" it is a limit to stay under, such as a budget. One row per day (several rows of a day add up); the period is the month (or quarter, year) of the latest day, or from start to end.",
+      "attributes": {
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per day."
+        },
+        "x": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the day."
+        },
+        "value": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with each day's amount."
+        },
+        "target": {
+          "type": "number",
+          "min": 0,
+          "description": "The target for the whole period. Use it or goal."
+        },
+        "goal": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the target, read from the first row, when the dataset has it."
+        },
+        "target-label": {
+          "type": "string",
+          "description": "Name of the target. Default: Target, or Limit with better=\"down\"."
+        },
+        "period": {
+          "type": "enum",
+          "values": [
+            "month",
+            "quarter",
+            "year"
+          ],
+          "default": "month",
+          "description": "The period the latest day falls in, from its first day to its last."
+        },
+        "start": {
+          "type": "string",
+          "description": "First day of the period, YYYY-MM-DD (it may come from a filter: {{filters.range.from}}). Replaces period."
+        },
+        "end": {
+          "type": "string",
+          "description": "Last day of the period, YYYY-MM-DD. Replaces period."
+        },
+        "format": {
+          "type": "format",
+          "description": "How to show the amounts."
+        },
+        "better": {
+          "type": "enum",
+          "values": [
+            "up",
+            "down"
+          ],
+          "default": "up",
+          "description": "up: a target to reach. down: a limit to stay under, such as a budget."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above it."
+        },
+        "height": {
+          "type": "number",
+          "default": 220,
+          "min": 140,
+          "max": 600,
+          "description": "Height of the chart in pixels."
+        }
+      },
+      "example": "<pt-pace data=\"sales_this_month\" x=\"day\" value=\"revenue\" target=\"90000\" format=\"money0\" title=\"Revenue this month\"></pt-pace>"
+    },
+    {
+      "tag": "pt-board",
+      "title": "Board by stage",
+      "description": "Items in columns by stage, as on a board: open deals by stage, tickets by status, orders by step. Each column says how many items it has and their total; each card shows its name, a line under it, its amount, who has it, its status as a tag and how many days it has waited, marked when past stuck. It only shows: moving a card is done where the data lives. One row per item.",
+      "attributes": {
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per item."
+        },
+        "stage": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the stage (the column of the board each item goes in)."
+        },
+        "name": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the name on each card."
+        },
+        "stages": {
+          "type": "string",
+          "description": "The stages in order, comma separated, e.g. \"New, Qualified, Proposal, Won\": each is a column even when it has no items. Stages left out follow, as they come."
+        },
+        "subtitle": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with a line under the name (the client, the product)."
+        },
+        "value": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with an amount on each card; each column adds them up."
+        },
+        "format": {
+          "type": "format",
+          "description": "How to show the amounts."
+        },
+        "who": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with who has the item."
+        },
+        "status": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the item's status, shown as a tag."
+        },
+        "tones": {
+          "type": "string",
+          "description": "Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. \"Won:good, At risk:warn, Lost:bad\". The rest stay neutral."
+        },
+        "age": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the days the item has been in its stage."
+        },
+        "stuck": {
+          "type": "number",
+          "min": 1,
+          "description": "With age: from this many days in a stage, a card is marked as waiting too long."
+        },
+        "sort": {
+          "type": "enum",
+          "values": [
+            "none",
+            "value",
+            "age"
+          ],
+          "default": "none",
+          "description": "Order of the cards in each column: none (the order of the rows), value (the largest first) or age (the longest waiting first)."
+        },
+        "limit": {
+          "type": "number",
+          "default": 8,
+          "min": 1,
+          "max": 50,
+          "description": "Cards per column at most; the column says how many more it has."
+        },
+        "click-filters": {
+          "type": "filters",
+          "description": "Filters a click on a card’s name sets, from its row: filter:column pairs, e.g. \"deal:deal_id\". With click-tab, a view of the item clicked."
+        },
+        "click-tab": {
+          "type": "tab",
+          "description": "Tab a click on a card’s name opens, with click-filters set."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above the board."
+        }
+      },
+      "example": "<pt-board data=\"open_deals\" stage=\"stage\" name=\"deal\" subtitle=\"client\" value=\"amount\" format=\"money0\" who=\"owner\" age=\"days_in_stage\" stuck=\"14\" stages=\"New, Qualified, Proposal, Negotiation\" sort=\"value\" title=\"Open deals\"></pt-board>"
     }
   ],
   "translations": {
     "es": {
       "title": "Componentes básicos",
-      "description": "Cifras clave y tendencias, gráficos de barras, de líneas y combinados, avance hacia objetivos, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona, fichas de perfil, rankings, partes de un todo, comparaciones de antes y después, puentes entre totales, listas de eventos, estado por día, tablas de cohortes y dispersión por grupo. Vienen con la plataforma y los tiene cada equipo."
+      "description": "Cifras clave y tendencias, gráficos de barras, de líneas y combinados con líneas de objetivo, avance hacia objetivos en barras o anillos, ritmo hacia un objetivo, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona, fichas de perfil, rankings, partes de un todo, comparaciones de antes y después, puentes entre totales, listas de eventos, estado por día, tablas de cohortes, dispersión por grupo y tableros por etapas. Vienen con la plataforma y los tiene cada equipo."
     },
     "pt": {
       "title": "Componentes básicos",
-      "description": "Números-chave e tendências, gráficos de barras, de linhas e combinados, progresso em relação a metas, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa, fichas de perfil, rankings, partes de um todo, comparações de antes e depois, pontes entre totais, listas de eventos, status por dia, tabelas de coortes e dispersão por grupo. Vêm com a plataforma e todas as equipes os têm."
+      "description": "Números-chave e tendências, gráficos de barras, de linhas e combinados com linhas de meta, progresso em relação a metas em barras ou anéis, ritmo em direção à meta, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa, fichas de perfil, rankings, partes de um todo, comparações de antes e depois, pontes entre totais, listas de eventos, status por dia, tabelas de coortes, dispersão por grupo e quadros por etapas. Vêm com a plataforma e todas as equipes os têm."
     },
     "fr": {
       "title": "Composants de base",
-      "description": "Chiffres clés et tendances, graphiques à barres, en courbes et combinés, progression vers des objectifs, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne, fiches de profil, classements, parties d’un tout, comparaisons avant-après, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes et dispersion par groupe. Ils sont fournis avec la plateforme et chaque équipe les a."
+      "description": "Chiffres clés et tendances, graphiques à barres, en courbes et combinés avec lignes d’objectif, progression vers des objectifs en barres ou en anneaux, rythme vers un objectif, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne, fiches de profil, classements, parties d’un tout, comparaisons avant-après, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes, dispersion par groupe et tableaux par étape. Ils sont fournis avec la plateforme et chaque équipe les a."
     }
   }
 }
