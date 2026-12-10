@@ -10,6 +10,7 @@ import { Description } from './dashboard/DashboardHeader';
 import { DrillPanel } from './dashboard/DrillPanel';
 import { clickedFilters, FilterBar, filterValuesFrom, toParams, updatedText } from './dashboard/filters';
 import { DashboardFrame, type FrameCommand, type FrameRequest } from './dashboard/frame';
+import { PresentBar, presentOptions, presentParams, usePresentation } from './dashboard/present';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { frameWrapClass, own, useFramePayload, type PageData } from './dashboard/payload';
 import { downloadDataUrl, exportName } from './exportPage';
@@ -88,6 +89,10 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
   const [display] = useState(() => DISPLAY.flatMap((k) => (embed && query.get(k) !== null ? [[k, query.get(k)!] as const] : [])));
   const root = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState(() => query.get('tab') ?? '');
+  // On a wall screen (?present=1): only the page, its data read again, its tabs taking turns if asked.
+  const [wall] = useState(() => (embed ? null : presentOptions(query)));
+  const [kept] = useState(() => (embed ? [] : presentParams(query)));
+  const [tick, setTick] = useState(0);
   const [data, setData] = useState<PageData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -172,6 +177,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
       const url = toParams(values);
       if (activeTab && activeTab !== tabs[0]?.id) url.set('tab', activeTab);
       for (const [k, v] of display) url.set(k, v);
+      for (const [k, v] of kept) url.set(k, v);
       const qs = url.toString();
       history.replaceState(null, '', `/${embed ? 'embed' : 's'}/${encodeURIComponent(token)}${qs ? `?${qs}` : ''}`);
     }
@@ -182,7 +188,8 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
     // The page and the filters are read through the version shown and their key (a page read again, or the
     // same filters as a new object, asks for nothing); whether data is on screen only sets the wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, valuesKey, activeTab, key]);
+  }, [shown, valuesKey, activeTab, key, tick]);
+  usePresentation(wall, { tabs, activeTab, setTab, reread: () => setTick((n) => n + 1) });
 
   const payload = useFramePayload(page, data, { theme, loading, tab: activeTab, version: shown });
   // A page made outside the platform gets the same data, and draws itself.
@@ -255,7 +262,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
   const wrap = fromTeam ? 'page wide team-share' : embed ? 'shared-page embed-page' : 'shared-page';
   const Main = fromTeam ? 'div' : 'main';
   // Inside the app, the app's own bar is above it.
-  const header = fromTeam || embed ? null : (
+  const header = fromTeam || embed || wall ? null : (
     <header className="shared-top">
       <span className="shared-brand">
         <StatzyMark className="shared-brand-mark" />
@@ -349,7 +356,8 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
       {header}
       <Main>
         <section className={`dash-body${dash.doc.look?.width === 'fixed' ? ' is-fixed' : ''}`}>
-          {(!embed || embed.title) && (
+          {wall && <PresentBar title={dash.title} dataAsOf={loading ? t('dash.loading') : data ? updatedText(data, dash.locale) : ''} locale={dash.locale} />}
+          {(!embed || embed.title) && !wall && (
             <div className="dash-head">
               <h1>{dash.title}</h1>
               <p className="dash-meta">{t(fromTeam ? 'teamShare.meta' : 'shared.meta', { team: dash.team, when: relativeTime(dash.version.saved_at) })}</p>
@@ -367,7 +375,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
             </div>
           )}
 
-          {(!embed || embed.filters) && (
+          {(!embed || embed.filters) && !wall && (
             <FilterBar
               filters={offered}
               values={values}
@@ -439,7 +447,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
               onClose={() => setDrill(null)}
             />
           )}
-          {!embed && <p className="muted small shared-foot">{t(fromTeam ? 'teamShare.foot' : 'shared.foot', { team: dash.team })}</p>}
+          {!embed && !wall && <p className="muted small shared-foot">{t(fromTeam ? 'teamShare.foot' : 'shared.foot', { team: dash.team })}</p>}
         </section>
       </Main>
     </div>

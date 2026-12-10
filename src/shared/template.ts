@@ -46,7 +46,7 @@ export const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * the conversation or comment it opens, and an embed's options. Filter values
  * travel next to them under the filter's name, so no filter may take one.
  */
-export const RESERVED_QUERY_NAMES = ['version', 'tab', 'fresh', 'format', 'key', 'chat', 'comments', 'title', 'filters', 'theme', 'lang'] as const;
+export const RESERVED_QUERY_NAMES = ['version', 'tab', 'fresh', 'format', 'key', 'chat', 'comments', 'title', 'filters', 'theme', 'lang', 'present', 'refresh', 'rotate', 'every'] as const;
 
 /** Whether an address parameter is the page's own rather than a filter's value. */
 export function isReservedQueryName(name: string): boolean {

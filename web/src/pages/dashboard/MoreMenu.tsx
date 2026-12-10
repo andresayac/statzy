@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AppWindow, Archive, Check, CopyPlus, Ellipsis, Eye, FolderInput, History, Link as LinkIcon, MessageSquare, MousePointerClick, Share2 } from 'lucide-react';
+import { AppWindow, Archive, Check, CopyPlus, Ellipsis, Eye, FolderInput, History, Link as LinkIcon, MessageSquare, MousePointerClick, Share2, MonitorPlay } from 'lucide-react';
 import { api, type Dashboard } from '../../api';
 import { t } from '../../i18n';
 import { useNavigate } from '../../router';
@@ -26,6 +26,8 @@ export function MoreMenu(props: {
   /** Comments and Share, when the header has no room for their buttons (styles.css shows them only then). */
   onComments?: (() => void) | undefined;
   onShare?: (() => void) | undefined;
+  /** Opens how to put the published dashboard on a wall screen. */
+  onPresent?: (() => void) | undefined;
 }) {
   const { dash, busy } = props;
   const navigate = useNavigate();
@@ -67,6 +69,20 @@ export function MoreMenu(props: {
             >
               <Icon icon={Share2} />
               <span>{t('share.button')}</span>
+            </button>
+          )}
+          {props.onPresent && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                close();
+                props.onPresent?.();
+              }}
+            >
+              <Icon icon={MonitorPlay} />
+              <span>{t('present.menu')}</span>
             </button>
           )}
           {props.onSelect && (

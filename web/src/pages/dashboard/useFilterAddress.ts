@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Dashboard, FilterValues } from '../../api';
 import { useNavigate } from '../../router';
 import { filterValuesFrom, toParams } from './filters';
+import { presentParams } from './present';
 
 /**
  * The filters and the tab on screen, and the address that keeps them: the
@@ -22,6 +23,8 @@ export function useFilterAddress(o: {
   const navigate = useNavigate();
   const [values, setValues] = useState<FilterValues>(() => filterValuesFrom(o.query));
   const [tab, setTab] = useState(() => o.query.get('tab') ?? '');
+  // A presented page (?present=1) keeps how it is presented in its address.
+  const [kept] = useState(() => presentParams(o.query));
   const activeTab = tabs.some((x) => x.id === tab) ? tab : tabs[0]?.id;
   const valuesKey = JSON.stringify(values);
 
@@ -30,6 +33,7 @@ export function useFilterAddress(o: {
     const url = toParams(values);
     if (version) url.set('version', version);
     if (activeTab && activeTab !== tabs[0]?.id) url.set('tab', activeTab);
+    for (const [k, v] of kept) url.set(k, v);
     const qs = url.toString();
     navigate(`/d/${encodeURIComponent(name)}${qs ? `?${qs}` : ''}`, { silent: true });
     // The values are read through their key; the rest of the address goes with the version on screen.

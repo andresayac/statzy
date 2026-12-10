@@ -124,6 +124,9 @@ export function useDashboardData(o: { name: string; dash: Dashboard | null; valu
     return () => document.removeEventListener('visibilitychange', back);
   }, [every, data]);
 
+  /** Reads the data again, through the server's cache: a presented page every few minutes. */
+  const reread = () => setReload((n) => n + 1);
+
   /** Reads the data again, skipping the server's cache. */
   const refresh = () => {
     fresh.current = true;
@@ -137,5 +140,5 @@ export function useDashboardData(o: { name: string; dash: Dashboard | null; valu
     return out;
   };
 
-  return { data, loading, error, setError, waited, refresh, params, shownVersion };
+  return { data, loading, error, setError, waited, refresh, reread, params, shownVersion };
 }

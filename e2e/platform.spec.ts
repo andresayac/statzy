@@ -1462,6 +1462,24 @@ test('a reader’s own: a star keeps the dashboard in Favourites, a view opens i
   await expect(mine).toBeHidden();
 });
 
+test('a dashboard is presented on a wall screen: only the page, its title and the time, the presentation kept in its address', async () => {
+  await page.goto(`/d/${DASHBOARD}`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  const opened = context.waitForEvent('page');
+  await page.getByRole('menuitem', { name: 'Present on a screen…' }).click();
+  await page.getByRole('dialog', { name: 'Present on a screen' }).getByRole('button', { name: 'Open the presentation' }).click();
+  const screen = await opened;
+  await expect(screen).toHaveURL(/present=1&refresh=5/);
+  const bar = screen.getByRole('banner').filter({ hasText: 'Sample shop sales' });
+  await expect(bar).toBeVisible();
+  await expect(screen.locator('.sidebar')).toBeHidden();
+  await expect(screen.locator('.dash-filters')).toBeHidden();
+  await expectSampleDrawn(screen);
+  // The page writes its filters to the address and keeps the presentation there.
+  await expect(screen).toHaveURL(/present=1/);
+  await screen.close();
+});
+
 test('signing out ends the session and shows the sign-in page', async () => {
   await page.locator('button.person').click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();

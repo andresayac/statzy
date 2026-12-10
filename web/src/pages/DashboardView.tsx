@@ -22,6 +22,8 @@ import { DrillPanel } from './dashboard/DrillPanel';
 import { clickedFilters, filterValuesFrom, FilterBar, toParams, updatedText } from './dashboard/filters';
 import { ViewsMenu } from './dashboard/ViewsMenu';
 import { SendToMe } from './dashboard/SendToMe';
+import { PresentBar, presentOptions, presentParams, usePresentation } from './dashboard/present';
+import { PresentDialog } from './dashboard/PresentDialog';
 import { DashboardFrame, type FrameDataEdit, type FrameRequest } from './dashboard/frame';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { PagePanel } from './dashboard/PagePanel';
@@ -72,7 +74,23 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   // Opened without filters or a tab in its address: the person's default view, if they have one, applies.
   const [pristine] = useState(() => !query.has('tab') && Object.keys(filterValuesFrom(query)).length === 0);
   const { values, activeTab } = address;
-  const { data, loading, error, setError, waited, refresh, params: dataParams, shownVersion } = useDashboardData({ name, dash: page, values, activeTab });
+  const { data, loading, error, setError, waited, refresh, reread, params: dataParams, shownVersion } = useDashboardData({ name, dash: page, values, activeTab });
+  // On a wall screen (?present=1): the app's frame hides, the data is read again, tabs or dashboards take turns.
+  const [wall] = useState(() => presentOptions(query));
+  usePresentation(wall, {
+    tabs,
+    activeTab,
+    setTab: address.setTab,
+    reread,
+    next: wall?.list.length
+      ? () => {
+          const list = wall.list;
+          const at = list.indexOf(name);
+          const following = list[(at + 1) % list.length]!;
+          if (following !== name) navigate(`/d/${encodeURIComponent(following)}?${new URLSearchParams(presentParams(query)).toString()}`);
+        }
+      : undefined,
+  });
   const { selecting, setSelecting, selection, setSelection, command: frameCommand, tell: tellFrame, clear: clearSelection } = useFrameSelection();
   // Editing by touching; undo/redo of any change made in this visit (by hand or by the assistant).
   const [editing, setEditing] = useState(false);
@@ -292,6 +310,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
 
   const outline = useMemo(() => (page ? outlineOf(page.doc.html) : []), [page]);
 
+  /** How to present it on a wall screen, open over the page. */
+  const [presenting, setPresenting] = useState(false);
   /** "Send it to me" open over the page. */
   const [sendToMe, setSendToMe] = useState(false);
   /** A block just added by hand: picked once the draft that has it is on screen. */
@@ -663,7 +683,9 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     <div className={`dash${shown ? ' has-inspector' : ''}${studio ? ' is-editing' : ' is-reading'}${dash.doc.look?.width === 'fixed' ? ' is-fixed' : ''}${shown === 'share' ? ' shows-share' : ''}`}>
       {studio && !outlineFolds && outlinePanel}
       {sendToMe && <SendToMe name={name} title={dash.doc.title} onClose={() => setSendToMe(false)} />}
+      {presenting && <PresentDialog name={name} tabs={tabs.length} onClose={() => setPresenting(false)} />}
       <div className="dash-main">
+        {wall && <PresentBar title={dash.doc.title} dataAsOf={dataStatus} locale={dash.locale} exit={`/d/${encodeURIComponent(name)}`} />}
         <DashboardHeader
           dash={dash}
           editing={editing}
@@ -693,6 +715,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
             onArchive={() => void archive()}
             onComments={dash.version.kind !== 'history' && !outside && !studio ? () => setPanel('comments') : undefined}
             onShare={dash.can_edit && !dash.archived && !studio ? () => setPanel('share') : undefined}
+            onPresent={dash.published && !studio ? () => setPresenting(true) : undefined}
           />
           <PublishPopover
             name={name}
