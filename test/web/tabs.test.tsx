@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { t } from '../../web/src/i18n';
 import { navigate, useNavigate, type Location, type Navigate } from '../../web/src/router';
@@ -17,12 +18,16 @@ const TEAM = 'demo/spain';
 /** The pages drawn in the tabs, by their address, with what they can ask of their tab. */
 const pages = new Map<string, { tab: TabApi; go: Navigate }>();
 
+/** Pages drawn so far: each page says which drawing it is, to tell a page drawn again from one kept. */
+let drawings = 0;
+
 function Page({ loc }: { loc: Location }) {
   const tab = useTab()!;
   const go = useNavigate();
+  const [drawing] = useState(() => ++drawings);
   const at = loc.path + (loc.query.toString() ? `?${loc.query.toString()}` : '');
   pages.set(at, { tab, go });
-  return <p>{at}</p>;
+  return <p data-drawing={drawing}>{at}</p>;
 }
 
 let clock = Date.parse('2026-12-04T10:00:00Z');
@@ -45,6 +50,7 @@ const names = () => tabButtons().map(nameOf);
 const tabNamed = (name: string) => tabButtons().find((b) => nameOf(b) === name)!;
 const front = () => nameOf(tabButtons().find((b) => b.getAttribute('aria-selected') === 'true')!);
 const shown = () => document.querySelector('.tab-page:not([hidden]) p')?.textContent;
+const drawing = () => document.querySelector('.tab-page:not([hidden]) p')?.getAttribute('data-drawing');
 const alive = () => Array.from(document.querySelectorAll('.tab-page p')).map((p) => p.textContent);
 const address = () => location.pathname + location.search;
 const stored = () => JSON.parse(localStorage.getItem(userKey('workspace-tabs', TEAM)) ?? 'null') as { tabs: { url: string; title: string; pinned: boolean }[]; closed: { url: string }[] };
@@ -266,5 +272,30 @@ describe('workspace tabs', () => {
     });
     expect(names()).toHaveLength(4);
     expect(shown()).toBe('/connect');
+  });
+  it('draw a conversation page again when New question asks for the address it was drawn at, and keep a dashboard as it was', () => {
+    mount('/analysis');
+    const first = drawing();
+    // The first question makes the conversation: only the address says so.
+    act(() => pages.get('/analysis')!.go('/analysis?chat=c1', { silent: true }));
+    expect(address()).toBe('/analysis?chat=c1');
+    expect(drawing()).toBe(first);
+    // New question: the view the page was drawn at, another conversation than the one it shows.
+    act(() => {
+      later();
+      pages.get('/analysis')!.go('/analysis');
+    });
+    expect(address()).toBe('/analysis');
+    expect(drawing()).not.toBe(first);
+
+    // A dashboard's filters move only its address too; a plain link to it finds it as it was left.
+    go('/d/sales');
+    const board = drawing();
+    act(() => pages.get('/d/sales')!.go('/d/sales?region=north', { silent: true }));
+    act(() => {
+      later();
+      pages.get('/d/sales')!.go('/d/sales');
+    });
+    expect(drawing()).toBe(board);
   });
 });

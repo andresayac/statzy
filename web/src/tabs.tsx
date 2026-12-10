@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   memo,
   Suspense,
   useCallback,
@@ -57,6 +58,8 @@ interface Tab {
   url: string;
   /** The address its page was drawn for. A silent change (filters, a new conversation) moves only url. */
   view: string;
+  /** Times its page was drawn again at the same view: a new conversation asked for from one started in it. */
+  drawn: number;
   /** The name its page gave it; empty until then, and the default name (in the language on screen) shows. */
   title: string;
   busy: boolean;
@@ -150,6 +153,7 @@ const fresh = (url: string, used: number): Tab => ({
   key: tabKey(url),
   url,
   view: url,
+  drawn: 0,
   title: '',
   busy: false,
   unsaved: false,
@@ -390,12 +394,16 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
         const isFront = s.active === id;
         const silent = Boolean(options.silent);
         // Another dashboard or conversation starts from its default name, until its page gives the real one.
-        const samePage = identity(url) === identity(tab.view);
+        const samePage = identity(url) === identity(tab.url);
+        // A conversation started in the tab moved only its address: asked for the view it was drawn at
+        // (New question, on /analysis), the page shows another conversation and is drawn again.
+        const redraw = !silent && !samePage && url === tab.view;
         const next: Tab = {
           ...tab,
           key: tabKey(url),
           url,
           view: silent ? tab.view : url,
+          drawn: redraw ? tab.drawn + 1 : tab.drawn,
           title: silent || samePage ? tab.title : '',
           attention: !isFront && !silent ? true : tab.attention,
         };
@@ -664,13 +672,13 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
       {state.tabs
         .filter((x) => alive.has(x.id))
         .map((x) => (
-          <TabPage key={x.id} id={x.id} active={x.id === state.active} loc={locationOf(x)} view={x.view} actions={actions} render={render} />
+          <TabPage key={x.id} id={x.id} active={x.id === state.active} loc={locationOf(x)} view={x.view} drawn={x.drawn} actions={actions} render={render} />
         ))}
     </div>
   );
 }
 
-const TabPage = memo(function TabPage(props: { id: string; active: boolean; loc: Location; view: string; actions: Actions; render: (loc: Location) => ReactNode }) {
+const TabPage = memo(function TabPage(props: { id: string; active: boolean; loc: Location; view: string; drawn: number; actions: Actions; render: (loc: Location) => ReactNode }) {
   const { id, active, loc, actions } = props;
   const go = useMemo<Navigate>(() => (url, options = {}) => actions.go(id, url, options), [id, actions]);
   const scope = useMemo(() => ({ loc, go }), [loc, go]);
@@ -691,9 +699,11 @@ const TabPage = memo(function TabPage(props: { id: string; active: boolean; loc:
     <ScopeContext.Provider value={scope}>
       <TabContext.Provider value={api}>
         <div className="tab-page" role="tabpanel" id={`tabpanel-${id}`} aria-labelledby={`tab-${id}`} hidden={!active}>
-          <PageErrorBoundary resetKey={props.view}>
+          <PageErrorBoundary resetKey={`${props.drawn} ${props.view}`}>
             {/* A page seen for the first time may still be loading its file: only its tab waits. */}
-            <Suspense fallback={<PageLoading />}>{props.render(loc)}</Suspense>
+            <Suspense fallback={<PageLoading />}>
+              <Fragment key={props.drawn}>{props.render(loc)}</Fragment>
+            </Suspense>
           </PageErrorBoundary>
         </div>
       </TabContext.Provider>
