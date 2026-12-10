@@ -61,7 +61,7 @@ export interface Runtime {
  * The embedded database can only be opened by one process at a time.
  * A lock file stops the server and the command line from opening it together.
  */
-function lockEmbedded(dataDir: string): () => void {
+export function lockEmbedded(dataDir: string): () => void {
   mkdirSync(dataDir, { recursive: true });
   const file = join(dataDir, 'pg.lock');
   if (existsSync(file)) {

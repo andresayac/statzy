@@ -42,6 +42,7 @@ import { ServerPlugins } from './server-plugins.js';
 
 /** A throwaway connector per kind of database, to check a credential before saving it. */
 import { addOrganizationAdmin, createPasswordReset, listPeopleAdmins, removeOrganizationAdmin, setInstallationAdmin } from './access.js';
+import { backup, restore, verifyBackup } from './backup.js';
 
 const HELP = `Statzy administration
 
@@ -75,6 +76,11 @@ Usage: pnpm run cli <command> [options]
   plugin list
   plugin enable --team <org/team> --plugin <name>
   plugin disable --team <org/team> --plugin <name>
+  backup --out <folder>                  A copy of the installation: its database (the embedded one's folder, with the
+                                         server stopped; pg_dump for PostgreSQL), imported files and installed plugins
+  backup verify <folder>                 Checks every file of a backup against its manifest
+  restore --from <folder> [--force]      Puts a backup back (the same SECRET_KEY needed); --force replaces what is there,
+                                         keeping the embedded database, files and plugins aside, not deleted
   secret-key reseal                      After replacing SECRET_KEY (the old one in SECRET_KEY_PREVIOUS): seals every
                                          kept secret again with the new key; then SECRET_KEY_PREVIOUS can go
 
@@ -544,11 +550,12 @@ async function main() {
     strict: true,
     options: Object.fromEntries(
       [
-        ...['name', 'id', 'org', 'email', 'team', 'role', 'prefix', 'url', 'user', 'databases', 'timeout', 'rows', 'at-once', 'area', 'plugin', 'dir', 'pictures', 'port', 'browser', 'gallery', 'out', 'index', 'token', 'allow'].map((k) => [
+        ...['name', 'id', 'org', 'email', 'team', 'role', 'prefix', 'url', 'user', 'databases', 'timeout', 'rows', 'at-once', 'area', 'plugin', 'dir', 'pictures', 'port', 'browser', 'gallery', 'out', 'index', 'token', 'allow', 'from'].map((k) => [
           k,
           { type: 'string' as const },
         ]),
         ['upgrade', { type: 'boolean' as const }],
+        ['force', { type: 'boolean' as const }],
       ],
     ),
   });
@@ -571,6 +578,32 @@ async function main() {
   // So does the gallery: it works on the folder of installed plugins, which loads at the next start.
   if (command === 'plugin' && action && ['gallery', 'install', 'remove'].includes(action)) {
     await gallery(action, positionals[2], values as Flags & { upgrade?: boolean });
+    return;
+  }
+  // A backup and a restore work on the installation's folders and database themselves, not on an open runtime.
+  if (command === 'backup' && action === 'verify') {
+    const folder = positionals[2];
+    if (!folder) throw new UserError('Say which backup: backup verify <folder>.');
+    const { manifest, problems } = verifyBackup(folder);
+    if (problems.length) {
+      console.error(`The backup does not match its manifest:\n  ${problems.join('\n  ')}`);
+      process.exitCode = 1;
+    } else console.log(`OK: ${manifest.files.length} files of a backup made on ${manifest.created_at} by version ${manifest.version} (schema ${manifest.schema}).`);
+    return;
+  }
+  if (command === 'backup') {
+    const out = (values as { out?: string }).out;
+    if (!out) throw new UserError('Say where: backup --out <folder>.');
+    const m = await backup(loadConfig(), out);
+    const bytes = m.files.reduce((n, f) => n + f.bytes, 0);
+    console.log(`Backed up to ${out}: the ${m.database === 'pglite' ? 'embedded database' : 'PostgreSQL database'} and ${m.files.length} files, ${Math.round(bytes / 1024)} KB. It needs the key ${m.key_fingerprint}… to be restored.`);
+    return;
+  }
+  if (command === 'restore') {
+    const from = (values as { from?: string }).from;
+    if (!from) throw new UserError('Say which backup: restore --from <folder>.');
+    const m = await restore(loadConfig(), from, { force: Boolean((values as { force?: boolean }).force) });
+    console.log(`Restored the backup made on ${m.created_at} (version ${m.version}) and brought it to this version.`);
     return;
   }
   const rt = await openRuntime(loadConfig());

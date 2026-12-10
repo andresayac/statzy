@@ -35,6 +35,24 @@ Imported files are kept in the `app-data` volume (`/app/data/files`, one DuckDB 
 - **How long data is kept.** In **Administration** (the organization's page), an organization admin chooses how long assistant conversations are kept (from a month to two years, or as long as the organization exists: the default), the query log (a week to a year; 90 days by default) and the activity log (three months to five years, or always: the default). Conversations count from their last message and go with their evidence, attached files and ratings, shared investigations too; one the assistant is answering waits. Spending on the assistant is kept, without what was asked. Keeping less is confirmed first, and every change is in the activity log.
 - **Metrics.** With `METRICS_TOKEN` set (24 characters or more), `/metrics` answers a scraper that sends it as a bearer token, in Prometheus' text format: requests and their time by part of the platform (web API, MCP, frame, public pages), queries on the teams' connections and their time by what asked for them, the dashboard cache (hits, shared and misses), the assistant's calls, tokens and cost, its calls to the applications' tools by outcome, emails sent and refused, rows the housekeeping deleted, and at the moment whether the database answers, open sessions and answers being written. Each server process counts from its start; labels never carry names, addresses or what people typed. Without the token, `/metrics` does not exist.
 
+
+## Backups
+
+`pnpm run cli backup --out <folder>` (`node dist/cli.js backup --out <folder>` in the image) writes a copy of the installation into a new folder: the database, the files teams imported, and the plugins installed from the gallery, with a `manifest.json` that lists each file with its hash and the fingerprint of the encryption key the copy needs (never the key itself).
+
+- On the embedded database the server must be stopped: its folder is copied as it is.
+- On PostgreSQL it runs `pg_dump --format=custom` (install the PostgreSQL client tools); without it, it says the command to run yourself. Imported files are copied as they are: back up while nobody imports a file, or with the server stopped.
+- Keep `SECRET_KEY` apart from the backups: a backup without it cannot open the keys and passwords it holds, and the key without the backup is useless to whoever finds it.
+
+`backup verify <folder>` checks every file against the manifest. `restore --from <folder>` puts a backup back: it is refused when the key it needs is neither `SECRET_KEY` nor `SECRET_KEY_PREVIOUS`, when the backup comes from a newer version, when a file does not match, or when there is a database already (`--force` replaces it; the embedded database, the files and the plugins that were there are kept aside, renamed `*.before-restore-<time>`). The database is then brought to this version.
+
+A nightly copy with cron, and a drill worth doing once: restore the latest copy into a spare installation and sign in.
+
+```bash
+0 3 * * * cd /opt/statzy && node dist/cli.js backup --out /backups/statzy-$(date +\%F) && node dist/cli.js backup verify /backups/statzy-$(date +\%F)
+docker compose exec app node dist/cli.js backup --out /app/data/backups/$(date +%F)
+```
+
 ## Configuration
 
 With Docker the variables go in `deploy/.env` (see its `.env.example`); from the source code, copy `.env.example` to `.env` at the root.
