@@ -1019,9 +1019,12 @@ export async function runDueSchedules(
           .filter((g) => domains.includes(domainOf(g.email)) && (!joined.has(g.email) || sees.has(g.email)) && !already.has(g.email))
           .map((g) => ({ email: g.email, stop: g.token, outside: true })),
       ];
-      const channels = (await services.db.query<{ channel_id: string }>('SELECT channel_id FROM dashboard_schedule_channels WHERE schedule_id = $1', [r.id])).map((c) => c.channel_id);
+      const linked = (await services.db.query<{ channel_id: string }>('SELECT channel_id FROM dashboard_schedule_channels WHERE schedule_id = $1', [r.id])).map((c) => c.channel_id);
+      // Checked at every run, as outside addresses are: an organization that turns channels off stops what was set up before.
+      const channelsOff = linked.length > 0 && !(await channelsAllowed(services.db, r.team_id));
+      const channels = channelsOff ? [] : linked;
       if (!to.length && !channels.length) {
-        await fail('no_recipients');
+        await fail(channelsOff ? 'channels_off' : 'no_recipients');
         continue;
       }
       const read = await readPublished(services, who, r.slug, r.filters, { fresh: true, also: r.condition ? conditionSources(r.condition) : [] });
@@ -1086,7 +1089,17 @@ export async function runDueSchedules(
         mailer,
         r.id,
         'sent',
-        delivered < messages.length ? 'send_failed' : posted < channels.length ? 'channel_failed' : failedSources ? 'data_failed' : pdfFailed ? 'pdf_failed' : null,
+        delivered < messages.length
+          ? 'send_failed'
+          : posted < channels.length
+            ? 'channel_failed'
+            : channelsOff
+              ? 'channels_off'
+              : failedSources
+                ? 'data_failed'
+                : pdfFailed
+                  ? 'pdf_failed'
+                  : null,
       );
     } catch (err) {
       console.error('[schedules]', err instanceof Error ? err.message : err);

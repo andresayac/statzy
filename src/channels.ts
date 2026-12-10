@@ -186,8 +186,18 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 export async function postToChannel(services: McpServices, channelId: string, notice: ChannelNotice, o: { pauseMs?: number } = {}): Promise<boolean> {
   const db = services.db;
-  const [row] = await db.query<{ kind: ChannelKind; secret: string }>('SELECT kind, secret FROM team_channels WHERE id = $1', [channelId]);
+  const [row] = await db.query<{ kind: ChannelKind; secret: string; allowed: boolean }>(
+    `SELECT c.kind, c.secret, o.channels_allowed AS allowed
+       FROM team_channels c JOIN teams t ON t.id = c.team_id JOIN organizations o ON o.id = t.organization_id
+      WHERE c.id = $1`,
+    [channelId],
+  );
   if (!row) return false;
+  // Whatever calls this, nothing leaves the platform once the organization turns channels off.
+  if (!row.allowed) {
+    await db.query('UPDATE team_channels SET last_error = $2 WHERE id = $1', [channelId, 'The organization turned channels off.']);
+    return false;
+  }
   const sealed = JSON.parse(services.pool.box.open(row.secret)) as Sealed;
   const body = JSON.stringify(row.kind === 'slack' ? slackBody(notice) : row.kind === 'teams' ? teamsBody(notice) : webhookBody(notice));
   let error = '';

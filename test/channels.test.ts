@@ -138,5 +138,25 @@ describe('a delivery posted to channels', () => {
     expect(JSON.stringify(message.blocks)).toContain('/d/sales?period=last_7_days');
     const [row] = await world.db.query<{ last_status: string; last_error: string | null }>('SELECT last_status, last_error FROM dashboard_schedules WHERE id = $1', [made.id]);
     expect(row).toEqual({ last_status: 'sent', last_error: null });
+    delivery = made.id;
+  });
+
+  it('posts nothing once the organization turns channels off, deliveries set up before included', async () => {
+    expect((await ana.req('PUT', '/api/admin/orgs/demo/channels', { allowed: false })).json).toEqual({ allowed: false });
+    try {
+      const [due] = await world.db.query<{ next_run_at: Date | string }>('SELECT next_run_at FROM dashboard_schedules WHERE id = $1', [delivery]);
+      await runDueSchedules(world.services, mailer, new Date(new Date(due!.next_run_at).getTime() + 60_000));
+      expect(posted).toEqual([]);
+      const [row] = await world.db.query<{ last_status: string; last_error: string | null }>('SELECT last_status, last_error FROM dashboard_schedules WHERE id = $1', [delivery]);
+      // Nobody by email and no channel: nothing went out, and the reason says why.
+      expect(row).toEqual({ last_status: 'failed', last_error: 'channels_off' });
+      // Nor a test from the team's settings, nor anything else that posts.
+      expect((await ana.req('POST', `/api/admin/teams/demo/spain/channels/${hook}/test`)).json).toEqual({ ok: false, error: 'The organization turned channels off.' });
+      expect(posted).toEqual([]);
+    } finally {
+      await ana.req('PUT', '/api/admin/orgs/demo/channels', { allowed: true });
+    }
   });
 });
+
+let delivery = '';

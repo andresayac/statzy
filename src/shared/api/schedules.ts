@@ -54,7 +54,7 @@ export interface FigureValue {
 }
 
 /** Why a delivery's last run failed: the web app says it in the person's language. */
-export type ScheduleError = 'owner_left' | 'no_access' | 'unpublished' | 'no_recipients' | 'send_failed' | 'data_failed' | 'pdf_failed' | 'figure_failed' | 'channel_failed';
+export type ScheduleError = 'owner_left' | 'no_access' | 'unpublished' | 'no_recipients' | 'send_failed' | 'data_failed' | 'pdf_failed' | 'figure_failed' | 'channel_failed' | 'channels_off';
 
 /** Why a scheduled investigation's last run failed. */
 export type InvestigationError = 'owner_left' | 'no_ai' | 'no_recipients' | 'budget' | 'no_answer' | 'failed' | 'send_failed';
