@@ -1174,7 +1174,7 @@
           };
         }
       } else if (steps > 0 && lines.length === 1 && !lines[0].dashed) {
-        ahead = forecastOf(lines[0].data, steps);
+        ahead = ctx.attr('forecast-by') === 'weekday' ? weekdayForecastOf(ctx, x, categories, lines[0].data, steps) : forecastOf(lines[0].data, steps);
         if (ahead) {
           aheadFrom = categories.length - 1;
           var more = nextCategories(ctx, x, categories, steps);
@@ -1315,7 +1315,9 @@
           return out;
         };
         described = lines.concat([{ name: forecastName, data: forecast }]);
-        forecastNote = make('div', 'pt-chart-note', ctx.t('forecast.note', { n: ctx.format(ahead.points, 'int') }));
+        forecastNote = make('div', 'pt-chart-note', ahead.weeks
+          ? ctx.t('forecast.noteWeekday', { n: ctx.format(ahead.weeks, 'int') })
+          : ctx.t('forecast.note', { n: ctx.format(ahead.points, 'int') }));
         ctx.el.appendChild(forecastNote);
       }
       if (lines.length > 1 && !direct) {
@@ -4939,9 +4941,30 @@
       byDay.forEach(function (_, day) { if (day < start || day > end) outside++; });
       var through = Math.min(latest, end);
       if (through < start) return empty(ctx);
-      var total = end - start + 1;
-      var elapsed = through - start + 1;
-      var remaining = end - through;
+      // days="weekdays" (Monday to Friday) or "mon-sat": the pace counts only those days, and holidays leave
+      // days out too; what sells on a day left out still adds to the total. The chart keeps every day.
+      var daysMode = ctx.attr('days') || 'all';
+      var holidays = new Set(ctx.list('holidays').map(function (h) {
+        var d = parseDate(h);
+        if (!d) fail(ctx, 'pace.holiday', { value: h });
+        return Math.floor(d.getTime() / DAY_MS);
+      }));
+      var counts = function (d) {
+        if (holidays.has(d)) return false;
+        var weekday = new Date(d * DAY_MS).getUTCDay();
+        return daysMode === 'weekdays' ? weekday >= 1 && weekday <= 5 : daysMode === 'mon-sat' ? weekday >= 1 : true;
+      };
+      var countBetween = function (a, b) {
+        var n = 0;
+        for (var d = a; d <= b; d++) if (counts(d)) n++;
+        return n;
+      };
+      // Days of the calendar, to draw; days that count, to work out the pace.
+      var spanDays = end - start + 1;
+      var pastDays = through - start + 1;
+      var total = countBetween(start, end);
+      var elapsed = countBetween(start, through);
+      var remaining = countBetween(through + 1, end);
       // The running total, day by day, and the day it first reached the target.
       var running = [];
       var actual = 0;
@@ -4951,10 +4974,21 @@
         running.push(actual);
         if (reachedOn === null && actual >= target) reachedOn = day;
       }
-      var rate = actual / elapsed;
+      var rate = elapsed > 0 ? actual / elapsed : 0;
       var projected = actual + rate * remaining;
-      // At this rate, the day the running total gets to the target (when it has not yet).
-      var crossing = reachedOn === null && rate > 0 ? through + Math.ceil((target - actual) / rate) : null;
+      // At this rate, the day the running total gets to the target (when it has not yet), adding only on days that count.
+      var crossing = null;
+      if (reachedOn === null && rate > 0) {
+        var sum = actual;
+        for (var next = through + 1; next <= through + 3660; next++) {
+          if (counts(next)) sum += rate;
+          if (sum >= target) {
+            crossing = next;
+            break;
+          }
+        }
+      }
+      var working = daysMode === 'weekdays' || daysMode === 'mon-sat';
       var dayFormat = new Intl.DateTimeFormat(ctx.locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
       var dayText = function (d) { return dayFormat.format(new Date(d * DAY_MS)); };
       var show = function (v) { return ctx.format(v, format, table.rows); };
@@ -4980,15 +5014,20 @@
         if (reachedOn !== null) sentence.push(ctx.t('pace.overSince', { date: dayText(reachedOn) }));
         else if (!good && crossing !== null) sentence.push(ctx.t('pace.over', { date: dayText(crossing), value: show(projected - target) }));
         else sentence.push(ctx.t('pace.under', { value: show(target - projected) }));
-        if (reachedOn === null && remaining > 0) sentence.push(ctx.t('pace.left', { value: show((target - actual) / remaining) }));
+        if (reachedOn === null && remaining > 0) sentence.push(ctx.t(working ? 'pace.leftWork' : 'pace.left', { value: show((target - actual) / remaining) }));
       } else {
         if (reachedOn !== null) sentence.push(ctx.t('pace.reached', { date: dayText(reachedOn) }));
         else if (good && crossing !== null) sentence.push(ctx.t('pace.reaches', { date: dayText(crossing) }));
         else sentence.push(ctx.t('pace.short', { value: show(target - projected) }));
-        if (reachedOn === null && remaining > 0) sentence.push(ctx.t('pace.needed', { value: show((target - actual) / remaining) }));
+        if (reachedOn === null && remaining > 0) sentence.push(ctx.t(working ? 'pace.neededWork' : 'pace.needed', { value: show((target - actual) / remaining) }));
       }
       var says = make('p', 'pt-pace-says ' + (good ? 'good' : 'bad'), (good ? '✓ ' : '⚠︎ ') + sentence.join(' '));
       ctx.el.appendChild(says);
+      // Which days the pace counts, when not all of them.
+      if (working || holidays.size) {
+        var counted = [working ? ctx.t(daysMode === 'weekdays' ? 'pace.weekdays' : 'pace.monSat') : '', holidays.size ? ctx.t('pace.holidaysOut', { n: holidays.size }) : ''];
+        ctx.el.appendChild(make('p', 'pt-pace-days', counted.filter(Boolean).join(' ')));
+      }
 
       var chart = startChart(ctx, 220);
       if (!chart) return;
@@ -4997,12 +5036,12 @@
       var soFar = [];
       var ahead = [];
       var even = [];
-      for (var i = 0; i < total; i++) {
+      for (var i = 0; i < spanDays; i++) {
         labels.push(dayText(start + i));
-        soFar.push(i < elapsed ? running[i] : null);
-        // The projection starts where the running total is now.
-        ahead.push(i < elapsed - 1 ? null : actual + rate * (i - elapsed + 1));
-        even.push((target * (i + 1)) / total);
+        soFar.push(i < pastDays ? running[i] : null);
+        // The projection starts where the running total is now, and grows on the days that count.
+        ahead.push(i < pastDays - 1 ? null : actual + rate * countBetween(through + 1, start + i));
+        even.push(total > 0 ? (target * countBetween(start, start + i)) / total : null);
       }
       var accent = ctx.theme.single || ctx.theme.series[0];
       var option = baseOption(ctx);
@@ -5049,7 +5088,7 @@
       var host = chart.getDom();
       host.setAttribute('aria-label', host.getAttribute('aria-label') + ' ' + says.textContent.replace(/^\S+ /, ''));
       pointsOnHover(ctx, chart, 'x', function (k) {
-        return k < elapsed ? { label: labels[k], column: valueCol } : null;
+        return k < pastDays ? { label: labels[k], column: valueCol } : null;
       });
       if (outside) note(ctx, ctx.t('pace.outside', { n: ctx.format(outside, 'int'), from: dayText(start), to: dayText(end) }));
       truncatedNote(ctx, table, true);
@@ -5375,6 +5414,48 @@
       if (!Number.isFinite(rate) || rate <= -100) fail(ctx, 'attr.pair', { attribute: 'scenarios', item: item, example: 'Low:1%, Base:3%, High:6%' });
       return { name: item.slice(0, i).trim(), rate: rate / 100 };
     });
+  }
+
+  /** Weeks a forecast by weekday looks back over. */
+  var FORECAST_WEEKS = 4;
+
+  /**
+   * A forecast for data with a weekly rhythm (low weekends): each day ahead is the average of the same weekday
+   * over the last four weeks, with the range 8 values in 10 of that weekday would fall in. One point a day only.
+   */
+  function weekdayForecastOf(ctx, column, keys, data, n) {
+    var kind = ctx.kind(column);
+    var days = keys.map(function (k) {
+      var d = kind === 'date' || kind === 'datetime' ? parseDate(k) : null;
+      return d ? Math.floor(d.getTime() / DAY_MS) : null;
+    });
+    var daily = days.length >= 7 && days.every(function (d, i) { return d !== null && (i === 0 || d - days[i - 1] === 1); });
+    if (!daily) fail(ctx, 'forecast.daily');
+    var last = days[days.length - 1];
+    var out = { values: [], low: [], high: [], weeks: FORECAST_WEEKS, atLast: data[data.length - 1] };
+    for (var j = 1; j <= n; j++) {
+      var day = last + j;
+      // The same weekday in the last four weeks: 7, 14, 21 and 28 days before the first day ahead of it.
+      var same = [];
+      for (var w = 1; w <= FORECAST_WEEKS; w++) {
+        var back = day - 7 * Math.ceil(j / 7) - 7 * (w - 1);
+        var at = days.indexOf(back);
+        if (at >= 0 && data[at] !== null && data[at] !== undefined) same.push(data[at]);
+      }
+      if (!same.length) {
+        out.values.push(null);
+        out.low.push(null);
+        out.high.push(null);
+        continue;
+      }
+      var mean = same.reduce(function (a, b) { return a + b; }, 0) / same.length;
+      var spread = same.length > 1 ? Math.sqrt(same.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / (same.length - 1)) : 0;
+      var half = Z80 * spread * Math.sqrt(1 + 1 / same.length);
+      out.values.push(mean);
+      out.low.push(mean - half);
+      out.high.push(mean + half);
+    }
+    return out;
   }
 
   /** The next n values of an x column after its last: dates a step (a month, or the last gap) apart, numbers too, or +1, +2… */

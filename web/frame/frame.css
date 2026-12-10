@@ -579,6 +579,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-pace-says { margin: 10px 0 4px; font-size: 13px; }
 .pt-pace-says.good { color: var(--good); }
 .pt-pace-says.bad { color: var(--bad); }
+.pt-pace-days { margin: 0 0 4px; color: var(--muted); font-size: 12px; }
 
 /* A board by stage: a column per stage, side by side (the board scrolls sideways when they do not fit). */
 .pt-board { display: grid; grid-template-columns: repeat(var(--pt-board-cols, 4), minmax(200px, 1fr)); gap: 12px; align-items: start; }

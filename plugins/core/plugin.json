@@ -1,6 +1,6 @@
 {
   "name": "core",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "title": "Core components",
   "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines, forecasts and scenarios, progress toward goals as bars or rings, pace toward a target, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms with percentiles and limits, heat maps, calendars, months of events, timelines and Gantt charts, profile cards, rankings and podiums, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group, boards by stage and A/B tests. Built in and available to every team.",
   "entry": "index.js",
@@ -192,7 +192,7 @@
     {
       "tag": "pt-line-chart",
       "title": "Line chart",
-      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows. dashed draws some columns as dashed lines (the period before); target draws a line across at a goal. forecast carries one line on with a straight-line forecast and its range. scenarios carries it on under several rates of growth.",
+      "description": "Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows. dashed draws some columns as dashed lines (the period before); target draws a line across at a goal. forecast carries one line on with a straight-line forecast and its range. scenarios carries it on under several rates of growth. forecast-by=\"weekday\" forecasts daily data with a weekly rhythm.",
       "attributes": {
         "data": {
           "type": "data",
@@ -266,6 +266,15 @@
         "scenarios": {
           "type": "string",
           "description": "With one line: carry it on from its last value under each scenario, as name:growth a point, e.g. \"Low:1%, Base:3%, High:6%\", for forecast points (6 by default). With target, says when each one gets there. Takes the place of the straight-line forecast."
+        },
+        "forecast-by": {
+          "type": "enum",
+          "values": [
+            "line",
+            "weekday"
+          ],
+          "default": "line",
+          "description": "line: the forecast is a straight line through the points. weekday: each day ahead is the average of the same weekday over the last four weeks, for daily data with a weekly rhythm (low weekends). weekday needs one point a day."
         }
       },
       "example": "<pt-line-chart data=\"daily_by_campaign\" x=\"day\" y=\"leads\" series=\"campaign\" format=\"num\" title=\"Leads per day\"></pt-line-chart>"
@@ -1275,7 +1284,7 @@
     {
       "tag": "pt-leaderboard",
       "title": "Ranking",
-      "description": "A ranked list: who or what comes first, each with its place, its value and a bar against the first of the list (top products, agents by sales, slowest pages). With compare, each row shows its change since the previous period, or with rank-change how many places it moved. One row per item, already added up. shape=\"podium\" puts the first three on a podium.",
+      "description": "A ranked list: who or what comes first, each with its place, its value and a bar against the first of the list (top products, agents by sales, slowest pages). With compare, each row shows its change since the previous period, or with rank-change how many places it moved. One row per item, already added up. shape=\"podium\" puts the first three on a podium. Each row writes its place, value, change and share: no table of the same numbers is needed beside it.",
       "attributes": {
         "data": {
           "type": "data",
@@ -1372,7 +1381,7 @@
     {
       "tag": "pt-breakdown",
       "title": "Parts of a whole",
-      "description": "How a total splits into a few parts: the total, one bar split in segments (or a ring, or a grid of a hundred squares) and each part with its value and its share. For up to eight parts (the smallest go together into \"Other\"). For many parts, or parts inside parts, use pt-treemap; to compare the mix of several groups, a pt-bar-chart with percent.",
+      "description": "How a total splits into a few parts: the total, one bar split in segments (or a ring, or a grid of a hundred squares) and each part with its value and its share. For up to eight parts (the smallest go together into \"Other\"). For many parts, or parts inside parts, use pt-treemap; to compare the mix of several groups, a pt-bar-chart with percent. It lists each part's value and share: no table of the same numbers is needed beside it.",
       "attributes": {
         "data": {
           "type": "data",
@@ -1802,7 +1811,7 @@
     {
       "tag": "pt-pace",
       "title": "Pace toward a target",
-      "description": "Whether a period is on track for its target: the running total so far, where it ends at the pace of the days gone (dashed), an even pace to the target (dotted) and the target as a line; above it, the total so far, the projection and the target, and a sentence on when it reaches the target or how short it falls, and how much a day it needs. With better=\"down\" it is a limit to stay under, such as a budget. One row per day (several rows of a day add up); the period is the month (or quarter, year) of the latest day, or from start to end.",
+      "description": "Whether a period is on track for its target: the running total so far, where it ends at the pace of the days gone (dashed), an even pace to the target (dotted) and the target as a line; above it, the total so far, the projection and the target, and a sentence on when it reaches the target or how short it falls, and how much a day it needs. With better=\"down\" it is a limit to stay under, such as a budget. One row per day (several rows of a day add up); the period is the month (or quarter, year) of the latest day, or from start to end. It writes the total so far, the projection, the target and what is needed a day: no key figures for them are needed beside it.",
       "attributes": {
         "data": {
           "type": "data",
@@ -1876,6 +1885,20 @@
           "min": 140,
           "max": 600,
           "description": "Height of the chart in pixels."
+        },
+        "days": {
+          "type": "enum",
+          "values": [
+            "all",
+            "weekdays",
+            "mon-sat"
+          ],
+          "default": "all",
+          "description": "The days the pace counts: all, weekdays (Monday to Friday) or mon-sat. For a business that sells little at weekends, weekdays: the projection grows only on those days and what it needs is said per working day. What sells on other days still adds to the total."
+        },
+        "holidays": {
+          "type": "string",
+          "description": "Days the pace does not count either, YYYY-MM-DD, comma separated, e.g. \"2026-12-08, 2026-12-25\"."
         }
       },
       "example": "<pt-pace data=\"sales_this_month\" x=\"day\" value=\"revenue\" target=\"90000\" format=\"money0\" title=\"Revenue this month\"></pt-pace>"
@@ -2043,7 +2066,7 @@
     {
       "tag": "pt-diverging",
       "title": "Changes either side of zero",
-      "description": "What moved a figure, and which way: one bar per item from a middle line, to the right for a rise and to the left for a fall, from the largest gain to the largest drop, with the net change and a sentence naming the biggest gain and the biggest drop (change in sales by region, what drove a metric, positive and negative mentions). One row per item with a signed value.",
+      "description": "What moved a figure, and which way: one bar per item from a middle line, to the right for a rise and to the left for a fall, from the largest gain to the largest drop, with the net change and a sentence naming the biggest gain and the biggest drop (change in sales by region, what drove a metric, positive and negative mentions). One row per item with a signed value. It writes the net change and names the biggest gain and drop: no key figures for them are needed beside it.",
       "attributes": {
         "data": {
           "type": "data",
@@ -2110,7 +2133,7 @@
     {
       "tag": "pt-abtest",
       "title": "A/B test",
-      "description": "Whether a variant does better than the control, or the difference may be chance: each variant's rate (or mean), its change against the control with its confidence interval drawn against zero, and a sentence per variant on what it means. Counts (visitors and conversions) or means (visitors, mean and its standard deviation, such as revenue per visitor). One row per variant; rows of the same variant add up when they are counts (by day).",
+      "description": "Whether a variant does better than the control, or the difference may be chance: each variant's rate (or mean), its change against the control with its confidence interval drawn against zero, and a sentence per variant on what it means. Counts (visitors and conversions) or means (visitors, mean and its standard deviation, such as revenue per visitor). One row per variant; rows of the same variant add up when they are counts (by day). It writes each variant's counts, rate, change, interval and p value, and what they mean: no key figures or sentences for them are needed beside it.",
       "attributes": {
         "data": {
           "type": "data",

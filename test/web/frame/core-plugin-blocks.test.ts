@@ -1134,3 +1134,65 @@ describe('pt-line-chart with scenarios', () => {
     expect(text(show('<pt-line-chart data="months" x="month" y="sales" scenarios="Mid"></pt-line-chart>', { months }))).toContain('scenarios: "Mid" is not valid');
   });
 });
+
+describe('pt-pace on working days', () => {
+  // April 2026 starts on a Wednesday: ten days of 100, of which eight are weekdays.
+  const april = source(
+    { day: 'Date', sales: 'Int32' },
+    Array.from({ length: 10 }, (_, i) => [`2026-04-${String(i + 1).padStart(2, '0')}`, 100]),
+  );
+  const html = (more: string) => `<pt-pace data="april" x="day" value="sales" ${more}></pt-pace>`;
+  const figures = (el: Element) => all(el, '.pt-pace-figure').map(text);
+  const says = (el: Element) => text(el.querySelector('.pt-pace-says')).replace(/︎/g, '');
+
+  it('counts only weekdays: 1,000 over 8 of them, 14 to go, and what it needs per working day', () => {
+    const el = show(html('target="3800" days="weekdays"'), { april });
+    // 125 a weekday (the weekend's sales still add up), over the 14 weekdays left.
+    expect(figures(el)[1]).toBe('At this pace 2,750 by Apr 30');
+    expect(says(el)).toBe('⚠ At this pace it ends 1,050 short of the target. From now on it needs 200 a working day.');
+    expect(part(el, '.pt-pace-days')).toBe('Counts Monday to Friday.');
+    expect(says(show(html('target="2500" days="weekdays"'), { april }))).toMatch(/reaches the target on Apr 28\./);
+  });
+
+  it('keeps the chart on every day: the projection and the even pace stay flat at weekends', () => {
+    show(html('target="3800" days="weekdays"'), { april });
+    const [even, ahead] = lastChart().option.series as { data: (number | null)[] }[];
+    expect(lastChart().option.xAxis.data).toHaveLength(30);
+    // Apr 10 is a Friday, the 11th and 12th the weekend, the 13th a Monday.
+    expect(ahead!.data.slice(9, 13)).toEqual([1000, 1000, 1000, 1125]);
+    // The even pace: 3,800 over 22 weekdays, as many as have passed by each day.
+    expect(even!.data.slice(2, 5).map((v) => Math.round(v!))).toEqual([518, 518, 518]);
+  });
+
+  it('leaves holidays out too, and says so', () => {
+    const el = show(html('target="3800" days="weekdays" holidays="2026-04-13"'), { april });
+    expect(figures(el)[1]).toBe('At this pace 2,625 by Apr 30');
+    expect(part(el, '.pt-pace-days')).toBe('Counts Monday to Friday. Leaves out 1 holiday.');
+    expect(text(show(html('target="3800" holidays="Easter"'), { april }))).toContain('holidays: "Easter" is not a day.');
+    // Every day counts by default, as before.
+    expect(show(html('target="3800"'), { april }).querySelector('.pt-pace-days')).toBeNull();
+  });
+});
+
+describe('pt-line-chart with a forecast by weekday', () => {
+  // Two weeks from Monday 2 November: 100 on weekdays, 10 at weekends.
+  const weeks = source(
+    { day: 'Date', leads: 'Int32' },
+    Array.from({ length: 14 }, (_, i) => [new Date(Date.UTC(2026, 10, 2 + i)).toISOString().slice(0, 10), i % 7 < 5 ? 100 : 10]),
+  );
+
+  it('forecasts each day as its weekday did in the last weeks', () => {
+    const el = show('<pt-line-chart data="weeks" x="day" y="leads" forecast="7" forecast-by="weekday"></pt-line-chart>', { weeks });
+    const o = lastChart().option;
+    expect(o.xAxis.data.slice(14)).toEqual(['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22']);
+    expect(o.series[1].data.slice(13)).toEqual([10, 100, 100, 100, 100, 100, 10, 10]);
+    // Every Monday had the same: no spread, no band.
+    expect(o.series[3].data.slice(14)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(part(el, '.pt-chart-note')).toBe('Forecast: each day is the average of the same weekday over the last 4 weeks; the band is where 8 values in 10 would fall.');
+  });
+
+  it('needs one point a day', () => {
+    const months = source({ month: 'Date', n: 'Int32' }, [['2026-08-01', 1], ['2026-09-01', 2], ['2026-10-01', 3]]);
+    expect(text(show('<pt-line-chart data="months" x="month" y="n" forecast="2" forecast-by="weekday"></pt-line-chart>', { months }))).toContain('forecast-by="weekday" needs one point a day');
+  });
+});
