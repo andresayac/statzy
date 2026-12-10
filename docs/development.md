@@ -45,6 +45,12 @@ CLICKHOUSE_TEST_URL=http://127.0.0.1:18123 CLICKHOUSE_TEST_USER=admin CLICKHOUSE
 
 The ClickHouse tests also run queries as dashboards write them, and ways out of a team's databases, through the real connector; they pass on ClickHouse 23.8, 24.8, 25.3, 25.8 and 26.11.
 
+The check of the tree ClickHouse parses is the second line behind the text checks: `test/clickhouse-explain.test.ts` gives it some fifty ways out of a team's databases and wants each one refused by that check alone. It only asks the server `EXPLAIN AST`, which reads nothing, so it is safe on any server, a production replica with a read-only user too:
+
+```bash
+CLICKHOUSE_EXPLAIN_URL=http://host:8123 CLICKHOUSE_EXPLAIN_USER=reader CLICKHOUSE_EXPLAIN_PASSWORD=... pnpm exec vitest run test/clickhouse-explain.test.ts
+```
+
 Against the BigQuery emulator, with the data in `test/fixtures` (see [docs/bigquery.md](bigquery.md)): `TEST_BIGQUERY=http://127.0.0.1:9050 npm test`.
 
 Against a test SQL Server (it creates and drops the database `pt_shop` and the login `pt_reader`):

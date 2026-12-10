@@ -80,6 +80,30 @@ function checkMergeDatabases(first: { name: string } | { pattern: string }, data
 const SYSTEM_TABLES = new Set(['one', 'numbers', 'numbers_mt', 'zeros', 'zeros_mt']);
 const SYSTEM_DATABASES = new Set(['system', 'information_schema']);
 
+/**
+ * The statements a query may be, as ClickHouse's tree names them (EXPLAIN AST, 26.x): reads, and the
+ * SHOW, EXISTS and DESCRIBE forms the text checks let through.
+ */
+const READ_STATEMENTS = new Set([
+  'SelectWithUnionQuery',
+  'SelectQuery',
+  'Explain',
+  'DescribeQuery',
+  'ShowTables',
+  'ShowColumns',
+  'ShowIndexes',
+  'ShowCreateTableQuery',
+  'ShowCreateViewQuery',
+  'ShowCreateDictionaryQuery',
+  'ShowCreateDatabaseQuery',
+  'ExistsTableQuery',
+  'ExistsViewQuery',
+  'ExistsDictionaryQuery',
+  'ExistsDatabaseQuery',
+]);
+/** Of those, the ones whose tree line names a database and a table (ASTQueryWithTableAndOutput). */
+const NAMED_STATEMENT = /^(?:ShowCreate|Exists)(Table|View|Dictionary|Database)Query$/;
+
 /** Functions whose first argument names a dictionary or a table: database.name. */
 const NAMED_OBJECT_FN = /^(dict\w*|joinget|joingetornull)$/;
 /** Functions that use FROM inside their parentheses: EXTRACT(YEAR FROM d), TRIM(BOTH ' ' FROM s), SUBSTRING(s FROM 2). */
@@ -1784,8 +1808,23 @@ export function checkParsedQuery(lines: readonly string[], databases: readonly s
   };
   counts(root);
 
-  const allowedRoot = /^(SelectWithUnionQuery|SelectQuery|Explain|DescribeQuery|Show[A-Za-z]*|Exists[A-Za-z]*)$/;
-  if (!allowedRoot.test(root.type)) throw refuse('Only read queries are allowed (SELECT, WITH, SHOW, DESCRIBE, EXPLAIN).');
+  // The statement, and the one EXPLAIN explains: only the forms the text checks let through, never
+  // SHOW PROCESSLIST (other people's queries), SETTINGS, FUNCTIONS or GRANTS.
+  const statement = (n: Node) => {
+    if (!READ_STATEMENTS.has(n.type)) throw refuse('Only read queries are allowed (SELECT, WITH, SHOW, DESCRIBE, EXPLAIN).');
+    const named = NAMED_STATEMENT.exec(n.type);
+    if (!named) return;
+    // SHOW CREATE and EXISTS print their names as "Query database table", each after a space: the database
+    // is empty when not written (the connection's own, the team's first), the table empty for a database.
+    const m = /^ ([^ ]*) ([^ ]*)$/.exec(` ${n.detail}`);
+    if (!m) throw refuse('A database or table name with a space in it cannot be checked. Use names without spaces.');
+    const [, db, table] = m as unknown as [string, string, string];
+    if (named[1] === 'Database') {
+      if (!databases.includes(db)) throw notTeamDatabase(db, databases);
+    } else if (db) checkTable(db, table, databases);
+  };
+  statement(root);
+  if (root.type === 'Explain') for (const c of root.children) if (/^(Show|Exists|Describe)/.test(c.type)) statement(c);
 
   const all: Node[] = [];
   const collect = (n: Node) => {

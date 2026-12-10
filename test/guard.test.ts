@@ -436,6 +436,33 @@ ${inner}`;
     ).toThrow(/could not be checked/);
     expect(() => checkParsedQuery(ast('InsertQuery (children 1)\n Identifier t'), DBS)).toThrow(/Only read queries/);
   });
+
+  /**
+   * SHOW, EXISTS and DESCRIBE as ClickHouse 26.9 names them in its tree (getID of each statement); SHOW CREATE
+   * and EXISTS print "database table" after the name, the database empty when the query does not write it.
+   */
+  it('lets through only the SHOW forms the text checks allow, and checks the database SHOW CREATE and EXISTS name', () => {
+    const run = (text: string) => () => checkParsedQuery(ast(text), DBS);
+    // Other people's queries, the server's settings and functions: never, whatever the text checks said.
+    expect(run('ShowProcesslistQuery')).toThrow(/Only read queries/);
+    expect(run('ShowSetting')).toThrow(/Only read queries/);
+    expect(run('ShowFunctions')).toThrow(/Only read queries/);
+    expect(run('ShowEngineQuery')).toThrow(/Only read queries/);
+    expect(run('Explain EXPLAIN (children 1)\n ShowProcesslistQuery')).toThrow(/Only read queries/);
+    // SHOW CREATE TABLE and EXISTS: in a database of the team, or in the connection's own (not written).
+    expect(run('ShowCreateTableQuery sales_db orders (children 2)\n Identifier sales_db\n Identifier orders')).not.toThrow();
+    expect(run('ShowCreateTableQuery  orders (children 1)\n Identifier orders')).not.toThrow();
+    expect(run('ShowCreateTableQuery hr salaries (children 2)\n Identifier hr\n Identifier salaries')).toThrow(/"hr" is not one of them/);
+    expect(run('ExistsTableQuery system processes (children 2)\n Identifier system\n Identifier processes')).toThrow(/system.processes is not allowed/);
+    expect(run('Explain EXPLAIN (children 1)\n ShowCreateViewQuery hr v (children 2)\n  Identifier hr\n  Identifier v')).toThrow(/"hr" is not one of them/);
+    // A database: the team's only.
+    expect(run('ShowCreateDatabaseQuery sales_db  (children 1)\n Identifier sales_db')).not.toThrow();
+    expect(run('ExistsDatabaseQuery hr  (children 1)\n Identifier hr')).toThrow(/"hr" is not one of them/);
+    // A name with a space in it cannot be told from the next one.
+    expect(run('ShowCreateTableQuery sales db orders (children 2)\n Identifier sales db\n Identifier orders')).toThrow(/with a space in it/);
+    expect(run('ShowTables')).not.toThrow();
+    expect(run('DescribeQuery (children 1)\n TableExpression (children 1)\n  TableIdentifier sales_db.orders')).not.toThrow();
+  });
 });
 
 // ---------------------------------------------------------------- the ClickHouse connector, against a stand-in server
