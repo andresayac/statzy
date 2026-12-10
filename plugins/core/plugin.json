@@ -1,6 +1,6 @@
 {
   "name": "core",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "title": "Core components",
   "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines, forecasts and scenarios, progress toward goals as bars or rings, pace toward a target, tables with bars, split bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms with percentiles and limits, heat maps, calendars, months of events, timelines and Gantt charts, profile cards, rankings and podiums, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group, boards by stage and A/B tests. Built in and available to every team.",
   "entry": "index.js",
@@ -18,7 +18,7 @@
         "data": {
           "type": "data",
           "required": true,
-          "description": "Data source the number comes from."
+          "description": "Data source."
         },
         "value": {
           "type": "column",
@@ -170,7 +170,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Chart title."
+          "description": "Title above the chart."
         },
         "height": {
           "type": "number",
@@ -206,7 +206,7 @@
         "data": {
           "type": "data",
           "required": true,
-          "description": "Data source ordered by x."
+          "description": "Data source, ordered by x."
         },
         "x": {
           "type": "column",
@@ -240,7 +240,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Chart title."
+          "description": "Title above the chart."
         },
         "height": {
           "type": "number",
@@ -297,7 +297,7 @@
           "type": "number",
           "min": 160,
           "max": 1200,
-          "description": "Keep a long table within this height in pixels, scrolling inside with its header and totals in view. Only with a mouse on screens at least 768 px wide; on phones and tablets the whole table shows."
+          "description": "Keep a long table within this height in pixels, scrolling inside with its header (and its totals, when it has them) in view. Only with a mouse on screens at least 768 px wide; on phones and tablets the whole table shows."
         },
         "data": {
           "type": "data",
@@ -336,7 +336,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Table title."
+          "description": "Title above the table."
         },
         "details": {
           "type": "string",
@@ -480,7 +480,7 @@
         "data": {
           "type": "data",
           "required": true,
-          "description": "Data source at the finest level: one row per combination of level values."
+          "description": "Data source, at the finest level: one row per combination of level values."
         },
         "levels": {
           "type": "columns",
@@ -514,11 +514,11 @@
         },
         "title": {
           "type": "string",
-          "description": "Title."
+          "description": "Title above the tree."
         },
         "drill": {
           "type": "drill",
-          "description": "Detail list that opens when someone clicks a count. It receives one input per level, named like the level columns, down to the clicked node."
+          "description": "Detail list (declared in \"drill\") that opens when someone clicks a count. It receives one input per level, named like the level columns, down to the clicked node."
         }
       },
       "example": "<pt-tree data=\"levels\" levels=\"stage,status,branch,detail\" value=\"leads\" root=\"All leads\" headers=\"Level,Leads,% of all,% of level\"></pt-tree>"
@@ -600,7 +600,7 @@
         "data": {
           "type": "data",
           "required": true,
-          "description": "Data source with one row per point (a day, a week…)."
+          "description": "Data source, one row per point (a day, a week…)."
         },
         "x": {
           "type": "column",
@@ -766,7 +766,7 @@
           "type": "number",
           "min": 160,
           "max": 1200,
-          "description": "Keep a long table within this height in pixels, scrolling inside with its header and totals in view. Only with a mouse on screens at least 768 px wide; on phones and tablets the whole table shows."
+          "description": "Keep a long table within this height in pixels, scrolling inside with its header (and its totals, when it has them) in view. Only with a mouse on screens at least 768 px wide; on phones and tablets the whole table shows."
         },
         "data": {
           "type": "data",
@@ -892,13 +892,13 @@
         },
         "title": {
           "type": "string",
-          "description": "Chart title."
+          "description": "Title above the chart."
         },
         "height": {
           "type": "number",
-          "default": 280,
           "min": 160,
           "max": 800,
+          "default": 280,
           "description": "Height in pixels."
         }
       },
@@ -938,13 +938,13 @@
         },
         "title": {
           "type": "string",
-          "description": "Chart title."
+          "description": "Title above the chart."
         },
         "height": {
           "type": "number",
-          "default": 320,
           "min": 160,
           "max": 800,
+          "default": 320,
           "description": "Height in pixels."
         }
       },
@@ -1013,13 +1013,13 @@
         },
         "title": {
           "type": "string",
-          "description": "Chart title."
+          "description": "Title above the chart."
         },
         "height": {
           "type": "number",
-          "default": 320,
           "min": 160,
           "max": 800,
+          "default": 320,
           "description": "Height in pixels."
         },
         "x-line": {
@@ -1065,13 +1065,13 @@
         },
         "title": {
           "type": "string",
-          "description": "Chart title."
+          "description": "Title above the chart."
         },
         "height": {
           "type": "number",
-          "default": 280,
           "min": 160,
           "max": 800,
+          "default": 280,
           "description": "Height in pixels."
         },
         "marks": {
@@ -1160,7 +1160,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Chart title."
+          "description": "Title above the chart."
         },
         "height": {
           "type": "number",
@@ -1213,7 +1213,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Chart title."
+          "description": "Title above the chart."
         },
         "height": {
           "type": "number",
@@ -1274,7 +1274,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Chart title."
+          "description": "Title above the chart."
         },
         "height": {
           "type": "number",
@@ -1802,7 +1802,7 @@
           "type": "number",
           "min": 160,
           "max": 1200,
-          "description": "Height in pixels a long table keeps within, scrolling inside with its header in view."
+          "description": "Keep a long table within this height in pixels, scrolling inside with its header (and its totals, when it has them) in view. Only with a mouse on screens at least 768 px wide; on phones and tablets the whole table shows."
         },
         "data": {
           "type": "data",
@@ -1981,9 +1981,9 @@
         },
         "height": {
           "type": "number",
-          "default": 220,
           "min": 140,
           "max": 600,
+          "default": 220,
           "description": "Height of the chart in pixels."
         },
         "days": {
