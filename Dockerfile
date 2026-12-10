@@ -1,7 +1,8 @@
 # Statzy image: builds the server and the web app, then runs
 # them on a small image with production dependencies only.
 
-FROM node:24-slim AS build
+# Built once on the builder's own platform: the JavaScript it makes is the same for every architecture.
+FROM --platform=$BUILDPLATFORM node:24-slim AS build
 WORKDIR /app
 RUN npm install -g pnpm@12.9.1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -13,6 +14,12 @@ RUN pnpm run build
 
 # slim, not alpine: the file store (DuckDB) ships native binaries built for glibc.
 FROM node:24-slim
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="Statzy" \
+      org.opencontainers.image.description="Self-hosted dashboards with an AI assistant" \
+      org.opencontainers.image.source="https://github.com/andresayac/statzy" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.version="$VERSION"
 # Chromium prints dashboards as PDF for scheduled deliveries, with fonts for the
 # symbols pages use (▲ ▼ ⚠ ✓). --build-arg PDF=false leaves it out (a smaller
 # image; deliveries then go without the PDF).
@@ -36,6 +43,8 @@ RUN npm install -g pnpm@12.9.1 \
  && rm -rf /root/.local/share/pnpm /root/.cache /root/.npm
 COPY --from=build /app/dist ./dist
 COPY plugins ./plugins
+# The licence goes with the program (AGPL).
+COPY LICENSE ./
 RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 EXPOSE 4000

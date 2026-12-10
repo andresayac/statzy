@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -50,6 +51,9 @@ const brotli = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
 
 function echartsFile(): string {
+  // The build puts it next to the frame (pnpm run build:web); in development it comes from node_modules.
+  const built = fileURLToPath(new URL('../web/frame/echarts.min.js', import.meta.url));
+  if (existsSync(built)) return built;
   try {
     const require = createRequire(import.meta.url);
     return join(dirname(require.resolve('echarts/package.json')), 'dist', 'echarts.min.js');
