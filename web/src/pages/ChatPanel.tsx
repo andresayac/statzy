@@ -1,28 +1,26 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { chat, errorText, type AiUsage, type ChatChange, type ChatContext, type ChatEvent, type ChatItem, type Conversation, type ConversationMode, type SharedInvestigation } from '../api';
-import { AnalysisAnswer, appToolOf, EvidenceBody, EvidenceChip, EvidenceDialog } from './AnalysisAnswer';
+import { chat, errorText, type AiUsage, type ChatChange, type ChatContext, type ChatEvent, type ChatItem, type Conversation, type ConversationMode } from '../api';
+import { AnalysisAnswer, EvidenceChip, EvidenceDialog } from './AnalysisAnswer';
+import { applyItems, nextCursor, unitsOf, type LiveItem } from './chat/events';
+import { StepMark, toolLabel } from './chat/steps';
+
+// Where the steps are named and marked; kept importable from here.
+export { StepMark, TOOL_KEYS, toolLabel } from './chat/steps';
 import { PlanCard, ProposalList } from './PlanCard';
 import { ActionCard } from './ActionCard';
-import { InvestigationsPanel } from './InvestigationsPanel';
-import { currentLanguage, plural, relativeTime, t, translateError, type MessageKey } from '../i18n';
-import { CrossPicker } from './CrossPicker';
-import { noticeText } from '../notices';
-import { Link, useNavigate } from '../router';
+import { currentLanguage, plural, relativeTime, t, type MessageKey } from '../i18n';
+import { useNavigate } from '../router';
 import { hueStyle } from '../shell';
-import { useTabActive, useTabBusy, useTabTitle } from '../tabs';
+import { useTabBusy, useTabTitle } from '../tabs';
 import { parseInline, parseMarkdown, webAddress, type MdBlock } from '../markdown';
-import { ArrowUp, CalendarClock, Check, ChevronRight, Eye, GitMerge, History, Lock, Plus, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users, X } from 'lucide-react';
-import { AssistantOff, Breadcrumbs, ErrorText, formatUsd, Icon, Popover } from '../ui';
+import { ArrowUp, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users } from 'lucide-react';
+import { ErrorText, formatUsd, Icon } from '../ui';
 
 /**
  * The assistant: a conversation next to a dashboard (or on its own page, to
  * start a new one). Changes it saves are drafts; each can be undone here.
  */
 
-type LiveItem =
-  | ChatItem
-  | { kind: 'notice'; turn: number; code: string; message: string }
-  | { kind: 'error'; turn: number; message: string };
 
 export interface ChatPanelProps {
   /** The dashboard on screen; absent when starting a new dashboard. */
@@ -62,58 +60,6 @@ export interface ChatPanelProps {
 
 const NO_REFERENCES: { question: string; owner: string }[] = [];
 
-type ToolItem = Extract<LiveItem, { kind: 'tool' }>;
-type ProgressItem = Extract<LiveItem, { kind: 'progress' }>;
-/** What the log draws: the steps of a turn together, everything else one by one. */
-type Unit = { kind: 'steps'; key: number; entries: (ToolItem | ProgressItem)[] } | { kind: 'item'; key: number; item: LiveItem };
-
-function unitsOf(items: LiveItem[]): Unit[] {
-  const units: Unit[] = [];
-  items.forEach((item, i) => {
-    const last = units.at(-1);
-    if (item.kind === 'tool' || item.kind === 'progress') {
-      if (last?.kind === 'steps' && last.entries[0]?.turn === item.turn) last.entries.push(item);
-      else units.push({ kind: 'steps', key: i, entries: [item] });
-    } else units.push({ kind: 'item', key: i, item });
-  });
-  return units;
-}
-
-/** Tools with a label of their own; the test reads the server's tools to keep this list whole. */
-export const TOOL_KEYS = new Set([
-  'get_workspace',
-  'list_tables',
-  'describe_table',
-  'run_query',
-  'list_datasets',
-  'save_dataset',
-  'run_dataset',
-  'get_dashboard_guide',
-  'list_components',
-  'list_dashboards',
-  'get_dashboard',
-  'validate_dashboard',
-  'save_dashboard',
-  'edit_dashboard_block',
-  'replace_in_dashboard',
-  'read_guide',
-  'list_dashboard_versions',
-  'view_dashboard',
-  'propose_component',
-  'get_component_guide',
-  'search_guides',
-  'get_shared_template',
-  'save_page',
-  'get_page_files',
-]);
-
-export function toolLabel(name: string): string {
-  if (TOOL_KEYS.has(name)) return t(`chat.tool.${name}` as MessageKey);
-  // The API's tool search, for the tools of the team's applications.
-  if (name.startsWith('tool_search_tool')) return t('chat.tool.search_apps');
-  const app = appToolOf(name);
-  return app ? t('chat.tool.app', app) : name;
-}
 
 /** What the assistant saw when it looked at a dashboard: small pictures, each opening full size in a new tab. */
 function Pictures({ conversation, images }: { conversation: string; images: string[] }) {
@@ -282,11 +228,6 @@ function BlockChips({ change }: { change: ChatChange }) {
 }
 
 /** A step's state: a pulse while it runs, a mark once it is done; never colour alone. */
-export function StepMark({ ok, running }: { ok: boolean | null; running: boolean }) {
-  if (ok === true) return <Icon icon={Check} className="chat-mark ok" />;
-  if (ok === false) return <Icon icon={X} className="chat-mark bad" />;
-  return <span className={`chat-dot${running ? ' running' : ''}`} aria-hidden="true" />;
-}
 
 /** How close to the end of the log (px) still counts as reading the end: new text then keeps it in view. */
 const STICK = 48;
@@ -360,7 +301,7 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
       {unitsOf(items).map((unit, u, units) => {
         if (unit.kind === 'steps') {
           const live = running && u === units.length - 1;
-          const tools = unit.entries.filter((e): e is ToolItem => e.kind === 'tool');
+          const tools = unit.entries.filter((e): e is Extract<LiveItem, { kind: 'tool' }> => e.kind === 'tool');
           const failed = tools.some((e) => e.ok === false);
           const n = tools.length;
           return (
@@ -631,79 +572,17 @@ export function ChatPanel(props: ChatPanelProps) {
   };
 
   const onEvent = (e: ChatEvent) => {
-    const now = turn.current;
-    switch (e.type) {
-      case 'turn':
-        turn.current = e.turn;
-        return;
-      case 'block':
-        newBlock.current = true;
-        return;
-      case 'text':
-      case 'progress': {
-        const kind = e.type;
-        const fresh = newBlock.current;
-        newBlock.current = false;
-        setItems((prev) => {
-          const last = prev.at(-1);
-          if (!fresh && last && last.kind === kind && last.turn === now) return [...prev.slice(0, -1), { ...last, text: last.text + e.delta }];
-          return [...prev, { kind, turn: now, text: e.delta }];
-        });
-        return;
-      }
-      case 'tool':
-        newBlock.current = true;
-        // The answer itself is drawn when it arrives, not as a step.
-        if (e.name === 'submit_analysis' || e.name === 'submit_plan' || e.name === 'submit_proposals') return;
-        setItems((prev) => [...prev, { kind: 'tool', turn: now, id: e.id, name: e.name, ok: null }]);
-        return;
-      case 'tool_done':
-        setItems((prev) =>
-          prev.map((i) => (i.kind === 'tool' && i.id === e.id ? { ...i, ok: e.ok, ...(e.evidence ? { evidence: e.evidence } : {}), ...(e.images ? { images: e.images } : {}) } : i)),
-        );
-        return;
-      case 'analysis':
-        newBlock.current = true;
-        // Rated as soon as it arrives.
-        setItems((prev) => [...prev, { kind: 'analysis', turn: now, answer: e.answer, rating: { up: 0, down: 0, mine: null, notes: [] } }]);
-        return;
-      case 'plan':
-        newBlock.current = true;
-        setItems((prev) => [...prev, { kind: 'plan', turn: now, plan: e.plan }]);
-        return;
-      case 'proposals':
-        newBlock.current = true;
-        setItems((prev) => [...prev, { kind: 'proposals', turn: now, proposals: e.proposals }]);
-        return;
-      case 'action':
-        newBlock.current = true;
-        setItems((prev) => [...prev, { kind: 'action', turn: now, id: e.id, action: e.action }]);
-        return;
-      case 'change': {
-        const { type: _type, ...change } = e;
-        newBlock.current = true;
-        setItems((prev) => [
-          ...prev
-            .filter((i) => !(i.kind === 'change' && i.turn === now && i.dashboard === change.dashboard))
-            .map((i) => (i.kind === 'change' && i.dashboard === change.dashboard ? { ...i, undoable: false } : i)),
-          { kind: 'change', turn: now, ...change, undoable: change.from >= 1, undone: false },
-        ]);
-        latest.current.onChange?.(change);
-        return;
-      }
-      case 'usage':
-        setUsage((u) => ({ enabled: true, default_limit: u?.default_limit ?? true, used_usd: e.used_usd, limit_usd: e.limit_usd }));
-        return;
-      case 'notice': {
-        const message = noticeText(e.code, e.message);
-        setItems((prev) => [...prev, { kind: 'notice', turn: now, code: e.code, message }]);
-        return;
-      }
-      case 'error':
-        setItems((prev) => [...prev, { kind: 'error', turn: now, message: translateError(e.message, e.code, e.params) }]);
-        return;
-      case 'done':
-        return;
+    // Where the turn is before this event decides where its text goes (events.ts).
+    const before = { turn: turn.current, newBlock: newBlock.current };
+    const after = nextCursor(before, e);
+    turn.current = after.turn;
+    newBlock.current = after.newBlock;
+    setItems((prev) => applyItems(prev, before, e));
+    if (e.type === 'change') {
+      const { type: _type, ...change } = e;
+      latest.current.onChange?.(change);
+    } else if (e.type === 'usage') {
+      setUsage((u) => ({ enabled: true, default_limit: u?.default_limit ?? true, used_usd: e.used_usd, limit_usd: e.limit_usd }));
     }
   };
 
@@ -961,328 +840,5 @@ export function ChatPanel(props: ChatPanelProps) {
   );
 }
 
-/**
- * The analysis assistant on its own page: questions about the team's data,
- * read-only, with the queries behind each answer in a panel beside it.
- */
-export function AnalysisPage({
-  conversation,
-  initial,
-  locale,
-  me,
-  assistantSetup,
-}: {
-  conversation: string | null;
-  /** A question written elsewhere (the question box on the home page), put in the box to send. */
-  initial?: string | null | undefined;
-  locale: string;
-  /** The person's email: who a scheduled question goes to, to start with. */
-  me: string;
-  /** Where an organization admin turns the assistant on. */
-  assistantSetup?: string | null;
-}) {
-  const navigate = useNavigate();
-  const [usage, setUsage] = useState<AiUsage | null>(null);
-  const [list, setList] = useState<{ id: string; title: string; updated_at: string }[]>([]);
-  const [current, setCurrent] = useState<string | null>(conversation);
-  const [evidence, setEvidence] = useState<{ conversation: string; id: string } | null>(null);
-  // The scheduled questions, beside the conversation.
-  const [scheduled, setScheduled] = useState(false);
-  /** The conversation on screen as last read: whose, shared or not, its question. */
-  const [meta, setMeta] = useState<Conversation | null>(null);
-  const here = meta && meta.id === current ? meta : null;
-  const firstAsked = here?.items.find((i) => i.kind === 'user');
-  const asked = firstAsked && firstAsked.kind === 'user' ? firstAsked.text : '';
-  /** The investigations shared in the team, reference questions first. */
-  const [team, setTeam] = useState<SharedInvestigation[]>([]);
-  const loadTeam = useCallback(
-    () =>
-      chat.shared().then(
-        (r) => setTeam(r.investigations),
-        () => undefined,
-      ),
-    [],
-  );
-  useEffect(() => {
-    void loadTeam();
-  }, [loadTeam]);
-  const [sharing, setSharing] = useState(false);
-  /** Shares the investigation on screen with the team, or stops; a lead offers a shared one as a reference question. */
-  const toggle = async (what: 'share' | 'reference') => {
-    if (!here) return;
-    setSharing(true);
-    try {
-      if (what === 'share') await chat.share(here.id, !here.shared);
-      else await chat.reference(here.id, !here.reference);
-      setMeta(await chat.get(here.id));
-      await loadTeam();
-    } finally {
-      setSharing(false);
-    }
-  };
-  const references = useMemo(() => team.filter((i) => i.reference).map((i) => ({ question: i.question, owner: i.owner })), [team]);
-  const refresh = useCallback(
-    () =>
-      chat.list().then(
-        (r) => setList(r.conversations.filter((c) => c.mode === 'analysis')),
-        () => undefined,
-      ),
-    [],
-  );
-  useEffect(() => {
-    chat.status().then(setUsage, () => setUsage(null));
-    void refresh();
-  }, [refresh]);
-  const active = useTabActive();
-  useEffect(() => {
-    if (!evidence || !active) return;
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && setEvidence(null);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [evidence, active]);
-  // A conversation of the person's, or one another member shared.
-  useTabTitle(list.find((c) => c.id === current)?.title ?? here?.title);
-  if (usage && !usage.enabled) {
-    return <AssistantOff setup={assistantSetup ?? null} />;
-  }
-  const title = list.find((c) => c.id === current)?.title ?? here?.title;
-  return (
-    <div className={`ana-page${evidence || scheduled ? ' has-inspector' : ''}`}>
-      <div className="ana-main">
-        {/* The page's heading, for those who move by headings: the investigation open, or the page's name. */}
-        <h1 className="sr-only">{title ?? t('ana.title')}</h1>
-        <header className="dash-top">
-          <nav className="crumbs" aria-label={t('dash.crumbs')}>
-            <Link href="/analysis">{t('ana.title')}</Link>
-            {title && (
-              <>
-                <Icon icon={ChevronRight} />
-                <span aria-current="page" className="ellipsis">
-                  {title}
-                </span>
-              </>
-            )}
-          </nav>
-          <div className="dash-actions">
-            <span className="tag">
-              <Icon icon={Eye} />
-              {t('chat.foot.analysis')}
-            </span>
-            {here && here.mine === false && (
-              <span className="tag">
-                <Icon icon={Users} />
-                {t('ana.shared.by', { owner: here.owner ?? '' })}
-              </span>
-            )}
-            {here && here.mine !== false && here.mode === 'analysis' && here.sensitive && !here.shared && (
-              // It read a sensitive tool of an application: it stays the person's.
-              <span className="tag" title={t('ana.sensitive.hint')}>
-                <Icon icon={Lock} />
-                {t('ana.sensitive')}
-              </span>
-            )}
-            {here && here.mine !== false && here.mode === 'analysis' && here.items.length > 0 && !(here.sensitive && !here.shared) && (
-              <button type="button" className="btn" aria-pressed={Boolean(here.shared)} disabled={sharing} onClick={() => void toggle('share')}>
-                <Icon icon={Users} />
-                <span className="btn-label">{t(here.shared ? 'ana.share.on' : 'ana.share.off')}</span>
-              </button>
-            )}
-            {here?.can_reference && (
-              <button type="button" className="btn" aria-pressed={Boolean(here.reference)} disabled={sharing} onClick={() => void toggle('reference')}>
-                <Icon icon={Star} />
-                <span className="btn-label">{t('ana.reference')}</span>
-              </button>
-            )}
-            {team.length > 0 && (
-              <Popover
-                panelClass="menu recent-menu"
-                label={
-                  <>
-                    <Icon icon={Users} />
-                    <span className="btn-label">{t('ana.team')}</span>
-                  </>
-                }
-              >
-                {(close) => (
-                  <>
-                    <p className="menu-label">{t('ana.team')}</p>
-                    {team.slice(0, 20).map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="menuitem"
-                        className="menu-item"
-                        aria-current={c.id === current ? 'true' : undefined}
-                        onClick={() => {
-                          close();
-                          navigate(`/analysis?chat=${encodeURIComponent(c.id)}`);
-                        }}
-                      >
-                        {c.reference && <Icon icon={Star} />}
-                        <span className="ellipsis">{c.title}</span>
-                        <span className="menu-hint muted small">
-                          {c.owner}
-                          {c.up + c.down > 0 && ` · ${t('ana.team.rated', { up: c.up, down: c.down })}`}
-                        </span>
-                      </button>
-                    ))}
-                  </>
-                )}
-              </Popover>
-            )}
-            {(!here || here.mine !== false) && (
-              <CrossPicker
-                mine={list}
-                team={team.filter((x) => !x.mine).map((x) => ({ id: x.id, title: x.title, owner: x.owner }))}
-                crossed={here?.crossed ?? []}
-                current={current}
-                onCross={async (ids) => {
-                  // A new analysis is made for it first, then opened with what it builds on.
-                  const id = current ?? (await chat.create(undefined, 'analysis')).id;
-                  await chat.cross(id, ids);
-                  if (id !== current) navigate(`/analysis?chat=${encodeURIComponent(id)}`);
-                  else setMeta(await chat.get(id));
-                }}
-              />
-            )}
-            {list.length > 0 && (
-              <Popover
-                panelClass="menu recent-menu"
-                label={
-                  <>
-                    <Icon icon={History} />
-                    <span className="btn-label">{t('ana.recent')}</span>
-                  </>
-                }
-              >
-                {(close) => (
-                  <>
-                    <p className="menu-label">{t('ana.recent')}</p>
-                    {list.slice(0, 15).map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="menuitem"
-                        className="menu-item"
-                        aria-current={c.id === current ? 'true' : undefined}
-                        onClick={() => {
-                          close();
-                          navigate(`/analysis?chat=${encodeURIComponent(c.id)}`);
-                        }}
-                      >
-                        <span className="ellipsis">{c.title}</span>
-                        <span className="menu-hint muted small">{relativeTime(c.updated_at)}</span>
-                      </button>
-                    ))}
-                  </>
-                )}
-              </Popover>
-            )}
-            <button
-              type="button"
-              className="btn"
-              aria-pressed={scheduled}
-              onClick={() => {
-                setEvidence(null);
-                setScheduled((v) => !v);
-              }}
-            >
-              <Icon icon={CalendarClock} />
-              <span className="btn-label">{t('inv.button')}</span>
-            </button>
-            <Link href="/analysis" className="btn btn-primary">
-              <Icon icon={Plus} />
-              <span className="btn-label">{t('ana.new')}</span>
-            </Link>
-          </div>
-        </header>
-        {here && (here.crossed?.length ?? 0) > 0 && (
-          <p className="ana-crossed small">
-            <Icon icon={GitMerge} />
-            <span>{t('ana.cross.on')}</span>
-            {here.crossed!.map((c, i) => (
-              <span key={c.id}>
-                {i > 0 && ' · '}
-                <Link href={`/analysis?chat=${encodeURIComponent(c.id)}`}>{c.title}</Link> <span className="muted">({c.owner})</span>
-              </span>
-            ))}
-          </p>
-        )}
-        <div className="ana-thread">
-          <ChatPanel
-            embedded
-            hideHistory
-            usage={usage}
-            conversation={conversation}
-            context={() => ({})}
-            mode="analysis"
-            locale={locale}
-            draft={initial && !conversation ? { seq: 1, text: initial } : undefined}
-            onEvidence={(c, id) => {
-              setScheduled(false);
-              setEvidence({ conversation: c, id });
-            }}
-            onConversation={(id) => {
-              setCurrent(id);
-              void refresh();
-              // A turn started or ended: whether it may be shared, and its question, read again.
-              chat.get(id).then(setMeta, () => undefined);
-            }}
-            references={references}
-            onLoaded={setMeta}
-          />
-        </div>
-      </div>
-      {scheduled && !evidence && (
-        <aside className="inspector" aria-labelledby="inv-title">
-          <div className="inspector-head">
-            <strong id="inv-title" className="inspector-title">
-              {t('inv.title')}
-            </strong>
-            <button type="button" className="btn btn-icon btn-ghost" onClick={() => setScheduled(false)} aria-label={t('inv.close')} title={t('inv.close')}>
-              <Icon icon={X} />
-            </button>
-          </div>
-          <div className="inspector-body">
-            <InvestigationsPanel me={me} question={current ? asked : ''} />
-          </div>
-        </aside>
-      )}
-      {evidence && (
-        <aside className="inspector" aria-labelledby="evidence-title">
-          <div className="inspector-head">
-            <strong id="evidence-title" className="inspector-title">
-              {t('ana.evidence.title', { id: evidence.id })}
-            </strong>
-            <button type="button" className="btn btn-icon btn-ghost" onClick={() => setEvidence(null)} aria-label={t('ana.evidence.close')} title={t('ana.evidence.close')}>
-              <Icon icon={X} />
-            </button>
-          </div>
-          <div className="inspector-body">
-            <EvidenceBody conversation={evidence.conversation} id={evidence.id} />
-          </div>
-        </aside>
-      )}
-    </div>
-  );
-}
-
-/** A page to start a new dashboard by talking with the assistant. */
-export function AssistantPage({ conversation, assistantSetup }: { conversation: string | null; /** Where an organization admin turns the assistant on. */ assistantSetup?: string | null }) {
-  const [usage, setUsage] = useState<AiUsage | null>(null);
-  useEffect(() => {
-    chat.status().then(setUsage, () => setUsage(null));
-  }, []);
-  if (usage && !usage.enabled) {
-    return <AssistantOff setup={assistantSetup ?? null} />;
-  }
-  return (
-    <section className="page chat-page">
-      {/* Talking freely is one way to make a dashboard: it says so, and leads back to the other ways. */}
-      <Breadcrumbs items={[{ label: t('wizard.title'), href: '/new' }, { label: t('wizard.freeChat') }]} />
-      {/* The page's heading, for those who move by headings. */}
-      <h1 className="sr-only">{t('chat.title')}</h1>
-      <ChatPanel usage={usage} conversation={conversation} context={() => ({})} />
-    </section>
-  );
-}
+// The assistant's own pages (Analysis, Talk freely) live in chat/AnalysisPage.tsx.
+export { AnalysisPage, AssistantPage } from './chat/AnalysisPage';

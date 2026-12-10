@@ -17,14 +17,14 @@ import {
   type WizardChoices,
 } from '../api';
 import { STARTER_FORMATS, STARTER_LAYOUTS, Wireframe } from './Wireframe';
-import { currentLanguage, t, translateError, type MessageKey } from '../i18n';
-import { noticeText } from '../notices';
+import { currentLanguage, t, type MessageKey } from '../i18n';
 import { Link, useNavigate } from '../router';
 import { useTab, useTabBusy } from '../tabs';
 import { AppWindow, Check, TriangleAlert } from 'lucide-react';
 import { FilesPanel } from './FilesPanel';
 import { AssistantOff, ErrorText, FilePicker, formatUsd, Icon, Notice } from '../ui';
-import { StepMark, toolLabel } from './ChatPanel';
+import { applyItems, nextCursor, type LiveItem } from './chat/events';
+import { StepMark, toolLabel } from './chat/steps';
 import { LookPicker, useDesignChoices } from './LookPicker';
 import { PlanCard, ProposalList } from './PlanCard';
 
@@ -108,7 +108,20 @@ interface Live {
   error: string;
 }
 const idle = (): Live => ({ steps: [], progress: '', text: '', notices: [], error: '' });
-const HIDDEN_TOOLS = new Set(['submit_plan', 'submit_proposals']);
+
+/** What the wizard shows of a turn, from the items the chat would draw (events.ts): one reducer for both. */
+export function liveOf(items: LiveItem[]): Live {
+  const live = idle();
+  for (const i of items) {
+    if (i.kind === 'tool') live.steps.push({ id: i.id, name: i.name, ok: i.ok });
+    else if (i.kind === 'progress') live.progress = i.text;
+    // Blocks of text stay apart, as in the chat.
+    else if (i.kind === 'text') live.text = live.text ? `${live.text}\n\n${i.text}` : i.text;
+    else if (i.kind === 'notice') live.notices.push(i.message);
+    else if (i.kind === 'error') live.error = i.message;
+  }
+  return live;
+}
 
 export function CreateWizard({
   conversation,
@@ -303,25 +316,17 @@ export function CreateWizard({
     const controller = new AbortController();
     abort.current = controller;
     const got: { plan?: Plan; proposals?: Proposal[]; change?: ChatChange } = {};
-    let freshProgress = true;
+    let items: LiveItem[] = [];
+    let cursor = { turn: 0, newBlock: true };
     const onEvent = (e: ChatEvent) => {
+      const before = cursor;
+      cursor = nextCursor(before, e);
+      const next = applyItems(items, before, e);
+      if (next !== items) {
+        items = next;
+        setLive(liveOf(items));
+      }
       switch (e.type) {
-        case 'block':
-          if (e.kind === 'progress') freshProgress = true;
-          return;
-        case 'progress':
-          setLive((l) => ({ ...l, progress: freshProgress ? e.delta : l.progress + e.delta }));
-          freshProgress = false;
-          return;
-        case 'text':
-          setLive((l) => ({ ...l, text: l.text + e.delta }));
-          return;
-        case 'tool':
-          if (!HIDDEN_TOOLS.has(e.name)) setLive((l) => ({ ...l, steps: [...l.steps, { id: e.id, name: e.name, ok: null }] }));
-          return;
-        case 'tool_done':
-          setLive((l) => ({ ...l, steps: l.steps.map((x) => (x.id === e.id ? { ...x, ok: e.ok } : x)) }));
-          return;
         case 'plan':
           got.plan = e.plan;
           return;
@@ -335,12 +340,6 @@ export function CreateWizard({
         }
         case 'usage':
           setUsage((u) => (u ? { ...u, used_usd: e.used_usd, limit_usd: e.limit_usd } : u));
-          return;
-        case 'notice':
-          setLive((l) => ({ ...l, notices: [...l.notices, noticeText(e.code, e.message)] }));
-          return;
-        case 'error':
-          setLive((l) => ({ ...l, error: translateError(e.message, e.code, e.params) }));
           return;
         default:
           return;

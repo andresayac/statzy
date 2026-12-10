@@ -7,6 +7,7 @@ import { currentLanguage, relativeTime, t, type Language, type MessageKey } from
 import { compare, parseCondition } from '../../../src/shared/template';
 import { CopyButton, Dialog, ErrorText, Icon } from '../ui';
 import { answerScriptRequest } from '../frameScripts';
+import { appToolOf } from './chat/steps';
 
 /**
  * An analysis answer: the conclusion, findings with how sure they are and the
@@ -151,10 +152,7 @@ export function EvidenceChip({ id, onOpen }: { id: string; onOpen: (id: string) 
 
 /** What a piece of evidence asked and what it returned: the query, its parameters and the rows. */
 /** A tool of one of the team's applications (app_<application>__<tool>): which application and tool, or null. */
-export function appToolOf(name: string): { app: string; tool: string } | null {
-  const m = /^app_([a-z][a-z0-9_]*?)__(.+)$/.exec(name);
-  return m ? { app: m[1]!, tool: m[2]! } : null;
-}
+export { appToolOf };
 
 export function EvidenceBody({ conversation, id }: { conversation: string; id: string }) {
   const [evidence, setEvidence] = useState<Evidence | null>(null);
