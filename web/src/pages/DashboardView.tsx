@@ -19,7 +19,7 @@ import { chooseDataFormat, confirmAction, copyText, ErrorText, Icon, scrollToPoi
 import { DashboardHeader, DashboardTitle } from './dashboard/DashboardHeader';
 import { SectionJump } from './dashboard/SectionJump';
 import { DrillPanel } from './dashboard/DrillPanel';
-import { clickedFilters, filterValuesFrom, FilterBar, toParams, updatedText } from './dashboard/filters';
+import { clickedFilters, dataValues, filterValuesFrom, FilterBar, parameterValues, toParams, updatedText } from './dashboard/filters';
 import { ViewsMenu } from './dashboard/ViewsMenu';
 import { SendToMe } from './dashboard/SendToMe';
 import { PresentBar, presentOptions, presentParams, usePresentation } from './dashboard/present';
@@ -78,7 +78,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   // Opened without filters or a tab in its address: the person's default view, if they have one, applies.
   const [pristine] = useState(() => !query.has('tab') && Object.keys(filterValuesFrom(query)).length === 0);
   const { values, activeTab } = address;
-  const { data, loading, error, setError, waited, refresh, reread, params: dataParams, shownVersion } = useDashboardData({ name, dash: page, values, activeTab });
+  const { data, loading, error, setError, waited, refresh, reread, params: dataParams, shownVersion } = useDashboardData({ name, dash: page, values: dataValues(values, page?.doc.filters), activeTab });
   // On a wall screen (?present=1): the app's frame hides, the data is read again, tabs or dashboards take turns.
   const [wall] = useState(() => presentOptions(query));
   usePresentation(wall, {
@@ -225,6 +225,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     rev: page?.version.number,
     highlight: highlight && page && highlight.version === page.version.number ? highlight.blocks : undefined,
     edits: page?.can_change_data ? page.doc.edits : undefined,
+    parameters: parameterValues(values, page?.doc.filters),
   });
   // A page made outside the platform gets the same data, filters and theme, and draws itself.
   const pageState = usePageState(payload, loading);

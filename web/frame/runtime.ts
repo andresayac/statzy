@@ -1141,7 +1141,8 @@ window.platform = {
 };
 
 let tables = new Map<string, Table>();
-let filters: Record<string, DateRange> = {};
+/** The page's filters: date ranges by their fields, and what-if parameters as numbers (lists and searches feed the data only). */
+let filters: Record<string, DateRange | number> = {};
 let locale = 'en-US';
 /** The language of the components' words (en, es): the viewer's, which may differ from how numbers are written. */
 let language = 'en';
@@ -1212,6 +1213,8 @@ function lookup(path: string[], scope: Scope, agg?: string): unknown {
   if (!head) return undefined;
   if (head === 'filters') {
     const f = own(filters, rest[0] ?? '');
+    // A what-if parameter is a number, read whole.
+    if (typeof f === 'number') return rest.length === 1 ? f : undefined;
     return f && typeof f === 'object' ? own(f, rest[1] ?? '') : undefined;
   }
   const row = scope.get(head);
@@ -2549,7 +2552,7 @@ function render(msg: RenderMessage) {
   currency = isCurrency(msg.currency) ? msg.currency : DEFAULT_CURRENCY;
   edits = editsOf(msg.edits);
   // Bindings read a date filter's fields; a list's choices or a search's text ride along under their names.
-  filters = (msg.filters ?? {}) as Record<string, DateRange>;
+  filters = (msg.filters ?? {}) as Record<string, DateRange | number>;
   tables = new Map(Object.entries(msg.data ?? {}).map(([k, v]) => [k, toTable(v)]));
   kinds = new WeakMap();
   codeCache = new WeakMap();

@@ -424,6 +424,11 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .search-box { position: relative; display: inline-flex; align-items: center; }
 .search-box svg.lucide { position: absolute; left: 9px; color: var(--muted); pointer-events: none; }
 .search-box input { padding-left: 30px; min-width: 200px; }
+/* A what-if parameter: a slider between its min and max, and the number itself to type. */
+.parameter-filter { gap: var(--space-2); }
+.parameter-filter input[type='range'] { width: 140px; accent-color: var(--accent); }
+.parameter-box { display: inline-flex; align-items: center; gap: 6px; }
+.parameter-box input { width: 84px; font-variant-numeric: tabular-nums; }
 .filter-label { font-size: 13px; color: var(--muted); min-width: 64px; padding-top: 5px; }
 .list-filter .chips { flex: 1; }
 .chip-count { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }

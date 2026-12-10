@@ -454,6 +454,20 @@ describe('useFramePayload', () => {
     });
   });
 
+  it('draws what-if parameters over the data on screen, with a new payload only when one moves', () => {
+    const data = { ...pageData({ filters: { period: { from: '2026-12-01', to: '2026-12-10', preset: 'this_month', previous_from: '', previous_to: '' } } }), version: 'draft:2' };
+    const { result, rerender } = renderHook((p: { parameters: Record<string, number> }) => useFramePayload(page(), data, { theme: 'light', loading: false, version: 'draft:2', parameters: p.parameters }), {
+      initialProps: { parameters: { growth: 5 } },
+    });
+    const first = result.current;
+    expect(first?.filters).toEqual({ period: data.filters['period'], growth: 5 });
+    rerender({ parameters: { growth: 5 } });
+    expect(result.current).toBe(first);
+    rerender({ parameters: { growth: 8 } });
+    expect(result.current?.filters['growth']).toBe(8);
+    expect(result.current?.data).toBe(data.data);
+  });
+
   it('makes no new payload for a page read again unchanged, which would redraw every chart', () => {
     const data = { ...pageData(), version: 'draft:2' };
     const { result, rerender } = mount({ page: page({ doc: { look: { accent: 'teal' } } }), data, loading: false, version: 'draft:2', highlight: ['a'] });

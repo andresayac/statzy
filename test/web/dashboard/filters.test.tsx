@@ -2,7 +2,20 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../../web/src/api';
 import { t } from '../../../web/src/i18n';
-import { DateRangeFilter, FilterBar, filterValuesFrom, followers, ListFilter, SearchFilter, toParams } from '../../../web/src/pages/dashboard/filters';
+import {
+  clickedFilters,
+  dataValues,
+  DateRangeFilter,
+  FilterBar,
+  filterSummary,
+  filterValuesFrom,
+  followers,
+  ListFilter,
+  ParameterFilter,
+  parameterValues,
+  SearchFilter,
+  toParams,
+} from '../../../web/src/pages/dashboard/filters';
 import { pageData } from './fixtures';
 
 /** The filters above a dashboard: chips from a data source, and date ranges. */
@@ -282,5 +295,79 @@ describe('SearchFilter', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('ParameterFilter', () => {
+  const growth: Extract<DashboardFilter, { type: 'parameter' }> = { name: 'growth', type: 'parameter', label: 'Growth', default: 5, min: 0, max: 30, step: 0.5, unit: '%' };
+
+  it('moves with a slider or a typed number, kept between min and max, and leaves the address at its default', () => {
+    vi.useFakeTimers();
+    try {
+      const onChange = vi.fn<(next: FilterValues) => void>();
+      const view = render(<ParameterFilter filter={growth} values={{ period: 'this_month' }} locale="en-US" onChange={onChange} />);
+      const slider = screen.getByRole('slider', { name: 'Growth' }) as HTMLInputElement;
+      const box = screen.getByRole('spinbutton', { name: 'Growth' }) as HTMLInputElement;
+      expect(box.value).toBe('5');
+      expect(slider.value).toBe('5');
+      fireEvent.change(slider, { target: { value: '7.5' } });
+      fireEvent.change(slider, { target: { value: '8' } });
+      expect(box.value).toBe('8');
+      expect(onChange).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      // Once the slider rests: one change.
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenLastCalledWith({ period: 'this_month', growth: '8' });
+      view.rerender(<ParameterFilter filter={growth} values={{ period: 'this_month', growth: '8' }} locale="en-US" onChange={onChange} />);
+      fireEvent.change(box, { target: { value: '90' } });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(onChange).toHaveBeenLastCalledWith({ period: 'this_month', growth: '30' });
+      view.rerender(<ParameterFilter filter={growth} values={{ period: 'this_month', growth: '30' }} locale="en-US" onChange={onChange} />);
+      // Half typed (empty), nothing is sent; leaving the box puts the value back.
+      fireEvent.change(box, { target: { value: '' } });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(onChange).toHaveBeenCalledTimes(2);
+      fireEvent.blur(box);
+      expect(box.value).toBe('30');
+      fireEvent.change(box, { target: { value: '5' } });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(onChange).toHaveBeenLastCalledWith({ period: 'this_month' });
+      // Set from outside (a link, a saved view), it shows it.
+      view.rerender(<ParameterFilter filter={growth} values={{ growth: '12.5' }} locale="en-US" onChange={onChange} />);
+      expect(box.value).toBe('12.5');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is a box alone without both a min and a max', () => {
+    render(<ParameterFilter filter={{ name: 'price', type: 'parameter', label: 'Price', default: 20 }} values={{}} locale="en-US" onChange={() => undefined} />);
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect((screen.getByRole('spinbutton', { name: 'Price' }) as HTMLInputElement).value).toBe('20');
+  });
+
+  it('stays out of data requests, and goes to the frame as numbers', () => {
+    const filters: DashboardFilter[] = [growth, { name: 'q', type: 'search' }];
+    expect(dataValues({ growth: '8', q: 'acme' }, filters)).toEqual({ q: 'acme' });
+    expect(dataValues({ q: 'acme' }, [{ name: 'q', type: 'search' }])).toEqual({ q: 'acme' });
+    expect(parameterValues({ growth: '8', q: 'acme' }, filters)).toEqual({ growth: 8 });
+    expect(parameterValues({}, filters)).toEqual({ growth: 5 });
+    expect(parameterValues({ growth: 'many' }, filters)).toEqual({ growth: 5 });
+  });
+
+  it('is set by a click in the page to a number, and said in the line of filters', () => {
+    expect(clickedFilters([growth], { growth: '12' })).toEqual({ growth: '12' });
+    expect(clickedFilters([growth], { growth: '400' })).toEqual({ growth: '30' });
+    expect(clickedFilters([growth], { growth: 'Acme' })).toEqual({});
+    expect(filterSummary([growth], { growth: '12.5' }, null, 'es-ES')).toBe('Growth: 12,5%');
+    expect(filterSummary([{ ...growth, unit: 'agents' }], {}, null, 'en-US')).toBe('Growth: 5\u00a0agents');
   });
 });

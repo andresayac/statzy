@@ -23,8 +23,8 @@ export interface RenderMessage {
   type: 'render';
   html: string;
   data: Record<string, SourcePayload>;
-  /** Each filter as the server resolved it: a date range, the choices of a list, the text of a search. */
-  filters: Record<string, FrameDateRange | string[] | string>;
+  /** Each filter as resolved: a date range, the choices of a list, the text of a search, a what-if parameter's number. */
+  filters: Record<string, FrameDateRange | string[] | string | number>;
   theme: 'light' | 'dark';
   /** How numbers and dates are written (Intl). */
   locale: string;

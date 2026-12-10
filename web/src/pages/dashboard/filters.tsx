@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Check, ChevronDown, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../api';
 import { DATE_PRESETS, isReservedQueryName } from '../../../../src/shared/template';
+import { parameterValue, stepDecimals } from '../../../../src/shared/parameter';
 import { t, type MessageKey } from '../../i18n';
 import { Icon, Popover } from '../../ui';
 import { ExportMenu } from '../exportPage';
@@ -12,9 +13,31 @@ const PRESETS = DATE_PRESETS;
 type DateFilter = Extract<DashboardFilter, { type: 'date_range' }>;
 type ListFilterDef = Extract<DashboardFilter, { type: 'list' }>;
 type SearchFilterDef = Extract<DashboardFilter, { type: 'search' }>;
+type ParameterFilterDef = Extract<DashboardFilter, { type: 'parameter' }>;
 
 /** How long a search waits for typing to pause before asking for data. */
 const SEARCH_DELAY = 400;
+/** How long a what-if parameter waits for the slider to rest before the page is drawn again with it. */
+const PARAMETER_DELAY = 120;
+
+/**
+ * The values a data request sends: the page's filters but its what-if parameters, which never reach a query. Moving
+ * one draws the page again with the data it has.
+ */
+export function dataValues(values: FilterValues, filters: readonly DashboardFilter[] | undefined): FilterValues {
+  const parameters = (filters ?? []).filter((f) => f.type === 'parameter');
+  if (!parameters.length) return values;
+  const out = { ...values };
+  for (const f of parameters) delete out[f.name];
+  return out;
+}
+
+/** Each what-if parameter of the page at the value the address gives it (or its default), for the frame. */
+export function parameterValues(values: FilterValues, filters: readonly DashboardFilter[] | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const f of filters ?? []) if (f.type === 'parameter') out[f.name] = parameterValue(f, Object.hasOwn(values, f.name) ? values[f.name] : undefined);
+  return out;
+}
 
 /**
  * The filters that follow a changed one, and those that follow them: their
@@ -68,6 +91,9 @@ export function clickedFilters(filters: readonly DashboardFilter[] | undefined, 
     if (!f) continue;
     if (f.type === 'list') out[name] = [value];
     else if (f.type === 'search') out[name] = value;
+    else if (f.type === 'parameter') {
+      if (value.trim() !== '' && Number.isFinite(Number(value))) out[name] = String(parameterValue(f, value));
+    }
     else if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
       out[name] = 'custom';
       out[`${name}.from`] = value;
@@ -105,6 +131,7 @@ export function filterSummary(filters: readonly DashboardFilter[], values: Filte
         const text = one(values[f.name])?.trim();
         return text ? `${label}: «${text}»` : '';
       }
+      if (f.type === 'parameter') return `${label}: ${parameterText(f, parameterValue(f, values[f.name]), locale)}`;
       const given = Object.hasOwn(values, f.name) ? values[f.name] : undefined;
       const selected = given === undefined ? (f.default ?? []) : many(given);
       const chosen = selected.length === 0 ? t('filter.all') : selected.length <= 2 ? selected.join(', ') : t('filter.picked', { n: selected.length });
@@ -348,6 +375,84 @@ export function SearchFilter(props: { filter: SearchFilterDef; values: FilterVal
   );
 }
 
+/** A parameter's value as the bar writes it: in the viewer's numbers, with its unit. */
+function parameterText(filter: ParameterFilterDef, value: number, locale: string): string {
+  const digits = Math.max(stepDecimals(filter.step), stepDecimals(value));
+  const text = new Intl.NumberFormat(locale, { maximumFractionDigits: Math.min(digits, 6) }).format(value);
+  return filter.unit ? `${text}${filter.unit === '%' ? '' : '\u00a0'}${filter.unit}` : text;
+}
+
+/**
+ * A what-if number the viewer sets (a growth rate, a price): a box for the number and, between a min and a max, a
+ * slider. The page is drawn again with it once the slider rests; the data is not read again.
+ */
+export function ParameterFilter(props: { filter: ParameterFilterDef; values: FilterValues; locale: string; onChange: (next: FilterValues) => void }) {
+  const { filter, values, locale, onChange } = props;
+  const current = parameterValue(filter, Object.hasOwn(values, filter.name) ? values[filter.name] : undefined);
+  const [text, setText] = useState(String(current));
+  const latest = useRef({ values, onChange });
+  latest.current = { values, onChange };
+  // Set from outside (a link in the page, a saved view, going back): the box shows it.
+  const sent = useRef(current);
+  useEffect(() => {
+    if (current !== sent.current) {
+      sent.current = current;
+      setText(String(current));
+    }
+  }, [current]);
+  useEffect(() => {
+    if (text.trim() === '' || !Number.isFinite(Number(text))) return;
+    const value = parameterValue(filter, text);
+    if (value === sent.current) return;
+    const timer = setTimeout(() => {
+      sent.current = value;
+      const next = { ...latest.current.values };
+      // At its default it leaves the address, as a filter nobody touched.
+      if (value === filter.default) delete next[filter.name];
+      else next[filter.name] = String(value);
+      latest.current.onChange(next);
+    }, PARAMETER_DELAY);
+    return () => clearTimeout(timer);
+  }, [text, filter]);
+  const label = filter.label ?? filter.name;
+  const slider = filter.min !== undefined && filter.max !== undefined;
+  const step = filter.step ?? 1;
+  const decimals = stepDecimals(step);
+  const shown = Number.isFinite(Number(text)) && text.trim() !== '' ? parameterValue(filter, text) : current;
+  return (
+    <div className="filter parameter-filter">
+      <label className="field inline">
+        <span>{label}</span>
+        {slider && (
+          <input
+            type="range"
+            min={filter.min}
+            max={filter.max}
+            step={step}
+            value={shown}
+            aria-valuetext={parameterText(filter, shown, locale)}
+            onChange={(e) => setText(Number(e.target.value).toFixed(decimals).replace(/\.0+$/, ''))}
+          />
+        )}
+      </label>
+      <span className="parameter-box">
+        <input
+          type="number"
+          inputMode="decimal"
+          aria-label={label}
+          value={text}
+          min={filter.min}
+          max={filter.max}
+          step={step}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => setText(String(sent.current))}
+        />
+        {filter.unit && <span className="muted small">{filter.unit}</span>}
+      </span>
+    </div>
+  );
+}
+
 export function DateRangeFilter(props: {
   filter: DateFilter;
   values: FilterValues;
@@ -494,6 +599,7 @@ export function FilterBar(props: {
         {props.filters.map((f) => {
           if (f.type === 'list') return <ListFilter key={f.name} filter={f} values={values} data={data} locale={locale} onChange={onChange} follows={Boolean(deps?.[f.name])} />;
           if (f.type === 'search') return <SearchFilter key={f.name} filter={f} values={values} onChange={onChange} />;
+          if (f.type === 'parameter') return <ParameterFilter key={f.name} filter={f} values={values} locale={locale} onChange={onChange} />;
           const resolved = data?.filters[f.name];
           return (
             <DateRangeFilter

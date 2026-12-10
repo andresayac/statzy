@@ -18,6 +18,7 @@ import { body, fail, memberOf, str, type ApiApp } from '../kit.js';
 import { STARTER_NAMES, STARTS, WIZARD_PHASES, wizardLines, type Starter, type WizardContext } from '../../ai/create.js';
 import { MAX_FILES_PER_MESSAGE, readUpload } from '../../files.js';
 import { cleanLook, DATE_PRESETS, isIsoDate, todayIn } from '../../shared/template.js';
+import { parameterValue } from '../../shared/parameter.js';
 import { teamRegion, Workspace } from '../../workspace.js';
 import { claimTurn, isTurnRunning, requestStop, type RunningTurn } from '../../turns.js';
 import { attachRun, runKnown, startRun, stopRun } from '../../ai/runs.js';
@@ -153,6 +154,11 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
             // What is searched is free text too: it goes as data, cut short.
             const values = (Array.isArray(value) ? value : typeof value === 'string' && value ? [value] : []).slice(0, f.type === 'search' ? 1 : undefined);
             if (values.length) choices[f.name] = f.type === 'search' ? values.map((v) => v.slice(0, 200)) : values;
+            continue;
+          }
+          if (f.type === 'parameter') {
+            // A number the server reads itself: what the address says, kept between min and max.
+            filters[f.name] = String(parameterValue(f, value));
             continue;
           }
           const preset = Array.isArray(value) ? value[0] : value;

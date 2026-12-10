@@ -12,6 +12,7 @@ import { chosenLanguages, type MailAttachment, type Mailer, type MailMessage } f
 import type { McpServices } from '../mcp.js';
 import { paperFor, type PageRenderer } from '../render.js';
 import { DATE_PRESETS, type DatePreset, type DateRange } from '../shared/template.js';
+import { parameterValue } from '../shared/parameter.js';
 import { investigationStopLink } from '../investigations/service.js';
 import { teamRegion } from '../workspace.js';
 import { recordRun, sendNotice } from '../scheduled.js';
@@ -171,6 +172,12 @@ function parseFilters(doc: DashboardDoc, input: unknown): FilterValues {
         throw new UserError(`"${name}" takes a text of at most ${MAX_SEARCH} characters.`, 'invalid', 'schedule.bad_filter', { p1: name });
       }
       if (value.trim()) out[name] = value.trim();
+    } else if (f.type === 'parameter') {
+      // A what-if number: the delivery draws the page with it, kept between the parameter's min and max.
+      if ((typeof value !== 'number' && typeof value !== 'string') || !Number.isFinite(Number(value)) || String(value).trim() === '') {
+        throw new UserError(`"${name}" takes a number.`, 'invalid', 'schedule.bad_filter', { p1: name });
+      }
+      out[name] = String(parameterValue(f, String(value)));
     } else {
       const list = typeof value === 'string' ? [value] : value;
       if (!Array.isArray(list) || list.length > 50 || !list.every((v) => typeof v === 'string' && v.length <= 200)) {
@@ -196,6 +203,7 @@ function viewFilters(doc: DashboardDoc, query: string): Record<string, string | 
     if (f.type === 'date_range') {
       if ((RELATIVE_PRESETS as readonly string[]).includes(values[0]!)) out[f.name] = values[0]!;
     } else if (f.type === 'search') out[f.name] = values[0]!;
+    else if (f.type === 'parameter') out[f.name] = String(parameterValue(f, values[0]));
     else out[f.name] = values.filter(Boolean);
   }
   return out;
@@ -576,7 +584,8 @@ export class Schedules {
       time_zone: region.timeZone,
       can_create: d.can_schedule && d.published && Boolean(this.#mailer),
       audience: d.published ? (await this.#dashboards().audience(name)).map(({ email, name: n }) => ({ email, name: n })) : [],
-      filters: (doc?.filters ?? []).map((f) =>
+      // A what-if parameter keeps its default in a delivery, or the value of the saved view it starts from.
+      filters: (doc?.filters ?? []).filter((f) => f.type !== 'parameter').map((f) =>
         f.type === 'date_range'
           ? { name: f.name, label: f.label ?? f.name, type: f.type, default: f.default && f.default !== ('custom' as DatePreset) ? f.default : 'last_30_days' }
           : { name: f.name, label: f.label ?? f.name, type: f.type },

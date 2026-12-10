@@ -8,7 +8,7 @@ import { useLocation } from '../router';
 import { useTabTitle } from '../tabs';
 import { Description } from './dashboard/DashboardHeader';
 import { DrillPanel } from './dashboard/DrillPanel';
-import { clickedFilters, FilterBar, filterValuesFrom, toParams, updatedText } from './dashboard/filters';
+import { clickedFilters, dataValues, FilterBar, filterValuesFrom, parameterValues, toParams, updatedText } from './dashboard/filters';
 import { DashboardFrame, type FrameCommand, type FrameRequest } from './dashboard/frame';
 import { PresentBar, presentOptions, presentParams, usePresentation } from './dashboard/present';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
@@ -145,12 +145,27 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
   const tabs = page ? (page.doc.tabs ?? []) : [];
   const activeTab = tabs.some((x) => x.id === tab) ? tab : tabs[0]?.id;
   const valuesKey = JSON.stringify(values);
+  // What-if parameters never reach a query: moving one draws the page again with the data it has.
+  const asked = dataValues(values, page?.doc.filters);
+  const askedKey = JSON.stringify(asked);
   const shown = page ? String(page.version.number) : '';
+
+  // The filters stay in a link's address, so it can be passed on as it is seen; an embedded page keeps how it looks, but not its token.
+  useEffect(() => {
+    if (!page || fromTeam) return;
+    const url = toParams(values);
+    if (activeTab && activeTab !== tabs[0]?.id) url.set('tab', activeTab);
+    for (const [k, v] of display) url.set(k, v);
+    for (const [k, v] of kept) url.set(k, v);
+    const qs = url.toString();
+    history.replaceState(null, '', `/${embed ? 'embed' : 's'}/${encodeURIComponent(token)}${qs ? `?${qs}` : ''}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, valuesKey, activeTab]);
 
   useEffect(() => {
     if (!page) return;
     const controller = new AbortController();
-    const params = toParams(values);
+    const params = toParams(asked);
     if (activeTab) params.set('tab', activeTab);
     setLoading(true);
     setError('');
@@ -172,15 +187,6 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
       },
       data ? DATA_DEBOUNCE : 0,
     );
-    // The filters stay in a link's address, so it can be passed on as it is seen; an embedded page keeps how it looks, but not its token.
-    if (!fromTeam) {
-      const url = toParams(values);
-      if (activeTab && activeTab !== tabs[0]?.id) url.set('tab', activeTab);
-      for (const [k, v] of display) url.set(k, v);
-      for (const [k, v] of kept) url.set(k, v);
-      const qs = url.toString();
-      history.replaceState(null, '', `/${embed ? 'embed' : 's'}/${encodeURIComponent(token)}${qs ? `?${qs}` : ''}`);
-    }
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -188,10 +194,10 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
     // The page and the filters are read through the version shown and their key (a page read again, or the
     // same filters as a new object, asks for nothing); whether data is on screen only sets the wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, valuesKey, activeTab, key, tick]);
+  }, [shown, askedKey, activeTab, key, tick]);
   usePresentation(wall, { tabs, activeTab, setTab, reread: () => setTick((n) => n + 1) });
 
-  const payload = useFramePayload(page, data, { theme, loading, tab: activeTab, version: shown });
+  const payload = useFramePayload(page, data, { theme, loading, tab: activeTab, version: shown, parameters: parameterValues(values, page?.doc.filters) });
   // A page made outside the platform gets the same data, and draws itself.
   const pageState = usePageState(payload, loading);
 

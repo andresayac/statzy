@@ -142,7 +142,8 @@ export interface DashboardVersions {
 export type DashboardFilter =
   | { name: string; type: 'date_range'; label?: string; default?: string; tabs?: string[] }
   | { name: string; type: 'list'; label?: string; tabs?: string[]; options: { data: string; column: string; count?: string }; multiple?: boolean; default?: string[] }
-  | { name: string; type: 'search'; label?: string; placeholder?: string; tabs?: string[] };
+  | { name: string; type: 'search'; label?: string; placeholder?: string; tabs?: string[] }
+  | { name: string; type: 'parameter'; label?: string; default: number; min?: number; max?: number; step?: number; unit?: string; tabs?: string[] };
 
 export type FilterValues = Record<string, string | string[]>;
 
@@ -275,7 +276,7 @@ export interface DrillRows {
 
 export interface DashboardData {
   /** As the server used them: a list keeps only what is among its choices now; a search is its text. */
-  filters: Record<string, { from: string; to: string; preset: string; previous_from: string; previous_to: string } | string[] | string>;
+  filters: Record<string, { from: string; to: string; preset: string; previous_from: string; previous_to: string } | string[] | string | number>;
   data: Record<string, SourceData>;
   loaded_at: string;
   /** Seconds after which the page reads its data again by itself (some of it is live); null or absent when none is. */

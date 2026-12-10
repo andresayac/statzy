@@ -63,6 +63,8 @@ export function useFramePayload(
     highlight?: string[] | undefined;
     /** What the person may change (the page's "edits"), when they may. */
     edits?: Record<string, { key: string[]; columns: string[] }> | undefined;
+    /** The page's what-if parameters as the viewer set them: drawn over the data on screen, never read from the server. */
+    parameters?: Record<string, number> | undefined;
   },
 ): FramePayload | null {
   // The page by what is drawn of it, not by the object: a page read again unchanged makes no new payload.
@@ -78,6 +80,7 @@ export function useFramePayload(
   // Only what a cell needs: the columns that name a row and the ones that change.
   const editsKey =
     o.edits && Object.keys(o.edits).length ? JSON.stringify(Object.fromEntries(Object.entries(o.edits).map(([n, e]) => [n, { key: e.key, columns: e.columns }]))) : '';
+  const parametersKey = o.parameters && Object.keys(o.parameters).length ? JSON.stringify(o.parameters) : '';
   const language = currentLanguage();
   const drawn = useMemo<FramePayload | null>(() => {
     if (!hasPage || !current) return null;
@@ -86,7 +89,7 @@ export function useFramePayload(
     return {
       html,
       data: current.data,
-      filters: current.filters,
+      filters: parametersKey ? { ...current.filters, ...(JSON.parse(parametersKey) as Record<string, number>) } : current.filters,
       theme,
       locale,
       language,
@@ -98,7 +101,7 @@ export function useFramePayload(
       ...(rev !== undefined ? { rev } : {}),
       ...(editsKey ? { edits: JSON.parse(editsKey) as FramePayload['edits'] } : {}),
     };
-  }, [hasPage, html, locale, language, currency, lookKey, designKey, current, theme, highlightKey, rev, editsKey]);
+  }, [hasPage, html, locale, language, currency, lookKey, designKey, current, theme, highlightKey, rev, editsKey, parametersKey]);
   const waiting = !data && o.loading;
   const skeleton = useMemo<FramePayload | null>(() => {
     if (!hasPage || !waiting) return null;

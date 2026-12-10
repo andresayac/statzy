@@ -188,7 +188,7 @@ Catalog families (CMP-6):
 | Tables | Sorting, search, totals and ratios, chips, highlighted rows, change against an earlier period, row detail, bars and status lights inside cells; pivot table with totals, subtotals and heat shading | |
 | Time and people | Calendar of days, timeline per person, profile cards | |
 | Structure | Tabs, card, note, columns, accordion, divider | |
-| Filters | Dates, list (also following other filters), search | |
+| Filters | Dates, list (also following other filters), search, what-if parameter (a number the viewer sets, never sent to the data) | |
 | Maps | Map by country (maps plugin) | Regions inside a country |
 
 ### 5.6 Trust the numbers

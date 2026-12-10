@@ -32,6 +32,7 @@ A dashboard is a JSON document:
   Dependent lists: a list's choices may follow other filters. Bind them in its options source's params, e.g. the cities of the chosen countries: "cities": { "dataset": "cities_by_country", "params": { "countries": "{{filters.country}}" } } with "options": { "data": "cities", "column": "city" }. Choosing another country clears the chosen cities, and a city that is no longer a choice is left out of every query.
   Faceted lists: lists may also read each other, each list's options source reading the other lists (brands, sources and lead types, each counted within what the others have chosen). Then choosing in one keeps what is chosen in the others, and a combination without rows shows no data instead of dropping a choice.
   search: { "name": "q", "type": "search", "label": "Customer", "placeholder": "Name or order number" }; a text box. Bind it to a string parameter as "{{filters.q}}"; nothing searched is '' (match every row then): in ClickHouse positionCaseInsensitive(name, {q:String}) > 0, in DuckDB and PostgreSQL name ILIKE '%' || {q:String} || '%', in MySQL name LIKE CONCAT('%', {q:String}, '%').
+  parameter (what if): { "name": "growth", "type": "parameter", "label": "Growth", "default": 5, "min": 0, "max": 30, "step": 1, "unit": "%" }; a number the viewer sets, with a slider between min and max. It never reaches the data: no dataset param may bind it. The page's calculations read it, and moving it draws the page again at once with the same data: {{sum(sales.revenue) * (1 + filters.growth / 100)|money0}} for the revenue with that growth, {{filters.growth}} for the number itself. Use it to let people try a price, a rate or a number of agents against real figures.
   Date range presets: ${DATE_PRESETS.filter((p) => p !== 'custom').join(', ')}, counted from "today" in the team's time zone (get_workspace); weeks start on Monday. The viewer can also pick a custom range.
 - data: named data sources. Each one runs a saved dataset (save_dataset) with parameter values: literals or filter bindings. Data reaches the page only through these sources, run with the permissions of whoever opens the dashboard. Up to 5,000 rows per source: aggregate in the dataset SQL. An optional "label" names the source when people download it as CSV (every source can be downloaded). Up to ${MAX_SOURCES} data sources and ${MAX_SOURCES} detail lists, with names of up to 60 characters.
 - html: the page, as a list of blocks.
@@ -72,6 +73,7 @@ style accepts layout, spacing, color and typography properties (no positioning, 
 {{r.sales / r.leads * 100|dec1}}  in a loop, with the row's figures; a missing figure or a division by zero shows –
 {{r.column|pct}}              inside a loop
 {{filters.period.from|date}}  filter values: from, to, previous_from, previous_to, preset
+{{filters.growth}}            a parameter's number, also inside a calculation
 Formats: ${formats}.
 Bindings work in text, in title and style attributes (style="width: {{r.share}}%") and in text attributes of components.
 Columns must have plain names (letters, digits, underscore): alias them in the dataset SQL.

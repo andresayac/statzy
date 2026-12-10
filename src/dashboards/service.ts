@@ -9,6 +9,7 @@ import type { ServerPlugins } from '../server-plugins.js';
 import { pluginSample, TeamComponents, type DrawMode } from '../team-components.js';
 import { DashboardViews } from './views.js';
 import { PLATFORM_SYSTEM } from '../shared/design.js';
+import { parameterValue } from '../shared/parameter.js';
 import { DATE_PRESETS, DATE_RANGE_FIELDS, isIsoDate, resolveDateRange, todayIn, type DatePreset, type DateRange } from '../shared/template.js';
 import { pinOf, teamRegion, Workspace, type DatasetPins, type Region, type Services } from '../workspace.js';
 import { applyTouchEdit, rebaseTouchEdit, lookWithoutDefaults, type TouchEdit } from './touch.js';
@@ -155,7 +156,8 @@ export interface PluginSetup {
 }
 export type FilterValues = Record<string, string | string[] | undefined>;
 /** A filter's value for a request: a date range's dates, a list's choices, or the text searched ('' for none). */
-export type FilterState = DateRange | string[] | string;
+/** A filter as resolved: a period, the choices of a list, a searched text, or a what-if parameter's number. */
+export type FilterState = DateRange | string[] | string | number;
 /** Longest text a search filter passes on. */
 export const MAX_SEARCH = 200;
 export type VersionKind = 'draft' | 'published';
@@ -1497,6 +1499,11 @@ export class Dashboards {
         out[f.name] = typeof v === 'string' ? v.trim().slice(0, MAX_SEARCH) : '';
         continue;
       }
+      if (f.type === 'parameter') {
+        // A number the viewer sets: it never reaches a query, the page's calculations read it.
+        out[f.name] = parameterValue(f, own(f.name));
+        continue;
+      }
       // A page saved with "custom" as its default (no longer accepted) still opens, on the last 30 days.
       const fallback: DatePreset = f.default && f.default !== ('custom' as DatePreset) ? f.default : 'last_30_days';
       const requested = first(f.name);
@@ -1522,7 +1529,7 @@ export class Dashboards {
         continue;
       }
       const resolved = Object.hasOwn(filters, m[1]!) ? filters[m[1]!] : undefined;
-      out[param] = typeof resolved === 'string' || Array.isArray(resolved) ? resolved : resolved?.[(m[2] ?? 'from') as (typeof DATE_RANGE_FIELDS)[number]];
+      out[param] = typeof resolved === 'string' || typeof resolved === 'number' || Array.isArray(resolved) ? resolved : resolved?.[(m[2] ?? 'from') as (typeof DATE_RANGE_FIELDS)[number]];
     }
     return out;
   }

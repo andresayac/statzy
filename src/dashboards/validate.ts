@@ -76,6 +76,17 @@ export const DashboardDocSchema = z.object({
           placeholder: z.string().max(80).optional().describe('Hint inside the empty box, e.g. "Name or order number".'),
           tabs: z.array(NAME).max(8).optional().describe('Tabs that show this filter. Default: all.'),
         }),
+        z.object({
+          name: NAME,
+          type: z.literal('parameter'),
+          label: z.string().max(60).optional(),
+          default: z.number().finite().describe('The value the page opens with.'),
+          min: z.number().finite().optional(),
+          max: z.number().finite().optional().describe('With min, the filter bar shows a slider.'),
+          step: z.number().finite().positive().optional().describe('How much each step of the slider moves it. Default: 1.'),
+          unit: z.string().max(12).optional().describe('Written after the number in the filter bar, e.g. "%" or "agents".'),
+          tabs: z.array(NAME).max(8).optional().describe('Tabs that show this filter. Default: all.'),
+        }),
       ]),
     )
     .max(10)
@@ -258,6 +269,9 @@ class Checker {
       const [filter, field] = rest;
       if (!filter || !this.filters.has(filter)) {
         this.error(where, `"filters.${q(filter ?? '')}" is not a declared filter. Declared: ${[...this.filters.keys()].join(', ') || 'none'}.`);
+      } else if (this.filters.get(filter) === 'parameter') {
+        // A number the viewer sets: read whole, in text or in a calculation.
+        if (rest.length !== 1) this.error(where, `"filters.${filter}" is a parameter, a number: write {{filters.${filter}}}.`);
       } else if (this.filters.get(filter) === 'list' || this.filters.get(filter) === 'search') {
         this.error(where, `"filters.${filter}" is a ${this.filters.get(filter)} filter: its value feeds dataset parameters and cannot be shown with a binding.`);
       } else if (!field || !FILTER_FIELDS.has(field) || rest.length !== 2) {
@@ -296,9 +310,11 @@ class Checker {
         continue;
       }
       if (parsed.expr) {
-        // A calculation: each figure it reads is checked as a binding of its own; filters are dates, not numbers.
+        // A calculation: each figure it reads is checked as a binding of its own; filters are dates, not numbers,
+        // except a parameter, the number the viewer sets.
         for (const ref of exprRefs(parsed.expr)) {
-          if (ref.path[0] === 'filters') {
+          const kind = ref.path[0] === 'filters' ? this.filters.get(ref.path[1] ?? '') : undefined;
+          if (kind && kind !== 'parameter') {
             this.error(where, `{{${q(m[1] ?? '')}}}: a calculation works with figures of the data; filters.${q(ref.path[1] ?? '')} is a date.`);
             continue;
           }
@@ -501,6 +517,8 @@ class Checker {
         const kind = m ? this.filters.get(m[1]!) : undefined;
         if (!m) this.error(where, `Parameter "${param}": bind a date range as "{{filters.NAME.from}}" / "{{filters.NAME.to}}" (or .previous_from / .previous_to), and a list or search filter as "{{filters.NAME}}".`);
         else if (!kind) this.error(where, `Parameter "${param}" uses filter "${filter}", which is not declared in "filters".`);
+        else if (kind === 'parameter')
+          this.error(where, `Parameter "${param}": "${filter}" is a what-if parameter; it never reaches the data. Use it in the page's calculations, as {{source.column * filters.${filter}}}.`);
         else if (kind === 'date_range' && !m[2]) this.error(where, `Parameter "${param}": "${filter}" is a date range; use {{filters.${filter}.from}} or {{filters.${filter}.to}}.`);
         else if (kind === 'date_range' && def.type !== 'date' && def.type !== 'datetime') this.error(where, `Parameter "${param}" is ${def.type}; a date range filter can only feed date parameters.`);
         else if (kind === 'list' && m[2]) this.error(where, `Parameter "${param}": "${filter}" is a list filter; bind it as {{filters.${filter}}}.`);
@@ -877,7 +895,13 @@ export function validateDashboard(input: unknown, ctx: ValidationContext): Valid
     if (f.type === 'list' && f.multiple === false && (f.default?.length ?? 0) > 1) {
       c.error(`filters.${f.name}`, 'A list of one choice (multiple: false) opens on one default choice at most.');
     }
-    else if (c.filters.has(f.name)) c.error('filters', `Filter "${f.name}" is declared twice.`);
+    if (f.type === 'parameter') {
+      if (f.min !== undefined && f.max !== undefined && f.min >= f.max) c.error(`filters.${f.name}`, `min (${f.min}) must be below max (${f.max}).`);
+      else if ((f.min !== undefined && f.default < f.min) || (f.max !== undefined && f.default > f.max)) {
+        c.error(`filters.${f.name}`, `The default (${f.default}) must be between min and max.`);
+      }
+    }
+    if (c.filters.has(f.name)) c.error('filters', `Filter "${f.name}" is declared twice.`);
     else c.filters.set(f.name, f.type);
     for (const tab of f.tabs ?? []) {
       if (!c.tabs.has(tab)) c.error(`filters.${f.name}`, `tabs: "${tab}" is not a declared tab. Tabs: ${[...c.tabs].join(', ') || 'none (declare them in "tabs")'}.`);
@@ -971,8 +995,8 @@ export function validateDashboard(input: unknown, ctx: ValidationContext): Valid
   return { ok: c.errors.length === 0, errors: c.errors, warnings: c.warnings, blocks: c.blocks, doc };
 }
 
-/** What a filter is: a period, a list of choices, or a text to search. */
-export type FilterKind = 'date_range' | 'list' | 'search';
+/** What a filter is: a period, a list of choices, a text to search, or a number the viewer sets (what if). */
+export type FilterKind = 'date_range' | 'list' | 'search' | 'parameter';
 
 /** The filters a data source's parameters read. */
 function filtersRead(params: Record<string, unknown> | undefined): string[] {
