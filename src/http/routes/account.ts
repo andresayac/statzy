@@ -4,6 +4,7 @@ import { appNamed, refreshApp } from '../../apps/apps.js';
 import { UserError } from '../../errors.js';
 import { getCookie } from 'hono/cookie';
 import { createOrganization, createTeam, issueToken, listTokens, revokeToken } from '../../admin.js';
+import { listNotifications, markRead, NOTIFICATION_KINDS, notificationPrefs, setNotificationPref, unreadCount, type NotificationKind } from '../../notifications.js';
 import { tokenMaxDays } from '../../session-limits.js';
 import { addOrganizationAdmin, adminScope, canManageOrganization, canManageTeam, isInstallationAdmin, changePassword, hasPassword } from '../../access.js';
 import { endSessions, openSession, openSessions, SESSION_COOKIE, setLanguage, switchTeam, type Session } from '../../sessions.js';
@@ -83,7 +84,37 @@ export function accountRoutes(app: ApiApp, k: RouteContext) {
       // Formats plugins add to download data in, besides CSV, and kinds of database for the connection form.
       data_formats: dataFormats(),
       connection_kinds: pluginKinds().map((k) => ({ kind: k.kind, title: k.title, description: k.description, schemes: k.schemes, example: k.example, credentials: k.credentials, ...(k.port ? { port: k.port } : {}), texts: k.texts ?? {} })),
+      // What waits in the bell: read with the rest, so the bell needs no loop of its own.
+      unread_notifications: await unreadCount(db, s.userId),
     } satisfies Me);
+  });
+
+  // ---- the bell ----
+
+  /** The person's latest notifications, of every team they are in, and how many they have not read. */
+  app.get('/api/notifications', async (c) => c.json(await listNotifications(db, sessionOf(c).userId)));
+
+  /** Marks some read ({ ids }), or all of them ({ all: true }). */
+  app.post('/api/notifications/read', async (c) => {
+    const s = sessionOf(c);
+    const b = await body(c);
+    const ids = b['all'] === true ? 'all' : Array.isArray(b['ids']) ? b['ids'].filter((x): x is string => typeof x === 'string').slice(0, 200) : [];
+    await markRead(db, s.userId, ids);
+    return c.json({ unread: await unreadCount(db, s.userId) });
+  });
+
+  /** Which kinds the person sees in the bell; each one can be turned off. */
+  app.get('/api/notifications/prefs', async (c) => c.json({ kinds: await notificationPrefs(db, sessionOf(c).userId) }));
+
+  app.put('/api/notifications/prefs', async (c) => {
+    const s = sessionOf(c);
+    const b = await body(c);
+    const kind = b['kind'];
+    if (typeof kind !== 'string' || !(NOTIFICATION_KINDS as readonly string[]).includes(kind) || typeof b['in_app'] !== 'boolean') {
+      return c.json({ error: `Send a kind (${NOTIFICATION_KINDS.join(', ')}) and in_app true or false.`, code: 'request.invalid' }, 400);
+    }
+    await setNotificationPref(db, s.userId, kind as NotificationKind, b['in_app']);
+    return c.json({ kinds: await notificationPrefs(db, s.userId) });
   });
 
   /** The interface language the person chose, kept with them: other browsers and their emails follow it. */

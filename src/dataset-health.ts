@@ -80,10 +80,11 @@ export async function runDueHealthChecks(services: Services, now = new Date()): 
   );
   let checked = 0;
   for (const d of due) {
-    // Claimed by writing that it is being checked: another process that read it as due finds it is not any more.
+    // Claimed by moving when it was checked: another process that read it as due finds it is not any more. Its status
+    // stays, so it turning late is told once.
     const claimed = await db.query(
       `INSERT INTO dataset_health (dataset_id, checked_at, status) VALUES ($1, now(), 'checking')
-       ON CONFLICT (dataset_id) DO UPDATE SET checked_at = now(), status = 'checking'
+       ON CONFLICT (dataset_id) DO UPDATE SET checked_at = now()
          WHERE dataset_health.checked_at <= $2 RETURNING dataset_id`,
       [d.id, new Date(now.getTime() - CHECK_EVERY_MS)],
     );

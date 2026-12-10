@@ -62,6 +62,7 @@ import {
   type ValidationResult,
 } from './validate.js';
 import { recordOpen } from '../dashboard-opens.js';
+import { notify } from '../notifications.js';
 import { addAsset, assetIdsIn, assetUrls, copyAssets, listAssets, removeAsset, type AssetInfo } from './assets.js';
 import type { ExportSink } from '../connectors/types.js';
 import { dashboardReadership } from '../readership.js';
@@ -1460,6 +1461,7 @@ export class Dashboards {
       throw new UserError('edit_policy must be role or listed.', 'invalid', 'dashboard.bad_edit_policy');
     }
     let grants: { email: string; canEdit: boolean }[] | undefined;
+    const granted: string[] = [];
     if (input.grants !== undefined) {
       if (!Array.isArray(input.grants) || input.grants.length > 500) throw new UserError('grants must be a list of people.', 'invalid', 'dashboard.bad_grants');
       grants = input.grants.map((g) => {
@@ -1480,17 +1482,23 @@ export class Dashboards {
       if (strangers.length) {
         throw new UserError(`Not members of this team: ${strangers.join(', ')}.`, 'invalid', 'dashboard.grant_not_member', { p1: strangers.join(', ') });
       }
+      const before = new Set((await tx.query<{ user_id: string }>('SELECT user_id FROM dashboard_access WHERE dashboard_id = $1', [d.id])).map((r) => r.user_id));
       await tx.query('DELETE FROM dashboard_access WHERE dashboard_id = $1', [d.id]);
       for (const g of grants) {
         const userId = byEmail.get(g.email)!;
         // The owner sees and edits it anyway.
         if (userId === d.owner_id) continue;
+        if (!before.has(userId)) granted.push(userId);
         await tx.query(
           'INSERT INTO dashboard_access (dashboard_id, user_id, can_edit, granted_by) VALUES ($1, $2, $3, $4) ON CONFLICT (dashboard_id, user_id) DO UPDATE SET can_edit = EXCLUDED.can_edit',
           [d.id, userId, g.canEdit, this.#who.userId],
         );
       }
     });
+    // Those given it now are told, in the bell.
+    if (granted.length) {
+      await notify(this.#s.db, { userIds: granted, teamId: this.#who.teamId, kind: 'dashboard.shared', by: this.#who.userId, subject: { href: `/d/${encodeURIComponent(d.slug)}`, who: this.#who.userName, title: d.title } });
+    }
     return this.access(name);
   }
 

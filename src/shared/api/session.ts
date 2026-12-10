@@ -49,6 +49,8 @@ export interface Me {
   data_formats?: DataFormat[];
   /** Kinds of database plugins add, for the connection form. */
   connection_kinds?: PluginConnectionKind[];
+  /** Notifications in the bell not read yet, of every team. */
+  unread_notifications?: number;
 }
 
 /** What is left before a team can make its first dashboard (GET /api/getting-started), and who can do each step. */

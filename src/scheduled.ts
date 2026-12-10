@@ -6,6 +6,7 @@ import type { McpServices } from './mcp.js';
 import { nextRun, type When } from './schedules/when.js';
 import type { Language } from './shared/languages.js';
 import { teamRegion } from './workspace.js';
+import { notify, teamLeads } from './notifications.js';
 
 /**
  * What a team has scheduled, in one place: deliveries and alerts of its
@@ -160,7 +161,6 @@ export async function sendNotice(
   mailer: Mailer | undefined,
   o: { kind: ScheduledKind; notice: Notice; id: string; error: string | null },
 ): Promise<void> {
-  if (!mailer) return;
   const db = services.db;
   const [row] =
     o.kind === 'delivery'
@@ -180,6 +180,14 @@ export async function sendNotice(
     row.created_by,
   ]);
   const toLeads = author.length === 0;
+  // In the bell of whoever scheduled it (its leads when they left), even without email.
+  await notify(db, {
+    userIds: toLeads ? await teamLeads(db, row.team_id) : [row.created_by],
+    teamId: row.team_id,
+    kind: o.notice === 'paused' ? 'schedule.paused' : 'schedule.failing',
+    subject: { href: `/admin/t/${row.team}?tab=scheduled`, what: o.kind, title: row.name },
+  });
+  if (!mailer) return;
   const to = toLeads
     ? (await db.query<{ email: string }>("SELECT u.email FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND m.role = 'lead'", [row.team_id])).map((r) => r.email)
     : [author[0]!.email];

@@ -2499,3 +2499,22 @@ html[data-present] .edit-tips { display: none !important; }
 
 /* A team's channels: the form to add one on one line where there is room. */
 .channel-form { align-items: flex-end; flex-wrap: wrap; gap: var(--space-3); }
+
+/* The bell in the top bar: a count over it while something is unread, and its panel of notifications by day. */
+.bell { position: relative; }
+.bell-count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.pop-panel.menu.bell-panel { width: min(380px, calc(100vw - 24px)); padding: 0; }
+.bell-body { display: flex; flex-direction: column; max-height: min(70vh, 560px); }
+.bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.bell-list { overflow: auto; padding: 4px 0 8px; }
+.bell-list ul { list-style: none; margin: 0; padding: 0; }
+.bell-list .menu-label { padding: 8px 12px 2px; }
+.bell-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 12px; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
+.bell-item:hover, .bell-item:focus-visible { background: var(--sunken); }
+.bell-item > svg.lucide { margin-top: 2px; color: var(--muted); flex: none; }
+.bell-item.unread > svg.lucide { color: var(--accent); }
+.bell-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.bell-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+.bell-empty, .bell-prefs { padding: 12px; }
+.bell-prefs { display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.bell-pref { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }

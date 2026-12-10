@@ -14,6 +14,8 @@ import { type OutsidePage, type PageSaved } from './sharing';
 import type { Visibility } from '../../../src/shared/api/access';
 import type { AssetInfo, SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
 export type { AssetInfo, SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
+import type { NotificationItem, NotificationKind } from '../../../src/shared/api/notifications';
+export type { NotificationItem, NotificationKind } from '../../../src/shared/api/notifications';
 export type { Visibility } from '../../../src/shared/api/access';
 
 /** A team's own component in the team's settings: its approved version and any waiting for review. */
@@ -307,6 +309,12 @@ export const api = {
   login: (email: string, password: string) => request<{ ok: true } | SecondStep>('POST', '/api/auth/login', { email, password }),
   logout: () => request<{ ok: true }>('POST', '/api/auth/logout', {}),
   switchTeam: (team: string) => request<{ ok: true }>('POST', '/api/me/team', { team }),
+  /** The bell: the person's latest notifications, of every team, and how many are unread. */
+  notifications: () => request<{ items: NotificationItem[]; unread: number }>('GET', '/api/notifications'),
+  readNotifications: (input: { ids: string[] } | { all: true }) => request<{ unread: number }>('POST', '/api/notifications/read', input),
+  notificationPrefs: () => request<{ kinds: { kind: NotificationKind; in_app: boolean }[] }>('GET', '/api/notifications/prefs'),
+  setNotificationPref: (kind: NotificationKind, inApp: boolean) =>
+    request<{ kinds: { kind: NotificationKind; in_app: boolean }[] }>('PUT', '/api/notifications/prefs', { kind, in_app: inApp }),
   dashboards: (scope: string, query: string) =>
     request<{ dashboards: DashboardSummary[] }>('GET', `/api/dashboards?scope=${encodeURIComponent(scope)}&q=${encodeURIComponent(query)}`),
   /** The dashboards the person opened last in the active team, kept with their account. */

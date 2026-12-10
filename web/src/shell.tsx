@@ -32,6 +32,7 @@ import { currentLanguage, LANGUAGES, pickLanguage, t, type Language, type Messag
 import { Link, navigate } from './router';
 import type { ThemeChoice } from './theme';
 import { Icon, initials, Popover, shortcutLabel, useDialogFocus } from './ui';
+import { Bell } from './Bell';
 import { MEDIA } from './breakpoints';
 import { fold } from './lib/text';
 import { conversationHref } from './pages/chat/links';
@@ -677,6 +678,7 @@ export function Shell(props: {
                   </span>
                 </button>
               )}
+              {team && <Bell unread={me.unread_notifications ?? 0} activeTeam={team.id} />}
               {person}
             </header>
             <main className="content" id="main" tabIndex={-1}>

@@ -56,7 +56,7 @@ export async function setRetention(db: Db, organizationId: string, input: Record
  * longer than it keeps them (never one the assistant is answering), queries
  * logged and activity recorded before then.
  */
-export async function sweepRetention(db: Db): Promise<{ conversations: number; query_log: number; app_calls: number; audit_log: number; dashboard_opens: number }> {
+export async function sweepRetention(db: Db): Promise<{ conversations: number; query_log: number; app_calls: number; audit_log: number; dashboard_opens: number; notifications: number }> {
   const count = async (sql: string) => (await db.query(`${sql} RETURNING 1`)).length;
   return {
     conversations: await count(
@@ -83,6 +83,8 @@ export async function sweepRetention(db: Db): Promise<{ conversations: number; q
           -- What the organization's receiver has not taken yet stays until it does (audit-sink.ts).
           AND NOT EXISTS (SELECT 1 FROM organization_audit_sinks s WHERE s.organization_id = a.organization_id AND a.id > s.last_sent_id)`,
     ),
+    // The bell keeps 90 days, read or not.
+    notifications: await count(`DELETE FROM notifications WHERE created_at < now() - interval '90 days'`),
     // Who read what goes with the activity log.
     dashboard_opens: await count(
       `DELETE FROM dashboard_opens v USING dashboards d, teams t, organizations o

@@ -5,6 +5,7 @@ import type { ConnectionRow } from './admin.js';
 import type { Principal } from './auth.js';
 import type { ConnectorPool } from './connectors/pool.js';
 import type { FileStore } from './connectors/files.js';
+import { notify } from './notifications.js';
 import { recordHealth, statusOf, WITHIN_HOURS, type Expectation, type Freshness, type HealthStatus } from './dataset-health.js';
 import { RESULT_BYTES, type ExportSink, type QueryOptions, type QueryResult, type StreamResult } from './connectors/types.js';
 import { UserError } from './errors.js';
@@ -764,7 +765,12 @@ export class Workspace {
     } catch (err) {
       found = { status: 'failed', detail: err instanceof Error ? err.message : String(err) };
     }
+    const [was] = await this.#s.db.query<{ status: string | null }>('SELECT status FROM dataset_health WHERE dataset_id = $1', [d.id]);
     await recordHealth(this.#s.db, d.id, found);
+    // Told once when it turns late, to whoever asked for the check.
+    if (found.status === 'late' && was?.status !== 'late') {
+      await notify(this.#s.db, { userIds: [d.expect.set_by], teamId: this.who.teamId, kind: 'dataset.late', subject: { href: `/data/dataset/${encodeURIComponent(name)}`, dataset: name, newest: found.newest ?? '' } });
+    }
     return { column: d.expect.column, within_hours: d.expect.within_hours, status: found.status, newest: found.newest ?? null, rows: found.rows ?? null, checked_at: new Date().toISOString(), detail: found.detail ?? null };
   }
 

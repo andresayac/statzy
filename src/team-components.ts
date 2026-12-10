@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { Role } from './admin.js';
 import { audit } from './audit.js';
+import { notify, teamLeads } from './notifications.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
 import { componentProblems, ComponentSpecSchema, type AttributeSpec, type ComponentSpec, type PluginRegistry } from './plugins.js';
@@ -300,6 +301,15 @@ export class TeamComponents {
       action: 'component.propose',
       target: p.tag,
       details: { version, title: p.title, characters: p.code.length },
+    });
+    // The team's leads review it: it waits in their bell.
+    const team = await this.#db.query<{ path: string }>("SELECT o.slug || '/' || t.slug AS path FROM teams t JOIN organizations o ON o.id = t.organization_id WHERE t.id = $1", [this.#teamId]);
+    await notify(this.#db, {
+      userIds: await teamLeads(this.#db, this.#teamId),
+      teamId: this.#teamId,
+      kind: 'component.review',
+      by: who.userId,
+      subject: { href: `/admin/t/${team[0]?.path ?? ''}?tab=components`, component: p.title, tag: p.tag },
     });
     return { tag: p.tag, version, status: 'pending', warnings };
   }
