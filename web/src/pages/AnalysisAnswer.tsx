@@ -8,6 +8,7 @@ import { compare, parseCondition } from '../../../src/shared/template';
 import { CopyButton, Dialog, ErrorText, Icon } from '../ui';
 import { answerScriptRequest } from '../frameScripts';
 import { appToolOf } from './chat/steps';
+import { answerToMarkdown, downloadText, fileName, toCsv } from './chat/export';
 
 /**
  * An analysis answer: the conclusion, findings with how sure they are and the
@@ -179,6 +180,22 @@ export function VisualCard(props: {
           <button type="button" className="btn btn-small btn-ghost" onClick={() => setExpanded(true)}>
             {t('ana.expand')}
           </button>
+          <button
+            type="button"
+            className="btn btn-small btn-ghost"
+            title={t('ana.csv.title')}
+            onClick={() =>
+              void loadEvidence(conversation, v.evidence).then(
+                (e) => {
+                  const data = shape(e, v);
+                  downloadText(toCsv(data.columns, data.rows), fileName(v.title, 'csv'), 'text/csv');
+                },
+                () => undefined,
+              )
+            }
+          >
+            CSV
+          </button>
         </span>
       </figcaption>
       {pinning && <PinMenu conversation={conversation} visual={v} current={props.dashboard} currentTab={props.tab} onPinned={props.onPinned} onClose={() => setPinning(false)} />}
@@ -202,6 +219,18 @@ export function VisualCard(props: {
         </Dialog>
       )}
     </figure>
+  );
+}
+
+/** Copy an answer, or save it as a markdown file. */
+export function AnswerActions({ text, name }: { text: string; name: string }) {
+  return (
+    <div className="answer-actions">
+      <CopyButton text={text} label={t('chat.copyAnswer')} />
+      <button type="button" className="btn btn-small btn-ghost" onClick={() => downloadText(text, fileName(name, 'md'), 'text/markdown')}>
+        {t('chat.downloadAnswer')}
+      </button>
+    </div>
   );
 }
 
@@ -252,11 +281,12 @@ export function EvidenceBody({ conversation, id }: { conversation: string; id: s
         {fromApp ? t('ana.evidence.app', { app: fromApp.app, tool: fromApp.tool }) : dataset ? t('ana.evidence.dataset', { dataset }) : t('ana.evidence.query')}
       </p>
       {sql && <pre className="sel-sql">{sql}</pre>}
-      {sql && (
-        <div className="row">
-          <CopyButton text={sql} label={t('ana.evidence.copy')} />
-        </div>
-      )}
+      <div className="row">
+        {sql && <CopyButton text={sql} label={t('ana.evidence.copy')} />}
+        <button type="button" className="btn btn-small" onClick={() => downloadText(toCsv(evidence.columns, evidence.rows), fileName(`evidence-${id}`, 'csv'), 'text/csv')}>
+          {t('ana.csv.download')}
+        </button>
+      </div>
       {params && Object.keys(params).length > 0 && (
         <p className="muted small">
           {t(fromApp ? 'ana.evidence.args' : 'sel.params')}{' '}
@@ -541,6 +571,7 @@ export const AnalysisAnswer = memo(function AnalysisAnswer({
   turn,
   rating,
   readOnly = false,
+  onAsk,
 }: {
   answer: Answer;
   conversation: string;
@@ -555,6 +586,8 @@ export const AnalysisAnswer = memo(function AnalysisAnswer({
   rating?: RatingSummary | undefined;
   /** Someone else's investigation, shared with the team: nothing of it is pinned to a dashboard. */
   readOnly?: boolean | undefined;
+  /** Puts a question in the box, to ask next. */
+  onAsk?: ((text: string) => void) | undefined;
 }) {
   const chips = (ids: string[]) =>
     ids.length > 0 && (
@@ -615,8 +648,23 @@ export const AnalysisAnswer = memo(function AnalysisAnswer({
         <section>
           <h3 className="ana-head">{t('ana.nextStep')}</h3>
           <p>{answer.next_step}</p>
+          {onAsk && !readOnly && (
+            <button type="button" className="btn btn-small" onClick={() => onAsk(answer.next_step)}>
+              {t('ana.askThis')}
+            </button>
+          )}
         </section>
       )}
+      {onAsk && !readOnly && (answer.follow_ups?.length ?? 0) > 0 && (
+        <div className="ana-followups" role="group" aria-label={t('ana.followUps')}>
+          {answer.follow_ups!.map((q) => (
+            <button key={q} type="button" className="chat-suggest" onClick={() => onAsk(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
+      <AnswerActions text={answerToMarkdown(answer)} name={answer.conclusion} />
       {turn !== undefined && rating && <AnswerRating conversation={conversation} turn={turn} initial={rating} />}
     </article>
   );

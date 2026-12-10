@@ -58,6 +58,11 @@ export const AnalysisAnswerSchema = z.object({
     .describe('Possible explanations the data rules out, and why.'),
   unverified: z.array(z.string().min(1).max(800)).max(10).describe('What could not be checked, and which information is missing.'),
   next_step: z.string().max(1_000).describe('What to do or look at next. Empty if nothing.'),
+  follow_ups: z
+    .array(z.string().min(1).max(200))
+    .max(3)
+    .optional()
+    .describe('Up to three short questions the person could ask next, in their language, each answerable with the team\'s data.'),
   visuals: z
     .array(VisualSchema)
     .max(3)

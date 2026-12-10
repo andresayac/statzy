@@ -14,7 +14,7 @@ import {
 } from '../api';
 import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT } from '../../../src/shared/chat';
 import { ModelPicker } from './chat/ModelPicker';
-import { AnalysisAnswer, EvidenceChip, EvidenceDialog, VisualCard } from './AnalysisAnswer';
+import { AnalysisAnswer, AnswerActions, EvidenceChip, EvidenceDialog, VisualCard } from './AnalysisAnswer';
 import { applyItems, nextCursor, unitsOf, type LiveItem } from './chat/events';
 import { StepMark, toolLabel } from './chat/steps';
 
@@ -280,6 +280,19 @@ interface LogProps {
  */
 const ChatLog = memo(function ChatLog(props: LogProps) {
   const { items, running, conv, analysis } = props;
+  const units = unitsOf(items);
+  // Under the last text of each finished answer: copy it, or save it.
+  const finalText = new Map<number, number>();
+  units.forEach((unit, u) => {
+    if (unit.kind !== 'steps' && unit.item.kind === 'text') finalText.set(unit.item.turn, u);
+  });
+  const lastTurn = items.reduce((m, it) => Math.max(m, it.turn), 0);
+  const answerOf = (turn: number) =>
+    items
+      .filter((it): it is Extract<LiveItem, { kind: 'text' }> => it.kind === 'text' && it.turn === turn)
+      .map((it) => it.text)
+      .join('\n\n');
+  const questionOf = (turn: number) => items.find((it): it is Extract<LiveItem, { kind: 'user' }> => it.kind === 'user' && it.turn === turn)?.text ?? '';
   return (
     <>
       {props.loading && <p className="muted small">{t('app.loading')}</p>}
@@ -316,7 +329,7 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
           <p className="small">{t(analysis ? 'ana.readOnly' : 'chat.drafts')}</p>
         </div>
       )}
-      {unitsOf(items).map((unit, u, units) => {
+      {units.map((unit, u) => {
         if (unit.kind === 'steps') {
           const live = running && u === units.length - 1;
           const tools = unit.entries.filter((e): e is Extract<LiveItem, { kind: 'tool' }> => e.kind === 'tool');
@@ -359,7 +372,14 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
               </div>
             );
           case 'text':
-            return <Prose key={i} text={item.text} />;
+            return finalText.get(item.turn) === u && !(running && item.turn === lastTurn) ? (
+              <Fragment key={i}>
+                <Prose text={item.text} />
+                <AnswerActions text={answerOf(item.turn)} name={questionOf(item.turn) || t('chat.title')} />
+              </Fragment>
+            ) : (
+              <Prose key={i} text={item.text} />
+            );
           case 'file':
             return (
               <div key={i} className="chat-file">
@@ -392,6 +412,7 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
                 turn={item.turn}
                 rating={item.rating}
                 readOnly={props.readOnly}
+                onAsk={props.readOnly ? undefined : props.onSuggest}
               />
             ) : null;
           case 'visual':

@@ -15,6 +15,8 @@ export interface AnalysisAnswer {
   ruled_out: { explanation: string; why: string; evidence: string[] }[];
   unverified: string[];
   next_step: string;
+  /** Up to three short questions to ask next; older answers have none. */
+  follow_ups?: string[];
   visuals: {
     evidence: string;
     kind: 'table' | 'bar' | 'line';
