@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent, useId } from 'react';
+import { lazy, Suspense, useCallback, useId, useState, type FormEvent } from 'react';
 import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, FlaskConical, History, Network, Plug, Plus, Puzzle, Settings2, Shapes, Trash2, Users, type LucideIcon, Send } from 'lucide-react';
 import { AgentChoice, DatabasePicker, LimitFields, NewConnection } from './NewConnection';
 import { admin, errorText, installationExtras, type DatabaseAgent, type Me, type TeamAdmin } from '../api';
@@ -6,22 +6,25 @@ import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } 
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
 import { Breadcrumbs, ErrorText, formatUsd, Icon, Notice, SavedMark, useAction, useLoad, useSavedMark, WarnTag, PageLoading, SettingRow, SettingsSection, Switch, LoadFailed, StaleNotice } from '../ui';
-import { Guides } from './AdminGuides';
-import { GuideReader } from './GuideReader';
 import { SHOW_PARAM, SHOW_UNMENTIONED } from '../guideReader';
-import { Datasets } from './AdminDatasets';
 import { CONNECTION_KIND_NAMES, type ConnectionKind } from '../../../src/shared/connection-kind';
-import { AuditLog } from './AdminAudit';
 import { AreaAccess } from './AreaAccess';
-import { OwnComponents } from './AdminComponents';
-import { Apps } from './AdminApps';
-import { Extracts } from './AdminExtracts';
-import { Scheduled } from './AdminScheduled';
-import { Channels } from './AdminChannels';
-import { AdminPages } from './AdminPages';
-import { AgentsPanel } from './AdminAgents';
 import { Areas, Members } from './TeamPeople';
-import { TeamEvals } from './TeamEvals';
+
+// The tabs a lead opens now and then come in files of their own, when opened: the page opens on its members.
+const Guides = lazy(() => import('./AdminGuides').then((m) => ({ default: m.Guides })));
+const GuideReader = lazy(() => import('./GuideReader').then((m) => ({ default: m.GuideReader })));
+const Datasets = lazy(() => import('./AdminDatasets').then((m) => ({ default: m.Datasets })));
+const AuditLog = lazy(() => import('./AdminAudit').then((m) => ({ default: m.AuditLog })));
+const OwnComponents = lazy(() => import('./AdminComponents').then((m) => ({ default: m.OwnComponents })));
+const Apps = lazy(() => import('./AdminApps').then((m) => ({ default: m.Apps })));
+const Extracts = lazy(() => import('./AdminExtracts').then((m) => ({ default: m.Extracts })));
+const Scheduled = lazy(() => import('./AdminScheduled').then((m) => ({ default: m.Scheduled })));
+const Channels = lazy(() => import('./AdminChannels').then((m) => ({ default: m.Channels })));
+const AdminPages = lazy(() => import('./AdminPages').then((m) => ({ default: m.AdminPages })));
+const AgentsPanel = lazy(() => import('./AdminAgents').then((m) => ({ default: m.AgentsPanel })));
+const TeamEvals = lazy(() => import('./TeamEvals').then((m) => ({ default: m.TeamEvals })));
+
 
 /** Offered while typing; any ISO 4217 code works. */
 const COMMON_CURRENCIES = ['USD', 'EUR', 'GBP', 'MXN', 'COP', 'PEN', 'CLP', 'ARS', 'BRL', 'PYG', 'UYU', 'BOB', 'CAD', 'AUD', 'CHF', 'JPY', 'CNY', 'INR'];
@@ -249,14 +252,16 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
             { label: reading },
           ]}
         />
-        <GuideReader
-          team={team}
-          name={reading}
-          file={query.get('file')}
-          unmentioned={query.get(SHOW_PARAM) === SHOW_UNMENTIONED}
-          summary={data.guides.find((g) => g.name === reading)}
-          reload={reload}
-        />
+        <Suspense fallback={<PageLoading />}>
+          <GuideReader
+            team={team}
+            name={reading}
+            file={query.get('file')}
+            unmentioned={query.get(SHOW_PARAM) === SHOW_UNMENTIONED}
+            summary={data.guides.find((g) => g.name === reading)}
+            reload={reload}
+          />
+        </Suspense>
       </section>
     );
   }
@@ -325,30 +330,32 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
           ))}
         </nav>
         <div className="settings-body">
-          {tab === 'general' && (
-            <>
-              <TeamRegionForm team={team} data={data} reload={reload} />
-              <SettingsSection title={t('sec.team.dashboards')}>
-                <TeamDesignForm team={team} data={data} reload={reload} />
-                <AssistantUsageRow usage={data.ai} />
-              </SettingsSection>
-            </>
-          )}
-          {tab === 'members' && <Members team={team} data={data} me={me} reload={refresh} />}
-          {tab === 'areas' && <Areas team={team} data={data} reload={reload} />}
-          {tab === 'connections' && <Connections team={team} data={data} reload={reload} active={me.active_team === team} />}
-          {tab === 'agents' && <AgentsPanel team={team} agents={data.agents ?? []} reload={reload} />}
-          {tab === 'datasets' && <Datasets team={team} data={data} reload={reload} />}
-          {tab === 'extracts' && <Extracts team={team} datasets={data.datasets.map((d) => d.name)} />}
-          {tab === 'scheduled' && <Scheduled team={team} />}
-          {tab === 'channels' && <Channels team={team} />}
-          {tab === 'apps' && <Apps team={team} reload={reload} />}
-          {tab === 'plugins' && <Plugins team={team} data={data} reload={reload} />}
-          {tab === 'components' && <OwnComponents team={team} data={data} reload={reload} />}
-          {tab === 'pages' && <AdminPages team={team} reload={reload} />}
-          {tab === 'guides' && <Guides team={team} data={data} reload={reload} />}
-          {tab === 'evals' && <TeamEvals team={team} />}
-          {tab === 'activity' && <AuditLog load={teamAudit} showTeam={false} />}
+          <Suspense fallback={<PageLoading />}>
+            {tab === 'general' && (
+              <>
+                <TeamRegionForm team={team} data={data} reload={reload} />
+                <SettingsSection title={t('sec.team.dashboards')}>
+                  <TeamDesignForm team={team} data={data} reload={reload} />
+                  <AssistantUsageRow usage={data.ai} />
+                </SettingsSection>
+              </>
+            )}
+            {tab === 'members' && <Members team={team} data={data} me={me} reload={refresh} />}
+            {tab === 'areas' && <Areas team={team} data={data} reload={reload} />}
+            {tab === 'connections' && <Connections team={team} data={data} reload={reload} active={me.active_team === team} />}
+            {tab === 'agents' && <AgentsPanel team={team} agents={data.agents ?? []} reload={reload} />}
+            {tab === 'datasets' && <Datasets team={team} data={data} reload={reload} />}
+            {tab === 'extracts' && <Extracts team={team} datasets={data.datasets.map((d) => d.name)} />}
+            {tab === 'scheduled' && <Scheduled team={team} />}
+            {tab === 'channels' && <Channels team={team} />}
+            {tab === 'apps' && <Apps team={team} reload={reload} />}
+            {tab === 'plugins' && <Plugins team={team} data={data} reload={reload} />}
+            {tab === 'components' && <OwnComponents team={team} data={data} reload={reload} />}
+            {tab === 'pages' && <AdminPages team={team} reload={reload} />}
+            {tab === 'guides' && <Guides team={team} data={data} reload={reload} />}
+            {tab === 'evals' && <TeamEvals team={team} />}
+            {tab === 'activity' && <AuditLog load={teamAudit} showTeam={false} />}
+          </Suspense>
         </div>
       </div>
       </div>

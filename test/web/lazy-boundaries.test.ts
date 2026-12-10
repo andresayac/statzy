@@ -54,7 +54,13 @@ describe('what the most visited pages load', () => {
     expect(mods.has('pages/ChatPanel.tsx')).toBe(false);
   });
 
-  it('the sign-in page: not the security page', () => {
+  it('a team’s settings: its members first, each other tab’s file when that tab opens', () => {
+    const mods = page('AdminTeam.tsx');
+    for (const tab of ['AdminGuides', 'GuideReader', 'AdminDatasets', 'AdminAudit', 'AdminComponents', 'AdminApps', 'AdminExtracts', 'AdminScheduled', 'AdminChannels', 'AdminPages', 'AdminAgents', 'TeamEvals'])
+      expect(mods.has(`pages/${tab}.tsx`), tab).toBe(false);
+  });
+
+    it('the sign-in page: not the security page', () => {
     const mods = page('Login.tsx');
     expect(mods.has('pages/TwoFactor.tsx')).toBe(false);
     expect(settings(mods)).toEqual([]);
