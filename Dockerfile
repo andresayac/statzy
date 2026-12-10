@@ -10,7 +10,9 @@ RUN pnpm install --frozen-lockfile
 COPY tsconfig.json tsconfig.build.json vite.config.ts vite.frame.config.ts vite.core.config.ts ./
 COPY src ./src
 COPY web ./web
-RUN pnpm run build
+# The server and the web app only. The core plugin is kept built in the repository (plugins/core/index.js,
+# checked by test/core-build.test.ts) and the image takes plugins/ as committed, below: build:core is not run here.
+RUN pnpm run build:server && pnpm run build:app
 
 # slim, not alpine: the file store (DuckDB) ships native binaries built for glibc.
 FROM node:24-slim
