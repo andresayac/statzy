@@ -26,11 +26,14 @@ let anaCookie = '';
 let luisCookie = '';
 /** Queries the connection ran; each one's rows say which run they came from. */
 let runs = 0;
+/** How long a query takes, when a test needs several requests to arrive while it runs. */
+let slowMs = 0;
 
 const counting: ConnectorFactory = (settings, password) => ({
   ...fakeFactory([])(settings, password),
   async query() {
     runs += 1;
+    if (slowMs) await new Promise((r) => setTimeout(r, slowMs));
     return { columns: [{ name: 'run', type: 'UInt32' }], rows: [[runs]], truncated: false, elapsedMs: 1 };
   },
 });
@@ -167,7 +170,9 @@ describe('a dataset’s results', () => {
       expect(second.rows).not.toEqual(first.rows);
       expect(second.fetchedAt.getTime()).toBeGreaterThanOrEqual(first.fetchedAt.getTime());
       // Asked at the same moment, they still share one query: rows being fetched are not old.
-      const together = await Promise.all([1, 2, 3].map(() => ws.datasetRows('sales_by_campaign', { from: '2026-05-01' })));
+      // The query takes a moment, as a real one does, so all three arrive while it runs (on PostgreSQL too).
+      slowMs = 100;
+      const together = await Promise.all([1, 2, 3].map(() => ws.datasetRows('sales_by_campaign', { from: '2026-05-01' }))).finally(() => (slowMs = 0));
       expect(runs).toBe(before + 3);
       expect(new Set(together.map((r) => JSON.stringify(r.rows))).size).toBe(1);
     }

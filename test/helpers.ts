@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FileStore, fileConnector } from '../src/connectors/files.js';
 import { openDb, type Db } from '../src/db.js';
+import { freshDatabase, TEST_DATABASE } from './support/pg.js';
 import { SecretBox } from '../src/crypto.js';
 import { ConnectorPool } from '../src/connectors/pool.js';
 import type { ConnectorFactory, QueryOptions } from '../src/connectors/types.js';
@@ -83,12 +84,34 @@ export interface World {
 }
 
 /**
+ * The database of a test world: the embedded one in memory, or, with
+ * PLATFORM_TEST_DATABASE set, a database of its own on that PostgreSQL,
+ * dropped when the world closes it.
+ */
+export async function openWorldDb(): Promise<Db> {
+  if (!TEST_DATABASE) return openDb({ dataDir: 'memory' });
+  const fresh = await freshDatabase();
+  const db = await openDb({ url: fresh.url });
+  return {
+    ...db,
+    kind: db.kind,
+    query: db.query.bind(db),
+    exec: db.exec.bind(db),
+    transaction: db.transaction.bind(db),
+    async close() {
+      await db.close();
+      await fresh.drop();
+    },
+  };
+}
+
+/**
  * One organization with two teams:
  *   Spain:    Ana (lead), Luis (viewer)       connection to sales_es
  *   Colombia: Eva (editor), Ana (viewer)      connection to sales_co
  */
 export async function buildWorld(options: { rows?: (sql: string) => unknown[][] } = {}): Promise<World> {
-  const db = await openDb({ dataDir: 'memory' });
+  const db = await openWorldDb();
   const box = new SecretBox(randomBytes(32));
   const calls: Call[] = [];
   // Imported files live in a real file store, in a folder of its own for each world.

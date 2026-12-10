@@ -49,11 +49,15 @@ export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map((m) => m.version));
 export const checksumOf = (sql: string) => createHash('sha256').update(sql).digest('hex');
 
 export async function migrate(db: Db, migrations: LoadedMigration[] = MIGRATIONS): Promise<void> {
-  await db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
-    version integer PRIMARY KEY,
-    applied_at timestamptz NOT NULL DEFAULT now()
-  )`);
-  await db.exec('ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS checksum text');
+  // Under the lock too: two processes creating it at once on a new database collide in PostgreSQL's catalog.
+  await db.transaction(async (tx) => {
+    await tx.query(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK})`);
+    await tx.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+      version integer PRIMARY KEY,
+      applied_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    await tx.exec('ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS checksum text');
+  });
   const applied = await db.query<{ version: number; checksum: string | null }>('SELECT version, checksum FROM schema_migrations');
   const done = new Map(applied.map((r) => [r.version, r.checksum]));
   // A database a newer version of the platform already changed: running older code on it would break it.

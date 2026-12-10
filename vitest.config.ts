@@ -16,6 +16,8 @@ export default defineConfig({
         test: {
           name: 'server',
           include: ['test/**/*.test.ts'],
+          // With PLATFORM_TEST_DATABASE, a migrated PostgreSQL template for the test worlds (test/support/pg.ts).
+          globalSetup: ['test/support/pg-setup.ts'],
           exclude: [...configDefaults.exclude, 'test/web/**'],
         },
       },

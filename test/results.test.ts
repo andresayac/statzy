@@ -14,6 +14,7 @@ import { MemoryResults, SharedResults, trimResults, weightOf } from '../src/resu
 import { defaultSharing, openRuntime, sharedState } from '../src/runtime.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, fakeFactory, sampleDashboard, type World } from './helpers.js';
+import { TEST_DATABASE } from './support/pg.js';
 
 /**
  * Dashboard results on a PostgreSQL server that several processes share: each
@@ -223,7 +224,8 @@ describe('dashboard results when the database fails', () => {
   });
 });
 
-describe('dashboard results with the embedded database', () => {
+// About the embedded database itself: with PLATFORM_TEST_DATABASE the worlds run on PostgreSQL instead.
+describe.skipIf(Boolean(TEST_DATABASE))('dashboard results with the embedded database', () => {
   it('stay in the memory of the process by default, and can be shared on request', async () => {
     expect(world.db.kind).toBe('pglite');
     expect(defaultSharing(world.db)).toBe('process');

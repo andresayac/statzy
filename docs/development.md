@@ -51,6 +51,21 @@ The check of the tree ClickHouse parses is the second line behind the text check
 CLICKHOUSE_EXPLAIN_URL=http://host:8123 CLICKHOUSE_EXPLAIN_USER=reader CLICKHOUSE_EXPLAIN_PASSWORD=... pnpm exec vitest run test/clickhouse-explain.test.ts
 ```
 
+On a PostgreSQL server instead of the embedded database (as production runs with several server processes). Each test world gets a database of its own, copied from one migrated template, and every `pt_*` database the run made is dropped at the end; `test/postgres.test.ts` adds what only several real connections show (two processes migrating a new database at once, a connection that dies inside a transaction):
+
+```bash
+docker run -d --name pg-test -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17
+PLATFORM_TEST_DATABASE=postgres://postgres:test@127.0.0.1:55432/postgres pnpm exec vitest run --project server
+```
+
+The PostgreSQL, MySQL and MariaDB connectors against real servers (`podman run` works the same as `docker run`):
+
+```bash
+docker run -d --name mysql-test -e MYSQL_ROOT_PASSWORD=test -p 127.0.0.1:53306:3306 mysql:8.4
+docker run -d --name mariadb-test -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:53307:3306 mariadb:11
+TEST_POSTGRES=postgres://postgres:test@127.0.0.1:55432/postgres TEST_MYSQL=mysql://root:test@127.0.0.1:53306/mysql TEST_MARIADB=mysql://root:test@127.0.0.1:53307/mysql pnpm exec vitest run test/connectors-sql.test.ts
+```
+
 Against the BigQuery emulator, with the data in `test/fixtures` (see [docs/bigquery.md](bigquery.md)): `TEST_BIGQUERY=http://127.0.0.1:9050 npm test`.
 
 Against a test SQL Server (it creates and drops the database `pt_shop` and the login `pt_reader`):
