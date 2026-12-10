@@ -194,7 +194,7 @@ describe('template language', () => {
   });
 
   it('lets a row through a where when its columns match', () => {
-    const row = { brand: 'Yoigo', is_total: 0, leads: 12, other: 12 };
+    const row = { brand: 'Acme', is_total: 0, leads: 12, other: 12 };
     expect(rowMatches('is_total == 0', row)).toBe(true);
     expect(rowMatches('leads > 20', row)).toBe(false);
     expect(rowMatches("brand != ''", row)).toBe(true);

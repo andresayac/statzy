@@ -23,8 +23,8 @@ const brands = source(
   { brand: 'String', is_total: 'UInt8', leads: 'UInt64', spend: 'Float64', sales: 'UInt64' },
   [
     ['', 1, 120, 600, 8],
-    ['Yoigo', 0, 80, 400, 5],
-    ['Simyo', 0, 40, 200, 3],
+    ['Acme', 0, 80, 400, 5],
+    ['Globex', 0, 40, 200, 3],
   ],
 );
 
@@ -61,7 +61,7 @@ describe('calculations in bindings', () => {
       { data: { b: brands }, locale: 'en-US', currency: 'USD' },
     );
     const rows = Array.from(page()!.querySelectorAll<HTMLElement>('.share'));
-    expect(rows.map((r) => text(r))).toEqual(['Yoigo: $80', 'Simyo: $67']);
+    expect(rows.map((r) => text(r))).toEqual(['Acme: $80', 'Globex: $67']);
     expect(rows[0]!.style.width).toMatch(/^66\.66/);
   });
 
@@ -84,7 +84,7 @@ describe('where on any component', () => {
     );
     expect(['all', 'brands', 'big', 'none'].map((id) => text(page()!.querySelector(`#${id}`)))).toEqual(['3', '2', '2', '0']);
     const filtered = seen[1]!;
-    expect(filtered.data()!.rows.map((r) => r['brand'])).toEqual(['Yoigo', 'Simyo']);
+    expect(filtered.data()!.rows.map((r) => r['brand'])).toEqual(['Acme', 'Globex']);
     // The same rows each time it asks, and only for its data: another attribute's source is not filtered.
     expect(filtered.data()).toBe(filtered.data());
     expect(filtered.data('compare')).toBeUndefined();
@@ -103,6 +103,6 @@ describe('where on any component', () => {
     expect(text(page()!.querySelector('pt-kpi .kpi-value'))).toBe('120');
     // The total row is not a bar.
     const option = lastChart().option as { xAxis: { data: string[] } };
-    expect(option.xAxis.data).toEqual(['Yoigo', 'Simyo']);
+    expect(option.xAxis.data).toEqual(['Acme', 'Globex']);
   });
 });

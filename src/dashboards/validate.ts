@@ -69,7 +69,7 @@ export const DashboardDocSchema = z.object({
             .array(z.string().min(1).max(200))
             .max(50)
             .optional()
-            .describe('Choices picked when the page opens, such as ["Masorange"]. Without it the page opens on all; with it, all is still one click away.'),
+            .describe('Choices picked when the page opens, such as ["Acme"]. Without it the page opens on all; with it, all is still one click away.'),
         }),
         z.object({
           name: NAME,
