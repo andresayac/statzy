@@ -19,6 +19,7 @@ import { buildMcpServer, SERVER_INFO, type McpServices } from '../mcp.js';
 import { Conversations, titleFrom, type ConversationRow } from './conversations.js';
 import { CHAT_SYSTEM_PROMPT, CONTEXT_HEADER } from './prompt.js';
 import { capabilitiesOf } from './providers/capabilities.js';
+import { cutAdviceFor, DASHBOARD_TOOLS, KEEP_RESULTS_OF, LOCAL_EDITS, RUN_ALONE } from './tool-policy.js';
 import {
   ANALYSIS_BUDGET,
   ANALYSIS_SYSTEM_PROMPT,
@@ -140,7 +141,6 @@ const KEEP_TOOL_USES = 6;
  * model opens only what the question needs, each read capped at 30,000 characters. search_guides
  * is not kept: its matches point to passages, and the passage that matters is read with read_guide.
  */
-const KEEP_RESULTS_OF = ['get_workspace', 'read_guide', 'get_dashboard_guide', 'list_components'];
 export const COMPACT_AT = 400_000;
 /** A conversation whose request reaches this many tokens is long: the person is told, once a turn. */
 export const LONG_CONVERSATION_TOKENS = 150_000;
@@ -255,26 +255,11 @@ export async function openToolBox(services: McpServices, who: Principal): Promis
   };
 }
 
-/** What to do instead, for a result that was too long, by tool. */
-const CUT_ADVICE: Record<string, string> = {
-  run_query: 'Aggregate, filter or select fewer columns.',
-  run_dataset: 'Pass parameters that return fewer rows, or write a query that aggregates.',
-  describe_table: 'Ask for fewer sample rows.',
-  list_tables: 'Narrow it with connection and database.',
-  list_datasets: 'Ask for one dataset by name.',
-  list_dashboards: 'Search with query.',
-  list_dashboard_versions: 'Ask for fewer versions with limit.',
-  read_guide: 'Read one section, or a range of lines.',
-  search_guides: 'Add a word, or name a guide.',
-  get_dashboard:
-    'The page was not read whole: do not save it with save_dashboard, which would drop the blocks you did not see. Change blocks with edit_dashboard_block or replace_in_dashboard.',
-};
-
 /** A tool result short enough for the model; a dashboard document goes whole. */
 function clip(tool: string, text: string): string {
   const max = tool === 'get_dashboard' ? MAX_DASHBOARD_RESULT_CHARS : MAX_TOOL_RESULT_CHARS;
   if (text.length <= max) return text;
-  return `${text.slice(0, max)}\n[Cut: ${text.length - max} more characters. ${Object.hasOwn(CUT_ADVICE, tool) ? CUT_ADVICE[tool] : 'Ask for less.'}]`;
+  return `${text.slice(0, max)}\n[Cut: ${text.length - max} more characters. ${cutAdviceFor(tool)}]`;
 }
 
 /**
@@ -341,16 +326,6 @@ export interface TurnInput {
   unattended?: boolean | undefined;
 }
 
-const DASHBOARD_TOOLS = new Set(['save_dashboard', 'edit_dashboard_block', 'replace_in_dashboard']);
-/**
- * Tools that run alone, in the model's order, after everything asked before
- * them in the same step: writes (a dashboard may use a dataset saved just
- * before it, and two edits of one dashboard must not race) and the
- * platform's own tools, which read what earlier tools stored.
- */
-const RUN_ALONE = new Set(['save_dataset', 'propose_component', ...DASHBOARD_TOOLS, SUBMIT_ANALYSIS, SUBMIT_PLAN, SUBMIT_PROPOSALS]);
-/** Changes to part of a dashboard: one asked for with another in the same step goes on top of it. */
-const LOCAL_EDITS = new Set(['edit_dashboard_block', 'replace_in_dashboard']);
 
 /**
  * Cached for an hour: people read an answer and think before writing again,

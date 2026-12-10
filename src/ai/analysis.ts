@@ -9,22 +9,8 @@ import { parseCondition } from '../shared/template.js';
  * not be checked, next step), with tables and charts built from its queries.
  */
 
-/** Tools the analysis assistant may use: reading only. */
-export const ANALYSIS_TOOLS = new Set([
-  'get_workspace',
-  'list_tables',
-  'describe_table',
-  'run_query',
-  'list_datasets',
-  'run_dataset',
-  'list_dashboards',
-  'get_dashboard',
-  'read_guide',
-  'search_guides',
-]);
-
-/** Tools whose results become evidence that the answer can cite. */
-export const EVIDENCE_TOOLS = new Set(['run_query', 'run_dataset']);
+// Which tools the analysis assistant may use, and which give evidence: one table for every tool (tool-policy.ts).
+export { ANALYSIS_TOOLS, EVIDENCE_TOOLS } from './tool-policy.js';
 
 /** Spending, steps and time for one question. */
 export const ANALYSIS_BUDGET = { steps: 20, usd: 1.5, seconds: 360 };

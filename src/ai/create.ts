@@ -2,7 +2,6 @@ import type { BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/message
 import { z } from 'zod';
 import type { Db } from '../db.js';
 import type { Look } from '../shared/template.js';
-import { ANALYSIS_TOOLS } from './analysis.js';
 import { CHAT_SYSTEM_PROMPT } from './prompt.js';
 
 /**
@@ -37,8 +36,8 @@ export const STARTERS = {
 export type Starter = keyof typeof STARTERS;
 export const STARTER_NAMES = Object.keys(STARTERS) as [Starter, ...Starter[]];
 
-/** What the plan and proposal steps may use: reading the team's data, and the format of dashboards. */
-export const PLANNING_TOOLS = new Set([...ANALYSIS_TOOLS, 'get_dashboard_guide', 'list_components', 'get_shared_template']);
+// What the plan and proposal steps may use: one table for every tool (tool-policy.ts).
+export { PLANNING_TOOLS } from './tool-policy.js';
 /** Spending, steps and time for one plan or one set of proposals. */
 export const PLANNING_BUDGET = { steps: 16, usd: 1.2, seconds: 300 };
 
