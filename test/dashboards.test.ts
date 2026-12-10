@@ -44,7 +44,7 @@ describe('plugins', () => {
     // Plugins without components (a format, a connector, themes) load no script in the frame.
     expect(plugins.scriptsFor(['bigquery', 'excel', 'snowflake', 'sqlite', 'sqlserver', 'themes'])).toEqual(['core']);
     expect([...plugins.components(['maps']).keys()]).toContain('pt-map');
-    expect([...plugins.components([]).keys()]).toEqual(['pt-kpi', 'pt-bar-chart', 'pt-line-chart', 'pt-table', 'pt-tree', 'pt-combo-chart', 'pt-sparkline', 'pt-progress', 'pt-pivot', 'pt-treemap', 'pt-sankey', 'pt-scatter', 'pt-histogram', 'pt-heatmap', 'pt-calendar', 'pt-timeline', 'pt-profile', 'pt-leaderboard', 'pt-breakdown', 'pt-dumbbell', 'pt-waterfall', 'pt-feed', 'pt-status', 'pt-cohort', 'pt-boxplot', 'pt-pace', 'pt-board', 'pt-metric-list', 'pt-diverging']);
+    expect([...plugins.components([]).keys()]).toEqual(['pt-kpi', 'pt-bar-chart', 'pt-line-chart', 'pt-table', 'pt-tree', 'pt-combo-chart', 'pt-sparkline', 'pt-progress', 'pt-pivot', 'pt-treemap', 'pt-sankey', 'pt-scatter', 'pt-histogram', 'pt-heatmap', 'pt-calendar', 'pt-timeline', 'pt-profile', 'pt-leaderboard', 'pt-breakdown', 'pt-dumbbell', 'pt-waterfall', 'pt-feed', 'pt-status', 'pt-cohort', 'pt-boxplot', 'pt-pace', 'pt-board', 'pt-metric-list', 'pt-diverging', 'pt-abtest']);
     expect([...plugins.components(['funnel']).keys()]).toContain('pt-funnel');
     expect(plugins.scriptsFor(['funnel'])).toEqual(['core', 'funnel']);
   });

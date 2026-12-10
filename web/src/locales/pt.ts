@@ -697,6 +697,7 @@ export const pt: Record<MessageKey, string> = {
   'sel.kind.board': 'Quadro por etapas',
   'sel.kind.metricList': 'Lista de métricas',
   'sel.kind.diverging': 'Variações dos dois lados do zero',
+  'sel.kind.abtest': 'Teste A/B',
   'sel.kind.map': 'Mapa por país',
   'sel.kind.component': 'Componente',
   'sel.kind.element': 'Elemento',

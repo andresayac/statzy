@@ -827,3 +827,89 @@ describe('pt-line-chart with a forecast', () => {
     expect(lastChart().option.series).toHaveLength(2);
   });
 });
+
+describe('pt-abtest', () => {
+  // Control 10 %, B 15 %, C 9.5 %, a thousand visitors each.
+  const test = source({ variant: 'String', visitors: 'UInt32', signups: 'UInt32' }, [
+    ['A', 1000, 100],
+    ['B', 1000, 150],
+    ['C', 1000, 95],
+  ]);
+  const html = (more = '') => `<pt-abtest data="test" variant="variant" visitors="visitors" conversions="signups" ${more}></pt-abtest>`;
+  const rows = (el: Element) =>
+    all(el, '.pt-abtest-row').map((r) => [part(r, '.pt-abtest-name'), part(r, '.pt-abtest-figures'), part(r, '.pt-abtest-lift')]);
+  const says = (el: Element) => all(el, '.pt-abtest-says p').map((p) => [p.className, text(p).replace(/︎/g, '')]);
+
+  it('gives each variant its rate, and its lift on the control with a 95 % interval', () => {
+    const el = show(html(), { test });
+    // B: 0.05 ± 1.96 × √(0.1 × 0.9 / 1000 + 0.15 × 0.85 / 1000), as a share of the control's 10 %.
+    expect(rows(el)).toEqual([
+      ['A Control', '10.0% 100 of 1,000', '–'],
+      ['B', '15.0% 150 of 1,000', '+50.0% +21.1% to +78.9%'],
+      ['C', '9.5% 95 of 1,000', '-5.0% -31.0% to +21.0%'],
+    ]);
+    expect(says(el)[0]).toEqual(['good', '✓ B does better than A: +50.0% (+21.1% to +78.9%, 95 % interval). p < 0.001']);
+    expect(says(el)[1]![0]).toBe('');
+    expect(says(el)[1]![1]).toMatch(/^– No clear difference between C and A yet: the 95 % interval \(-31\.0% to \+21\.0%\) takes in no change\. p = 0\.70\d$/);
+  });
+
+  it('draws each interval around a middle line, on one scale', () => {
+    const el = show(html(), { test });
+    const marks = all(el, '.pt-abtest-row').map((r) => {
+      const bar = r.querySelector<HTMLElement>('.pt-abtest-interval');
+      const dot = r.querySelector<HTMLElement>('.pt-abtest-dot');
+      return bar && dot ? [bar.className, pct(bar.style.left), pct(bar.style.width), pct(dot.style.left)] : null;
+    });
+    // The furthest end is B's +78.9 %, at the right edge; zero is the middle.
+    expect(marks[0]).toBeNull();
+    expect(marks[1]).toEqual(['pt-abtest-interval is-good', 63.4, 36.6, 81.7]);
+    expect(marks[2]).toEqual(['pt-abtest-interval is-unclear', 30.4, 33, 46.8]);
+    expect(part(el, '.pt-abtest-axis')).toBe('-78.9% 0.0% +78.9%');
+    expect(el.querySelector('.pt-abtest-track')!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('reads a rise as bad news with better="down", in points with show="difference", and at another confidence', () => {
+    const down = show(html('better="down"'), { test });
+    expect(says(down)[0]![1]).toMatch(/^⚠ B does worse than A/);
+    expect(down.querySelector('.pt-abtest-interval')!.className).toBe('pt-abtest-interval is-bad');
+    expect(rows(show(html('show="difference"'), { test }))[1]![2]).toBe('+5.0 pts +2.1 pts to +7.9 pts');
+    // At 99 %, z = 2.5758: 0.05 ± 0.038, still clear of zero.
+    expect(rows(show(html('confidence="99"'), { test }))[1]![2]).toBe('+50.0% +12.0% to +88.0%');
+  });
+
+  it('compares means with their spread, and names a control', () => {
+    const orders = source({ variant: 'String', n: 'UInt32', avg: 'Float64', sd: 'Float64' }, [
+      ['New', 100, 53, 10],
+      ['Old', 100, 50, 10],
+    ]);
+    const el = show('<pt-abtest data="orders" variant="variant" visitors="n" mean="avg" sd="sd" control="Old" format="money" show="difference"></pt-abtest>', { orders });
+    // 3 ± 1.96 × √(100 / 100 + 100 / 100).
+    expect(rows(el)).toEqual([
+      ['New', '$53.00 n = 100', '+$3.00 +$0.23 to +$5.77'],
+      ['Old Control', '$50.00 n = 100', '–'],
+    ]);
+    expect(says(el)[0]![1]).toBe('✓ New does better than Old: +$3.00 (+$0.23 to +$5.77, 95 % interval). p = 0.034');
+  });
+
+  it('adds up rows of the same variant, and warns when the cases are few', () => {
+    const daily = source({ variant: 'String', visitors: 'UInt32', signups: 'UInt32' }, [
+      ['A', 40, 3],
+      ['B', 40, 6],
+      ['A', 40, 2],
+      ['B', 40, 5],
+    ]);
+    const el = show('<pt-abtest data="daily" variant="variant" visitors="visitors" conversions="signups"></pt-abtest>', { daily });
+    expect(rows(el).map((r) => r[1])).toEqual(['6.3% 5 of 80', '13.8% 11 of 80']);
+    // A has 5 conversions; B has 11, enough.
+    expect(all(el, '.pt-chart-note').map(text)[0]).toBe('Few cases in A: the intervals are only a rough guide.');
+  });
+
+  it('says what is wrong with its data', () => {
+    expect(text(show('<pt-abtest data="test" variant="variant" visitors="visitors"></pt-abtest>', { test }))).toContain('Name conversions (with visitors), or mean and sd.');
+    expect(text(show(html('control="Z"'), { test }))).toContain('control: no variant is called "Z".');
+    const odd = source({ variant: 'String', visitors: 'UInt32', signups: 'UInt32' }, [['A', 10, 20], ['B', 10, 1]]);
+    expect(text(show('<pt-abtest data="odd" variant="variant" visitors="visitors" conversions="signups"></pt-abtest>', { odd }))).toContain('A has more conversions than visitors');
+    const one = source({ variant: 'String', visitors: 'UInt32', signups: 'UInt32' }, [['A', 10, 2]]);
+    expect(part(show('<pt-abtest data="one" variant="variant" visitors="visitors" conversions="signups"></pt-abtest>', { one }), '.pt-empty')).toBe('Only one variant: an A/B test needs two or more.');
+  });
+});

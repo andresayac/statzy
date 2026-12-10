@@ -854,5 +854,13 @@
       ["Direct", 760],
       ["Partners", 210]
     ]
+  },
+  "experiment": {
+    "columns": [{"name": "variant", "type": "String"}, {"name": "visitors", "type": "UInt32"}, {"name": "signups", "type": "UInt32"}],
+    "rows": [
+      ["A · current page", 5120, 287],
+      ["B · shorter form", 5045, 341],
+      ["C · with a video", 4980, 268]
+    ]
   }
 }

@@ -715,6 +715,7 @@ export const en = {
   'sel.kind.board': 'Board by stage',
   'sel.kind.metricList': 'List of metrics',
   'sel.kind.diverging': 'Changes either side of zero',
+  'sel.kind.abtest': 'A/B test',
   'sel.kind.map': 'Map by country',
   'sel.kind.component': 'Component',
   'sel.kind.element': 'Element',

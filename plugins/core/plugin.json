@@ -1,8 +1,8 @@
 {
   "name": "core",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "title": "Core components",
-  "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines and forecasts, progress toward goals as bars or rings, pace toward a target, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms, heat maps, calendars, timelines per person, profile cards, rankings, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group and boards by stage. Built in and available to every team.",
+  "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines and forecasts, progress toward goals as bars or rings, pace toward a target, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms, heat maps, calendars, timelines per person, profile cards, rankings, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group, boards by stage and A/B tests. Built in and available to every team.",
   "entry": "index.js",
   "components": [
     {
@@ -2063,20 +2063,100 @@
         }
       },
       "example": "<pt-diverging data=\"change_by_channel\" name=\"channel\" value=\"change\" format=\"money0\" net-label=\"Revenue, change on last month\" title=\"What moved revenue\"></pt-diverging>"
+    },
+    {
+      "tag": "pt-abtest",
+      "title": "A/B test",
+      "description": "Whether a variant does better than the control, or the difference may be chance: each variant's rate (or mean), its change against the control with its confidence interval drawn against zero, and a sentence per variant on what it means. Counts (visitors and conversions) or means (visitors, mean and its standard deviation, such as revenue per visitor). One row per variant; rows of the same variant add up when they are counts (by day).",
+      "attributes": {
+        "data": {
+          "type": "data",
+          "required": true,
+          "description": "Data source, one row per variant (or per variant and day, with counts)."
+        },
+        "variant": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with the name of each variant."
+        },
+        "visitors": {
+          "type": "column",
+          "of": "data",
+          "required": true,
+          "description": "Column with how many were in each variant (visitors, sessions, people sent the email)."
+        },
+        "conversions": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with how many of them converted (signed up, bought, clicked). Use it, or mean and sd."
+        },
+        "mean": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the mean of each variant (revenue per visitor, order value), with sd."
+        },
+        "sd": {
+          "type": "column",
+          "of": "data",
+          "description": "Column with the standard deviation behind each mean (stddevSamp in ClickHouse, stddev_samp in PostgreSQL)."
+        },
+        "control": {
+          "type": "string",
+          "description": "The variant the others are compared with. Default: the first row."
+        },
+        "better": {
+          "type": "enum",
+          "values": [
+            "up",
+            "down"
+          ],
+          "default": "up",
+          "description": "up: a higher rate is better (sign-ups). down: a lower one is (bounces, refunds)."
+        },
+        "confidence": {
+          "type": "enum",
+          "values": [
+            "90",
+            "95",
+            "99"
+          ],
+          "default": "95",
+          "description": "How sure an interval is, in percent."
+        },
+        "show": {
+          "type": "enum",
+          "values": [
+            "lift",
+            "difference"
+          ],
+          "default": "lift",
+          "description": "lift: the change as a share of the control's rate (+12%). difference: in points for rates, in the format for means."
+        },
+        "format": {
+          "type": "format",
+          "description": "With mean: how to show the means and their difference."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title above it."
+        }
+      },
+      "example": "<pt-abtest data=\"experiment\" variant=\"variant\" visitors=\"visitors\" conversions=\"signups\" title=\"Sign-up page test\"></pt-abtest>"
     }
   ],
   "translations": {
     "es": {
       "title": "Componentes básicos",
-      "description": "Cifras clave y tendencias, listas de métricas, gráficos de barras, de líneas y combinados con líneas de objetivo y previsiones, avance hacia objetivos en barras o anillos, ritmo hacia un objetivo, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona, fichas de perfil, rankings, partes de un todo, comparaciones de antes y después, cambios a ambos lados de cero, puentes entre totales, listas de eventos, estado por día, tablas de cohortes, dispersión por grupo y tableros por etapas. Vienen con la plataforma y los tiene cada equipo."
+      "description": "Cifras clave y tendencias, listas de métricas, gráficos de barras, de líneas y combinados con líneas de objetivo y previsiones, avance hacia objetivos en barras o anillos, ritmo hacia un objetivo, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas, mapas de calor, calendarios, líneas de tiempo por persona, fichas de perfil, rankings, partes de un todo, comparaciones de antes y después, cambios a ambos lados de cero, puentes entre totales, listas de eventos, estado por día, tablas de cohortes, dispersión por grupo, tableros por etapas y tests A/B. Vienen con la plataforma y los tiene cada equipo."
     },
     "pt": {
       "title": "Componentes básicos",
-      "description": "Números-chave e tendências, listas de métricas, gráficos de barras, de linhas e combinados com linhas de meta e previsões, progresso em relação a metas em barras ou anéis, ritmo em direção à meta, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa, fichas de perfil, rankings, partes de um todo, comparações de antes e depois, variações dos dois lados do zero, pontes entre totais, listas de eventos, status por dia, tabelas de coortes, dispersão por grupo e quadros por etapas. Vêm com a plataforma e todas as equipes os têm."
+      "description": "Números-chave e tendências, listas de métricas, gráficos de barras, de linhas e combinados com linhas de meta e previsões, progresso em relação a metas em barras ou anéis, ritmo em direção à meta, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas, mapas de calor, calendários, linhas do tempo por pessoa, fichas de perfil, rankings, partes de um todo, comparações de antes e depois, variações dos dois lados do zero, pontes entre totais, listas de eventos, status por dia, tabelas de coortes, dispersão por grupo, quadros por etapas e testes A/B. Vêm com a plataforma e todas as equipes os têm."
     },
     "fr": {
       "title": "Composants de base",
-      "description": "Chiffres clés et tendances, listes d’indicateurs, graphiques à barres, en courbes et combinés avec lignes d’objectif et prévisions, progression vers des objectifs en barres ou en anneaux, rythme vers un objectif, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne, fiches de profil, classements, parties d’un tout, comparaisons avant-après, variations de part et d’autre de zéro, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes, dispersion par groupe et tableaux par étape. Ils sont fournis avec la plateforme et chaque équipe les a."
+      "description": "Chiffres clés et tendances, listes d’indicateurs, graphiques à barres, en courbes et combinés avec lignes d’objectif et prévisions, progression vers des objectifs en barres ou en anneaux, rythme vers un objectif, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes, cartes de chaleur, calendriers, frises chronologiques par personne, fiches de profil, classements, parties d’un tout, comparaisons avant-après, variations de part et d’autre de zéro, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes, dispersion par groupe, tableaux par étape et tests A/B. Ils sont fournis avec la plateforme et chaque équipe les a."
     }
   }
 }

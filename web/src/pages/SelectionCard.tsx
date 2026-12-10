@@ -64,6 +64,7 @@ const KINDS: Record<string, MessageKey> = {
   'pt-board': 'sel.kind.board',
   'pt-metric-list': 'sel.kind.metricList',
   'pt-diverging': 'sel.kind.diverging',
+  'pt-abtest': 'sel.kind.abtest',
   'pt-map': 'sel.kind.map',
 };
 

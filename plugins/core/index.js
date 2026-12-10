@@ -3,7 +3,7 @@
  * pt-combo-chart, pt-sparkline, pt-progress, pt-pivot, pt-treemap, pt-sankey,
  * pt-scatter, pt-histogram, pt-heatmap, pt-calendar, pt-timeline, pt-profile,
  * pt-leaderboard, pt-breakdown, pt-dumbbell, pt-waterfall, pt-feed, pt-status,
- * pt-cohort, pt-boxplot, pt-pace, pt-board, pt-metric-list and pt-diverging.
+ * pt-cohort, pt-boxplot, pt-pace, pt-board, pt-metric-list, pt-diverging and pt-abtest.
  * Runs inside the sandboxed dashboard frame and uses the same plugin
  * contract as any other plugin: window.platform.defineComponent(tag, { render(ctx) }).
  */
@@ -126,6 +126,7 @@
     'pt-board': ['stage', 'name', 'subtitle', 'value', 'who', 'status', 'age'],
     'pt-metric-list': ['metric', 'value', 'x', 'previous'],
     'pt-diverging': ['name', 'value'],
+    'pt-abtest': ['variant', 'visitors', 'conversions', 'mean', 'sd'],
   };
 
   /** Registers a component whose column attributes are checked against its data before it draws. */
@@ -5188,6 +5189,157 @@
     for (j = 1; j <= n; j++) out.push('+' + j);
     return out;
   }
+
+  // ---- pt-abtest -------------------------------------------------------------
+
+  /** The share of a normal curve below z (Φ), to within 1e-7 (Abramowitz and Stegun 26.2.17). */
+  function normalBelow(z) {
+    var t = 1 / (1 + 0.2316419 * Math.abs(z));
+    var d = 0.3989422804014327 * Math.exp((-z * z) / 2);
+    var tail = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return z > 0 ? 1 - tail : tail;
+  }
+
+  /** The z that leaves the rest of each confidence level outside, half on each side. */
+  var Z_FOR = { 90: 1.6449, 95: 1.96, 99: 2.5758 };
+  /** Fewer cases than this (conversions, or the rest; or rows, for means) and the normal curve is only a rough guide. */
+  var FEW_CASES = 10;
+  var FEW_ROWS = 30;
+
+  define('pt-abtest', {
+    render: function (ctx) {
+      var table = ctx.data();
+      var variantCol = ctx.attr('variant');
+      var visitorsCol = ctx.attr('visitors');
+      var conversionsCol = ctx.attr('conversions');
+      var meanCol = ctx.attr('mean');
+      var sdCol = ctx.attr('sd');
+      if (!conversionsCol && !(meanCol && sdCol)) fail(ctx, 'abtest.measure');
+      var means = !conversionsCol;
+      var level = Number(ctx.attr('confidence') || 95);
+      var z = Z_FOR[level] || Z_FOR[95];
+      if (!Z_FOR[level]) level = 95;
+      var downIsGood = ctx.attr('better') === 'down';
+      addTitle(ctx);
+      // One group per variant. Counts of the same variant add up (rows by day); a mean cannot.
+      var index = new Map();
+      var groups = [];
+      table.rows.forEach(function (r) {
+        var n = ctx.toNumber(r[visitorsCol]);
+        if (n === null) return;
+        var name = nameOf(r[variantCol]);
+        var g = index.get(name);
+        if (g && means) fail(ctx, 'abtest.twice', { name: name });
+        if (!g) {
+          g = { name: name, n: 0, x: 0, rows: [] };
+          index.set(name, g);
+          groups.push(g);
+        }
+        g.n += n;
+        g.rows.push(r);
+        if (means) {
+          g.mean = ctx.toNumber(r[meanCol]);
+          g.sd = ctx.toNumber(r[sdCol]);
+        } else {
+          g.x += ctx.toNumber(r[conversionsCol]) || 0;
+        }
+      });
+      groups = groups.filter(function (g) { return g.n > 0 && (!means || (g.mean !== null && g.sd !== null)); });
+      if (!groups.length) return empty(ctx);
+      var named = ctx.attr('control');
+      var control = named ? index.get(named) : groups[0];
+      if (!control || groups.indexOf(control) < 0) fail(ctx, 'abtest.noControl', { name: named });
+      if (groups.length < 2) return empty(ctx, ctx.t('abtest.one'));
+      var format = means ? fixFormat(ctx, ctx.attr('format'), table.rows) : 'ratio';
+      if (format === null) return mixedCurrencies(ctx);
+      groups.forEach(function (g) {
+        if (!means && (g.x < 0 || g.x > g.n)) fail(ctx, 'abtest.counts', { name: g.name });
+        if (means && g.sd < 0) fail(ctx, 'abtest.counts', { name: g.name });
+        g.value = means ? g.mean : g.x / g.n;
+        // The variance of its estimate: of a proportion, or of a mean from its spread.
+        g.v = means ? (g.sd * g.sd) / g.n : (g.value * (1 - g.value)) / g.n;
+        g.few = means ? g.n < FEW_ROWS : Math.min(g.x, g.n - g.x) < FEW_CASES;
+      });
+      // The change against the control as a share of it, unless the page asks for the plain difference (or the control is nothing).
+      var relative = (ctx.attr('show') || 'lift') === 'lift' && control.value > 0;
+      var scale = relative ? 1 / control.value : 1;
+      var change = function (v) {
+        var sign = v > 0 ? '+' : '';
+        if (relative) return sign + ctx.format(v, 'ratio');
+        if (!means) return sign + ctx.t('abtest.points', { n: ctx.format(v * 100, 'dec1') });
+        return sign + ctx.format(v, format, table.rows);
+      };
+      var pFormat = new Intl.NumberFormat(ctx.locale, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+      var pText = function (p) { return p < 0.001 ? ctx.t('abtest.pBelow', { p: pFormat.format(0.001) }) : ctx.t('abtest.p', { p: pFormat.format(p) }); };
+      // Each variant against the control: the difference, its interval, and how likely so large a one is by chance.
+      // The interval and the p value come from the same spread, so they always agree.
+      var tests = new Map();
+      groups.forEach(function (g) {
+        if (g === control) return;
+        var d = g.value - control.value;
+        var se = Math.sqrt(g.v + control.v);
+        var low = d - z * se;
+        var high = d + z * se;
+        var p = se > 0 ? 2 * (1 - normalBelow(Math.abs(d) / se)) : d === 0 ? 1 : 0;
+        var clear = low > 0 || high < 0;
+        tests.set(g, { d: d * scale, low: low * scale, high: high * scale, p: p, clear: clear, good: clear && low > 0 !== downIsGood });
+      });
+      var reach = 0;
+      tests.forEach(function (t) { reach = Math.max(reach, Math.abs(t.low), Math.abs(t.high)); });
+      var at = function (v) { return 50 + (reach > 0 ? (v / reach) * 50 : 0); };
+      var rangeOf = function (t) { return ctx.t('abtest.range', { low: change(t.low), high: change(t.high) }); };
+      var list = make('ul', 'pt-abtest');
+      groups.forEach(function (g) {
+        var t = tests.get(g);
+        var name = join(make('span', 'pt-abtest-name'), [make('span', '', g.name), g === control ? statusTag(ctx.t('abtest.control'), '') : null]);
+        var counts = means
+          ? ctx.t('abtest.n', { n: ctx.format(g.n, 'int') })
+          : ctx.t('abtest.of', { x: ctx.format(g.x, 'int'), n: ctx.format(g.n, 'int') });
+        var figures = join(make('span', 'pt-abtest-figures'), [make('span', 'pt-abtest-value', ctx.format(g.value, format, g.rows)), make('span', 'pt-abtest-counts', counts)]);
+        var track = make('span', 'pt-abtest-track');
+        track.setAttribute('aria-hidden', 'true');
+        var lift = make('span', 'pt-abtest-lift');
+        if (t) {
+          var tone = !t.clear ? 'is-unclear' : t.good ? 'is-good' : 'is-bad';
+          var bar = make('i', 'pt-abtest-interval ' + tone);
+          bar.style.left = at(t.low) + '%';
+          bar.style.width = at(t.high) - at(t.low) + '%';
+          var dot = make('i', 'pt-abtest-dot ' + tone);
+          dot.style.left = at(t.d) + '%';
+          track.appendChild(bar);
+          track.appendChild(dot);
+          join(lift, [make('span', 'pt-abtest-change' + (t.clear ? (t.good ? ' good' : ' bad') : ''), change(t.d)), make('span', 'pt-abtest-range', rangeOf(t))]);
+          lift.title = pText(t.p);
+        } else {
+          lift.appendChild(make('span', 'pt-abtest-range', '–'));
+        }
+        var li = join(make('li', 'pt-abtest-row' + (g === control ? ' is-control' : '')), [name, figures, track, lift]);
+        if (ctx.mark) ctx.mark(li, { label: g.name, column: means ? meanCol : conversionsCol, row: g.rows[0] });
+        list.appendChild(li);
+      });
+      // The two ends of the scale and its middle, under the intervals: a last row of the same grid, which is not an item.
+      var axis = make('li', 'pt-abtest-axis');
+      axis.setAttribute('aria-hidden', 'true');
+      axis.appendChild(join(make('span'), [make('span', '', change(-reach)), make('span', '', change(0).replace(/^\+/, '')), make('span', '', change(reach))]));
+      list.appendChild(axis);
+      ctx.el.appendChild(list);
+      // What it means, a sentence per variant, with its sign as well as its colour.
+      var says = make('div', 'pt-abtest-says');
+      tests.forEach(function (t, g) {
+        var vars = { name: g.name, control: control.name, lift: change(t.d), range: rangeOf(t), level: level };
+        var line = !t.clear
+          ? make('p', '', '– ' + ctx.t('abtest.unclear', vars))
+          : make('p', t.good ? 'good' : 'bad', (t.good ? '✓ ' : '⚠︎ ') + ctx.t(t.good ? 'abtest.better' : 'abtest.worse', vars));
+        line.appendChild(make('span', 'pt-abtest-p', ' ' + pText(t.p)));
+        says.appendChild(line);
+      });
+      ctx.el.appendChild(says);
+      var few = groups.filter(function (g) { return g.few; }).map(function (g) { return g.name; });
+      if (few.length) note(ctx, ctx.t('abtest.few', { list: few.join(', ') }));
+      note(ctx, ctx.t('abtest.key', { level: level }));
+      truncatedNote(ctx, table, true);
+    },
+  });
 
   // ---- reference lines, shared by the charts above ------------------------------
 
