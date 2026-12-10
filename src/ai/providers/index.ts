@@ -17,7 +17,7 @@ export function providerFor(creds: AiCredentials, override?: ((apiKey: string) =
   const call = override
     ? override(creds.apiKey)
     : creds.provider === 'openai'
-      ? openAiCompatibleModel({ baseUrl: creds.baseUrl ?? '', apiKey: creds.apiKey })
+      ? openAiCompatibleModel({ baseUrl: creds.baseUrl ?? '', apiKey: creds.apiKey, server: creds.server, maxOutputTokens: creds.maxOutputTokens })
       : anthropicModel(creds.apiKey);
   return { kind: creds.provider, call, capabilities: capabilitiesOf(creds.provider) };
 }

@@ -1,6 +1,6 @@
 /** Administration of the installation, organizations and teams. */
 
-import type { AiRole } from '../../../src/shared/ai';
+import type { AiRole, ProbeCheck, ServerKind } from '../../../src/shared/ai';
 import type { DesignTokens } from '../../../src/shared/design';
 import type { GuideFileProblem, GuideReadMode } from '../../../src/shared/skill';
 import type { PluginTexts } from '../i18n';
@@ -347,7 +347,7 @@ export interface AiSpending {
   teams: { team: string; name: string; usd: number }[];
   people: { name: string | null; email: string | null; usd: number }[];
   models: { model: string; provider: AiProvider | null; usd: number; calls: number }[];
-  purposes: { purpose: AiRole | null; usd: number }[];
+  purposes: { purpose: AiRole | 'probe' | null; usd: number }[];
   tokens: { input: number; output: number; cache_read: number; cache_write: number };
 }
 
@@ -363,12 +363,19 @@ export interface AiModelView {
   /** People may choose it for a conversation. */
   offered: boolean;
   retired: boolean;
+  /** The most output tokens it gives, when the admin said. */
+  max_output_tokens: number | null;
+  /** Its last test, and when it ran. */
+  probe: ProbeCheck[] | null;
+  probed_at: string | null;
 }
 
 export interface AiProviderView {
   id: string;
   name: string;
   kind: AiProvider;
+  /** What an OpenAI-compatible server takes. */
+  server: ServerKind;
   base_url: string | null;
   key_hint: string | null;
   updated_at: string;
@@ -782,15 +789,25 @@ export const admin = {
   setTeamAiLimit: (org: string, team: string, limit: number | null) =>
     request<{ ok: true }>('PUT', `/api/admin/orgs/${enc(org)}/teams/${enc(team)}/ai`, { limit_usd: limit }),
   aiSpending: (org: string, month?: string) => request<AiSpending>('GET', `/api/admin/orgs/${enc(org)}/ai/usage${month ? `?month=${enc(month)}` : ''}`),
-  addAiProvider: (org: string, input: { kind: AiProvider; name?: string; base_url?: string; api_key?: string }) =>
+  addAiProvider: (org: string, input: { kind: AiProvider; name?: string; base_url?: string; api_key?: string; server?: ServerKind }) =>
     request<OrganizationAi & { id: string }>('POST', `/api/admin/orgs/${enc(org)}/ai/providers`, input),
-  updateAiProvider: (org: string, id: string, input: { name?: string; base_url?: string; api_key?: string }) =>
+  updateAiProvider: (org: string, id: string, input: { name?: string; base_url?: string; api_key?: string; server?: ServerKind }) =>
     request<OrganizationAi>('PATCH', `/api/admin/orgs/${enc(org)}/ai/providers/${enc(id)}`, input),
   removeAiProvider: (org: string, id: string) => request<OrganizationAi>('DELETE', `/api/admin/orgs/${enc(org)}/ai/providers/${enc(id)}`),
-  addAiModel: (org: string, provider: string, input: { model: string; label?: string; price_input?: number | null; price_output?: number | null; offered?: boolean }) =>
+  addAiModel: (
+    org: string,
+    provider: string,
+    input: { model: string; label?: string; price_input?: number | null; price_output?: number | null; offered?: boolean; max_output_tokens?: number | null },
+  ) =>
     request<OrganizationAi & { id: string }>('POST', `/api/admin/orgs/${enc(org)}/ai/providers/${enc(provider)}/models`, input),
-  updateAiModel: (org: string, id: string, input: { label?: string; price_input?: number | null; price_output?: number | null; offered?: boolean }) =>
+  updateAiModel: (
+    org: string,
+    id: string,
+    input: { label?: string; price_input?: number | null; price_output?: number | null; offered?: boolean; max_output_tokens?: number | null },
+  ) =>
     request<OrganizationAi>('PATCH', `/api/admin/orgs/${enc(org)}/ai/models/${enc(id)}`, input),
+  /** Tests a model with a few tiny calls; what passed is kept with it. */
+  testAiModel: (org: string, id: string) => request<OrganizationAi>('POST', `/api/admin/orgs/${enc(org)}/ai/models/${enc(id)}/test`),
   removeAiModel: (org: string, id: string) => request<OrganizationAi>('DELETE', `/api/admin/orgs/${enc(org)}/ai/models/${enc(id)}`),
   setAiRoles: (org: string, roles: Partial<Record<AiRole, string>>) => request<OrganizationAi>('PUT', `/api/admin/orgs/${enc(org)}/ai/roles`, { roles }),
   setTeamAiModels: (org: string, team: string, models: string[]) =>

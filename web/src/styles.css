@@ -1781,6 +1781,10 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .meter i { display: block; height: 100%; background: var(--ai); }
 .meter.context { position: relative; width: 48px; }
 .spend { display: grid; gap: 12px; }
+.probe summary { cursor: pointer; white-space: nowrap; }
+.probe ul { list-style: none; margin: 4px 0; padding: 0; font-size: 12px; }
+.probe .probe-fail { color: var(--bad); }
+.probe p { margin: 0; }
 .spend p { margin: 0; }
 .spend-month { min-width: 9em; text-align: center; font-size: 13px; }
 .spend-days { display: flex; align-items: flex-end; gap: 2px; height: 72px; padding-bottom: 1px; border-bottom: 1px solid var(--line); }

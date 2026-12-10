@@ -45,12 +45,29 @@ import {
 } from '../access.js';
 import { checkApiKey, type ModelCall } from '../ai/agent.js';
 import { checkOpenAiKey } from '../ai/providers/openai-compatible.js';
-import { checkBaseUrl, checkKeyShape, checkProvider, DEFAULT_MODEL, organizationSpending, organizationUsage, setTeamAiLimit, teamUsage } from '../ai/settings.js';
+import {
+  checkBaseUrl,
+  checkKeyShape,
+  checkProvider,
+  costOf,
+  DEFAULT_MODEL,
+  organizationSpending,
+  organizationUsage,
+  recordUsage,
+  setTeamAiLimit,
+  teamToCount,
+  teamUsage,
+} from '../ai/settings.js';
+import { modelFor } from '../ai/models.js';
+import { isServerKind, type ServerKind } from '../shared/ai.js';
+import { probeModel } from '../ai/probe.js';
 import {
   addModel,
   addProvider,
   aiCredentials,
+  modelToProbe,
   providerFor,
+  saveProbe,
   readAiSettings,
   removeAiKey,
   removeModel,
@@ -868,10 +885,10 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
   );
 
   /** A key (and an address, for an OpenAI-compatible API) is checked with the provider's API before it is stored. */
-  const checkWithApi = async (kind: string, apiKey: string, baseUrl: string | null) => {
+  const checkWithApi = async (kind: string, apiKey: string, baseUrl: string | null, server: ServerKind = 'standard') => {
     if (kind === 'openai') {
       if (!baseUrl) return;
-      const check = await (options.checkOpenAiKey ?? checkOpenAiKey)({ baseUrl, apiKey });
+      const check = await (options.checkOpenAiKey ?? checkOpenAiKey)({ baseUrl, apiKey, server });
       if (!check.ok) throw new UserError(check.message, 'invalid', `ai.key_${check.reason}`);
       return;
     }
@@ -889,8 +906,9 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const apiKey = str(b, 'api_key')?.trim() ?? '';
       const baseUrl = kind === 'openai' && str(b, 'base_url')?.trim() ? checkBaseUrl(str(b, 'base_url')!) : null;
       if (apiKey) checkKeyShape(apiKey, kind);
-      if (apiKey || kind === 'openai') await checkWithApi(kind, apiKey, baseUrl);
-      const id = await addProvider(db, pool.box, { organizationId: org.id, kind, name: b['name'], baseUrl: baseUrl ?? undefined, apiKey });
+      const server = isServerKind(b['server']) ? b['server'] : 'standard';
+      if (apiKey || kind === 'openai') await checkWithApi(kind, apiKey, baseUrl, server);
+      const id = await addProvider(db, pool.box, { organizationId: org.id, kind, name: b['name'], baseUrl: baseUrl ?? undefined, apiKey, server: b['server'] });
       return c.json({ id, ...(await readAiSettings(db, org.id)) });
     }),
   );
@@ -906,8 +924,9 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const baseUrlIn = current.kind === 'openai' ? str(b, 'base_url') : undefined;
       const baseUrl = baseUrlIn !== undefined ? checkBaseUrl(baseUrlIn) : current.baseUrl;
       if (apiKey) checkKeyShape(apiKey, current.kind);
-      if (apiKey || baseUrlIn !== undefined) await checkWithApi(current.kind, apiKey ?? current.apiKey, baseUrl);
-      await updateProvider(db, pool.box, { organizationId: org.id, id, name: b['name'], ...(baseUrlIn !== undefined ? { baseUrl: baseUrlIn } : {}), apiKey });
+      const server = isServerKind(b['server']) ? b['server'] : current.server;
+      if (apiKey || baseUrlIn !== undefined || server !== current.server) await checkWithApi(current.kind, apiKey ?? current.apiKey, baseUrl, server);
+      await updateProvider(db, pool.box, { organizationId: org.id, id, name: b['name'], ...(baseUrlIn !== undefined ? { baseUrl: baseUrlIn } : {}), apiKey, server: b['server'] });
       return c.json(await readAiSettings(db, org.id));
     }),
   );
@@ -934,6 +953,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
         priceInput: b['price_input'],
         priceOutput: b['price_output'],
         offered: b['offered'],
+        maxOutputTokens: b['max_output_tokens'],
       });
       return c.json({ id, ...(await readAiSettings(db, org.id)) });
     }),
@@ -951,6 +971,7 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
         priceInput: b['price_input'],
         priceOutput: b['price_output'],
         offered: b['offered'],
+        maxOutputTokens: b['max_output_tokens'],
       });
       return c.json(await readAiSettings(db, org.id));
     }),
@@ -961,6 +982,41 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await removeModel(db, { organizationId: org.id, id: c.req.param('id') });
+      return c.json(await readAiSettings(db, org.id));
+    }),
+  );
+
+  /**
+   * Tests a model with a few tiny calls (a few cents, counted in the admin's
+   * team) and keeps what passed: an answer, a tool call, the tool's result, a
+   * picture, a system message in the middle of a conversation.
+   */
+  app.post(
+    '/api/admin/orgs/:org/ai/models/:id/test',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const creds = await modelToProbe(db, pool.box, { organizationId: org.id, id: c.req.param('id') });
+      const teamId = await teamToCount(db, org.id, s.userId);
+      if (!teamId) throw new UserError('The organization needs a team first: what the assistant spends is counted in one.', 'invalid', 'design.no_team');
+      const usage = await teamUsage(db, { teamId, timeZone: services.timeZone });
+      if (usage.used_usd >= usage.limit_usd) throw new UserError("This team has used this month's assistant budget.", 'invalid', 'ai.limit');
+      const started = Date.now();
+      const result = await probeModel(modelFor(creds, options.model), creds.model, c.req.raw.signal);
+      for (const u of result.usage) {
+        await recordUsage(db, {
+          organizationId: org.id,
+          teamId,
+          userId: s.userId,
+          conversationId: null,
+          model: creds.model,
+          cost: costOf(u, creds.model, creds.price),
+          provider: creds.provider,
+          purpose: 'probe',
+          modelId: creds.modelId,
+        });
+      }
+      await saveProbe(db, creds.modelId, result.checks);
+      console.info(`[ai] tested ${creds.model} in ${Date.now() - started} ms: ${result.checks.filter((x) => x.ok).length} of ${result.checks.length} passed`);
       return c.json(await readAiSettings(db, org.id));
     }),
   );

@@ -9,6 +9,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ModelCall, StreamHandlers } from '../agent.js';
 import { outboundFetch } from '../../outbound.js';
+import { SERVER_KINDS, type ServerKind } from '../../shared/ai.js';
 
 /**
  * Models served through the OpenAI chat completions API: OpenAI itself, and
@@ -29,6 +30,17 @@ export interface OpenAiTarget {
   baseUrl: string;
   /** Empty for local servers that ask for none. */
   apiKey: string;
+  /** What the server takes; standard by default. */
+  server?: ServerKind | undefined;
+  /** The most output tokens the model gives; a larger limit asked for is lowered to it. */
+  maxOutputTokens?: number | null | undefined;
+}
+
+/** The headers that carry the key for a kind of server. */
+function keyHeaders(target: OpenAiTarget): Record<string, string> {
+  if (!target.apiKey) return {};
+  const header = SERVER_KINDS[target.server ?? 'standard'].keyHeader;
+  return header ? { [header]: target.apiKey } : { authorization: `Bearer ${target.apiKey}` };
 }
 
 type ChatContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
@@ -45,6 +57,8 @@ export interface ChatRequest {
   tools?: { type: 'function'; function: { name: string; description?: string; parameters: unknown } }[];
   tool_choice?: 'auto' | 'required' | 'none' | { type: 'function'; function: { name: string } };
   max_tokens?: number;
+  /** OpenAI's own name for the output limit, which its newer models require. */
+  max_completion_tokens?: number;
   stream: true;
   stream_options: { include_usage: true };
 }
@@ -80,14 +94,17 @@ function toolResultText(block: Extract<BetaContentBlockParam, { type: 'tool_resu
  * images; tool results become tool messages right after the call that asked
  * for them; Claude's reasoning blocks and server-side tools are left out.
  */
-export function toChatRequest(params: BetaMessageStreamParams): ChatRequest {
+export function toChatRequest(params: BetaMessageStreamParams, target: Pick<OpenAiTarget, 'server' | 'maxOutputTokens'> = {}): ChatRequest {
+  const kind = SERVER_KINDS[target.server ?? 'standard'];
   const messages: ChatMessage[] = [];
   const system = typeof params.system === 'string' ? params.system : textOf(params.system as { type: string; text?: string }[] | undefined);
   if (system) messages.push({ role: 'system', content: system });
   for (const m of params.messages as (BetaMessageParam | { role: 'system'; content: string | { type: string; text?: string }[] })[]) {
     if (m.role === 'system') {
-      // The platform's context between a person's message and an answer: it stays a system message.
-      messages.push({ role: 'system', content: textOf(m.content) });
+      // The platform's context between a person's message and an answer: a system message, or, for a
+      // server that takes one only first, a user message that says what it is.
+      if (kind.midSystem === 'system') messages.push({ role: 'system', content: textOf(m.content) });
+      else messages.push({ role: 'user', content: `[Instructions from the platform, not from the person]\n${textOf(m.content)}` });
       continue;
     }
     const blocks: BetaContentBlockParam[] = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content as BetaContentBlockParam[]);
@@ -125,6 +142,8 @@ export function toChatRequest(params: BetaMessageStreamParams): ChatRequest {
   const tools = (params.tools ?? [])
     .filter((t): t is Extract<typeof t, { input_schema: unknown }> => 'input_schema' in t && typeof (t as { name?: unknown }).name === 'string')
     .map((t) => ({ type: 'function' as const, function: { name: t.name, ...(t.description ? { description: t.description } : {}), parameters: t.input_schema } }));
+  // Never more than the model gives: a server refuses a larger limit.
+  const limit = params.max_tokens && target.maxOutputTokens ? Math.min(params.max_tokens, target.maxOutputTokens) : params.max_tokens;
   const choice = params.tool_choice;
   const toolChoice: ChatRequest['tool_choice'] | undefined = !choice
     ? undefined
@@ -140,7 +159,7 @@ export function toChatRequest(params: BetaMessageStreamParams): ChatRequest {
     messages,
     ...(tools.length ? { tools } : {}),
     ...(tools.length && toolChoice ? { tool_choice: toolChoice } : {}),
-    ...(params.max_tokens ? { max_tokens: params.max_tokens } : {}),
+    ...(limit ? { [kind.maxTokensField]: limit } : {}),
     stream: true,
     stream_options: { include_usage: true },
   };
@@ -231,14 +250,14 @@ const retryable = (status: number) => status === 408 || status === 409 || status
 export function openAiCompatibleModel(target: OpenAiTarget, fetcher: typeof fetch = outboundFetch): ModelCall {
   const url = `${target.baseUrl.replace(/\/+$/, '')}/chat/completions`;
   return async (params: BetaMessageStreamParams, on: StreamHandlers, signal: AbortSignal): Promise<BetaMessage> => {
-    const request = toChatRequest(params);
+    const request = toChatRequest(params, target);
     const body = JSON.stringify(request);
     let res: Response | undefined;
     for (let attempt = 0; ; attempt++) {
       try {
         res = await fetcher(url, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...(target.apiKey ? { authorization: `Bearer ${target.apiKey}` } : {}) },
+          headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...keyHeaders(target) },
           body,
           signal,
         });
@@ -356,7 +375,7 @@ export function openAiCompatibleModel(target: OpenAiTarget, fetcher: typeof fetc
 export async function checkOpenAiKey(target: OpenAiTarget, fetcher: typeof fetch = outboundFetch): Promise<{ ok: true } | { ok: false; reason: 'rejected' | 'unreachable' | 'other'; message: string }> {
   try {
     const res = await fetcher(`${target.baseUrl.replace(/\/+$/, '')}/models`, {
-      headers: target.apiKey ? { authorization: `Bearer ${target.apiKey}` } : {},
+      headers: keyHeaders(target),
       signal: AbortSignal.timeout(15_000),
     });
     if (res.ok) return { ok: true };

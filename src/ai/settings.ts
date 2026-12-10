@@ -4,7 +4,7 @@ import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
 import { reservedHost } from '../outbound.js';
 import { metrics } from '../metrics.js';
-import type { AiRole } from '../shared/ai.js';
+import type { AiRole, ServerKind } from '../shared/ai.js';
 
 /**
  * The assistant's prices, checks and spending. Each organization brings its
@@ -265,6 +265,10 @@ export interface AiCredentials {
   baseUrl?: string;
   /** Another provider's prices, when the organization gave them. */
   price?: ModelPrice;
+  /** What another provider's server takes. */
+  server?: ServerKind;
+  /** The most output tokens another provider's model gives, when the organization said. */
+  maxOutputTokens?: number;
 }
 
 // ---------------------------------------------------------------- usage
@@ -327,8 +331,8 @@ export async function recordUsage(
     model: string;
     cost: UsageCost;
     provider?: AiProvider | undefined;
-    /** The task it was for. */
-    purpose?: AiRole | undefined;
+    /** The task it was for, or an admin's test of a model. */
+    purpose?: AiRole | 'probe' | undefined;
     /** The model's row in ai_models. */
     modelId?: string | undefined;
     durationMs?: number | undefined;
@@ -368,6 +372,16 @@ export async function recordUsage(
       input.contextTokens ?? null,
     ],
   );
+}
+
+/** The team a call made from the organization's settings is counted in: the person's, or else the organization's first. */
+export async function teamToCount(db: Db, organizationId: string, userId: string): Promise<string | null> {
+  const rows = await db.query<{ id: string }>(
+    `SELECT t.id FROM teams t LEFT JOIN team_members m ON m.team_id = t.id AND m.user_id = $2
+      WHERE t.organization_id = $1 ORDER BY (m.user_id IS NULL), t.created_at LIMIT 1`,
+    [organizationId, userId],
+  );
+  return rows[0]?.id ?? null;
 }
 
 /** What a conversation has cost, and how many tokens its last request held (how full it is). */

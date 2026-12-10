@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { SecretBox } from '../crypto.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
-import { AI_ROLES, isAiRole, type AiRole } from '../shared/ai.js';
+import { AI_ROLES, isAiRole, isServerKind, type AiRole, type ProbeCheck, type ServerKind } from '../shared/ai.js';
 import {
   AI_MODELS,
   DEFAULT_MODEL,
@@ -40,6 +40,7 @@ interface ProviderRow {
   id: string;
   name: string;
   kind: AiProvider;
+  server: ServerKind;
   base_url: string | null;
   api_key_sealed: string;
   key_hint: string;
@@ -54,20 +55,24 @@ interface ModelRow {
   price_input: number | null;
   price_output: number | null;
   offered: boolean;
+  max_output_tokens: number | null;
+  probe: ProbeCheck[] | null;
+  probed_at: string | Date | null;
 }
 
 /** A model with its provider. */
 interface Joined extends ModelRow {
   provider_name: string;
   kind: AiProvider;
+  server: ServerKind;
   base_url: string | null;
   api_key_sealed: string;
   key_hint: string;
   provider_updated_at: string | Date;
 }
 
-const JOINED = `SELECT m.id, m.provider_id, m.model, m.label, m.price_input, m.price_output, m.offered,
-       p.name AS provider_name, p.kind, p.base_url, p.api_key_sealed, p.key_hint, p.updated_at AS provider_updated_at
+const JOINED = `SELECT m.id, m.provider_id, m.model, m.label, m.price_input, m.price_output, m.offered, m.max_output_tokens, m.probe, m.probed_at,
+       p.name AS provider_name, p.kind, p.server, p.base_url, p.api_key_sealed, p.key_hint, p.updated_at AS provider_updated_at
   FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id`;
 
 const MAX_NAME = 60;
@@ -106,6 +111,8 @@ function resolved(box: SecretBox, r: Joined): ResolvedModel {
       ...base,
       provider: 'openai',
       baseUrl: r.base_url ?? '',
+      server: r.server,
+      ...(r.max_output_tokens ? { maxOutputTokens: r.max_output_tokens } : {}),
       ...(r.price_input !== null && r.price_output !== null ? { price: { input: r.price_input, output: r.price_output } } : {}),
     };
   }
@@ -197,12 +204,18 @@ export interface ModelView {
   price_output: number | null;
   offered: boolean;
   retired: boolean;
+  max_output_tokens: number | null;
+  /** The last test of the model, and when it ran. */
+  probe: ProbeCheck[] | null;
+  probed_at: string | null;
 }
 
 export interface ProviderView {
   id: string;
   name: string;
   kind: AiProvider;
+  /** What an OpenAI-compatible server takes. */
+  server: ServerKind;
   base_url: string | null;
   key_hint: string | null;
   updated_at: string;
@@ -267,6 +280,7 @@ export async function readAiSettings(db: Db, organizationId: string): Promise<Ai
       id: p.id,
       name: p.name,
       kind: p.kind,
+      server: p.server,
       base_url: p.base_url,
       key_hint: p.key_hint || null,
       updated_at: iso(p.updated_at),
@@ -281,6 +295,9 @@ export async function readAiSettings(db: Db, organizationId: string): Promise<Ai
           price_output: m.price_output,
           offered: m.offered,
           retired: isRetired(m),
+          max_output_tokens: m.max_output_tokens,
+          probe: m.probe,
+          probed_at: m.probed_at ? iso(m.probed_at) : null,
         })),
     })),
     roles: roleMap,
@@ -292,7 +309,7 @@ export async function readAiSettings(db: Db, organizationId: string): Promise<Ai
 
 async function insertProvider(
   db: Db,
-  input: { organizationId: string; kind: AiProvider; name?: string | undefined; baseUrl: string | null; sealed: string; hint: string },
+  input: { organizationId: string; kind: AiProvider; name?: string | undefined; baseUrl: string | null; sealed: string; hint: string; server?: ServerKind },
 ): Promise<string> {
   const taken = new Set((await db.query<{ name: string }>('SELECT name FROM ai_providers WHERE organization_id = $1', [input.organizationId])).map((r) => r.name));
   let name = input.name;
@@ -306,15 +323,18 @@ async function insertProvider(
   }
   const id = randomUUID();
   await db.query(
-    `INSERT INTO ai_providers (id, organization_id, name, kind, base_url, api_key_sealed, key_hint) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [id, input.organizationId, name, input.kind, input.baseUrl, input.sealed, input.hint],
+    `INSERT INTO ai_providers (id, organization_id, name, kind, base_url, api_key_sealed, key_hint, server) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [id, input.organizationId, name, input.kind, input.baseUrl, input.sealed, input.hint, input.server ?? 'standard'],
   );
   return id;
 }
 
-async function insertModel(db: Db, input: { providerId: string; model: string; label?: string; price: ModelPrice | null; offered?: boolean }): Promise<string> {
+async function insertModel(
+  db: Db,
+  input: { providerId: string; model: string; label?: string; price: ModelPrice | null; offered?: boolean; maxOutputTokens?: number | null },
+): Promise<string> {
   const id = randomUUID();
-  await db.query('INSERT INTO ai_models (id, provider_id, model, label, price_input, price_output, offered) VALUES ($1, $2, $3, $4, $5, $6, $7)', [
+  await db.query('INSERT INTO ai_models (id, provider_id, model, label, price_input, price_output, offered, max_output_tokens) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [
     id,
     input.providerId,
     input.model,
@@ -322,6 +342,7 @@ async function insertModel(db: Db, input: { providerId: string; model: string; l
     input.price?.input ?? null,
     input.price?.output ?? null,
     input.offered ?? false,
+    input.maxOutputTokens ?? null,
   ]);
   return id;
 }
@@ -471,9 +492,10 @@ function checkName(value: unknown, what: 'name' | 'label'): string {
 export async function addProvider(
   db: Db,
   box: SecretBox,
-  input: { organizationId: string; kind: unknown; name?: unknown; baseUrl?: string | undefined; apiKey?: string | undefined },
+  input: { organizationId: string; kind: unknown; name?: unknown; baseUrl?: string | undefined; apiKey?: string | undefined; server?: unknown },
 ): Promise<string> {
   const kind = checkProvider(input.kind);
+  const server = kind === 'openai' && input.server !== undefined ? checkServer(input.server) : 'standard';
   const key = input.apiKey?.trim() ? checkKeyShape(input.apiKey, kind) : '';
   if (kind === 'anthropic' && !key) throw new UserError('Enter the API key.', 'invalid', 'ai.key_required');
   let baseUrl: string | null = null;
@@ -482,21 +504,26 @@ export async function addProvider(
     baseUrl = checkBaseUrl(input.baseUrl);
   }
   const name = input.name === undefined || input.name === '' ? undefined : checkName(input.name, 'name');
-  return insertProvider(db, { organizationId: input.organizationId, kind, name, baseUrl, sealed: box.seal(key), hint: keyHint(key) });
+  return insertProvider(db, { organizationId: input.organizationId, kind, name, baseUrl, sealed: box.seal(key), hint: keyHint(key), server });
 }
 
 /** What is stored of a provider before a change, so the caller can check a new key or address with its API. */
-export async function providerFor(db: Db, box: SecretBox, input: { organizationId: string; id: unknown }): Promise<{ kind: AiProvider; baseUrl: string | null; apiKey: string }> {
+export async function providerFor(
+  db: Db,
+  box: SecretBox,
+  input: { organizationId: string; id: unknown },
+): Promise<{ kind: AiProvider; baseUrl: string | null; apiKey: string; server: ServerKind }> {
   const p = await providerOf(db, input.organizationId, input.id);
-  return { kind: p.kind, baseUrl: p.base_url, apiKey: box.open(p.api_key_sealed) };
+  return { kind: p.kind, baseUrl: p.base_url, apiKey: box.open(p.api_key_sealed), server: p.server };
 }
 
 export async function updateProvider(
   db: Db,
   box: SecretBox,
-  input: { organizationId: string; id: unknown; name?: unknown; baseUrl?: string | undefined; apiKey?: string | undefined },
+  input: { organizationId: string; id: unknown; name?: unknown; baseUrl?: string | undefined; apiKey?: string | undefined; server?: unknown },
 ): Promise<void> {
   const p = await providerOf(db, input.organizationId, input.id);
+  const server = p.kind === 'openai' && input.server !== undefined ? checkServer(input.server) : p.server;
   const key = input.apiKey?.trim() ? checkKeyShape(input.apiKey, p.kind) : undefined;
   const baseUrl = p.kind === 'openai' && input.baseUrl !== undefined ? checkBaseUrl(input.baseUrl) : p.base_url;
   const name = input.name === undefined ? p.name : checkName(input.name, 'name');
@@ -505,10 +532,10 @@ export async function updateProvider(
     if (taken.length) throw new UserError(`There is already a provider named "${name}".`, 'invalid', 'ai.provider_exists', { p1: name });
   }
   await db.query(
-    `UPDATE ai_providers SET name = $2, base_url = $3, api_key_sealed = COALESCE($4, api_key_sealed), key_hint = COALESCE($5, key_hint),
+    `UPDATE ai_providers SET name = $2, base_url = $3, api_key_sealed = COALESCE($4, api_key_sealed), key_hint = COALESCE($5, key_hint), server = $6,
        updated_at = CASE WHEN $4::text IS NULL AND base_url IS NOT DISTINCT FROM $3 THEN updated_at ELSE now() END
      WHERE id = $1`,
-    [p.id, name, baseUrl, key ? box.seal(key) : null, key ? keyHint(key) : null],
+    [p.id, name, baseUrl, key ? box.seal(key) : null, key ? keyHint(key) : null, server],
   );
 }
 
@@ -519,6 +546,20 @@ export async function removeProvider(db: Db, input: { organizationId: string; id
   await db.query('DELETE FROM ai_providers WHERE id = $1', [p.id]);
 }
 
+function checkServer(value: unknown): ServerKind {
+  if (isServerKind(value)) return value;
+  throw new UserError(`Unknown kind of server "${String(value)}".`, 'invalid', 'ai.bad_server', { p1: String(value) });
+}
+
+/** The most output tokens a model gives: a whole number, or null for the assistant's own limit. */
+function checkMaxOutput(value: unknown): number | null {
+  if (value === null || value === '') return null;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 256 || value > 1_000_000) {
+    throw new UserError('The most output tokens must be a whole number between 256 and 1,000,000.', 'invalid', 'ai.bad_max_output');
+  }
+  return value;
+}
+
 function modelPrice(kind: AiProvider, input: unknown, output: unknown): ModelPrice | null {
   // Claude's prices are the platform's to know.
   return kind === 'openai' ? checkPrices(input, output) : null;
@@ -526,7 +567,16 @@ function modelPrice(kind: AiProvider, input: unknown, output: unknown): ModelPri
 
 export async function addModel(
   db: Db,
-  input: { organizationId: string; providerId: unknown; model: unknown; label?: unknown; priceInput?: unknown; priceOutput?: unknown; offered?: unknown },
+  input: {
+    organizationId: string;
+    providerId: unknown;
+    model: unknown;
+    label?: unknown;
+    priceInput?: unknown;
+    priceOutput?: unknown;
+    offered?: unknown;
+    maxOutputTokens?: unknown;
+  },
 ): Promise<string> {
   const p = await providerOf(db, input.organizationId, input.providerId);
   const raw = typeof input.model === 'string' ? input.model : '';
@@ -539,14 +589,17 @@ export async function addModel(
     label: input.label === undefined ? '' : checkName(input.label, 'label'),
     price: modelPrice(p.kind, input.priceInput, input.priceOutput),
     offered: input.offered === true,
+    // Claude's limits are the platform's to know.
+    maxOutputTokens: p.kind === 'openai' && input.maxOutputTokens !== undefined ? checkMaxOutput(input.maxOutputTokens) : null,
   });
 }
 
 export async function updateModel(
   db: Db,
-  input: { organizationId: string; id: unknown; label?: unknown; priceInput?: unknown; priceOutput?: unknown; offered?: unknown },
+  input: { organizationId: string; id: unknown; label?: unknown; priceInput?: unknown; priceOutput?: unknown; offered?: unknown; maxOutputTokens?: unknown },
 ): Promise<void> {
   const m = await modelOf(db, input.organizationId, input.id);
+  const maxOutput = m.kind === 'openai' && input.maxOutputTokens !== undefined ? checkMaxOutput(input.maxOutputTokens) : m.max_output_tokens;
   const label = input.label === undefined ? m.label : checkName(input.label, 'label');
   const pricesGiven = input.priceInput !== undefined || input.priceOutput !== undefined;
   const price = pricesGiven
@@ -556,12 +609,13 @@ export async function updateModel(
       : null;
   if (input.offered === true && isRetired(m)) throw new UserError(`The model "${m.model}" is no longer offered.`, 'invalid', 'ai.choose_model', { p1: m.model });
   const offered = input.offered === undefined ? m.offered : input.offered === true;
-  await db.query('UPDATE ai_models SET label = $2, price_input = $3, price_output = $4, offered = $5 WHERE id = $1', [
+  await db.query('UPDATE ai_models SET label = $2, price_input = $3, price_output = $4, offered = $5, max_output_tokens = $6 WHERE id = $1', [
     m.id,
     label,
     price?.input ?? null,
     price?.output ?? null,
     offered,
+    maxOutput,
   ]);
 }
 
@@ -605,4 +659,14 @@ export async function setTeamModels(db: Db, input: { organizationId: string; tea
     await tx.query('DELETE FROM team_ai_models WHERE team_id = $1', [input.teamId]);
     for (const id of ids) await tx.query('INSERT INTO team_ai_models (team_id, model_id) VALUES ($1, $2)', [input.teamId, id]);
   });
+}
+
+/** A model of the organization with what is needed to call it, for its test. */
+export async function modelToProbe(db: Db, box: SecretBox, input: { organizationId: string; id: unknown }): Promise<ResolvedModel> {
+  return resolved(box, await modelOf(db, input.organizationId, input.id));
+}
+
+/** Keeps the outcome of a model's test. */
+export async function saveProbe(db: Db, modelId: string, checks: ProbeCheck[]): Promise<void> {
+  await db.query('UPDATE ai_models SET probe = $2::jsonb, probed_at = now() WHERE id = $1', [modelId, JSON.stringify(checks)]);
 }

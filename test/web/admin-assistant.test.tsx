@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { OrganizationAi } from '../../web/src/api';
 import { t } from '../../web/src/i18n';
 import { AssistantSettings } from '../../web/src/pages/AdminAssistant';
+import { ConfirmHost } from '../../web/src/ui';
 import { fakeServer } from './fake-server';
 
 /** The organization's assistant settings, and a model the platform no longer offers. */
@@ -33,10 +34,13 @@ const settings = (over: Partial<OrganizationAi> = {}): OrganizationAi => ({
       id: 'p1',
       name: 'Anthropic',
       kind: 'anthropic',
+      server: 'standard',
       base_url: null,
       key_hint: 'sk-…abcd',
       updated_at: '2026-12-01T10:00:00Z',
-      models: [{ id: 'm1', model: 'claude-old', label: '', name: 'claude-old', price_input: null, price_output: null, offered: false, retired: true }],
+      models: [
+        { id: 'm1', model: 'claude-old', label: '', name: 'claude-old', price_input: null, price_output: null, offered: false, retired: true, max_output_tokens: null, probe: null, probed_at: null },
+      ],
     },
   ],
   roles: { build: 'm1', plan: 'm1', analysis: 'm1', scheduled: 'm1', vision: 'm1' },
@@ -119,7 +123,19 @@ describe('AssistantSettings', () => {
 });
 
 describe('more models', () => {
-  const claude = (id: string, model: string, name: string, offered = false) => ({ id, model, label: '', name, price_input: null, price_output: null, offered, retired: false });
+  const claude = (id: string, model: string, name: string, offered = false) => ({
+    id,
+    model,
+    label: '',
+    name,
+    price_input: null,
+    price_output: null,
+    offered,
+    retired: false,
+    max_output_tokens: null,
+    probe: null,
+    probed_at: null,
+  });
   const two = (): Partial<OrganizationAi> => ({
     model: 'claude-new',
     teams: [{ team: 'spain', name: 'Spain', used_usd: 3, limit_usd: null }],
@@ -128,6 +144,7 @@ describe('more models', () => {
         id: 'p1',
         name: 'Anthropic',
         kind: 'anthropic',
+        server: 'standard',
         base_url: null,
         key_hint: 'sk-…abcd',
         updated_at: '2026-12-01T10:00:00Z',
@@ -137,10 +154,28 @@ describe('more models', () => {
         id: 'p2',
         name: 'Local',
         kind: 'openai',
+        server: 'standard',
         base_url: 'http://localhost:11434/v1',
         key_hint: null,
         updated_at: '2026-12-01T10:00:00Z',
-        models: [{ id: 'm3', model: 'llama3.3', label: 'Local Llama', name: 'Local Llama', price_input: 0, price_output: 0, offered: true, retired: false }],
+        models: [
+          {
+            id: 'm3',
+            model: 'llama3.3',
+            label: 'Local Llama',
+            name: 'Local Llama',
+            price_input: 0,
+            price_output: 0,
+            offered: true,
+            retired: false,
+            max_output_tokens: 8192,
+            probe: [
+              { check: 'text', ok: true, ms: 120 },
+              { check: 'picture', ok: false, detail: 'This model does not read images.', ms: 80 },
+            ],
+            probed_at: '2026-12-09T10:00:00Z',
+          },
+        ],
       },
     ],
     roles: { build: 'm1', plan: 'm1', analysis: 'm1', scheduled: 'm1', vision: 'm1' },
@@ -199,7 +234,30 @@ describe('more models', () => {
     await user.type(screen.getByLabelText(t('ai.models.newPriceOut')), '4');
     await user.click(screen.getByRole('button', { name: t('ai.models.addButton') }));
     await waitFor(() => expect(server.to('POST /api/admin/orgs/demo/ai/providers/p9/models')).toHaveLength(1));
-    expect(server.to('POST /api/admin/orgs/demo/ai/providers')[0]!.body).toEqual({ kind: 'openai', base_url: 'https://api.example.com/v1', api_key: 'sk-example' });
+    expect(server.to('POST /api/admin/orgs/demo/ai/providers')[0]!.body).toEqual({ kind: 'openai', base_url: 'https://api.example.com/v1', server: 'standard', api_key: 'sk-example' });
     expect(server.to('POST /api/admin/orgs/demo/ai/providers/p9/models')[0]!.body).toEqual({ model: 'gpt-x', price_input: 1, price_output: 4 });
+  });
+
+  it("tests a model after saying what it costs, shows the last test, and changes a provider's kind of server", async () => {
+    const server = open(two(), {
+      'POST /api/admin/orgs/demo/ai/models/m2/test': () => settings(two()),
+      'PATCH /api/admin/orgs/demo/ai/providers/p2': () => settings(two()),
+    });
+    render(<ConfirmHost />);
+    const user = userEvent.setup({ delay: null });
+    // The last test of the local model: one of two passed, and what failed says why.
+    const summary = await screen.findByText(t('ai.probe.result', { ok: 1, n: 2 }));
+    await user.click(summary);
+    expect(screen.getByText('This model does not read images.', { exact: false })).toBeTruthy();
+    expect(screen.getAllByText(t('ai.probe.never')).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: t('ai.probe.testModel', { model: 'Claude Fast' }) }));
+    expect(screen.getByRole('alertdialog').textContent).toContain(t('ai.probe.confirm', { model: 'Claude Fast' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: t('ai.probe.test') }));
+    await waitFor(() => expect(server.to('POST /api/admin/orgs/demo/ai/models/m2/test')).toHaveLength(1));
+    // Only an OpenAI-compatible provider has a kind of server.
+    expect(screen.queryByRole('combobox', { name: t('ai.serverOf', { name: 'Anthropic' }) })).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: t('ai.serverOf', { name: 'Local' }) }), 'single-system');
+    await waitFor(() => expect(server.to('PATCH /api/admin/orgs/demo/ai/providers/p2')).toHaveLength(1));
+    expect(server.to('PATCH /api/admin/orgs/demo/ai/providers/p2')[0]!.body).toEqual({ server: 'single-system' });
   });
 });

@@ -95,6 +95,7 @@ const ADMIN_ACTIONS: [method: string, pattern: string, action: string][] = [
   ['POST', '/api/admin/orgs/:org/ai/providers/:id/models', 'ai.model_add'],
   ['PATCH', '/api/admin/orgs/:org/ai/models/:id', 'ai.model_change'],
   ['DELETE', '/api/admin/orgs/:org/ai/models/:id', 'ai.model_remove'],
+  ['POST', '/api/admin/orgs/:org/ai/models/:id/test', 'ai.model_test'],
   ['PUT', '/api/admin/orgs/:org/ai/roles', 'ai.roles'],
   ['PUT', '/api/admin/orgs/:org/teams/:team/ai/models', 'ai.team_models'],
   ['PUT', '/api/admin/orgs/:org/share-links', 'org.share_links'],

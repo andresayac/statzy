@@ -3,7 +3,7 @@ import type { BetaMessage, BetaMessageParam, BetaTool } from '@anthropic-ai/sdk/
 import { replayable, type ModelCall } from './ai/agent.js';
 import { modelFor } from './ai/models.js';
 import { capabilitiesOf } from './ai/providers/capabilities.js';
-import { costOf, recordUsage, teamUsage } from './ai/settings.js';
+import { costOf, recordUsage, teamToCount, teamUsage } from './ai/settings.js';
 import { resolveModel } from './ai/registry.js';
 import type { SecretBox } from './crypto.js';
 import type { Db } from './db.js';
@@ -136,16 +136,6 @@ function readFailure(err: unknown): UserError {
   }
   console.error('[design] the model could not read the picture', err instanceof Error ? err.message : err);
   return new UserError('The assistant could not read the picture. Try another one, or a model that reads images.', 'invalid', 'design.image_failed');
-}
-
-/** The team a call made from the organization's settings is counted in: the person's, or else the organization's first. */
-async function teamToCount(db: Db, organizationId: string, userId: string): Promise<string | null> {
-  const rows = await db.query<{ id: string }>(
-    `SELECT t.id FROM teams t LEFT JOIN team_members m ON m.team_id = t.id AND m.user_id = $2
-      WHERE t.organization_id = $1 ORDER BY (m.user_id IS NULL), t.created_at LIMIT 1`,
-    [organizationId, userId],
-  );
-  return rows[0]?.id ?? null;
 }
 
 export interface DesignSuggestion {

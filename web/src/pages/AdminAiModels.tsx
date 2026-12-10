@@ -1,12 +1,44 @@
 import { useState, type FormEvent } from 'react';
-import { admin, AI_ROLES, type AiModelView, type AiProvider, type AiProviderView, type AiRole, type OrganizationAi } from '../api';
+import {
+  admin,
+  AI_ROLES,
+  SERVER_KINDS,
+  type AiModelView,
+  type AiProvider,
+  type AiProviderView,
+  type AiRole,
+  type OrganizationAi,
+  type ProbeCheck,
+  type ServerKind,
+} from '../api';
 import { t } from '../i18n';
-import { confirmAction, ErrorText, SettingRow, SettingsSection, useAction } from '../ui';
+import { confirmAction, ErrorText, formatDate, SettingRow, SettingsSection, useAction } from '../ui';
 
 /** A model with the provider it runs at. */
 type Listed = AiModelView & { provider: AiProviderView };
 
 const NEW = '__new__';
+const SERVERS = Object.keys(SERVER_KINDS) as ServerKind[];
+
+/** A model's last test: how many checks passed, and each one when opened. */
+function ProbeResult({ probe, at }: { probe: ProbeCheck[] | null; at: string | null }) {
+  if (!probe || !at) return <span className="muted">{t('ai.probe.never')}</span>;
+  const passed = probe.filter((c) => c.ok).length;
+  return (
+    <details className="probe">
+      <summary className={passed === probe.length ? 'probe-ok' : 'probe-some'}>{t('ai.probe.result', { ok: passed, n: probe.length })}</summary>
+      <ul>
+        {probe.map((c) => (
+          <li key={c.check} className={c.ok ? 'probe-ok' : 'probe-fail'}>
+            {c.ok ? '✓' : '✗'} {t(`ai.probe.check.${c.check}`)}
+            {!c.ok && c.detail && <span className="muted"> · {c.detail}</span>}
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">{formatDate(at)}</p>
+    </details>
+  );
+}
 
 /**
  * More models than the main one, from the same provider or others, and which
@@ -35,6 +67,11 @@ export function AiModelsSettings({ org, data, reload }: { org: string; data: Org
     run(() => admin.removeAiProvider(org, p.id));
   };
 
+  const test = async (m: Listed) => {
+    if (!(await confirmAction(t('ai.probe.confirm', { model: m.name }), { confirm: t('ai.probe.test') }))) return;
+    run(() => admin.testAiModel(org, m.id));
+  };
+
   const price = (m: Listed) =>
     m.provider.kind === 'anthropic'
       ? t('ai.models.platformPrice')
@@ -51,6 +88,7 @@ export function AiModelsSettings({ org, data, reload }: { org: string; data: Org
                 <th>{t('ai.models.provider')}</th>
                 <th>{t('ai.models.price')}</th>
                 <th>{t('ai.models.offered')}</th>
+                <th>{t('ai.probe.last')}</th>
                 <th>
                   <span className="sr-only">{t('common.remove')}</span>
                 </th>
@@ -76,6 +114,14 @@ export function AiModelsSettings({ org, data, reload }: { org: string; data: Org
                     />
                   </td>
                   <td>
+                    <ProbeResult probe={m.probe} at={m.probed_at} />
+                  </td>
+                  <td className="row">
+                    {!m.retired && (
+                      <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void test(m)} aria-label={t('ai.probe.testModel', { model: m.name })}>
+                        {t('ai.probe.test')}
+                      </button>
+                    )}
                     {!inUse.has(m.id) && (
                       <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove(m)}>
                         {t('common.remove')}
@@ -87,17 +133,55 @@ export function AiModelsSettings({ org, data, reload }: { org: string; data: Org
             </tbody>
           </table>
         </div>
-        {data.providers.some((p) => !p.models.some((m) => inUse.has(m.id))) && (
-          <div className="set-row row wrap">
-            {data.providers
-              .filter((p) => !p.models.some((m) => inUse.has(m.id)))
-              .map((p) => (
-                <button key={p.id} type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void removeProvider(p)}>
-                  {t('ai.models.removeProvider', { name: p.name })}
-                </button>
+        <div className="table-wrap">
+          <table className="admin-table">
+            <caption className="sr-only">{t('ai.providers.caption')}</caption>
+            <thead>
+              <tr>
+                <th>{t('ai.models.provider')}</th>
+                <th>{t('ai.providers.address')}</th>
+                <th>{t('ai.server')}</th>
+                <th>
+                  <span className="sr-only">{t('common.remove')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.providers.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    {p.name}
+                    {p.key_hint && <span className="muted"> · {p.key_hint}</span>}
+                  </td>
+                  <td>{p.kind === 'anthropic' ? t('ai.provider.anthropic') : p.base_url}</td>
+                  <td>
+                    {p.kind === 'openai' && (
+                      <select
+                        aria-label={t('ai.serverOf', { name: p.name })}
+                        value={p.server}
+                        disabled={action.busy}
+                        onChange={(e) => run(() => admin.updateAiProvider(org, p.id, { server: e.target.value as ServerKind }))}
+                      >
+                        {SERVERS.map((k) => (
+                          <option key={k} value={k}>
+                            {t(`ai.server.${k}`)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </td>
+                  <td>
+                    {!p.models.some((m) => inUse.has(m.id)) && (
+                      <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void removeProvider(p)}>
+                        {t('ai.models.removeProvider', { name: p.name })}
+                      </button>
+                    )}
+                  </td>
+                </tr>
               ))}
-          </div>
-        )}
+            </tbody>
+          </table>
+        </div>
         <AddModel org={org} data={data} onAdded={reload} />
         <div className="set-row">
           <ErrorText>{action.error}</ErrorText>
@@ -188,6 +272,8 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
   const [label, setLabel] = useState('');
   const [priceIn, setPriceIn] = useState('');
   const [priceOut, setPriceOut] = useState('');
+  const [server, setServer] = useState<ServerKind>('standard');
+  const [maxOutput, setMaxOutput] = useState('');
   const fresh = providerId === NEW || !data.providers.some((p) => p.id === providerId);
   const providerKind: AiProvider = fresh ? kind : data.providers.find((p) => p.id === providerId)!.kind;
   const claude = providerKind === 'anthropic';
@@ -199,12 +285,24 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
     e.preventDefault();
     void action.run(async () => {
       const target = fresh
-        ? (await admin.addAiProvider(org, { kind, ...(kind === 'openai' ? { base_url: baseUrl.trim() } : {}), ...(key.trim() ? { api_key: key.trim() } : {}) })).id
+        ? (
+            await admin.addAiProvider(org, {
+              kind,
+              ...(kind === 'openai' ? { base_url: baseUrl.trim(), server } : {}),
+              ...(key.trim() ? { api_key: key.trim() } : {}),
+            })
+          ).id
         : providerId;
       await admin.addAiModel(org, target, {
         model: modelValue.trim(),
         ...(label.trim() ? { label: label.trim() } : {}),
-        ...(claude ? {} : { price_input: priceIn.trim() === '' ? null : Number(priceIn), price_output: priceOut.trim() === '' ? null : Number(priceOut) }),
+        ...(claude
+          ? {}
+          : {
+              price_input: priceIn.trim() === '' ? null : Number(priceIn),
+              price_output: priceOut.trim() === '' ? null : Number(priceOut),
+              ...(maxOutput.trim() ? { max_output_tokens: Number(maxOutput) } : {}),
+            }),
       });
       setProviderId(target);
       setKey('');
@@ -212,6 +310,7 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
       setLabel('');
       setPriceIn('');
       setPriceOut('');
+      setMaxOutput('');
       await onAdded();
     });
   };
@@ -248,6 +347,21 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
               </div>
             }
           />
+          {kind === 'openai' && (
+            <SettingRow
+              id="ai-add-server"
+              label={t('ai.models.newServer')}
+              control={
+                <select id="ai-add-server" value={server} onChange={(e) => setServer(e.target.value as ServerKind)}>
+                  {SERVERS.map((k) => (
+                    <option key={k} value={k}>
+                      {t(`ai.server.${k}`)}
+                    </option>
+                  ))}
+                </select>
+              }
+            />
+          )}
           {kind === 'openai' && (
             <SettingRow
               id="ai-add-url"
@@ -306,6 +420,24 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
         label={t('ai.models.label')}
         control={<input id="ai-add-label" className="set-input" maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />}
       />
+      {!claude && (
+        <SettingRow
+          id="ai-add-max-output"
+          label={t('ai.models.maxOutput')}
+          control={
+            <input
+              id="ai-add-max-output"
+              className="set-input narrow"
+              type="number"
+              min={256}
+              step={1}
+              placeholder="16384"
+              value={maxOutput}
+              onChange={(e) => setMaxOutput(e.target.value)}
+            />
+          }
+        />
+      )}
       {!claude && (
         <SettingRow
           id="ai-add-price-in"
