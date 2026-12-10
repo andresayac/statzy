@@ -359,6 +359,13 @@ export const chat = {
   decideAction: (id: string, action: string, decision: 'confirm' | 'reject') =>
     request<{ action: AppAction }>('POST', `/api/chat/${enc(id)}/actions/${enc(action)}`, { decision }),
   /** Sends a message; the answer arrives as events until the turn is done. */
+  /** Follows the answer running in a conversation, from the event after `after`; 404 (chat.no_run) when another server process runs it. */
+  async attach(id: string, after: number, onEvent: (e: ChatEvent) => void, signal: AbortSignal) {
+    const res = await call('GET', `/api/chat/${enc(id)}/stream?after=${after}`, { signal });
+    await readEvents(res, onEvent);
+  },
+  /** Stops the answer running in a conversation, wherever it runs. */
+  stop: (id: string) => request<{ ok: true; stopped: boolean }>('POST', `/api/chat/${enc(id)}/stop`),
   async send(id: string, text: string, context: ChatContext, onEvent: (e: ChatEvent) => void, signal: AbortSignal, files: string[] = [], about?: string) {
     const res = await call('POST', `/api/chat/${enc(id)}/messages`, { body: { text, context, ...(files.length ? { files } : {}), ...(about ? { about } : {}) }, signal });
     await readEvents(res, onEvent);

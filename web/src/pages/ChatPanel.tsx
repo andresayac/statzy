@@ -1,7 +1,9 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   chat,
+  ApiError,
   errorText,
+  StreamInterrupted,
   type AiUsage,
   type ChatChange,
   type ChatContext,
@@ -33,6 +35,9 @@ import { ConversationList } from './chat/ConversationList';
 import { AttachmentTray, useAttachments } from './chat/attachments';
 import { ACCEPTED_FILES } from '../../../src/shared/limits';
 import { draftChatHref, pageChatHref } from './chat/links';
+
+/** How often a conversation whose answer runs in another server process is read again. */
+const ELSEWHERE_POLL_MS = 3_000;
 
 /**
  * The assistant: a conversation next to a dashboard (or on its own page, to
@@ -569,6 +574,63 @@ export function ChatPanel(props: ChatPanelProps) {
     return list;
   }, [props.dashboard, props.mode]);
 
+  /** The conversation's answer runs on in another server process: waiting for it to end. */
+  const [elsewhere, setElsewhere] = useState(false);
+  /**
+   * Follows an answer that was already running when the conversation opened:
+   * its events from the start (the turn is drawn again from them), or, when
+   * another server process runs it, the conversation read again every few
+   * seconds until it ends.
+   */
+  const resume = useRef<(id: string, mine: number) => void>(() => undefined);
+  resume.current = (id: string, mine: number) => {
+    const controller = new AbortController();
+    abort.current = controller;
+    setRunning(true);
+    let first = true;
+    const current = () => mine === loadSeq.current;
+    void chat
+      .attach(
+        id,
+        0,
+        (e) => {
+          if (!current()) return;
+          if (first && e.type === 'turn') {
+            first = false;
+            // The question and its files stay; what was answered so far comes again in the events.
+            setItems((prev) => prev.filter((i) => i.turn < e.turn || i.kind === 'user' || i.kind === 'file'));
+          }
+          onEvent(e);
+        },
+        controller.signal,
+      )
+      .catch(async (err: unknown) => {
+        if (controller.signal.aborted || !current()) return;
+        if (!(err instanceof ApiError && err.status === 404)) {
+          setError(errorText(err, t('app.error')));
+          return;
+        }
+        setElsewhere(true);
+        for (;;) {
+          await new Promise((r) => setTimeout(r, ELSEWHERE_POLL_MS));
+          if (!current()) return;
+          const c = await chat.get(id).catch(() => null);
+          if (c && !c.running) {
+            setItems(localized(c.items));
+            turn.current = c.items.reduce((m, i) => Math.max(m, i.turn), 0);
+            return;
+          }
+        }
+      })
+      .finally(() => {
+        if (!current()) return;
+        setRunning(false);
+        setElsewhere(false);
+        abort.current = null;
+        void refreshList();
+      });
+  };
+
   const open = useCallback(async (id: string) => {
     const mine = ++loadSeq.current;
     setConv(id);
@@ -587,6 +649,8 @@ export function ChatPanel(props: ChatPanelProps) {
       setShared(c.mine === false ? { owner: c.owner ?? '', question: asked && asked.kind === 'user' ? asked.text : c.title } : null);
       latest.current.onLoaded?.(c);
       turn.current = c.items.reduce((m, i) => Math.max(m, i.turn), 0);
+      // Still answering (a reload, another tab): follow it.
+      if (c.running && c.mine !== false) resume.current(id, mine);
     } catch (err) {
       if (mine === loadSeq.current) setError(errorText(err, t('app.error')));
     } finally {
@@ -749,27 +813,34 @@ export function ChatPanel(props: ChatPanelProps) {
     /** The answer ended with an error, a stop or a cut; and whether the turn kept anything. */
     let failed = false;
     let stored = false;
+    /** Events seen, to follow the answer again from there when the connection breaks. */
+    let seen = 0;
+    const handle = (e: ChatEvent) => {
+      seen += 1;
+      if (!heard) attachments.clear();
+      heard = true;
+      if (e.type === 'error') failed = true;
+      if (e.type === 'done') stored = e.stored ?? true;
+      onEvent(e);
+    };
     try {
       id = await ensureConversation();
       setItems((prev) => [...prev, ...attached, bubble]);
       const about = props.selection;
       if (about) setAbouts((a) => ({ ...a, [bubble.turn]: about }));
       newBlock.current = true;
-      await chat.send(
-        id,
-        body,
-        { ...props.context(), language: currentLanguage() },
-        (e) => {
-          if (!heard) attachments.clear();
-          heard = true;
-          if (e.type === 'error') failed = true;
-          if (e.type === 'done') stored = e.stored ?? true;
-          onEvent(e);
-        },
-        controller.signal,
-        files.map((f) => f.id),
-        props.selection ?? undefined,
-      );
+      try {
+        await chat.send(id, body, { ...props.context(), language: currentLanguage() }, handle, controller.signal, files.map((f) => f.id), props.selection ?? undefined);
+      } catch (err) {
+        // The connection broke while the answer runs on the server: follow it again from the event after the last one seen.
+        if (!(err instanceof StreamInterrupted) || !heard || controller.signal.aborted) throw err;
+        try {
+          await chat.attach(id, seen, handle, controller.signal);
+        } catch {
+          // It cannot be followed again (another server process runs it, or it is gone): the answer was cut off.
+          throw err;
+        }
+      }
     } catch (err) {
       failed = true;
       if (controller.signal.aborted) {
@@ -847,6 +918,19 @@ export function ChatPanel(props: ChatPanelProps) {
   }, []);
   const closeEvidence = useCallback(() => setEvidence(null), []);
 
+  /** Stops the answer on the server, wherever it runs; the stream then ends by itself. Without the server, the request is dropped. */
+  const stop = async () => {
+    const id = convRef.current;
+    if (id) {
+      try {
+        if ((await chat.stop(id)).stopped) return;
+      } catch {
+        // Unreachable: the request is dropped below, and the answer stops when nobody follows it.
+      }
+    }
+    abort.current?.abort();
+  };
+
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
@@ -855,7 +939,7 @@ export function ChatPanel(props: ChatPanelProps) {
       // Escape in the box stops the answer.
       e.preventDefault();
       e.stopPropagation();
-      abort.current?.abort();
+      void stop();
     } else if (e.key === 'ArrowUp' && !text && lastSent.current) {
       e.preventDefault();
       setText(lastSent.current);
@@ -1004,6 +1088,7 @@ export function ChatPanel(props: ChatPanelProps) {
             )}
           </div>
         )}
+        {elsewhere && <p className="chat-progress">{t('chat.elsewhere')}</p>}
         {retry && !running && (
           <div className="chat-retry">
             <span className="muted small">{t('chat.retry.why')}</span>
@@ -1098,7 +1183,7 @@ export function ChatPanel(props: ChatPanelProps) {
             <ModelPicker choices={choices} role={analysis ? 'analysis' : 'build'} value={chosen} onChange={choose} disabled={running} />
           </div>
           {running ? (
-            <button type="button" className="btn btn-small" title={t('chat.stopKey')} onClick={() => abort.current?.abort()}>
+            <button type="button" className="btn btn-small" title={t('chat.stopKey')} onClick={() => void stop()}>
               <Icon icon={Square} />
               {t('chat.stop')}
             </button>

@@ -652,6 +652,7 @@ export const en = {
   'chat.close': 'Close the assistant',
   'chat.history': 'Earlier conversations',
   'chat.new': 'New conversation',
+  'chat.elsewhere': 'The assistant is still answering in this conversation; it shows here when it ends.',
   'chat.fork.edit': 'Edit and ask again',
   'chat.fork.again': 'Ask again',
   'chat.branchedFrom': 'Branched from',

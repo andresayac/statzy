@@ -43,7 +43,7 @@ export interface RunningTurn {
 export async function claimTurn(
   db: Db,
   input: { conversationId: string; userId: string; teamId: string },
-  options: { heartbeatMs?: number } = {},
+  options: { heartbeatMs?: number; onStop?: () => void } = {},
 ): Promise<RunningTurn | 'busy' | 'too_many'> {
   const turnId = randomUUID();
   const outcome = await db.transaction(async (tx) => {
@@ -72,8 +72,15 @@ export async function claimTurn(
 
   const { conversationId } = input;
   const beat = setInterval(() => {
-    db.query('UPDATE running_turns SET heartbeat_at = now() WHERE conversation_id = $1 AND turn_id = $2', [conversationId, turnId]).catch((err: unknown) =>
-      console.error('[chat] turn heartbeat:', err instanceof Error ? err.message : err),
+    // With the heartbeat, whether someone asked another process to stop this turn.
+    db.query<{ stop: string | Date | null }>(
+      'UPDATE running_turns SET heartbeat_at = now() WHERE conversation_id = $1 AND turn_id = $2 RETURNING stop_requested_at AS stop',
+      [conversationId, turnId],
+    ).then(
+      (rows) => {
+        if (rows[0]?.stop) options.onStop?.();
+      },
+      (err: unknown) => console.error('[chat] turn heartbeat:', err instanceof Error ? err.message : err),
     );
   }, options.heartbeatMs ?? HEARTBEAT_MS);
   beat.unref();
@@ -91,6 +98,12 @@ export async function claimTurn(
       }
     },
   };
+}
+
+/** Asks the process that runs the conversation's turn to stop it, with its next heartbeat. False when none runs. */
+export async function requestStop(db: Db, conversationId: string): Promise<boolean> {
+  const rows = await db.query(`UPDATE running_turns SET stop_requested_at = now() WHERE conversation_id = $1 AND heartbeat_at > ${FRESH_SINCE} RETURNING 1`, [conversationId]);
+  return rows.length > 0;
 }
 
 /** True while a turn runs in the conversation, on any process. */

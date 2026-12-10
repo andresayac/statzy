@@ -1,5 +1,5 @@
-import { streamSSE } from 'hono/streaming';
-import { roleOf, runTurn, type ChatEvent, type ModelCall, type ToolBox } from '../ai/agent.js';
+import { streamSSE, type SSEStreamingApi } from 'hono/streaming';
+import { roleOf, runTurn, type ModelCall, type ToolBox } from '../ai/agent.js';
 import { Conversations, MAX_CROSSED } from '../ai/conversations.js';
 import { contextMessage, selectionData, type ChatContext, type ChatSelection } from '../ai/prompt.js';
 import { listGuides } from '../guides.js';
@@ -20,7 +20,8 @@ import { STARTER_NAMES, STARTS, WIZARD_PHASES, wizardLines, type Starter, type W
 import { MAX_FILES_PER_MESSAGE, readUpload } from '../files.js';
 import { cleanLook, DATE_PRESETS, isIsoDate, todayIn } from '../shared/template.js';
 import { teamRegion, Workspace } from '../workspace.js';
-import { claimTurn, isTurnRunning, type RunningTurn } from '../turns.js';
+import { claimTurn, isTurnRunning, requestStop, type RunningTurn } from '../turns.js';
+import { attachRun, runKnown, startRun, stopRun } from '../ai/runs.js';
 import { decideAction } from '../apps/actions.js';
 import { MAX_FILES_PER_CONVERSATION } from '../shared/limits.js';
 
@@ -35,6 +36,8 @@ export interface ChatApiOptions {
   toolBox?: ((services: McpServices, who: Principal) => Promise<ToolBox>) | undefined;
   /** How often a running turn writes a comment line to keep its stream open; tests use a short one. */
   keepAliveMs?: number | undefined;
+  /** How long an answer runs with nobody following it; tests pass a short one. */
+  orphanMs?: number | undefined;
 }
 
 /**
@@ -640,7 +643,8 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
         throw new UserError(`The message is too long (at most ${MAX_MESSAGE_CHARS} characters).`, 'invalid', 'chat.too_long', { max: MAX_MESSAGE_CHARS });
       }
       // Claimed before any other wait, so the same conversation cannot run twice.
-      const turn = await claimTurn(db, { conversationId: conv.id, userId: ctx.who.userId, teamId: ctx.who.teamId });
+      const convId = conv.id;
+      const turn = await claimTurn(db, { conversationId: conv.id, userId: ctx.who.userId, teamId: ctx.who.teamId }, { onStop: () => stopRun(convId) });
       if (turn === 'busy') throw new UserError('The assistant is still answering in this conversation.', 'invalid', 'chat.busy');
       if (turn === 'too_many') {
         throw new UserError('The assistant is already answering several questions at once. Wait for one to finish.', 'invalid', 'chat.too_many');
@@ -674,47 +678,98 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
       return fail(c, err);
     }
 
-    const controller = new AbortController();
+    // The answer runs apart from this request: a reload or a closed tab does not stop it (src/ai/runs.ts).
+    const runConv = conv;
+    const runModel = model;
+    startRun(
+      runConv.id,
+      async (emit, signal) => {
+        try {
+          await runTurn(
+            {
+              services,
+              who: ctx.who,
+              conversations,
+              model: runModel,
+              ...(creds ? { modelName: creds.model, modelId: creds.modelId, provider: creds.provider } : {}),
+              ...(creds?.price ? { price: creds.price } : {}),
+              ...(options.toolBox ? { toolBox: options.toolBox } : {}),
+            },
+            { conversation: runConv, text, context, selection, phase: wizard?.phase, files, about: shortText(b['about'], 200) },
+            emit,
+            signal,
+          );
+        } catch (err) {
+          console.error('[chat]', err);
+          emit({ type: 'error', code: 'ai.failed', message: 'The assistant stopped because of an unexpected error.' });
+        } finally {
+          await release();
+        }
+      },
+      options.orphanMs,
+    );
     c.header('X-Accel-Buffering', 'no');
-    // Errors are handled inside: given an error handler, hono would also send the raw error message to the browser.
-    return streamSSE(c, async (stream) => {
-      stream.onAbort(() => controller.abort());
-      // One write at a time, in order: events and keep-alive comments never interleave.
-      let queue = Promise.resolve();
-      const send = (write: () => Promise<void>) => {
-        queue = queue.then(write).catch(() => undefined);
-      };
-      const emit = (e: ChatEvent) => send(() => stream.writeSSE({ event: e.type, data: JSON.stringify(e) }));
-      const keepAlive = setInterval(
-        () =>
-          send(async () => {
-            await stream.write(': ping\n\n');
-          }),
-        options.keepAliveMs ?? KEEP_ALIVE_MS,
-      );
-      try {
-        await runTurn(
-          {
-            services,
-            who: ctx.who,
-            conversations,
-            model,
-            ...(creds ? { modelName: creds.model, modelId: creds.modelId, provider: creds.provider } : {}),
-            ...(creds?.price ? { price: creds.price } : {}),
-            ...(options.toolBox ? { toolBox: options.toolBox } : {}),
-          },
-          { conversation: conv, text, context, selection, phase: wizard?.phase, files, about: shortText(b['about'], 200) },
-          emit,
-          controller.signal,
-        );
-      } catch (err) {
-        console.error('[chat]', err);
-        emit({ type: 'error', code: 'ai.failed', message: 'The assistant stopped because of an unexpected error.' });
-      } finally {
-        clearInterval(keepAlive);
-        await release();
-        await queue;
-      }
-    });
+    return streamSSE(c, (stream) => follow(stream, runConv.id, 0));
   });
+
+  /** Follows the answer running in a conversation from the event after `after` (?after=); 404 when it does not run in this process. */
+  app.get('/api/chat/:id/stream', async (c) => {
+    const ctx = withTeam(c);
+    if (ctx instanceof Response) return ctx;
+    try {
+      const conv = await new Conversations(db, ctx.who).get(c.req.param('id'));
+      if (!runKnown(conv.id)) throw new UserError('No answer of this conversation runs here now.', 'not_found', 'chat.no_run');
+      const after = Number(c.req.query('after') ?? 0);
+      c.header('X-Accel-Buffering', 'no');
+      return streamSSE(c, (stream) => follow(stream, conv.id, Number.isInteger(after) && after > 0 ? after : 0));
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  /** Stops the answer running in one of the person's conversations, on whichever process runs it. */
+  app.post('/api/chat/:id/stop', async (c) => {
+    const ctx = withTeam(c);
+    if (ctx instanceof Response) return ctx;
+    try {
+      const conv = await new Conversations(db, ctx.who).get(c.req.param('id'));
+      const stopped = stopRun(conv.id) || (await requestStop(db, conv.id));
+      return c.json({ ok: true, stopped });
+    } catch (err) {
+      return fail(c, err);
+    }
+  });
+
+  /** Writes an answer's events to a response, numbered, with keep-alive comments, until it ends or the response closes. */
+  async function follow(stream: SSEStreamingApi, conversationId: string, after: number): Promise<void> {
+    // One write at a time, in order: events and keep-alive comments never interleave.
+    let queue = Promise.resolve();
+    const send = (write: () => Promise<void>) => {
+      queue = queue.then(write).catch(() => undefined);
+    };
+    const keepAlive = setInterval(
+      () =>
+        send(async () => {
+          await stream.write(': ping\n\n');
+        }),
+      options.keepAliveMs ?? KEEP_ALIVE_MS,
+    );
+    try {
+      await new Promise<void>((resolve) => {
+        const detach = attachRun(conversationId, after, {
+          event: (seq, e) => send(() => stream.writeSSE({ id: String(seq), event: e.type, data: JSON.stringify(e) })),
+          end: resolve,
+        });
+        if (!detach) return resolve();
+        // The page went away: it stops following; the answer goes on for a while (ORPHAN_MS).
+        stream.onAbort(() => {
+          detach();
+          resolve();
+        });
+      });
+    } finally {
+      clearInterval(keepAlive);
+      await queue;
+    }
+  }
 }

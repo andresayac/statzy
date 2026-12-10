@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   api,
   audienceLabel,
@@ -179,6 +179,12 @@ export function CreateWizard({
   const autoPlanned = useRef(restored !== null || described);
   /** The conversation, as soon as it exists: a step may create it and go on in the same call. */
   const convRef = useRef<string | null>(s.conv);
+  /** Stops the step on the server (it runs apart from this page) and stops reading it here. */
+  const stopTurn = useCallback(() => {
+    const id = convRef.current;
+    if (id && abort.current) void chat.stop(id).catch(() => undefined);
+    abort.current?.abort();
+  }, []);
   /** The conversation being created, so two steps at once create one. */
   const creating = useRef<Promise<string> | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -211,8 +217,9 @@ export function CreateWizard({
     );
     // Without the gallery, the templates other teams share are still offered, without their pictures.
     api.templates().then(setGallery, () => setGallery(null));
-    return () => abort.current?.abort();
-  }, []);
+    // Leaving the wizard stops what it was doing.
+    return () => stopTurn();
+  }, [stopTurn]);
 
   // Coming back from a link with a conversation this tab does not remember: show its last plan.
   useEffect(() => {
@@ -685,7 +692,7 @@ export function CreateWizard({
                     {s.proposals ? t('wizard.explore.again') : t('wizard.explore.go')}
                   </button>
                   {running && (
-                    <button type="button" className="btn btn-ghost" onClick={() => abort.current?.abort()}>
+                    <button type="button" className="btn btn-ghost" onClick={stopTurn}>
                       {t('chat.stop')}
                     </button>
                   )}
@@ -744,7 +751,7 @@ export function CreateWizard({
             )}
           </div>
 
-          {running && <Progress live={live} label={s.plan ? t('wizard.replanning') : t('wizard.planning')} onStop={() => abort.current?.abort()} />}
+          {running && <Progress live={live} label={s.plan ? t('wizard.replanning') : t('wizard.planning')} onStop={stopTurn} />}
           {!running && <LiveOutcome live={live} />}
 
           {s.plan && planCurrent && !running && (
@@ -812,7 +819,7 @@ export function CreateWizard({
           <h2 className="wizard-question" ref={heading} tabIndex={-1}>
             {t('wizard.draft.title')}
           </h2>
-          {running && <Progress live={live} label={t('wizard.building')} onStop={() => abort.current?.abort()} />}
+          {running && <Progress live={live} label={t('wizard.building')} onStop={stopTurn} />}
           {!running && (
             <div className="panel">
               <LiveOutcome live={live} />

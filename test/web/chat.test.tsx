@@ -407,6 +407,75 @@ describe('ChatPanel', () => {
     expect(screen.getByRole('button', { name: t('chat.send') })).toBeTruthy();
   });
 
+  it('stops the answer on the server, which then ends the stream itself', async () => {
+    let end: (() => void) | null = null;
+    const server = fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'POST /api/chat': () => ({ id: 'c1' }),
+      'POST /api/chat/c1/messages': () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              const enc = new TextEncoder();
+              controller.enqueue(enc.encode('data: {"type":"turn","turn":1,"conversation":"c1"}\n\n'));
+              end = () => {
+                controller.enqueue(enc.encode('data: {"type":"notice","code":"stopped","message":"Stopped."}\n\ndata: {"type":"done","turn":1,"stored":false}\n\n'));
+                controller.close();
+              };
+            },
+          }),
+        ),
+      'POST /api/chat/c1/stop': () => {
+        end?.();
+        return { ok: true, stopped: true };
+      },
+    });
+    render(<ChatPanel dashboard="sales" usage={usage} context={() => ({})} />);
+    const user = await ask('Build a big dashboard');
+    await user.click(await screen.findByRole('button', { name: t('chat.stop') }));
+    await waitFor(() => expect(within(log()).getByText(en['chat.notice.stopped'])).toBeTruthy());
+    expect(server.to('POST /api/chat/c1/stop')).toHaveLength(1);
+    expect(within(log()).getAllByText(en['chat.notice.stopped'])).toHaveLength(1);
+  });
+
+  it('follows an answer again from where the connection broke', async () => {
+    const server = fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'POST /api/chat': () => ({ id: 'c1' }),
+      'POST /api/chat/c1/messages': () => new Response('data: {"type":"turn","turn":1,"conversation":"c1"}\n\ndata: {"type":"text","delta":"First half, "}\n\n'),
+      'GET /api/chat/c1/stream': () => eventStream([{ type: 'text', delta: 'second half.' }, { type: 'done', turn: 1, stored: true }]),
+    });
+    render(<ChatPanel dashboard="sales" usage={usage} context={() => ({})} />);
+    await ask('Explain');
+    await waitFor(() => expect(within(log()).getByText('First half, second half.')).toBeTruthy());
+    expect(server.to('GET /api/chat/c1/stream')[0]!.query.get('after')).toBe('2');
+    expect(screen.queryByText(en['chat.interrupted'])).toBeNull();
+  });
+
+  it('follows an answer still running when the conversation opens, drawing its turn from the start', async () => {
+    fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'GET /api/chat/c7': () => ({
+        id: 'c7',
+        title: 'Sales',
+        mode: 'build',
+        dashboard: null,
+        running: true,
+        items: [
+          { kind: 'user', turn: 1, text: 'Explain' },
+          { kind: 'text', turn: 1, text: 'Stored so far' },
+        ],
+      }),
+      'GET /api/chat/c7/stream': () =>
+        eventStream([{ type: 'turn', turn: 1, conversation: 'c7' }, { type: 'text', delta: 'The whole answer.' }, { type: 'done', turn: 1, stored: true }]),
+    });
+    render(<ChatPanel conversation="c7" usage={usage} context={() => ({})} />);
+    await waitFor(() => expect(within(log()).getByText('The whole answer.')).toBeTruthy());
+    expect(within(log()).queryByText('Stored so far')).toBeNull();
+    expect(within(log()).getByText('Explain')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: t('chat.send') })).toBeTruthy());
+  });
+
   it('says the month budget is used up, and takes no message then', () => {
     setup(() => eventStream([]), { usage: { ...usage, used_usd: 10 } });
     expect(screen.getByText(en['chat.notice.limit'])).toBeTruthy();
