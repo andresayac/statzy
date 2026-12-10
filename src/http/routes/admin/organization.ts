@@ -15,6 +15,7 @@ import { clearTwoFactor } from '../../../two-factor.js';
 import { retentionOf, setRetention } from '../../../retention.js';
 import { designFromImage } from '../../../design-from-image.js';
 import type { AdminContext } from './context.js';
+import { readerNames } from '../../../readership.js';
 
 /** Administration of an organization: its teams, administrators, invitations, sign-in rules, the assistant's providers and models, spending and the activity log. */
 export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
@@ -34,6 +35,8 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
         share_links: await shareLinksEnabled(db, org.id),
         // Whether its teams may post outside the platform (Slack, Teams, a webhook).
         channels: (await db.query<{ allowed: boolean }>('SELECT channels_allowed AS allowed FROM organizations WHERE id = $1', [org.id]))[0]?.allowed ?? false,
+        // Whether its teams' leads see who read each dashboard, or counts only.
+        usage_names: await readerNames(db, org.id),
         // How long it keeps assistant conversations, the query log and the activity log.
         retention: await retentionOf(db, org.id),
         // Members who sign in with a password also need a code from an app.
@@ -243,6 +246,18 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
       const allowed = (await body(c))['allowed'] === true;
       await db.query('UPDATE organizations SET channels_allowed = $2 WHERE id = $1', [org.id, allowed]);
       return c.json({ allowed });
+    }),
+  );
+
+  // Who read what: readers' names for the teams' leads, or counts only (the default).
+  app.put(
+    '/api/admin/orgs/:org/usage-names',
+    audited('org.usage_names'),
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      const on = (await body(c))['on'] === true;
+      await db.query('UPDATE organizations SET usage_names = $2 WHERE id = $1', [org.id, on]);
+      return c.json({ on });
     }),
   );
 

@@ -7,6 +7,7 @@ import type { Db } from './db.js';
 import { UserError } from './errors.js';
 import { hashPassword, verifyPassword } from './sessions.js';
 import { addressKey, Limiter, MAX_PASSWORD_LENGTH } from './limiter.js';
+import { recordOpen } from './dashboard-opens.js';
 
 /**
  * Share links: a published dashboard opens, read-only and with its filters,
@@ -271,9 +272,10 @@ export async function embedFilters(box: SecretBox, link: ShareLinkRow, token: st
   }
 }
 
-/** Counts a visit: the link list shows how often and when it was last opened. */
+/** Counts a visit: the link list shows how often and when it was last opened, and the team's usage its dashboard's readers. */
 export async function countShareUse(db: Db, linkId: string) {
-  await db.query('UPDATE share_links SET uses = uses + 1, last_used_at = now() WHERE id = $1', [linkId]);
+  const [link] = await db.query<{ dashboard_id: string }>('UPDATE share_links SET uses = uses + 1, last_used_at = now() WHERE id = $1 RETURNING dashboard_id', [linkId]);
+  if (link) await recordOpen(db, link.dashboard_id, `link:${linkId}`);
 }
 
 // ---- passwords --------------------------------------------------------------

@@ -58,6 +58,27 @@ function ChannelsRow({ org, allowed, reload }: { org: string; allowed: boolean; 
   );
 }
 
+/** Whether the teams' leads see who read each dashboard (usage), or counts only. */
+function ReaderNamesRow({ org, on, reload }: { org: string; on: boolean; reload: () => Promise<void> | void }) {
+  const uid = useId();
+  const action = useAction();
+  const toggle = () =>
+    void action.run(async () => {
+      await admin.setReaderNames(org, !on);
+      await reload();
+    });
+  return (
+    <SettingRow
+      id={`${uid}-usage-names`}
+      label={t('org.usageNames.title')}
+      description={t('org.usageNames.desc')}
+      control={<Switch id={`${uid}-usage-names`} checked={on} disabled={action.busy} describedBy={`${uid}-usage-names-desc`} onChange={toggle} />}
+    >
+      <ErrorText>{action.error}</ErrorText>
+    </SettingRow>
+  );
+}
+
 /** Two-step sign-in required of the organization's members who sign in with a password: they set it up at their next sign-in. */
 function TwoFactorRow({ org, required, reload }: { org: string; required: boolean; reload: () => Promise<void> | void }) {
   const uid = useId();
@@ -555,6 +576,9 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
       {tab === 'privacy' && (
         <>
           {data.retention && <RetentionSetting org={org} retention={data.retention} reload={reload} />}
+          <SettingsSection title={t('org.usageNames.section')}>
+            <ReaderNamesRow org={org} on={data.usage_names ?? false} reload={reload} />
+          </SettingsSection>
           <DeliveryDomainsSetting org={org} domains={data.delivery_domains} outside={data.outside_recipients} reload={reload} />
         </>
       )}

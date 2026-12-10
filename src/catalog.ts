@@ -47,6 +47,11 @@ async function usage(db: Db, teamId: string): Promise<Map<string, { name: string
   return out;
 }
 
+/** The names of the datasets some dashboard of the team reads (a draft, or a published version). */
+export async function datasetsRead(db: Db, teamId: string): Promise<Set<string>> {
+  return new Set((await usage(db, teamId)).keys());
+}
+
 /** The dashboards that read one dataset, by title: what a change to it reaches. */
 export async function datasetUsage(db: Db, teamId: string, name: string): Promise<{ name: string; title: string }[]> {
   return ((await usage(db, teamId)).get(name) ?? []).sort((a, b) => a.title.localeCompare(b.title));

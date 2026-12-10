@@ -60,6 +60,8 @@ import {
   type ValidationContext,
   type ValidationResult,
 } from './validate.js';
+import { recordOpen } from '../dashboard-opens.js';
+import { dashboardReadership } from '../readership.js';
 
 /** What a template is good for, as its gallery card says it. */
 export const MAX_TEMPLATE_NOTE = 300;
@@ -548,6 +550,15 @@ export class Dashboards {
          last_opened_at = now()`,
       [this.#who.userId, d.id],
     );
+    // And for the team's leads: who reads what (readership.ts).
+    await recordOpen(this.#s.db, d.id, this.#who.userId);
+  }
+
+  /** How often a dashboard was opened lately, and by how many: for those who may change it (counts, never names). */
+  async usage(slug: string, days: number) {
+    const d = await this.#visible(slug);
+    if (!this.canEdit(d)) throw new UserError('Only those who may change a dashboard see how often it is read.', 'forbidden', 'dashboard.usage_forbidden');
+    return dashboardReadership(this.#s.db, d.id, days);
   }
 
   /** The filters saved as views on a dashboard the person sees: theirs, and those shared with everyone who sees it. */

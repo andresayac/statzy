@@ -206,6 +206,8 @@ export async function openSession(db: Db, userId: string, from: SessionFrom = {}
       (from.address && normalizeAddress(from.address)) ?? null,
     ],
   );
+  // For a team's leads: members who no longer sign in (usage.ts).
+  await db.query('UPDATE users SET signed_in_at = now() WHERE id = $1', [userId]);
   return { token, expires, userId };
 }
 

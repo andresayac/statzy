@@ -14,6 +14,8 @@ import { type PendingPage } from './sharing';
 import type { Role, SsoProtocol, SsoRule, ServiceProvider, Retention } from '../../../src/shared/api/access';
 import type { AiProvider, ChannelKind, TeamChannel, ExtractMode } from '../../../src/shared/api/admin';
 import type { PluginConnectionKind } from '../../../src/shared/api/session';
+import type { Readership } from '../../../src/shared/api/readership';
+export type { DashboardReadership, Readership } from '../../../src/shared/api/readership';
 export type { PluginConnectionKind } from '../../../src/shared/api/session';
 export type { AiProvider, ChannelKind, TeamChannel, ExtractMode } from '../../../src/shared/api/admin';
 export type { Role, SsoProtocol, SsoRule, ServiceProvider, Retention } from '../../../src/shared/api/access';
@@ -450,6 +452,8 @@ export interface OrganizationAdmin {
   share_links: boolean;
   /** Its teams may post outside the platform (Slack, Teams, a webhook). */
   channels: boolean;
+  /** Whether its teams' leads see who read each dashboard, or counts only. */
+  usage_names: boolean;
   /** Members who sign in with a password also need a code from an app. */
   require_two_factor?: boolean;
   /** How long a session may go unused and a personal token may last. */
@@ -756,6 +760,9 @@ export const admin = {
   extracts: (team: string) => request<{ extracts: DatasetExtract[] }>('GET', `${teamPath(team)}/extracts`),
   /** Everything the team has scheduled, for its leads. */
   scheduled: (team: string) => request<TeamScheduled>('GET', `${teamPath(team)}/scheduled`),
+  /** Who reads what in the team, over the last 30 or 90 days. */
+  readership: (team: string, days: 30 | 90) => request<Readership>('GET', `${teamPath(team)}/usage?days=${days}`),
+  setReaderNames: (org: string, on: boolean) => request<{ on: boolean }>('PUT', `/api/admin/orgs/${enc(org)}/usage-names`, { on }),
   pauseScheduled: (team: string, kind: 'deliveries' | 'investigations', id: string, paused: boolean) =>
     request<{ id: string; paused: boolean }>('PATCH', `${teamPath(team)}/scheduled/${kind}/${enc(id)}`, { paused }),
   deleteScheduled: (team: string, kind: 'deliveries' | 'investigations', id: string) => request<{ id: string }>('DELETE', `${teamPath(team)}/scheduled/${kind}/${enc(id)}`),

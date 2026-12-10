@@ -148,6 +148,12 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
     });
   }
 
+  /** How often it was opened in the last 30 or 90 days, for those who may change it. */
+  app.get('/api/dashboards/:name/usage', async (c) => {
+    const ctx = withTeam(c);
+    return c.json(await ctx.dashboards.usage(c.req.param('name'), c.req.query('days') === '90' ? 90 : 30));
+  });
+
   app.get('/api/dashboards/:name', async (c) => {
     const ctx = withTeam(c);
     const dashboard = await ctx.dashboards.get(c.req.param('name'), versionOf(c.req.query('version')));

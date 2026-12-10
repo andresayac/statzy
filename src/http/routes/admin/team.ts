@@ -14,6 +14,7 @@ import { body, str, type ApiApp, type Ctx } from '../../kit.js';
 import { canonicalLocale, DEFAULT_CURRENCY, isCurrency, isTimeZone } from '../../../shared/template.js';
 import { toolsWaiting } from '../../../apps/apps.js';
 import { NOT_FOUND, type AdminContext } from './context.js';
+import { readership } from '../../../readership.js';
 
 /** Administration of a team: its view, region, design, activity log, invitations, members, areas, datasets and plugins. */
 export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
@@ -563,6 +564,15 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
   );
 
   // --------------------------------------------------------------- scheduled
+
+  /** Who reads what in the last 30 or 90 days: dashboards, datasets no dashboard reads, members who no longer sign in. */
+  app.get(
+    '/api/admin/teams/:org/:team/usage',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json(await readership(db, team, c.req.query('days') === '90' ? 90 : 30));
+    }),
+  );
 
   /** Everything the team has scheduled: deliveries and alerts, questions for the analysis assistant, extracts. */
   app.get(
