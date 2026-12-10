@@ -7,7 +7,7 @@ import { addOrganizationAdmin } from '../src/access.js';
 import { authenticate } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import { Workspace } from '../src/workspace.js';
-import type { ModelCall } from '../src/ai/agent.js';
+import { BUILD_BUDGET, BUILD_BUDGET_NOTE, type ModelCall } from '../src/ai/agent.js';
 import { costOf } from '../src/ai/settings.js';
 import { CHAT_SYSTEM_PROMPT, selectionData } from '../src/ai/prompt.js';
 import { ANALYSIS_BUDGET, ANALYSIS_SYSTEM_PROMPT, BUDGET_NOTE } from '../src/ai/analysis.js';
@@ -21,7 +21,7 @@ const KEY = 'sk-ant-test-0123456789abcdef';
 let world: World;
 let app: Hono;
 
-type Scripted = { content: unknown[]; stop_reason: BetaMessage['stop_reason'] } | { fail: true; usage?: Record<string, number> };
+type Scripted = { content: unknown[]; stop_reason: BetaMessage['stop_reason']; usage?: Record<string, number> } | { fail: true; usage?: Record<string, number> };
 const replies: Scripted[] = [];
 /** Requests the real API would refuse. Every test expects none. */
 const violations: string[] = [];
@@ -66,7 +66,7 @@ const fakeModel = (): ModelCall => async (params, on) => {
     stop_reason: reply.stop_reason,
     stop_sequence: null,
     stop_details: null,
-    usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...reply.usage },
   } as unknown as BetaMessage;
 };
 
@@ -722,5 +722,24 @@ describe('spending', () => {
       'claude-opus-5-5',
     );
     expect(cost.usd).toBeCloseTo(4 + 5, 6);
+  });
+});
+
+describe('a request to build', () => {
+  it('stops at its budget, after being told to finish what it was doing', async () => {
+    const c = (await ana.req('POST', '/api/chat', { dashboard: 'sales' })).json.id as string;
+    const ctx = { dashboard: 'sales', version: 'draft', language: 'es' };
+    // Each step costs about 4 dollars: past 75 % of 5 after the first, over the budget after the second.
+    const pricey = { output_tokens: 200_000 };
+    replies.push(
+      { content: [{ type: 'tool_use', id: 'toolu_b1', name: 'list_tables', input: {} }], stop_reason: 'tool_use', usage: pricey },
+      { content: [{ type: 'tool_use', id: 'toolu_b2', name: 'list_tables', input: {} }], stop_reason: 'tool_use', usage: pricey },
+    );
+    const r = await ana.say(c, 'Rebuild everything', ctx);
+    expect(violations).toEqual([]);
+    expect(seen.at(-1)!.messages.at(-1)).toEqual({ role: 'system', content: BUILD_BUDGET_NOTE });
+    expect(r.events.filter((e) => e.type === 'notice').map((e) => e.code)).toEqual(['turn_budget']);
+    expect(replies).toEqual([]);
+    expect(BUILD_BUDGET.usd).toBe(5);
   });
 });

@@ -78,6 +78,15 @@ import type { ActionView } from '../apps/calls.js';
 export const MAX_TOKENS = 64_000;
 /** Model calls in one turn at most, so a confused run cannot go on spending. */
 export const MAX_STEPS = 30;
+/**
+ * What one request to build or change a dashboard may spend: the steps, and
+ * at most this many dollars and seconds. Past 75 % the assistant is told to
+ * finish what it is doing; at the limit the turn stops and says so.
+ */
+export const BUILD_BUDGET = { steps: MAX_STEPS, usd: 5, seconds: 20 * 60 };
+/** What the assistant is told when a request to build has used most of its budget. */
+export const BUILD_BUDGET_NOTE =
+  'Context from the web app:\n- This request has used most of its budget. Finish the change you are making, save it, and say in a sentence what is left; do not start anything new.';
 /** Tool results longer than this are cut before they reach the model. */
 export const MAX_TOOL_RESULT_CHARS = 60_000;
 /**
@@ -174,6 +183,7 @@ export type NoticeCode =
   | 'stopped'
   | 'fallback'
   | 'budget'
+  | 'turn_budget'
   | 'model_changed'
   | 'long_conversation'
   | 'compacted'
@@ -720,7 +730,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
     ? ANALYSIS_BUDGET
     : planning
       ? PLANNING_BUDGET
-      : { steps: MAX_STEPS, usd: Number.POSITIVE_INFINITY, seconds: Number.POSITIVE_INFINITY };
+      : BUILD_BUDGET;
   const submitTool = phase === 'propose' ? SUBMIT_PROPOSALS : SUBMIT_PLAN;
   const started = Date.now();
   let spent = 0;
@@ -740,7 +750,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
     emit(
       code === 'max_steps'
         ? { type: 'notice', code, message: 'The assistant took too many steps and was stopped. Ask it to continue if needed.' }
-        : { type: 'notice', code, message: 'This question used up its budget, so the analysis stopped. Ask a narrower question, or ask it to continue.' },
+        : analysis || planning
+          ? { type: 'notice', code, message: 'This question used up its budget, so the analysis stopped. Ask a narrower question, or ask it to continue.' }
+          : { type: 'notice', code: 'turn_budget', message: 'This request used up its budget, so the assistant stopped. Ask it to continue if needed.' },
     );
   /** A note for the model sent with the next request, stored with the step that answers it. */
   let pendingNote: BetaMessageParam | null = null;
@@ -785,13 +797,18 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
       }
       if (step > 0 && (await limitReached())) break;
       // Near the end of the budget, the analysis (or the plan) is asked to answer with what it has.
-      if ((analysis || planning) && !warned && step > 0 && (step >= budget.steps - 3 || spent >= budget.usd * BUDGET_WARNING || elapsed >= budget.seconds * BUDGET_WARNING)) {
+      // A request to build is told only when its money or time runs low: its steps are a separate, older limit.
+      const nearEnd =
+        spent >= budget.usd * BUDGET_WARNING || elapsed >= budget.seconds * BUDGET_WARNING || ((analysis || planning) && step >= budget.steps - 3);
+      if (!warned && step > 0 && nearEnd) {
         warned = true;
         pendingNote = {
           role: 'system',
           content: analysis
             ? BUDGET_NOTE
-            : `Context from the web app:\n- The budget for this step is almost spent. Do not explore more: call ${submitTool} now with what you have, and say in it what you could not check.`,
+            : planning
+              ? `Context from the web app:\n- The budget for this step is almost spent. Do not explore more: call ${submitTool} now with what you have, and say in it what you could not check.`
+              : BUILD_BUDGET_NOTE,
         };
         messages = [...messages, pendingNote];
       }
@@ -837,24 +854,29 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
           break;
         }
         // The API refused the context-management options: the same call again without them, from now on.
-        if (contextManagementOn && refusesContextManagement(err)) {
+        // Only Anthropic's API is sent these options: another provider's refusal says nothing about them.
+        if (deps.provider !== 'openai' && contextManagementOn && refusesContextManagement(err)) {
           contextManagementOn = false;
           console.warn('[ai] the API refused the context-management options; long conversations are no longer trimmed by it.', err instanceof Error ? err.message : err);
+          step -= 1;
           continue;
         }
         // The API refused the tool search: the same call again with every tool loaded, from now on.
-        if (appPlan.note && refusesToolSearch(err)) {
+        if (deps.provider !== 'openai' && appPlan.note && refusesToolSearch(err)) {
           toolSearchOn = false;
           console.warn('[ai] the API refused the tool search; the applications’ tools are sent whole from now on.', err instanceof Error ? err.message : err);
           appPlan = { tools: apps.tools, note: null };
           tools = toolsWith(appPlan.tools);
           systemPrompt = basePrompt;
+          step -= 1;
           continue;
         }
         // A broken-off stream, an unreadable tool input or an API overloaded mid-answer: ask again, a few times, after a pause.
         if (worthRetrying(err) && retries < RETRIES) {
           retries += 1;
           await pause((deps.retryDelay ?? retryDelay)(retries), signal);
+          // The same step, asked again: it does not count as another one (its time and money still do).
+          step -= 1;
           continue;
         }
         emit(apiErrorEvent(err));

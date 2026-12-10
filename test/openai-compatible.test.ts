@@ -242,6 +242,9 @@ describe('an organization on another provider', () => {
     await expect(save({ provider: 'openai', baseUrl: 'http://169.254.169.254/v1', model: 'test-model' })).rejects.toThrow(/reserved/);
     await expect(save({ provider: 'openai', baseUrl: base, model: 'has spaces' })).rejects.toThrow(/name of the model/);
     await expect(save({ provider: 'openai', baseUrl: base, model: 'test-model', priceInput: 1 })).rejects.toThrow(/both prices/);
+    // Without prices a team's budget would count a guess; 0 is a price (a model on one's own server).
+    await expect(save({ provider: 'openai', baseUrl: base, model: 'test-model' })).rejects.toThrow(/prices for input and output/);
+    expect(await save({ provider: 'openai', baseUrl: base, model: 'test-model', priceInput: 0, priceOutput: 0 })).toMatchObject({ price_input: 0, price_output: 0 });
     // A local server may take no key.
     const saved = await save({ provider: 'openai', baseUrl: `${base}/`, model: 'test-model', priceInput: 1, priceOutput: 2 });
     expect(saved).toMatchObject({ provider: 'openai', base_url: base, model: 'test-model', model_retired: false, price_input: 1, price_output: 2, key_hint: null });

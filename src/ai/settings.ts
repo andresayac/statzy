@@ -13,7 +13,7 @@ import { metrics } from '../metrics.js';
 
 export const AI_MODELS = {
   'claude-opus-5-5': { label: 'Claude Opus 5.5', fallbacks: true },
-  'claude-sonnet-5-5': { label: 'Claude Sonnet 5.5', fallbacks: false },
+  'claude-sonnet-5-5': { label: 'Claude Sonnet 5.5', fallbacks: true },
 } as const;
 export type AiModel = keyof typeof AI_MODELS;
 export const DEFAULT_MODEL: AiModel = 'claude-opus-5-5';
@@ -51,6 +51,7 @@ const PRICES: Record<string, Price> = {
   // Models a declined request may fall back to.
   'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 },
   'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 },
+  'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite5m: 2.5, cacheWrite1h: 4 },
 };
 /** Unknown models are counted at the highest known price, so the limit errs on the safe side. */
 const FALLBACK_PRICE: Price = { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 };
@@ -296,10 +297,19 @@ export async function saveAiSettings(
     if (!MODEL_NAME.test(model)) throw new UserError('Enter the name of the model as the provider writes it, for example gpt-5.1 or llama3.3.', 'invalid', 'ai.model_name', { p1: model });
     const pin = input.priceInput === undefined ? (switched ? null : (current?.price_input ?? null)) : input.priceInput;
     const pout = input.priceOutput === undefined ? (switched ? null : (current?.price_output ?? null)) : input.priceOutput;
-    if ((pin === null || pin === '') !== (pout === null || pout === '')) {
+    const none = (v: unknown) => v === null || v === '';
+    if (none(pin) !== none(pout)) {
       throw new UserError('Give both prices, for input and output tokens, or neither.', 'invalid', 'ai.prices_both');
     }
-    if (pin !== null && pin !== '') price = { input: checkPrice(pin, 'input'), output: checkPrice(pout, 'output') };
+    // Without prices a team's budget in dollars would count a guess: they are asked for, and 0 is a price.
+    if (none(pin)) {
+      throw new UserError(
+        "Give the model's prices for input and output tokens, in US$ per million. Write 0 for a model that costs nothing, such as one on your own server.",
+        'invalid',
+        'ai.prices_required',
+      );
+    }
+    price = { input: checkPrice(pin, 'input'), output: checkPrice(pout, 'output') };
   }
   const limit = input.teamMonthlyLimitUsd === undefined ? (current?.team_monthly_limit_usd ?? DEFAULT_TEAM_LIMIT_USD) : checkLimit(input.teamMonthlyLimitUsd);
   const sealed = key ? box.seal(key) : current && !switched ? current.api_key_sealed : box.seal('');
