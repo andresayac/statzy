@@ -34,6 +34,8 @@ export interface RenderMessage {
   tab?: string;
   /** Blocks the assistant just changed: they are marked so people see what moved. */
   highlight?: string[];
+  /** The images the page shows (pt-image), as data: addresses by their id. */
+  assets?: Record<string, string>;
   /** Format, accent and density of the page. */
   look?: unknown;
   /** Tokens of the design system it is drawn with: colors, type, corners, cards and tables. Left out: the platform's look. */

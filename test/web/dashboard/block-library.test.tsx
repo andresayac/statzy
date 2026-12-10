@@ -21,7 +21,14 @@ const specs = [
     sample: { totals: { columns: [{ name: 'sales', type: 'UInt32' }], rows: [[196]] } },
   },
   { tag: 'pt-sankey', title: 'Flow between stages', description: 'How volume flows from one stage to the next.', attributes: {}, example: '', sample: {} },
-  { tag: 'pt-x-cohort', title: 'Cohort grid', description: 'The team’s own grid of cohorts.', attributes: {}, example: '', sample: {} },
+  {
+    tag: 'pt-x-cohort',
+    title: 'Cohort grid',
+    description: 'The team’s own grid of cohorts.',
+    attributes: { data: { type: 'data', description: 'One row per cohort.', required: true } },
+    example: '',
+    sample: {},
+  },
 ];
 
 const team = (names: string[]) => ({ connections: [], datasets: names.map((name) => ({ name, certified: false, description: '', connection: 'replica', parameters: [] })), can_manage: false, can_edit: true, team: 'demo/spain' });
@@ -88,5 +95,28 @@ describe('the block library', () => {
     await userEvent.click(screen.getByRole('button', { name: t('lib.add') }));
     await waitFor(() => expect(props.onInsert).toHaveBeenCalled());
     expect(props.onInsert).toHaveBeenCalledWith(expect.objectContaining({ source: { name: 'leads_by_day', dataset: 'leads_by_day' }, html: '<pt-kpi label="Key figure" data="leads_by_day" value="sales"></pt-kpi>' }));
+  });
+
+  it('adds a component that reads no data (an image) as it is, without asking for data, even on a page with none', async () => {
+    const image = {
+      tag: 'pt-image',
+      title: 'Image',
+      description: 'A logo, a photo or a diagram.',
+      attributes: { src: { type: 'asset', description: '' }, alt: { type: 'string', required: true, description: '' } },
+      example: '<pt-image src="0123456789abcdef" alt="Company logo"></pt-image>',
+      sample: {},
+    };
+    vi.spyOn(api, 'componentExamples').mockResolvedValue({ components: [...specs, image] as never });
+    vi.spyOn(api, 'teamData').mockResolvedValue(team([]) as never);
+    const get = vi.spyOn(datasets, 'get');
+    const props = open({ start: 'pt-image' });
+    const dialog = await screen.findByRole('dialog', { name: 'Components' });
+    expect(await within(dialog).findByRole('heading', { name: t('lib.group.media') })).toBeTruthy();
+    await screen.findByRole('textbox', { name: t('lib.name') });
+    expect(screen.queryByRole('combobox', { name: t('lib.data') })).toBeNull();
+    expect(screen.queryByText(t('lib.noData'))).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: t('lib.add') }));
+    expect(props.onInsert).toHaveBeenCalledWith({ block: 'Image', width: expect.any(String), html: '<pt-image alt="Image"></pt-image>' });
+    expect(get).not.toHaveBeenCalled();
   });
 });

@@ -58,6 +58,8 @@ export interface DrawnPage {
   design?: unknown;
   /** The script of the team's own components the page uses (a bundle of their code); left out: none. */
   components?: string | null | undefined;
+  /** The images its page shows (pt-image), as data: addresses by their id. */
+  assets?: Record<string, string> | undefined;
   /**
    * A page made outside the platform, drawn instead of html: its files and the
    * one opened first. It is drawn closed, as on the web before a lead allows
@@ -627,6 +629,7 @@ export function createPageRenderer(
       html: input.html,
       data: input.data,
       filters: input.filters,
+      ...(input.assets ? { assets: input.assets } : {}),
       theme: screen.theme,
       locale: input.locale,
       currency: input.currency,

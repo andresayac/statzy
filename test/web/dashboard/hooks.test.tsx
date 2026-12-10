@@ -468,6 +468,22 @@ describe('useFramePayload', () => {
     expect(result.current?.data).toBe(data.data);
   });
 
+  it('sends the images its page shows, and draws nothing new for the same images read again', () => {
+    const data = { ...pageData(), version: 'draft:2' };
+    const withImages = (assets: Record<string, string>) => page({ assets });
+    const { result, rerender } = renderHook((p: { page: FramePage }) => useFramePayload(p.page, data, { theme: 'light', loading: false, version: 'draft:2' }), {
+      initialProps: { page: withImages({ aaaaaaaaaaaaaaaa: 'data:image/png;base64,AAAA' }) },
+    });
+    const first = result.current;
+    expect(first?.assets).toEqual({ aaaaaaaaaaaaaaaa: 'data:image/png;base64,AAAA' });
+    rerender({ page: withImages({ aaaaaaaaaaaaaaaa: 'data:image/png;base64,AAAA' }) });
+    expect(result.current).toBe(first);
+    rerender({ page: withImages({ aaaaaaaaaaaaaaaa: 'data:image/png;base64,AAAA', bbbbbbbbbbbbbbbb: 'data:image/png;base64,BBBB' }) });
+    expect(Object.keys(result.current?.assets ?? {})).toEqual(['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb']);
+    rerender({ page: page() });
+    expect(result.current?.assets).toBeUndefined();
+  });
+
   it('makes no new payload for a page read again unchanged, which would redraw every chart', () => {
     const data = { ...pageData(), version: 'draft:2' };
     const { result, rerender } = mount({ page: page({ doc: { look: { accent: 'teal' } } }), data, loading: false, version: 'draft:2', highlight: ['a'] });

@@ -218,7 +218,7 @@ A component is a manifest (what it is, its attributes, an example) and code that
 
 - tag: pt-… in lowercase letters, digits and hyphens. A team's own component starts with pt-x- (pt-x-cohort-grid); plugins never use pt-x-.
 - title, description: what it shows and when to use it, for whoever writes pages (the assistant reads them to choose).
-- attributes: by name (lowercase, hyphens), each { type, description, required?, values?, of?, min?, max?, default? }. Types: string, number, boolean, enum, data, column, columns, format, condition, drill, edit, filters, tab.
+- attributes: by name (lowercase, hyphens), each { type, description, required?, values?, of?, min?, max?, default? }. Types: string, number, boolean, enum, data, column, columns, format, condition, drill, edit, filters, tab, asset.
   - data: the name of one of the page's data sources. Most components have a required "data".
   - column / columns / condition: a column (columns: a comma-separated list; condition: like "leads == 0") of the data source that the attribute named in "of" holds.
   - enum: one of "values". format: a number format (num, int, pct, money, money:EUR…). drill: a detail list of the page. edit: a table of the page's "edits", whose cells people may change.
@@ -256,6 +256,7 @@ What render(ctx) gets:
 - ctx.width() and ctx.size: the component's width now, in pixels and as 'xs' (under 320), 'sm' (under 480), 'md' (under 720) or 'lg'. Read them again in ctx.onResize to change what is drawn when the room changes (labels, columns); for styles, each block is a size container, so "@container block (width < 480px) { … }" works in a plugin's style sheet.
 - ctx.t(key, vars, fallback): text in the viewer's language ('data.empty' is "No data for this selection."), which may differ from ctx.locale, the region numbers and dates are written in. In a fallback or a platform message, {name|one|other} picks the word that agrees with the number in vars.name ("{n} {n|row|rows}").
 - ctx.mark(element, { label, column, row }): makes a part selectable (a cell, a bar); ctx.hover(point) does it for charts without an element per point.
+- ctx.asset(id): an image uploaded to the dashboard (the value of an attribute of type asset), as a data: address, or null when the page has none for it. The frame loads nothing from anywhere: images only arrive this way.
 - ctx.drill(name, inputs, title): opens a detail list the page declared. ctx.download(source, view?): downloads a data source as CSV; with a view ({ columns, headers, rows }) only what the component shows, in its order.
 - ctx.setFilters(values, tab): sets the page's filters, by name, to these values (a list gets that one choice, a search that text, a date range that day, YYYY-MM-DD) and, with tab, opens that tab: for a view of one person, client or day. Only right after the person clicked or typed.
 - ctx.editable(name): what the page lets people change in the editable table it declared ({ key, columns }), or null when this person may not change it (a viewer, a share link). ctx.saveEdit(name, key, values): saves a change the person just typed (key: the row's key columns; values: some of the columns); it settles when saved and the page's data is read again, and fails with the reason, to show by the cell. Only right after the person typed or clicked.

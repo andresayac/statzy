@@ -605,7 +605,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
           frameHtml={dash.frame_html}
           specs={componentSpecs.specs}
           failed={componentSpecs.failed}
-          context={contextOf(dash.doc, data)}
+          context={{ ...contextOf(dash.doc, data), dashboard: name, assets: dash.assets }}
           busy={drafts.busy}
           onEdit={(edit) => drafts.applyEdit(edit, dash.version.number)}
         />

@@ -66,6 +66,8 @@ const KINDS: Record<string, MessageKey> = {
   'pt-diverging': 'sel.kind.diverging',
   'pt-abtest': 'sel.kind.abtest',
   'pt-month': 'sel.kind.month',
+  'pt-image': 'sel.kind.image',
+  a: 'sel.kind.link',
   'pt-map': 'sel.kind.map',
 };
 

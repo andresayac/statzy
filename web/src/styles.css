@@ -541,6 +541,9 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .modal-head h2 { font-size: 17px; }
 .modal-body { overflow: auto; min-height: 0; border-top: 1px solid var(--line); }
 .modal.text-block-dialog { width: min(640px, 100%); }
+.ctrl-asset-row { display: flex; align-items: center; gap: 8px; }
+.ctrl-asset-row select { flex: 1; min-width: 0; }
+.ctrl-asset-thumb { width: 40px; height: 40px; flex: none; object-fit: contain; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunken); }
 .text-block-dialog .modal-body { padding-top: 12px; }
 .text-block-dialog textarea { font-family: var(--mono); font-size: 13px; line-height: 1.5; resize: vertical; }
 /* Asking before something that cannot be undone (ConfirmHost in ui.tsx): over everything, menus too. */

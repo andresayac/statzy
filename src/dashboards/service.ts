@@ -62,6 +62,7 @@ import {
   type ValidationResult,
 } from './validate.js';
 import { recordOpen } from '../dashboard-opens.js';
+import { addAsset, assetIdsIn, assetUrls, copyAssets, listAssets, removeAsset, type AssetInfo } from './assets.js';
 import { dashboardReadership } from '../readership.js';
 
 /** What a template is good for, as its gallery card says it. */
@@ -1197,7 +1198,39 @@ export class Dashboards {
     const label = input.copyLabel.trim().slice(0, 20) || 'copy';
     const title = `${source.doc.title.slice(0, 118 - label.length)} (${label})`;
     const saved = await this.save({ name, doc: { ...source.doc, title }, area: d.area_slug ?? undefined, source: 'web' });
+    // Its images go with it, under the ids its page names.
+    const copy = await this.#find(name);
+    if (copy) await copyAssets(this.#s.db, d.id, copy.id);
     return { name, title, version: saved.version, from: d.slug };
+  }
+
+  // ---- images -----------------------------------------------------------------
+
+  /** The images uploaded to a dashboard, for those who may change it. */
+  async assets(slug: string): Promise<AssetInfo[]> {
+    const d = await this.#editable(slug);
+    return listAssets(this.#s.db, d.id);
+  }
+
+  /** Keeps an image for a dashboard the person may change; the same image again is the one it has. */
+  async addAsset(slug: string, fileName: string, bytes: Uint8Array): Promise<AssetInfo> {
+    const d = await this.#editable(slug);
+    this.#assertActive(d);
+    return addAsset(this.#s.db, d.id, this.#who.userId, fileName, bytes);
+  }
+
+  /** Takes an image away. A page that still shows it draws its place empty, with a note for its editors. */
+  async removeAsset(slug: string, id: string): Promise<{ removed: boolean }> {
+    const d = await this.#editable(slug);
+    return { removed: await removeAsset(this.#s.db, d.id, id) };
+  }
+
+  /** The images a version's page shows, as data: addresses, for whoever sees the dashboard. */
+  async assetsOf(slug: string, html: string): Promise<Record<string, string>> {
+    const ids = assetIdsIn(html);
+    if (!ids.length) return {};
+    const d = await this.#visible(slug);
+    return assetUrls(this.#s.db, d.id, ids);
   }
 
   /** Files a dashboard under another area of the team, or under none. */

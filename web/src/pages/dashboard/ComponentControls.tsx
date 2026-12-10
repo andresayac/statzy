@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, useId } from 'react';
 import { FORMATS } from '../../../../src/shared/template';
-import { api, type ComponentAttribute, type ComponentSpec, type DashboardData, type TouchEdit } from '../../api';
+import { api, errorText, type AssetInfo, type ComponentAttribute, type ComponentSpec, type DashboardData, type TouchEdit } from '../../api';
+import { ASSET_TYPES, MAX_ASSET_BYTES } from '../../../../src/shared/assets';
+import { ErrorText } from '../../ui';
 import { plural, t } from '../../i18n';
 import { kindOf } from '../SelectionCard';
 import { attributeLabel, formatLabel, valueLabel } from './attributeLabels';
@@ -73,6 +75,10 @@ export interface ControlContext {
   /** The page's tabs, for an attribute that opens one. */
   tabs?: { id: string; label: string }[];
   columnsOf: (source: string) => string[] | null;
+  /** The dashboard being edited, for its images: an attribute of type asset picks or uploads one. */
+  dashboard?: string;
+  /** The images its page shows, as data: addresses by their id, to show the one picked. */
+  assets?: Record<string, string> | undefined;
 }
 
 export function contextOf(
@@ -290,6 +296,8 @@ function Field(props: {
         </label>
       );
     }
+    case 'asset':
+      return context.dashboard ? <AssetField {...props} dashboard={context.dashboard} label={label} hint={hint} /> : text();
     case 'number':
       return (
         <label className="field" title={hint}>
@@ -310,6 +318,78 @@ function Field(props: {
     default:
       return text();
   }
+}
+
+/**
+ * An image of the dashboard: one uploaded already, picked by its name, or a new one uploaded here (it is kept at
+ * once; the component shows it once Apply saves the change). The one picked shows small beside its name.
+ */
+function AssetField(props: { id: string; label: string; hint: string; value: string | null; dashboard: string; context: ControlContext; busy: boolean; onChange: (value: string | null) => void }) {
+  const { dashboard, value } = props;
+  const [assets, setAssets] = useState<AssetInfo[] | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    api.assets(dashboard).then(
+      (r) => live && setAssets(r.assets),
+      (err: unknown) => live && setError(errorText(err)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [dashboard]);
+  const upload = (file: File) => {
+    setUploading(true);
+    setError('');
+    api
+      .uploadAsset(dashboard, file)
+      .then((saved) => {
+        setAssets((now) => [...(now ?? []).filter((a) => a.id !== saved.id), saved]);
+        props.onChange(saved.id);
+      })
+      .catch((err: unknown) => setError(errorText(err)))
+      .finally(() => setUploading(false));
+  };
+  const shown = value && props.context.assets && Object.hasOwn(props.context.assets, value) ? props.context.assets[value] : undefined;
+  const choices = (assets ?? []).map((a) => ({ value: a.id, label: a.name }));
+  return (
+    <div className="field ctrl-asset" title={props.hint}>
+      <label htmlFor={props.id}>{props.label}</label>
+      <div className="ctrl-asset-row">
+        {shown ? <img className="ctrl-asset-thumb" src={shown} alt="" /> : <span className="ctrl-asset-thumb is-empty" aria-hidden="true" />}
+        <select id={props.id} value={value ?? ''} disabled={props.busy || uploading || assets === null} onChange={(e) => props.onChange(e.target.value === '' ? null : e.target.value)}>
+          <option value="">{assets?.length ? t('asset.pick') : t('asset.none')}</option>
+          {withCurrent(choices, value).map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <span className="file-picker-row">
+        <input
+          id={`${props.id}-upload`}
+          type="file"
+          accept={ASSET_TYPES}
+          className="file-picker-input"
+          aria-label={t('asset.upload')}
+          disabled={props.busy || uploading}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            // Emptied, so the same file can be picked again after an error.
+            e.target.value = '';
+            if (file) upload(file);
+          }}
+        />
+        <label htmlFor={`${props.id}-upload`} className="btn btn-small file-picker-button" aria-hidden="true">
+          {uploading ? t('asset.uploading') : t('asset.upload')}
+        </label>
+      </span>
+      <span className="muted small">{t('asset.hint', { mb: MAX_ASSET_BYTES / 1024 / 1024 })}</span>
+      <ErrorText small>{error}</ErrorText>
+    </div>
+  );
 }
 
 /** Several columns of a source, ticked in the order they were written; a new one goes last. */

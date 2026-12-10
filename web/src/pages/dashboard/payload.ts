@@ -21,6 +21,8 @@ export interface FramePage {
   doc: { look?: Look };
   /** The design system it is drawn with; null or left out: the platform's look. */
   design?: DesignSystemInfo | null;
+  /** The images its page shows, as data: addresses by their id. */
+  assets?: Record<string, string> | undefined;
 }
 
 /** Data for the page, with the tab and the version it was read for. */
@@ -38,6 +40,7 @@ export function skeletonPayload(dash: FramePage, theme: 'light' | 'dark', tab?: 
     ...(tab ? { tab } : {}),
     ...(dash.doc.look ? { look: dash.doc.look } : {}),
     ...(dash.design ? { design: dash.design.tokens } : {}),
+    ...(dash.assets && Object.keys(dash.assets).length ? { assets: dash.assets } : {}),
     currency: dash.currency,
     skeleton: true,
   };
@@ -81,6 +84,12 @@ export function useFramePayload(
   const editsKey =
     o.edits && Object.keys(o.edits).length ? JSON.stringify(Object.fromEntries(Object.entries(o.edits).map(([n, e]) => [n, { key: e.key, columns: e.columns }]))) : '';
   const parametersKey = o.parameters && Object.keys(o.parameters).length ? JSON.stringify(o.parameters) : '';
+  // Images by their ids, which name their content (a hash): the same ids are the same images, so a page read again draws nothing new.
+  const assetsKey = Object.keys(page?.assets ?? {})
+    .sort()
+    .join(',');
+  const assetsRef = useRef<Record<string, string> | undefined>(undefined);
+  if (assetsKey !== Object.keys(assetsRef.current ?? {}).sort().join(',')) assetsRef.current = page?.assets;
   const language = currentLanguage();
   const drawn = useMemo<FramePayload | null>(() => {
     if (!hasPage || !current) return null;
@@ -97,19 +106,22 @@ export function useFramePayload(
       ...(highlight.length ? { highlight } : {}),
       ...(look ? { look } : {}),
       ...(designKey ? { design: JSON.parse(designKey) as DesignTokens } : {}),
+      ...(assetsKey && assetsRef.current ? { assets: assetsRef.current } : {}),
       currency,
       ...(rev !== undefined ? { rev } : {}),
       ...(editsKey ? { edits: JSON.parse(editsKey) as FramePayload['edits'] } : {}),
     };
-  }, [hasPage, html, locale, language, currency, lookKey, designKey, current, theme, highlightKey, rev, editsKey, parametersKey]);
+  }, [hasPage, html, locale, language, currency, lookKey, designKey, current, theme, highlightKey, rev, editsKey, parametersKey, assetsKey]);
   const waiting = !data && o.loading;
   const skeleton = useMemo<FramePayload | null>(() => {
     if (!hasPage || !waiting) return null;
     const look = lookKey ? (JSON.parse(lookKey) as Look) : undefined;
     const design = designKey ? { id: '', name: '', tokens: JSON.parse(designKey) as DesignTokens } : null;
-    return skeletonPayload({ frame_html: html, locale, currency, doc: look ? { look } : {}, design }, theme, tab);
-    // A new language draws the pages again, so the placeholders' words follow without it here.
-  }, [hasPage, html, locale, currency, lookKey, designKey, theme, tab, waiting]);
+    return skeletonPayload({ frame_html: html, locale, currency, doc: look ? { look } : {}, design, assets: assetsRef.current }, theme, tab);
+    // A new language draws the pages again, so the placeholders' words follow without it here. The images are
+    // read through their ids (assetsKey): the ref holds the ones those ids name.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasPage, html, locale, currency, lookKey, designKey, theme, tab, waiting, assetsKey]);
   const last = useRef<FramePayload | null>(null);
   if (drawn) last.current = drawn;
   return drawn ?? (data ? last.current : skeleton);

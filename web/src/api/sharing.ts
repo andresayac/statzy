@@ -88,6 +88,8 @@ export interface SharedDashboard {
   team: string;
   doc: Dashboard['doc'];
   frame_html: string;
+  /** The images its page shows (pt-image), as data: addresses by their id. */
+  assets?: Record<string, string>;
   frame_plugins: string[];
   /** List filters whose choices follow other filters: changing those clears them. */
   filter_deps?: Record<string, string[]>;

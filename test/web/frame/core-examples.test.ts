@@ -65,7 +65,8 @@ describe('the core plugin’s examples', () => {
   });
 
   it('has sample data for every source an example names, and no source no example uses', () => {
-    const named = new Set(manifest.components.map((c) => component(c.example, c.tag).el.getAttribute('data')!));
+    // An image reads no data: it shows an image uploaded to the dashboard.
+    const named = new Set(manifest.components.flatMap((c) => component(c.example, c.tag).el.getAttribute('data') ?? []));
     expect([...named].sort()).toEqual(Object.keys(sample).sort());
   });
 });

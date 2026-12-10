@@ -8,6 +8,15 @@ import type { Look, Width } from '../template.js';
 /** The rows a data source gave a page, or why it gave none. */
 export type SourceData = { columns: { name: string; type: string }[]; rows: unknown[][]; truncated: boolean } | { error: string };
 
+/** An image uploaded to a dashboard (GET /api/dashboards/:name/assets): its id is what pt-image's src names. */
+export interface AssetInfo {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  created_at: string;
+}
+
 /** A block of a template's page, as its picture in the gallery draws it: no data. */
 export interface LayoutBlock {
   label: string;

@@ -425,6 +425,13 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 
 /* Profile cards: initials in a circle, the name, a line under it, facts with their labels. */
 .pt-profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+/* An image uploaded to the dashboard: within its block, its place marked while it has none. */
+.pt-image { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pt-image-center { align-items: center; }
+.pt-image-right { align-items: flex-end; }
+.pt-image img { display: block; max-width: 100%; height: auto; border-radius: var(--radius, 8px); }
+.pt-image figcaption { color: var(--muted); font-size: 12px; }
+.pt-image-missing { display: flex; align-items: center; justify-content: center; align-self: stretch; min-height: 96px; padding: 12px; border: 1px dashed var(--line); border-radius: var(--radius, 8px); color: var(--muted); font-size: 13px; text-align: center; }
 .pt-profile { border: 1px solid var(--line); border-radius: var(--radius, 8px); background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .pt-profile-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pt-avatar { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 14px; }

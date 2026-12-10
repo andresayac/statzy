@@ -229,6 +229,8 @@ export function sharingRoutes(app: ApiApp, k: RouteContext) {
           frame_components: await s.dashboards.ownComponents('published', `${c.req.path}/components.js`),
           // Filters the view's token fixes: the page does not offer them.
           ...(fixed ? { fixed: fixed.names } : {}),
+          // The images its page shows, as data: addresses.
+          assets: await s.dashboards.assetsOf(s.slug, doc.html),
           // A page made outside the platform: where its files are, for this view only.
           page: await pageView(db, services.pool.box, doc, { link: s.link }),
           data_formats: dataFormats(),

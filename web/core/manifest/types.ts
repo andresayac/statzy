@@ -1,7 +1,7 @@
 /** The shape of the core plugin's manifest (plugin.json): what the platform reads of a plugin's components. */
 
 export interface AttributeManifest {
-  type: 'string' | 'number' | 'boolean' | 'enum' | 'data' | 'column' | 'columns' | 'format' | 'condition' | 'drill' | 'edit' | 'filters' | 'tab';
+  type: 'string' | 'number' | 'boolean' | 'enum' | 'data' | 'column' | 'columns' | 'format' | 'condition' | 'drill' | 'edit' | 'filters' | 'tab' | 'asset';
   description: string;
   required?: boolean;
   /** The attribute naming the data source its columns are of (data, unless said). */

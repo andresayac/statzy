@@ -142,3 +142,49 @@ describe('ComponentControls', () => {
     expect(screen.getByText(t('ctrl.loading'))).toBeTruthy();
   });
 });
+
+describe('an image of the dashboard', () => {
+  const IMAGE: ComponentSpec = {
+    tag: 'pt-image',
+    title: 'Image',
+    description: 'An image uploaded to this dashboard.',
+    attributes: {
+      src: { type: 'asset', description: 'The image.' },
+      alt: { type: 'string', required: true, description: 'What it shows.' },
+    },
+  };
+  const page = '<section data-block="Logo" data-pt-node="0"><pt-image data-pt-node="1" src="aaaaaaaaaaaaaaaa" alt="Logo"></pt-image></section>';
+
+  it('is picked among those uploaded, or uploaded here and picked, then applied', async () => {
+    const { fakeServer } = await import('../fake-server');
+    const server = fakeServer({
+      'GET /api/dashboards/sales/assets': () => ({ assets: [{ id: 'aaaaaaaaaaaaaaaa', name: 'old-logo.png', mime: 'image/png', size: 10, created_at: '2026-12-10T10:00:00Z' }] }),
+      'POST /api/dashboards/sales/assets': () => ({ id: 'bbbbbbbbbbbbbbbb', name: 'new-logo.png', mime: 'image/png', size: 12, created_at: '2026-12-10T11:00:00Z' }),
+    });
+    const onEdit = vi.fn();
+    render(
+      <ComponentControls
+        block="Logo"
+        frameHtml={page}
+        specs={[IMAGE]}
+        failed={false}
+        context={{ ...context, dashboard: 'sales', assets: { aaaaaaaaaaaaaaaa: 'data:image/png;base64,AAAA' } }}
+        busy={false}
+        onEdit={onEdit}
+      />,
+    );
+    const choice = (await screen.findByRole('combobox', { name: attributeLabel('src') })) as HTMLSelectElement;
+    await vi.waitFor(() => expect(Array.from(choice.options).map((o) => o.textContent)).toEqual([t('asset.pick'), 'old-logo.png']));
+    expect(choice.value).toBe('aaaaaaaaaaaaaaaa');
+    expect(document.querySelector('.ctrl-asset-thumb')!.getAttribute('src')).toBe('data:image/png;base64,AAAA');
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'new-logo.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByLabelText(t('asset.upload')), file);
+    await vi.waitFor(() => expect(choice.value).toBe('bbbbbbbbbbbbbbbb'));
+    const sent = server.to('POST /api/dashboards/sales/assets')[0]!;
+    expect(sent.query.get('name')).toBe('new-logo.png');
+    expect(sent.body).toBe(file);
+    await userEvent.click(screen.getByRole('button', { name: t('ctrl.apply') }));
+    expect(onEdit).toHaveBeenCalledWith({ op: 'attrs', node: 1, attrs: { src: 'bbbbbbbbbbbbbbbb' } });
+    vi.unstubAllGlobals();
+  });
+});

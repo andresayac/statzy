@@ -3,8 +3,8 @@
  * pt-combo-chart, pt-sparkline, pt-progress, pt-pivot, pt-treemap, pt-sankey,
  * pt-scatter, pt-histogram, pt-heatmap, pt-calendar, pt-timeline, pt-profile,
  * pt-leaderboard, pt-breakdown, pt-dumbbell, pt-waterfall, pt-feed, pt-status,
- * pt-cohort, pt-boxplot, pt-pace, pt-board, pt-metric-list, pt-diverging, pt-abtest
- * and pt-month.
+ * pt-cohort, pt-boxplot, pt-pace, pt-board, pt-metric-list, pt-diverging, pt-abtest,
+ * pt-month and pt-image.
  * Runs inside the sandboxed dashboard frame and uses the same plugin
  * contract as any other plugin: window.platform.defineComponent(tag, { render(ctx) }).
  */
@@ -40,3 +40,4 @@ import './components/metric-list';
 import './components/diverging';
 import './components/abtest';
 import './components/month';
+import './components/image';

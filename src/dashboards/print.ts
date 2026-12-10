@@ -43,6 +43,7 @@ export async function printDashboard(
     look: page.doc.look,
     design: (await dashboards.designOf(page.doc))?.tokens ?? null,
     components: await dashboards.ownComponentsCode(page.version.kind === 'published' ? 'published' : 'draft'),
+    assets: await dashboards.assetsOf(o.name, page.doc.html),
     page: await dashboards.pageOf(page.doc),
     ...words,
     paper: paperFor(region.locale),

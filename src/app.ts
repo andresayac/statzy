@@ -60,7 +60,7 @@ export const MCP_BODY_LIMIT = 8 * 1024 * 1024;
 const READY_JOB_WAIT_S = 600;
 export const API_BODY_LIMIT = 1024 * 1024;
 /** Where the web app uploads a file for the assistant, or a picture whose style a design system imitates. */
-const UPLOAD_PATH = /^\/api\/chat\/[^/]+\/files$|^\/api\/admin\/orgs\/[^/]+\/design-systems\/from-image$/;
+const UPLOAD_PATH = /^\/api\/chat\/[^/]+\/files$|^\/api\/admin\/orgs\/[^/]+\/design-systems\/from-image$|^\/api\/dashboards\/[^/]+\/assets$/;
 /** Where a file is imported as a table. */
 const IMPORT_PATH = /^\/api\/files$/;
 /** Where a team lead imports a skill folder as a guide. */

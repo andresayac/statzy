@@ -28,6 +28,7 @@ import {
 } from '../shared/template.js';
 import { ALLOWED_TAGS } from '../shared/blocks.js';
 import { linkHost, MAX_LINK } from '../shared/links.js';
+import { ASSET_ID } from '../shared/assets.js';
 
 /** Data sources and detail lists a page may declare, each. */
 export const MAX_SOURCES = 30;
@@ -674,6 +675,10 @@ class Checker {
           }
           break;
         }
+        case 'asset':
+          // An image uploaded to the dashboard, by its id; one it does not hold draws an empty place.
+          if (!ASSET_ID.test(value)) this.error(where, `${label} must be the id of an image uploaded to this dashboard (16 letters and digits, from the block's settings), not an address.`);
+          break;
         case 'tab':
           if (!this.tabs.has(value)) {
             this.error(where, this.tabs.size ? `${label}: "${q(value)}" is not a declared tab. Tabs: ${[...this.tabs].join(', ')}.` : `${label} needs tabs declared in "tabs".`);

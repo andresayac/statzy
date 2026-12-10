@@ -12,8 +12,8 @@ import { type DesignChoices, type DesignSystemInfo } from './design';
 import { type AlertCheck, type AlertCondition, type DashboardSchedules, type Frequency, type PersonalDeliveries, type Schedule, type ScheduleInput } from './schedules';
 import { type OutsidePage, type PageSaved } from './sharing';
 import type { Visibility } from '../../../src/shared/api/access';
-import type { SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
-export type { SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
+import type { AssetInfo, SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
+export type { AssetInfo, SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
 export type { Visibility } from '../../../src/shared/api/access';
 
 /** A team's own component in the team's settings: its approved version and any waiting for review. */
@@ -175,6 +175,8 @@ export interface Dashboard extends DashboardSummary {
   page?: OutsidePage | null;
   /** The page as the frame draws it: every element numbered, so a selection can name it. */
   frame_html: string;
+  /** The images its page shows (pt-image), as data: addresses by their id. */
+  assets?: Record<string, string>;
   frame_plugins: string[];
   /** Whether the person may change the data the page lets people change (its "edits"): any member but a viewer. */
   can_change_data?: boolean;
@@ -212,7 +214,7 @@ export interface FrameSelection {
 
 /** An attribute of a component, as its plugin's manifest describes it. */
 export interface ComponentAttribute {
-  type: 'string' | 'number' | 'boolean' | 'enum' | 'data' | 'column' | 'columns' | 'format' | 'condition' | 'drill' | 'edit' | 'filters' | 'tab';
+  type: 'string' | 'number' | 'boolean' | 'enum' | 'data' | 'column' | 'columns' | 'format' | 'condition' | 'drill' | 'edit' | 'filters' | 'tab' | 'asset';
   description: string;
   required?: boolean;
   values?: string[];
@@ -307,6 +309,12 @@ export const api = {
     request<{ dashboards: DashboardSummary[] }>('GET', `/api/dashboards?scope=${encodeURIComponent(scope)}&q=${encodeURIComponent(query)}`),
   /** The dashboards the person opened last in the active team, kept with their account. */
   recentDashboards: () => request<{ dashboards: { name: string; title: string; at: string }[] }>('GET', '/api/recent-dashboards'),
+  /** The images uploaded to a dashboard, for its editors. */
+  assets: (name: string) => request<{ assets: AssetInfo[] }>('GET', `/api/dashboards/${enc(name)}/assets`),
+  /** Uploads an image for a dashboard's pages to show; the same image again is the one it has. */
+  uploadAsset: (name: string, file: File) =>
+    request<AssetInfo>('POST', `/api/dashboards/${enc(name)}/assets?name=${enc(file.name)}`, file, { headers: { 'content-type': file.type || 'application/octet-stream' } }),
+  removeAsset: (name: string, id: string) => request<{ removed: boolean }>('DELETE', `/api/dashboards/${enc(name)}/assets/${enc(id)}`),
   setFavourite: (name: string, on: boolean) => request<{ favourite: boolean }>(on ? 'PUT' : 'DELETE', `/api/dashboards/${encodeURIComponent(name)}/favourite`),
   dashboard: (name: string, version?: string) =>
     request<Dashboard>('GET', `/api/dashboards/${encodeURIComponent(name)}${version ? `?version=${version}` : ''}`),

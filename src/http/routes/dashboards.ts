@@ -148,6 +148,24 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
     });
   }
 
+  /** The images uploaded to it (a logo, a picture), for those who may change it. */
+  app.get('/api/dashboards/:name/assets', async (c) => {
+    const ctx = withTeam(c);
+    return c.json({ assets: await ctx.dashboards.assets(c.req.param('name')) });
+  });
+
+  /** An image for its pages to show: the body is the image itself, ?name= its file's name. */
+  app.post('/api/dashboards/:name/assets', async (c) => {
+    const ctx = withTeam(c);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    return c.json(await ctx.dashboards.addAsset(c.req.param('name'), c.req.query('name') ?? 'image', bytes));
+  });
+
+  app.delete('/api/dashboards/:name/assets/:id', async (c) => {
+    const ctx = withTeam(c);
+    return c.json(await ctx.dashboards.removeAsset(c.req.param('name'), c.req.param('id')));
+  });
+
   /** How often it was opened in the last 30 or 90 days, for those who may change it. */
   app.get('/api/dashboards/:name/usage', async (c) => {
     const ctx = withTeam(c);
@@ -177,6 +195,8 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
       frame_components: await ctx.dashboards.ownComponents(dashboard.version.kind, '/api/components/own/{mode}.js'),
       // Threads of comments on its blocks still open.
       open_comments: await openComments(ctx.session.principal!.teamId, c.req.param('name')),
+      // The images its page shows (pt-image), as data: addresses: the frame loads nothing from anywhere.
+      assets: await ctx.dashboards.assetsOf(c.req.param('name'), dashboard.doc.html),
       // A page made outside the platform: where its files are, and for editors what they are.
       page: await pageView(db, services.pool.box, dashboard.doc, {
         teamId: ctx.session.principal!.teamId,

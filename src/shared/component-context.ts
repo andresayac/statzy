@@ -110,6 +110,8 @@ export interface ComponentContext {
    * order, with its columns and their headers).
    */
   download(source: string, view?: DownloadView): void;
+  /** An image uploaded to the dashboard, by its id (an attribute of type asset), as a data: address; null when it has none. */
+  asset(id: string | undefined): string | null;
   /** Interface text in the page's language. Plugins pass a fallback for keys the platform does not know. */
   t(key: string, vars?: Record<string, string | number>, fallback?: string): string;
   /** Says which data a part of the component shows (a cell, a bar), so a person can select it. */

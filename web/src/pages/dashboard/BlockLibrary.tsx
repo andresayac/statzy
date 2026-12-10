@@ -24,6 +24,7 @@ const PURPOSES: { id: string; label: MessageKey; tags: string[] }[] = [
   { id: 'flow', label: 'lib.group.flow', tags: ['pt-sankey'] },
   { id: 'detail', label: 'lib.group.detail', tags: ['pt-table', 'pt-pivot', 'pt-tree', 'pt-feed', 'pt-board', 'pt-profile', 'pt-timeline'] },
   { id: 'place', label: 'lib.group.place', tags: ['pt-map'] },
+  { id: 'media', label: 'lib.group.media', tags: ['pt-image'] },
 ];
 
 
@@ -197,8 +198,17 @@ function LibraryEntry(props: {
     if (!data && others[0]) setData(`dataset:${others[0]}`);
   }, [data, others]);
 
+  // A component that reads no data (an image) goes in as it is: no source to choose.
+  const readsData = Object.values(spec.attributes).some((a) => a.type === 'data');
+
   const add = (e: FormEvent) => {
     e.preventDefault();
+    if (!readsData) {
+      const html = blockContent(spec, '', [], name.trim() || spec.title);
+      if (html) props.onInsert({ block: name.trim() || spec.title, width, html });
+      else setError(t('lib.noExample'));
+      return;
+    }
     if (!data) return;
     const [kind, value] = [data.slice(0, data.indexOf(':')), data.slice(data.indexOf(':') + 1)];
     const dataset = kind === 'source' ? props.sources[value]!.dataset : value;
@@ -222,7 +232,7 @@ function LibraryEntry(props: {
     );
   };
 
-  const nothing = !pageSources.length && !others.length;
+  const nothing = readsData && !pageSources.length && !others.length;
   return (
     <div className="block-library-entry">
       <ExampleFrame spec={spec} plugins={props.plugins} components={props.components} locale={props.locale} />
@@ -238,29 +248,31 @@ function LibraryEntry(props: {
             <span>{t('lib.name')}</span>
             <input value={name} maxLength={60} required onChange={(e) => setName(e.target.value)} />
           </label>
-          <label className="field">
-            <span>{t('lib.data')}</span>
-            <select value={data} onChange={(e) => setData(e.target.value)}>
-              {pageSources.length > 0 && (
-                <optgroup label={t('lib.sources')}>
-                  {pageSources.map(([source, s]) => (
-                    <option key={source} value={`source:${source}`}>
-                      {source === s.dataset ? source : `${source} · ${s.dataset}`}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {others.length > 0 && (
-                <optgroup label={t('lib.datasets')}>
-                  {others.map((d) => (
-                    <option key={d} value={`dataset:${d}`}>
-                      {d}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
+          {readsData && (
+            <label className="field">
+              <span>{t('lib.data')}</span>
+              <select value={data} onChange={(e) => setData(e.target.value)}>
+                {pageSources.length > 0 && (
+                  <optgroup label={t('lib.sources')}>
+                    {pageSources.map(([source, s]) => (
+                      <option key={source} value={`source:${source}`}>
+                        {source === s.dataset ? source : `${source} · ${s.dataset}`}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {others.length > 0 && (
+                  <optgroup label={t('lib.datasets')}>
+                    {others.map((d) => (
+                      <option key={d} value={`dataset:${d}`}>
+                        {d}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+          )}
           <label className="field">
             <span>{t('studio.width')}</span>
             <select value={width} onChange={(e) => setWidth(e.target.value as Width)}>
@@ -272,7 +284,7 @@ function LibraryEntry(props: {
             </select>
           </label>
           <div className="row">
-            <button type="submit" className="btn btn-primary" disabled={busy || !data || !name.trim()}>
+            <button type="submit" className="btn btn-primary" disabled={busy || (readsData && !data) || !name.trim()}>
               <Icon icon={Plus} />
               {t('lib.add')}
             </button>

@@ -74,6 +74,7 @@ const COMPONENT_CLASS = 'pt-component';
 const MESSAGES: Record<string, Record<string, string>> = {
   en: {
     'data.empty': 'No data for this selection.',
+    'image.missing': 'No image yet: upload one in the block’s settings.',
     'data.missing': 'No data source named “{name}” is loaded.',
     'block.changed': 'Changed by the assistant',
     'block.otherEditing': '{names} editing',
@@ -314,6 +315,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
   },
   es: {
     'data.empty': 'No hay datos para esta selección.',
+    'image.missing': 'Aún no hay imagen: súbela en los ajustes del bloque.',
     'data.missing': 'No hay ninguna fuente de datos «{name}» cargada.',
     'block.changed': 'Cambiado por el asistente',
     'block.otherEditing': '{names} lo edita',
@@ -554,6 +556,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
   },
   pt: {
     'data.empty': 'Não há dados para esta seleção.',
+    'image.missing': 'Ainda não há imagem: envie uma nas configurações do bloco.',
     'data.missing': 'Nenhuma fonte de dados «{name}» está carregada.',
     'block.changed': 'Alterado pelo assistente',
     'block.otherEditing': '{names} editando',
@@ -794,6 +797,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
   },
   fr: {
     'data.empty': 'Aucune donnée pour cette sélection.',
+    'image.missing': 'Pas encore d’image : chargez-en une dans les réglages du bloc.',
     'data.missing': 'Aucune source de données « {name} » n’est chargée.',
     'block.changed': 'Modifié par l’assistant',
     'block.otherEditing': '{names} en cours de modification',
@@ -1168,6 +1172,8 @@ window.platform = {
 let tables = new Map<string, Table>();
 /** The page's filters: date and number ranges by their fields, and what-if parameters as numbers (lists and searches feed the data only). */
 let filters: Record<string, DateRange | { from: number | null; to: number | null } | number> = {};
+/** The images the page shows (pt-image), as data: addresses by their id. */
+let assets: Record<string, string> = Object.create(null) as Record<string, string>;
 let locale = 'en-US';
 /** The language of the components' words (en, es): the viewer's, which may differ from how numbers are written. */
 let language = 'en';
@@ -1724,6 +1730,7 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     editable: (name) => (Object.hasOwn(edits, name) ? { key: [...edits[name]!.key], columns: [...edits[name]!.columns] } : undefined),
     saveEdit: (name, key, values) => askEdit(name, key, values),
     download: (source, view) => toParent({ type: 'download', source, ...(view ? { view: viewOf(view) } : {}) }),
+    asset: (id) => (typeof id === 'string' && Object.hasOwn(assets, id) ? assets[id]! : null),
     t: translate,
     mark: (part, point) => {
       if (part instanceof Element && point && typeof point === 'object') marks.set(part, point);
@@ -2585,6 +2592,13 @@ function render(msg: RenderMessage) {
   edits = editsOf(msg.edits);
   // Bindings read a date filter's fields; a list's choices or a search's text ride along under their names.
   filters = (msg.filters ?? {}) as typeof filters;
+  // Only images, as data: addresses: the frame loads nothing from anywhere.
+  assets = Object.create(null) as Record<string, string>;
+  if (msg.assets && typeof msg.assets === 'object') {
+    for (const [id, url] of Object.entries(msg.assets as Record<string, unknown>)) {
+      if (typeof url === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(url)) assets[id] = url;
+    }
+  }
   tables = new Map(Object.entries(msg.data ?? {}).map(([k, v]) => [k, toTable(v)]));
   kinds = new WeakMap();
   codeCache = new WeakMap();
