@@ -314,7 +314,8 @@ export function DashboardFrame({
   useEffect(() => {
     // The frame has an opaque origin, so the target origin cannot be named;
     // the message goes to this frame's window only.
-    if (ready && payload) ref.current?.contentWindow?.postMessage({ type: 'render', ...payload }, '*');
+    // bleed: the frame keeps 8 px around its blocks, which .dash-frame takes back, for the rings drawn around them.
+    if (ready && payload) ref.current?.contentWindow?.postMessage({ type: 'render', bleed: true, ...payload }, '*');
   }, [ready, payload]);
 
   useEffect(() => {

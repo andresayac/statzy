@@ -83,6 +83,11 @@ interface RenderMessage {
    * that name a row and those that change. Left out when they may not: a viewer, a shared link, paper.
    */
   edits?: Record<string, EditableTable>;
+  /**
+   * The host takes back 8 px around the frame (negative margins): the page keeps that room around its blocks, so
+   * the rings and tabs drawn around them (changed, picked) are not cut off at the frame's edges.
+   */
+  bleed?: boolean;
 }
 
 /** A table the page lets people change: the columns that name a row, and those that change. */
@@ -2254,6 +2259,7 @@ function render(msg: RenderMessage) {
   language = (msg.language || locale).split('-')[0]!.toLowerCase() || 'en';
   // Screen readers read the page in the language of its words.
   document.documentElement.lang = language;
+  document.documentElement.classList.toggle('pt-bleed', msg.bleed === true);
   currency = isCurrency(msg.currency) ? msg.currency : DEFAULT_CURRENCY;
   edits = editsOf(msg.edits);
   filters = msg.filters ?? {};

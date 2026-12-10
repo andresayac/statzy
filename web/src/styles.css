@@ -442,6 +442,9 @@ input[type='checkbox'], input[type='radio'] { min-height: 0; accent-color: var(-
 .list-menu-none { margin: 0; padding: 4px 8px; }
 .frame-wrap { position: relative; }
 .dash-frame { display: block; width: 100%; border: 0; background: transparent; transition: opacity 0.15s ease, filter 0.15s ease; }
+/* A dashboard's frame keeps 8 px around its blocks for the rings drawn around them (bleed); taken back here, so
+   the blocks line up with the page as if the frame had none. */
+.dash-frame:not(.page-frame) { width: calc(100% + 16px); max-width: none; margin: -8px; }
 /* Before the first data there is nothing to show (the frame draws placeholders while it loads). */
 .frame-wrap.is-empty .dash-frame { display: none; }
 /* New data on the way: what is on screen stays, softened, so the page keeps its place.
@@ -2009,6 +2012,7 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
   .dash-body, .page, .page.wide { max-width: none; padding: 0; }
   .frame-wrap, .dash-frame { opacity: 1 !important; filter: none !important; }
   .dash-frame { break-inside: auto; }
+  .dash-frame:not(.page-frame) { width: 100%; margin: 0; }
 }
 
 /* An address that is no page of the app */

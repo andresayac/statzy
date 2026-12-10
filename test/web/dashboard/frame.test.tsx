@@ -66,14 +66,15 @@ describe('DashboardFrame', () => {
     expect(f.sentToFrame()).toEqual([]);
     f.fromFrame({ type: 'ready' });
     expect(f.sentToFrame()).toEqual([
-      { type: 'render', ...payload },
+      // bleed: the frame keeps room around its blocks for their rings; the host takes it back.
+      { type: 'render', bleed: true, ...payload },
       { type: 'select-mode', on: false },
       { type: 'edit-mode', on: false },
       { type: 'presence', others: [] },
     ]);
     f.rerender({ payload: { ...payload, theme: 'dark' }, selecting: true });
     expect(f.sentToFrame().slice(4)).toEqual([
-      { type: 'render', ...payload, theme: 'dark' },
+      { type: 'render', bleed: true, ...payload, theme: 'dark' },
       { type: 'select-mode', on: true },
     ]);
     // No page yet (the data is on its way): nothing to draw.

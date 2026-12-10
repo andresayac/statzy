@@ -77,6 +77,8 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
 html { overflow: hidden; }
 html.pt-scroll { overflow-y: auto; }
 body { font-family: var(--font); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+/* A dashboard's host takes back 8 px around the frame: the room for the rings and tabs drawn around blocks. */
+:root.pt-bleed body { padding: 8px; }
 
 .pt-page {
   display: grid;
@@ -454,18 +456,23 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-editing .pt-has-note > .pt-note + * { padding-right: 0; }
 @media print { .pt-note { display: none; } .pt-has-note > .pt-note + * { padding-right: 0; } }
 
-/* Blocks the assistant just changed */
-.pt-block.pt-changed { position: relative; border-radius: 8px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-soft); }
+/* Blocks the assistant just changed: a ring clear of what they hold (as the picked one in edit mode), and a tab
+   hanging from it that says so, clear of the ⓘ at the corner. Two changed blocks side by side keep a gap between
+   their rings. In edit mode, hovering and picking draw over the ring. */
+.pt-page > .pt-block.pt-changed { position: relative; border-radius: 8px; outline: 2px solid var(--accent); outline-offset: 4px; }
 .pt-block.pt-changed::after {
   content: attr(data-changed-label);
-  position: absolute; top: 0; right: 16px;
-  padding: 1px 9px 2px; border-radius: 0 0 6px 6px;
+  position: absolute; top: -6px; right: 12px; z-index: 2; pointer-events: none;
+  padding: 0 8px 2px; border-radius: 0 0 4px 4px;
   background: var(--accent); color: var(--surface);
-  font: 600 11px/1.5 var(--font);
+  font: 600 11px/16px var(--font); white-space: nowrap;
 }
+.pt-block.pt-changed.pt-has-note::after { right: 36px; }
+:root[data-density='compact'] .pt-page > .pt-block.pt-changed { outline-offset: 2px; }
+:root[data-density='compact'] .pt-block.pt-changed::after { top: -4px; }
 @media (prefers-reduced-motion: no-preference) {
-  .pt-block.pt-changed { animation: pt-changed-in 0.9s ease-out; }
-  @keyframes pt-changed-in { from { box-shadow: 0 0 0 2px var(--accent), 0 0 0 14px var(--accent-soft); } }
+  .pt-page > .pt-block.pt-changed { animation: pt-changed-in 0.6s ease-out; }
+  @keyframes pt-changed-in { from { outline-color: transparent; outline-offset: 8px; } }
 }
 
 /* Edit mode: blocks other people edit now, with their names */

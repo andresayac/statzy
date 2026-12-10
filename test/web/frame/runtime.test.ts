@@ -127,6 +127,15 @@ describe('messages from the parent', () => {
     expect(sent('focus')).toEqual([{ type: 'focus', top: 0 }]);
   });
 
+  it('keeps room around the blocks only when its host takes it back', () => {
+    const root = document.documentElement;
+    draw('<section data-block="a"></section>', { bleed: true });
+    expect(root.classList.contains('pt-bleed')).toBe(true);
+    // Another host (an answer in the chat) does not take it back: no room.
+    draw('<section data-block="a"></section>', {});
+    expect(root.classList.contains('pt-bleed')).toBe(false);
+  });
+
   it('tells the parent how tall the page is, once per change', () => {
     let height = 640;
     vi.spyOn(document.body, 'getBoundingClientRect').mockImplementation(() => ({ height }) as DOMRect);
