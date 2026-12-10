@@ -332,20 +332,22 @@ test('a link other sites may show draws inside a page of such a site, and its fr
   await panel.getByRole('textbox', { name: 'Sites that may show it' }).fill(SITE);
   await panel.getByRole('button', { name: 'Create link' }).click();
   const code = await panel.getByRole('textbox', { name: 'Code for the site' }).inputValue();
-  expect(code).toMatch(/<iframe src="http:\/\/[^"]+\/embed\/sl_[\w-]{32}"/);
+  // The platform's embed script, and one call with the link.
+  expect(code).toMatch(/<script src="http:\/\/[^"]+\/embed\.js"><\/script>/);
+  expect(code).toMatch(/Statzy\.embed\("#dashboard", \{ url: "http:\/\/[^"]+\/embed\/sl_[\w-]{32}"/);
   await panel.getByRole('button', { name: 'Done' }).click();
-  html = `<!doctype html><title>Intranet</title><h1>Reports</h1>${code.replace('<iframe ', '<iframe id="dash" ')}`;
+  html = `<!doctype html><title>Intranet</title><h1>Reports</h1>${code}`;
   const site = await newContext(browser);
   try {
     const host = await site.newPage();
     await host.goto(`${SITE}/reports`);
-    const embedded = host.frameLocator('#dash');
+    const embedded = host.frameLocator('#dashboard iframe');
     await expect(embedded.getByRole('heading', { name: 'Sample shop sales', level: 1 })).toBeVisible();
     // The dashboard draws in its own frame inside it, which that site may show too.
     await expect(embedded.frameLocator('iframe.dash-frame').getByText('Revenue').first()).toBeVisible();
     await expect
       .poll(() =>
-        host.locator('#dash').evaluate((el) => {
+        host.locator('#dashboard iframe').evaluate((el) => {
           // The e2e project has no DOM types: the frame's height as the site's code set it.
           const f = el as unknown as { style: { height: string } };
           return parseInt(f.style.height || '0', 10);

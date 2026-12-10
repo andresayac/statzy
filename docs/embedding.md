@@ -36,6 +36,32 @@ The browser enforces the list. The link's page and the dashboard's frame inside 
 ## The code for the site
 
 ```html
+<div id="dashboard"></div>
+<script src="https://dashboards.example.org/embed.js"></script>
+<script>
+  Statzy.embed("#dashboard", { url: "https://dashboards.example.org/embed/sl_…" });
+</script>
+```
+
+`/embed.js` is the platform's embed script: plain JavaScript, no dependency, the same for every site. `Statzy.embed(element, options)` puts the dashboard's frame in the element (or the first one a selector finds) and fits the frame to the dashboard's height each time it changes.
+
+| Option | What it does |
+| --- | --- |
+| `url` | The link's address. Required. |
+| `jwt` | A signed view's token, signed by the site's server for this page (see below). |
+| `filters` | Filters to open with, by name: `{ period: "last_7_days", country: ["ES", "PT"] }`. |
+| `theme`, `lang` | As the options in the address below. |
+| `title: false`, `showFilters: false` | Hide the title, or the filters and downloads. |
+| `height`, `label` | The frame's height before the page says its own, and its title for screen readers. |
+| `onReady(state)` | Called once the dashboard is drawn, with its filters: `{ filters }`. |
+| `onFilters(filters)` | Called each time the viewer changes a filter. |
+| `onHeight(px)` | Called each time its height changes. |
+
+It returns `{ element, setFilters(values), reload(), destroy() }`. `setFilters` changes the dashboard's filters from the site, for example from the site's own customer picker. Filters a signed view's token fixes are never changed this way, and the site is not told their values.
+
+Between the frame and the site the script uses these messages, posted to the site's window: `pt-embed-ready` and `pt-embed-filters` (`{ type, filters }`) and `pt-embed-height` (`{ type, height }`); the site may post `pt-embed-set-filters` (`{ type, filters }`) to the frame. A site that does not load the script can listen to them itself:
+
+```html
 <iframe src="https://dashboards.example.org/embed/sl_…" title="Sales" style="width:100%;border:0" height="600" loading="lazy"></iframe>
 <script>
   addEventListener("message", function (e) {
@@ -46,8 +72,6 @@ The browser enforces the list. The link's page and the dashboard's frame inside 
   });
 </script>
 ```
-
-The page in the frame tells the site its height (a `pt-embed-height` message) each time the height changes. The script sets the frame to that height. Without the script, the frame keeps the height in the code and scrolls.
 
 **Options in the address.** At the end of the frame's address:
 

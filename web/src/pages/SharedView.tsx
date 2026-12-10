@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { ApiError, downloadFile, errorText, getJson, isApiError, sharing, teamSharing, type DashboardData, type FilterValues, type SharedDashboard } from '../api';
 import { StatzyMark } from '../brand';
@@ -211,6 +211,39 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
     tell();
     return () => observer.disconnect();
   }, [embed, dash]);
+
+  // Inside another site's frame, through its embed script (/embed.js): it hears when the page is ready and how its
+  // filters change, and may set those the viewer could set, never one a signed view's token fixes.
+  const shownDash = dash && typeof dash === 'object' && 'doc' in dash ? dash : null;
+  const hostFilters = useMemo(() => {
+    if (!shownDash) return null;
+    const fixedNames = new Set(shownDash.fixed ?? []);
+    return Object.fromEntries(Object.entries(values).filter(([k]) => !fixedNames.has(k.split('.')[0]!)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- valuesKey says the values changed.
+  }, [shownDash, valuesKey]);
+  const told = useRef(false);
+  useEffect(() => {
+    if (!embed || window.parent === window || !hostFilters) return;
+    window.parent.postMessage({ type: told.current ? 'pt-embed-filters' : 'pt-embed-ready', filters: hostFilters }, '*');
+    told.current = true;
+  }, [embed, hostFilters]);
+  useEffect(() => {
+    if (!embed || window.parent === window || !shownDash) return;
+    const fixedNames = new Set(shownDash.fixed ?? []);
+    const settable = new Set((shownDash.doc.filters ?? []).map((f) => f.name).filter((n) => !fixedNames.has(n)));
+    const listen = (e: MessageEvent) => {
+      if (e.source !== window.parent || !e.data || e.data.type !== 'pt-embed-set-filters' || typeof e.data.filters !== 'object' || !e.data.filters) return;
+      const updates: FilterValues = {};
+      for (const [k, v] of Object.entries(e.data.filters as Record<string, unknown>)) {
+        if (!settable.has(k.split('.')[0]!)) continue;
+        if (typeof v === 'string') updates[k] = v.slice(0, 200);
+        else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) updates[k] = v.slice(0, 100).map((x: string) => x.slice(0, 200));
+      }
+      if (Object.keys(updates).length) setValues((cur) => ({ ...cur, ...updates }));
+    };
+    window.addEventListener('message', listen);
+    return () => window.removeEventListener('message', listen);
+  }, [embed, shownDash]);
 
   const unlock = async (e: FormEvent) => {
     e.preventDefault();

@@ -12,20 +12,20 @@ const sitesIn = (text: string) => text.split(/[\s,]+/).map((s) => s.trim()).filt
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 /**
- * What a site pastes to show a dashboard: the frame, and a few lines that fit
- * the frame to the dashboard's height as it changes. A signed link's address
- * ends with the token the site's server signs for each view.
+ * What a site pastes to show a dashboard: a place for it, the platform's embed script, and one call that puts the
+ * frame there and fits it to the dashboard's height as it changes (docs/embedding.md). A signed link's view takes
+ * the token the site's server signs for each page.
  */
+/** Where the code puts the dashboard in the site's page (an element of the site's, not of the app). */
+const PLACE = 'dashboard';
+
 export function embedCode(url: string, title: string, signed: boolean): string {
   const origin = new URL(url).origin;
-  return `<iframe src="${attr(url)}${signed ? '#jwt=TOKEN' : ''}" title="${attr(title)}" style="width:100%;border:0" height="600" loading="lazy"></iframe>
+  const js = (v: string) => JSON.stringify(v).replace(/</g, '\\u003c');
+  return `<div id="${PLACE}"></div>
+<script src="${attr(origin)}/embed.js"></script>
 <script>
-  addEventListener("message", function (e) {
-    if (e.origin !== "${origin}" || !e.data || e.data.type !== "pt-embed-height") return;
-    document.querySelectorAll("iframe").forEach(function (f) {
-      if (f.contentWindow === e.source) f.style.height = e.data.height + "px";
-    });
-  });
+  Statzy.embed("#${PLACE}", { url: ${js(url)}, label: ${js(title)}${signed ? ', jwt: "TOKEN"' : ''} });
 </script>`;
 }
 

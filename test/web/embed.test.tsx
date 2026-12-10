@@ -7,6 +7,7 @@ import { t } from '../../web/src/i18n';
 import { embedCode, SharePanel } from '../../web/src/pages/SharePanel';
 import { SharedView } from '../../web/src/pages/SharedView';
 import { Fail, fakeServer } from './fake-server';
+import { EMBED_SCRIPT } from '../../src/embed-script';
 
 /** A dashboard shown inside another site: the embedded view, and the link that lets a site show it. */
 
@@ -144,8 +145,8 @@ describe('SharePanel, for other sites', () => {
       expires_days: 30,
       embed: { sites: ['https://portal.example.com', 'https://*.example.com'], signed: true },
     });
-    expect(code.value).toContain(`<iframe src="https://dash.example.org/embed/${TOKEN}#jwt=TOKEN" title="Sales &quot;2026&quot;"`);
-    expect(code.value).toContain('e.origin !== "https://dash.example.org"');
+    expect(code.value).toContain('<script src="https://dash.example.org/embed.js"></script>');
+    expect(code.value).toContain(`Statzy.embed("#dashboard", { url: "https://dash.example.org/embed/${TOKEN}", label: "Sales \\"2026\\"", jwt: "TOKEN" });`);
     expect((screen.getByRole('textbox', { name: t('share.secret') }) as HTMLInputElement).value).toBe('the-secret-0123456789');
     expect(screen.getByText(t('share.onceSigned'))).toBeTruthy();
     // The example fixes the dashboard's first filter.
@@ -156,11 +157,79 @@ describe('SharePanel, for other sites', () => {
 });
 
 describe('the code for a site', () => {
-  it('fits the frame to the height the page tells, from the platform only', () => {
-    const code = embedCode(`https://dash.example.org/embed/${TOKEN}`, 'Sales', false);
-    expect(code).toContain(`src="https://dash.example.org/embed/${TOKEN}"`);
-    expect(code).not.toContain('#jwt');
-    expect(code).toContain('e.data.type !== "pt-embed-height"');
-    expect(code).toContain('f.style.height = e.data.height + "px"');
+  it('loads the platform’s embed script and makes one call, without a token for a link that needs none', () => {
+    const code = embedCode(`https://dash.example.org/embed/${TOKEN}`, 'Sales</script>', false);
+    expect(code).toContain('<script src="https://dash.example.org/embed.js"></script>');
+    expect(code).toContain(`url: "https://dash.example.org/embed/${TOKEN}"`);
+    expect(code).not.toContain('jwt');
+    // A title cannot end the script it sits in.
+    expect(code).not.toContain('Sales</script>');
+  });
+});
+
+describe('the embed script', () => {
+  it('puts the frame in the element, fits its height, tells the site what happens, and sets filters', () => {
+    new Function(EMBED_SCRIPT)();
+    const host = document.body.appendChild(document.createElement('div'));
+    const heard: unknown[] = [];
+    const embedded = (window as unknown as { Statzy: { embed: (el: Element, o: object) => { element: HTMLIFrameElement; setFilters(v: object): void; destroy(): void } } }).Statzy.embed(host, {
+      url: `https://dash.example.org/embed/${TOKEN}`,
+      jwt: 'head.body.sig',
+      filters: { period: 'last_7_days', country: ['ES', 'PT'] },
+      theme: 'dark',
+      title: false,
+      onReady: (r: unknown) => heard.push(['ready', r]),
+      onHeight: (h: unknown) => heard.push(['height', h]),
+      onFilters: (f: unknown) => heard.push(['filters', f]),
+    });
+    const frame = embedded.element;
+    expect(host.querySelector('iframe')).toBe(frame);
+    expect(frame.src).toBe(`https://dash.example.org/embed/${TOKEN}?period=last_7_days&country=ES&country=PT&theme=dark&title=0#jwt=head.body.sig`);
+    const from = (data: unknown, origin = 'https://dash.example.org', source: Window | null = frame.contentWindow) =>
+      window.dispatchEvent(new MessageEvent('message', { data, origin, source }));
+    from({ type: 'pt-embed-ready', filters: { period: 'last_7_days' } });
+    from({ type: 'pt-embed-height', height: 812 });
+    from({ type: 'pt-embed-filters', filters: { period: 'this_month' } });
+    // Another origin, or another window, is not heard.
+    from({ type: 'pt-embed-height', height: 1 }, 'https://elsewhere.example.com');
+    from({ type: 'pt-embed-height', height: 2 }, 'https://dash.example.org', window);
+    expect(heard).toEqual([
+      ['ready', { filters: { period: 'last_7_days' } }],
+      ['height', 812],
+      ['filters', { period: 'this_month' }],
+    ]);
+    expect(frame.style.height).toBe('812px');
+    const posted = vi.spyOn(frame.contentWindow!, 'postMessage');
+    embedded.setFilters({ country: 'FR' });
+    expect(posted).toHaveBeenCalledWith({ type: 'pt-embed-set-filters', filters: { country: 'FR' } }, 'https://dash.example.org');
+    embedded.destroy();
+    expect(host.querySelector('iframe')).toBeNull();
+  });
+});
+
+describe('an embedded dashboard and its site', () => {
+  it('says it is ready and how its filters change, and takes the filters the viewer could set, never a fixed one', async () => {
+    history.replaceState(null, '', `/embed/${TOKEN}#jwt=head.body.sig`);
+    fakeServer({
+      [`GET /api/shared/${TOKEN}`]: () => ({ ...shared, fixed: ['country'] }),
+      [`GET /api/shared/${TOKEN}/data`]: data,
+    });
+    // The site's window: another window, whose messages the page hears.
+    const site = document.body.appendChild(document.createElement('iframe')).contentWindow!;
+    const toSite = vi.spyOn(site, 'postMessage').mockImplementation(() => undefined);
+    Object.defineProperty(window, 'parent', { value: site, configurable: true });
+    try {
+      render(<SharedView source={{ kind: 'link', token: TOKEN }} theme="light" embed={{ title: true, filters: true }} />);
+      await screen.findByRole('combobox', { name: 'Period' });
+      await waitFor(() => expect(toSite.mock.calls.some(([m]) => (m as { type: string }).type === 'pt-embed-ready')).toBe(true));
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'pt-embed-set-filters', filters: { period: 'this_month', country: 'FR' } }, source: site }));
+      await waitFor(() => expect((screen.getByRole('combobox', { name: 'Period' }) as HTMLSelectElement).value).toBe('this_month'));
+      const told = toSite.mock.calls.map(([m]) => m as { type: string; filters?: Record<string, unknown> }).filter((m) => m.type === 'pt-embed-filters');
+      expect(told.at(-1)!.filters).toMatchObject({ period: 'this_month' });
+      // The token fixes the country: the site cannot set it, and is not told it.
+      expect(told.at(-1)!.filters).not.toHaveProperty('country');
+    } finally {
+      Object.defineProperty(window, 'parent', { value: window, configurable: true });
+    }
   });
 });

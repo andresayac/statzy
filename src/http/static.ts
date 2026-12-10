@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { brotliCompress, constants as zlib, gzip } from 'node:zlib';
 import type { Context, Hono } from 'hono';
 import type { PluginRegistry } from '../plugins.js';
+import { EMBED_SCRIPT } from '../embed-script.js';
 
 /** Built web app (Vite output). */
 export const WEB_DIR = fileURLToPath(new URL('../../dist/web', import.meta.url));
@@ -392,6 +393,11 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
     });
     return res ?? c.notFound();
   });
+
+  // The script a site loads to embed a dashboard (docs/embedding.md): public, the same for every site.
+  app.get('/embed.js', (c) =>
+    c.body(EMBED_SCRIPT, 200, { ...PUBLIC_ASSET, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' }),
+  );
 
   app.get('/static/vendor/echarts.min.js', async (c) => {
     const res = await sendFile(c, dirname(echarts), 'echarts.min.js', { ...PUBLIC_ASSET, 'cache-control': versioned(c, 'public, max-age=86400') });
