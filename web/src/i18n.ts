@@ -93,6 +93,12 @@ export function currentLanguage(): Language {
   return current;
 }
 
+/** How the interface language usually writes numbers, where nothing closer (a team's locale) is known. */
+const USUAL_LOCALE: Record<Language, string> = { en: 'en-US', es: 'es-ES', pt: 'pt-BR', fr: 'fr-FR' };
+export function usualLocale(): string {
+  return USUAL_LOCALE[current];
+}
+
 
 /** A plugin's text in the interface language when the plugin gives one, else its own (English). */
 export function localized<K extends string>(item: { [P in K]?: string } & { texts?: PluginTexts<string> | undefined }, key: K): string {

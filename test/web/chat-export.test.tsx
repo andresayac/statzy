@@ -34,8 +34,12 @@ describe('exporting an answer', () => {
     expect(md).toContain(`## ${t('ana.nextStep')}\n\nCompare North with last year.`);
   });
 
-  it('writes rows as CSV, quoting what needs it, and names files plainly', () => {
-    expect(toCsv([{ name: 'region' }, { name: 'note' }], [['North', 'a, b'], ['South', 'say "hi"'], ['East', null]])).toBe('region,note\nNorth,"a, b"\nSouth,"say ""hi"""\nEast,\n');
+  it('writes rows as CSV as every other download does, quoting what needs it, and names files plainly', () => {
+    expect(toCsv([{ name: 'region' }, { name: 'note' }], [['North', 'a, b'], ['South', 'say "hi"'], ['East', null]], 'en-US')).toBe(
+      '\uFEFFregion,note\r\nNorth,"a, b"\r\nSouth,"say ""hi"""\r\nEast,\r\n',
+    );
+    // A cell from the team's data that starts like a formula stays text; where decimals take a comma, so do the separators.
+    expect(toCsv([{ name: 'name' }, { name: 'sales' }], [['=HYPERLINK("http://x")', 1.5]], 'es-ES')).toBe('\uFEFFname;sales\r\n"\'=HYPERLINK(""http://x"")";1,5\r\n');
     expect(fileName('¿Por qué cayeron las ventas?', 'md')).toBe('Por-que-cayeron-las-ventas.md');
     expect(fileName('???', 'csv')).toBe('answer.csv');
   });

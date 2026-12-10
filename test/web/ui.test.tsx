@@ -35,6 +35,22 @@ describe('useLoad', () => {
     expect(result.current.data).toBe('B');
   });
 
+  it('gives nothing of the old key once the key changes, even when the new load fails', async () => {
+    const answers = new Map<string, ReturnType<typeof later<string>>>();
+    const load = (key: string) => {
+      const p = later<string>();
+      answers.set(key, p);
+      return p.promise;
+    };
+    const { result, rerender } = renderHook(({ key }: { key: string }) => useLoad(() => load(key), [key]), { initialProps: { key: 'march' } });
+    await act(async () => answers.get('march')!.resolve('March figures'));
+    expect(result.current.data).toBe('March figures');
+    rerender({ key: 'april' });
+    expect(result.current).toMatchObject({ data: null, error: '' });
+    await act(async () => answers.get('april')!.reject(new Error('Offline')));
+    expect(result.current).toMatchObject({ data: null, error: 'Offline' });
+  });
+
   it('keeps the last good value while a reload fails, and says why', async () => {
     let fail = false;
     const { result } = renderHook(() => useLoad(() => (fail ? Promise.reject(new Error('Offline')) : Promise.resolve(42)), []));

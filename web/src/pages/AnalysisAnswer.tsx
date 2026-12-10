@@ -5,7 +5,7 @@ import { useDashboards } from '../queries';
 import { api, chat, errorText, type AnalysisAnswer as Answer, type ChatChange, type Evidence, type RatingSummary } from '../api';
 import { useNavigate } from '../router';
 import { useTabActive } from '../tabs';
-import { currentLanguage, relativeTime, t, type Language, type MessageKey } from '../i18n';
+import { currentLanguage, relativeTime, t, usualLocale, type MessageKey } from '../i18n';
 import { compare, parseCondition } from '../../../src/shared/template';
 import { CopyButton, Dialog, ErrorText, Icon } from '../ui';
 import { appToolOf } from './chat/steps';
@@ -65,10 +65,8 @@ export function shape(evidence: Evidence, visual: Answer['visuals'][number]): Pi
 }
 
 /** Without the team's locale, numbers are written as the interface language usually writes them. */
-const USUAL_LOCALE: Record<Language, string> = { en: 'en-US', es: 'es-ES', pt: 'pt-BR', fr: 'fr-FR' };
-
 function frameLocale(locale?: string): string {
-  return locale ?? USUAL_LOCALE[currentLanguage()];
+  return locale ?? usualLocale();
 }
 
 /** One table or chart of the answer, drawn in the same sandboxed frame as dashboards. */
@@ -185,7 +183,7 @@ export function VisualCard(props: {
               void loadEvidence(conversation, v.evidence).then(
                 (e) => {
                   const data = shape(e, v);
-                  downloadText(toCsv(data.columns, data.rows), fileName(v.title, 'csv'), 'text/csv');
+                  downloadText(toCsv(data.columns, data.rows, frameLocale(locale)), fileName(v.title, 'csv'), 'text/csv');
                 },
                 () => undefined,
               )
@@ -280,7 +278,7 @@ export function EvidenceBody({ conversation, id }: { conversation: string; id: s
       {sql && <pre className="sel-sql">{sql}</pre>}
       <div className="row">
         {sql && <CopyButton text={sql} label={t('ana.evidence.copy')} />}
-        <button type="button" className="btn btn-small" onClick={() => downloadText(toCsv(evidence.columns, evidence.rows), fileName(`evidence-${id}`, 'csv'), 'text/csv')}>
+        <button type="button" className="btn btn-small" onClick={() => downloadText(toCsv(evidence.columns, evidence.rows, frameLocale()), fileName(`evidence-${id}`, 'csv'), 'text/csv')}>
           {t('ana.csv.download')}
         </button>
       </div>

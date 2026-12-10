@@ -1,6 +1,9 @@
 import type { AnalysisAnswer } from '../../api';
 import { t } from '../../i18n';
 
+/** Rows as CSV, as every other download writes them: the locale's separator, a byte order mark, formulas kept as text. */
+export { toCsv } from '../../../../src/shared/csv';
+
 /**
  * An answer taken out of the chat: as markdown to copy or save, and a table's
  * rows as CSV, built in the browser from what is already loaded.
@@ -32,16 +35,6 @@ export function answerToMarkdown(answer: AnalysisAnswer): string {
   list(t('ana.unverified'), answer.unverified);
   if (answer.next_step) out.push(`## ${t('ana.nextStep')}`, '', answer.next_step, '');
   return `${out.join('\n').trim()}\n`;
-}
-
-/** Rows as CSV: a header of the column names, values quoted when they need it. */
-export function toCsv(columns: { name: string }[], rows: unknown[][]): string {
-  const cell = (v: unknown) => {
-    if (v === null || v === undefined) return '';
-    const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return `${[columns.map((c) => cell(c.name)).join(','), ...rows.map((r) => r.map(cell).join(','))].join('\n')}\n`;
 }
 
 /** A file name from a title: letters, digits and dashes. */

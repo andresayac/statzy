@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { admin, isAiRole, type AiSpending as Spending } from '../api';
-import { currentLanguage, plural, t } from '../i18n';
+import { currentLanguage, plural, t, usualLocale } from '../i18n';
+import { toCsv } from '../../../src/shared/csv';
 import { formatUsd, Icon, LoadFailed, SettingsSection, useLoad } from '../ui';
 
 /** YYYY-MM of a date, and the month before or after one. */
@@ -25,20 +26,20 @@ function everyDay(data: Spending): { day: string; usd: number }[] {
 const taskName = (purpose: string | null) =>
   purpose === 'probe' ? t('ai.spending.probe') : purpose && isAiRole(purpose) ? t(`ai.role.${purpose}`) : t('ai.spending.otherTask');
 
-/** One CSV of the month: a row per team, person, model, task and day. */
-function csvOf(data: Spending): string {
-  const cell = (v: string | number) => (typeof v === 'number' ? String(Math.round(v * 10_000) / 10_000) : /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const rows: (string | number)[][] = [['kind', 'name', 'usd']];
-  for (const r of data.teams) rows.push(['team', r.name, r.usd]);
-  for (const r of data.people) rows.push(['person', r.email ?? '', r.usd]);
-  for (const r of data.models) rows.push(['model', r.model, r.usd]);
-  for (const r of data.purposes) rows.push(['task', r.purpose ?? '', r.usd]);
-  for (const r of data.days) rows.push(['day', r.day, r.usd]);
-  return rows.map((r) => r.map(cell).join(',')).join('\n') + '\n';
+/** One CSV of the month: a row per team, person, model, task and day, written as every other download is. */
+export function csvOf(data: Spending, locale: string): string {
+  const usd = (v: number) => Math.round(v * 10_000) / 10_000;
+  const rows: (string | number)[][] = [];
+  for (const r of data.teams) rows.push(['team', r.name, usd(r.usd)]);
+  for (const r of data.people) rows.push(['person', r.email ?? '', usd(r.usd)]);
+  for (const r of data.models) rows.push(['model', r.model, usd(r.usd)]);
+  for (const r of data.purposes) rows.push(['task', r.purpose ?? '', usd(r.usd)]);
+  for (const r of data.days) rows.push(['day', r.day, usd(r.usd)]);
+  return toCsv([{ name: 'kind' }, { name: 'name' }, { name: 'usd' }], rows, locale);
 }
 
 function download(data: Spending) {
-  const url = URL.createObjectURL(new Blob([csvOf(data)], { type: 'text/csv;charset=utf-8' }));
+  const url = URL.createObjectURL(new Blob([csvOf(data, usualLocale())], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
   a.download = `assistant-spending-${data.month}.csv`;

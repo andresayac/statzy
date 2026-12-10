@@ -120,6 +120,10 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
   current.current = me;
 
   const accept = useCallback((next: Me) => {
+    // Another person, or another team, than the window had (signed in or switched in another window): what was read
+    // for the one before is forgotten, so no list of theirs shows here.
+    const before = current.current;
+    if (before && (before.user.email !== next.user.email || before.active_team !== next.active_team)) clearQueries();
     // Before anything is drawn for this person: what the browser keeps is theirs.
     setStorageUser(next.user.email);
     setActiveTeam(next.active_team);
@@ -129,13 +133,17 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
     // This browser remembers it too, so its pages before signing in follow the person's choice.
     if (kept && (kept !== currentLanguage() || savedLanguage() !== kept)) void applyLanguage(kept);
     keepLanguageWith((language) => api.setLanguage(language));
+    // Signed in at the sign-in page's own address: on to the home page, before the tabs open one for "/login".
+    if (location.pathname === '/login') setAddress('/', 'replace');
     setMe(next);
     setFailed(false);
   }, []);
 
+  // However the session ended (signing out here, a 401 after it ended elsewhere): nothing read for it stays.
   const signedOut = useCallback(() => {
     keepLanguageWith(null);
     setActiveTeam(null);
+    clearQueries();
     setMe(null);
   }, []);
 
@@ -222,11 +230,6 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
   useEffect(() => {
     if (!me?.active_team) document.title = t('app.name');
   });
-
-  // Signed in at the sign-in page's own address: on to the home page.
-  useEffect(() => {
-    if (me && path === '/login') setAddress('/', 'replace');
-  }, [me, path]);
 
   /** The page for an address: each tab draws its own. */
   const renderPage = useCallback(
@@ -341,7 +344,13 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
       />,
     );
   }
-  if (path.startsWith('/invite/')) return loaded(<AcceptInvitation token={safeDecode(path.slice(8))} onJoined={load} />);
+  if (path.startsWith('/invite/')) {
+    const leave = () => {
+      forgetStoredWork(true);
+      signedOut();
+    };
+    return loaded(<AcceptInvitation token={safeDecode(path.slice(8))} onJoined={load} onSignedOut={leave} />);
+  }
   if (path === '/forgot') return loaded(<ForgotPassword />);
   if (path.startsWith('/reset/')) return loaded(<ResetPassword token={safeDecode(path.slice(7))} onDone={load} />);
 
@@ -400,7 +409,6 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
       }
     }
     forgetStoredWork(true);
-    clearQueries();
     // The next person to sign in here starts at the home page, not at what this one was looking at.
     setAddress('/', 'replace');
     signedOut();

@@ -106,7 +106,7 @@ export function setQueryData<T>(key: QueryKey, update: (old: T | undefined) => T
   notify(e);
 }
 
-/** Forgets everything: on signing out, and when the active team changes. */
+/** Forgets everything: when the session ends (signing out, or a 401), and when the person or the active team changes. */
 export function clearQueries() {
   entries.clear();
 }

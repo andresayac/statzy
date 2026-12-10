@@ -164,6 +164,10 @@ const fresh = (url: string, used: number): Tab => ({
 
 /** A tab nothing may close or reuse by itself: at work, or with a form not saved. */
 const held = (x: Tab) => x.busy || x.unsaved;
+/** Tabs that go to make room, in front of the ones closed before: they can be reopened. */
+const remembered = (gone: Tab[], closed: Closed[]): Closed[] => [...gone.map((x) => ({ url: x.url, title: x.title, pinned: x.pinned })), ...closed].slice(0, CLOSED_MAX);
+/** The tab that goes to make room for one more: seen longest ago, and never the one in front, one at work or with unsaved changes, or a pinned one. */
+const roomOf = (s: State): Tab | undefined => s.tabs.filter((x) => x.id !== s.active && !held(x) && !x.pinned).sort((x, y) => x.used - y.used)[0];
 
 /** The tab of a part or a dashboard seen last, if one is open. */
 const lastOf = (tabs: Tab[], key: string, idle = false) =>
@@ -196,7 +200,7 @@ function restore(team: string): State {
       const pinned = x['pinned'] === true && pins++ < MAX_PINNED;
       return { ...fresh(x['url'] as string, 0), id: x['id'] as string, title: typeof x['title'] === 'string' ? x['title'] : '', pinned };
     });
-  const closed: Closed[] = list(saved['closed'])
+  let closed: Closed[] = list(saved['closed'])
     .filter((x) => typeof x['url'] === 'string' && x['url'].startsWith('/'))
     .slice(0, CLOSED_MAX)
     .map((x) => ({ url: x['url'] as string, title: typeof x['title'] === 'string' ? x['title'] : '', pinned: x['pinned'] === true }));
@@ -214,7 +218,10 @@ function restore(team: string): State {
     if (tabs.length > MAX_TABS) {
       const others = tabs.filter((x) => x !== made);
       const victim = others.find((x) => !x.pinned) ?? others.at(-1);
-      if (victim) tabs.splice(tabs.indexOf(victim), 1);
+      if (victim) {
+        tabs.splice(tabs.indexOf(victim), 1);
+        closed = remembered([victim], closed);
+      }
     }
   }
   front.used = now;
@@ -342,14 +349,13 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
       if (box) scrolls.current.set(ref.current.active, box.scrollTop);
     };
     const seen = (tabs: Tab[], id: string) => tabs.map((x) => (x.id === id ? { ...x, used: Date.now(), attention: false } : x));
-    const remembered = (gone: Tab[], closed: Closed[]) => [...gone.map((x) => ({ url: x.url, title: x.title, pinned: x.pinned })), ...closed].slice(0, CLOSED_MAX);
 
     /** A new tab in the list: at the end, or after another. Makes room by closing the one seen longest ago. */
     const insert = (s: State, url: string, used: number, after?: string, title?: string): { tabs: Tab[]; closed: Closed[]; tab: Tab } | null => {
       let tabs = s.tabs;
       let closed = s.closed;
       if (tabs.length >= MAX_TABS) {
-        const victim = tabs.filter((x) => x.id !== s.active && !held(x) && !x.pinned).sort((x, y) => x.used - y.used)[0];
+        const victim = roomOf(s);
         if (!victim) {
           // Every other tab is pinned or at work: nothing may close by itself, so the person is told.
           setRefused('full');
@@ -577,6 +583,7 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
       const exact = s.tabs.find((x) => x.url === url);
       const target = exact ?? lastOf(s.tabs, tabKey(url), true);
       let tabs: Tab[];
+      let closed = s.closed;
       let id: string;
       if (target) {
         id = target.id;
@@ -586,15 +593,25 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
             : x,
         );
       } else {
+        // Room for it as a new tab makes it (insert): a tab at work or with unsaved changes never goes, and one that
+        // goes can be reopened. When none may go, the person is told and stays on the tab in front.
+        tabs = s.tabs;
+        if (tabs.length >= MAX_TABS) {
+          const victim = roomOf(s);
+          if (!victim) {
+            setRefused('full');
+            const front = s.tabs.find((x) => x.id === s.active);
+            if (front) setAddress(front.url, 'push');
+            return;
+          }
+          tabs = tabs.filter((x) => x !== victim);
+          closed = remembered([victim], closed);
+        }
         const tab = fresh(url, Date.now());
         id = tab.id;
-        tabs = [...s.tabs, tab];
-        if (tabs.length > MAX_TABS) {
-          const victim = tabs.filter((x) => x.id !== s.active && x.id !== id && !x.busy && !x.pinned).sort((x, y) => x.used - y.used)[0];
-          if (victim) tabs = tabs.filter((x) => x !== victim);
-        }
+        tabs = [...tabs, tab];
       }
-      ref.current = { ...s, tabs, active: id };
+      ref.current = { ...s, tabs, active: id, closed };
       setState(ref.current);
     };
     window.addEventListener('popstate', onPop);

@@ -90,23 +90,26 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
   );
 }
 
-/** Loads data once and on demand; keeps the last good value while reloading. An older answer never replaces a newer one. */
+/**
+ * Loads data once and on demand; keeps the last good value while reloading. An older answer never replaces a newer
+ * one. When deps change (another team, another month), what was loaded for the old ones is no longer given: the
+ * page shows it is loading, or that the load failed, instead of the old figures under the new name.
+ */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState('');
-  const seq = useRef(0);
   // The caller lists what load reads, as for useCallback (the lint checks each call of useLoad the same way).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(load, deps);
+  // What was loaded, with the load it came from: run changes with deps.
+  const [got, setGot] = useState<{ of: () => Promise<T>; data: T | null; error: string } | null>(null);
+  const seq = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++seq.current;
     try {
       const value = await run();
       if (mine !== seq.current) return;
-      setData(value);
-      setError('');
+      setGot({ of: run, data: value, error: '' });
     } catch (err) {
-      if (mine === seq.current) setError(errorText(err));
+      if (mine === seq.current) setGot((was) => ({ of: run, data: was?.of === run ? was.data : null, error: errorText(err) }));
     }
   }, [run]);
   useEffect(() => {
@@ -118,7 +121,8 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
       seq.current++;
     };
   }, [reload]);
-  return { data, error, reload };
+  const mine = got?.of === run ? got : null;
+  return { data: mine?.data ?? null, error: mine?.error ?? '', reload };
 }
 
 /**

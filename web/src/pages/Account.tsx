@@ -179,7 +179,7 @@ export function ResetPassword({ token, onDone }: { token: string; onDone: () => 
   );
 }
 
-export function AcceptInvitation({ token, onJoined }: { token: string; onJoined: () => Promise<void> }) {
+export function AcceptInvitation({ token, onJoined, onSignedOut }: { token: string; onJoined: () => Promise<void>; onSignedOut?: () => void }) {
   const [inv, setInv] = useState<Read<InvitationView>>(null);
   const [name, setName] = useState('');
   const action = useAction();
@@ -260,7 +260,18 @@ export function AcceptInvitation({ token, onJoined }: { token: string; onJoined:
         <button
           type="button"
           className="btn"
-          onClick={() => void api.logout().then(load, load)}
+          onClick={() =>
+            void api
+              .logout()
+              // Signed out (or already): the app forgets this person as signing out anywhere else does.
+              .then(
+                () => onSignedOut?.(),
+                (err: unknown) => {
+                  if (isApiError(err, 401)) onSignedOut?.();
+                },
+              )
+              .then(load)
+          }
         >
           {t('nav.signOut')}
         </button>

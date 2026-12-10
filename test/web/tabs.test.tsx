@@ -273,6 +273,35 @@ describe('workspace tabs', () => {
     expect(names()).toHaveLength(4);
     expect(shown()).toBe('/connect');
   });
+
+  it('make room on back and forward as for a new tab: never closing a form not saved, and the closed tab can be reopened', () => {
+    mount('/admin/t/demo/spain');
+    act(() => pages.get('/admin/t/demo/spain')!.tab.setUnsaved(true));
+    for (let i = 1; i <= 11; i++) go(`/d/d${i}`);
+    expect(names()).toHaveLength(12);
+    const back = (url: string) =>
+      act(() => {
+        later();
+        history.replaceState(null, '', url);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+    back('/connect');
+    expect(names()).toHaveLength(12);
+    // The form, seen longest ago, stays: the next oldest went, and can be reopened.
+    expect(alive()).toContain('/admin/t/demo/spain');
+    expect(alive()).not.toContain('/d/d1');
+    expect(stored().closed[0]!.url).toBe('/d/d1');
+    expect(shown()).toBe('/connect');
+    // Nothing may go: the person is told, and stays on the tab in front.
+    for (const name of names().slice(1, 11)) {
+      fireEvent.click(within(menuOf(name)).getByRole('menuitem', { name: t('tabs.pin') }));
+      fireEvent.keyDown(document, { key: 'Escape' });
+    }
+    back('/files');
+    expect(names()).toHaveLength(12);
+    expect(screen.getByRole('alert').textContent).toBe(t('tabs.full', { n: 12 }));
+    expect(address()).toBe('/connect');
+  });
   it('draw a conversation page again when New question asks for the address it was drawn at, and keep a dashboard as it was', () => {
     mount('/analysis');
     const first = drawing();

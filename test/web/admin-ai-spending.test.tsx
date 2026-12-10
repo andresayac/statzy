@@ -67,8 +67,8 @@ describe('AiSpending', () => {
     vi.useRealTimers();
   });
 
-  it('downloads the month as CSV', async () => {
-    fakeServer({ 'GET /api/admin/orgs/demo/ai/usage': () => month() });
+  it('downloads the month as CSV, a name that starts like a formula kept as text', async () => {
+    fakeServer({ 'GET /api/admin/orgs/demo/ai/usage': () => month({ teams: [{ team: 'colombia', name: 'Colombia', usd: 2.5 }, { team: 'x', name: '=1+1', usd: 1.25 }] }) });
     const made: Blob[] = [];
     vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => {
       made.push(b as Blob);
@@ -80,8 +80,11 @@ describe('AiSpending', () => {
     const user = userEvent.setup({ delay: null });
     await user.click(await screen.findByRole('button', { name: t('ai.spending.csv') }));
     await waitFor(() => expect(click).toHaveBeenCalled());
+    const bytes = new Uint8Array(await made[0]!.arrayBuffer());
+    // A byte order mark first, so a spreadsheet reads the names' accents.
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const text = await made[0]!.text();
-    expect(text.split('\n').slice(0, 4)).toEqual(['kind,name,usd', 'team,Colombia,2.5', 'team,Spain,1.25', 'person,eva@demo.com,2.5']);
+    expect(text.split('\r\n').slice(0, 4)).toEqual(['kind,name,usd', 'team,Colombia,2.5', "team,'=1+1,1.25", 'person,eva@demo.com,2.5']);
     expect(text).toContain('task,analysis,2.5');
   });
 });
