@@ -5,7 +5,7 @@ import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
 import { EDITABLE_SQL } from '../dashboards/access.js';
 import { diffDashboards, type BlockChanges } from '../dashboards/diff.js';
-import { AnalysisAnswerSchema, SUBMIT_ANALYSIS, type AnalysisAnswer, type EvidenceData } from './analysis.js';
+import { AnalysisAnswerSchema, SHOW_VISUAL, SUBMIT_ANALYSIS, VisualSchema, type AnalysisAnswer, type EvidenceData, type Visual } from './analysis.js';
 import { planView, PlanSchema, ProposalsSchema, SUBMIT_PLAN, SUBMIT_PROPOSALS, type PlanView, type Proposals } from './create.js';
 import { conversationFilesFull, MAX_CONVERSATION_FILE_CHARS, SENT_CHARS_SQL, sentChars, type FileKind, type ReadFile } from '../files.js';
 import type { DashboardDoc } from '../dashboards/validate.js';
@@ -114,6 +114,8 @@ export type ChatItem =
   | { kind: 'tool'; turn: number; id: string; name: string; ok: boolean | null; evidence?: string; images?: string[] }
   /** rating: what readers thought of it (added when the conversation is read). */
   | { kind: 'analysis'; turn: number; answer: AnalysisAnswer; rating?: RatingSummary }
+  /** A table or chart the assistant showed in the chat, from one of the conversation's evidence. */
+  | { kind: 'visual'; turn: number; visual: Visual }
   | { kind: 'file'; turn: number; id: string; name: string; media_type: string; file_kind: FileKind }
   | { kind: 'plan'; turn: number; plan: PlanView }
   | { kind: 'proposals'; turn: number; proposals: Proposals }
@@ -782,6 +784,14 @@ export class Conversations {
           const answer = AnalysisAnswerSchema.safeParse(b.input);
           if (answer.success) {
             const item: ChatItem = { kind: 'analysis', turn: r.turn, answer: answer.data };
+            delivered.set(b.id, item);
+            items.push(item);
+          }
+        } else if (b.type === 'tool_use' && b.name === SHOW_VISUAL) {
+          // Shown when the platform accepted it, like an answer.
+          const visual = VisualSchema.safeParse(b.input);
+          if (visual.success) {
+            const item: ChatItem = { kind: 'visual', turn: r.turn, visual: visual.data };
             delivered.set(b.id, item);
             items.push(item);
           }

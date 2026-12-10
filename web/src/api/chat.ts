@@ -81,6 +81,8 @@ export type ChatItem =
   | { kind: 'tool'; turn: number; id: string; name: string; ok: boolean | null; evidence?: string; images?: string[] }
   /** rating: what the people who read it thought of it. */
   | { kind: 'analysis'; turn: number; answer: AnalysisAnswer; rating?: RatingSummary }
+  /** A table or chart the assistant showed in the chat, from one of the conversation's evidence. */
+  | { kind: 'visual'; turn: number; visual: AnalysisAnswer['visuals'][number] }
   /** id: to show a picture; a file just sent has no media type yet. */
   | { kind: 'file'; turn: number; id?: string; name: string; media_type: string; file_kind: 'image' | 'pdf' | 'text' }
   | { kind: 'plan'; turn: number; plan: Plan }
@@ -201,6 +203,7 @@ export type ChatEvent =
   | { type: 'tool'; id: string; name: string }
   | { type: 'tool_done'; id: string; ok: boolean; evidence?: string; images?: string[] }
   | { type: 'analysis'; answer: AnalysisAnswer }
+  | { type: 'visual'; visual: AnalysisAnswer['visuals'][number] }
   | { type: 'plan'; plan: Plan }
   | { type: 'proposals'; proposals: Proposal[] }
   | ({ type: 'change' } & ChatChange)

@@ -21,6 +21,24 @@ export const SUBMIT_ANALYSIS = 'submit_analysis';
 
 const EvidenceIds = z.array(z.string().regex(/^E\d{1,4}$/)).max(10);
 
+/** A small table or chart drawn from one query result: the model picks columns, filters, sorts and limits, and never types a figure. */
+export const VisualSchema = z.object({
+  evidence: z.string().regex(/^E\d{1,4}$/),
+  kind: z.enum(['table', 'bar', 'line']),
+  title: z.string().min(1).max(200),
+  x: z.string().max(120).describe('Column for categories or dates (bar and line). Empty for a table.'),
+  y: z.array(z.string().max(120)).max(6).describe('Number columns to draw (bar and line). Empty for a table.'),
+  columns: z.array(z.string().max(120)).max(8).describe('Table: the columns to show, at most 8. Empty for a chart.'),
+  where: z
+    .array(z.string().max(160))
+    .max(3)
+    .describe('Only rows that meet every condition, each like "valid_sales == 0", "spend > 100" or "brand == \'Acme\'". Empty: all rows.'),
+  sort_by: z.string().max(120).describe('Column to sort the rows by. Empty: as the query returned them.'),
+  order: z.enum(['desc', 'asc']),
+  limit: z.number().int().min(0).max(200).describe('Rows to show at most, after filtering and sorting; 0: all. Keep charts to about 15 bars.'),
+});
+export type Visual = z.infer<typeof VisualSchema>;
+
 export const AnalysisAnswerSchema = z.object({
   conclusion: z.string().min(1).max(2_000).describe('The answer to the question, in two or three sentences.'),
   findings: z
@@ -41,23 +59,7 @@ export const AnalysisAnswerSchema = z.object({
   unverified: z.array(z.string().min(1).max(800)).max(10).describe('What could not be checked, and which information is missing.'),
   next_step: z.string().max(1_000).describe('What to do or look at next. Empty if nothing.'),
   visuals: z
-    .array(
-      z.object({
-        evidence: z.string().regex(/^E\d{1,4}$/),
-        kind: z.enum(['table', 'bar', 'line']),
-        title: z.string().min(1).max(200),
-        x: z.string().max(120).describe('Column for categories or dates (bar and line). Empty for a table.'),
-        y: z.array(z.string().max(120)).max(6).describe('Number columns to draw (bar and line). Empty for a table.'),
-        columns: z.array(z.string().max(120)).max(8).describe('Table: the columns to show, at most 8. Empty for a chart.'),
-        where: z
-          .array(z.string().max(160))
-          .max(3)
-          .describe('Only rows that meet every condition, each like "valid_sales == 0", "spend > 100" or "brand == \'Acme\'". Empty: all rows.'),
-        sort_by: z.string().max(120).describe('Column to sort the rows by. Empty: as the query returned them.'),
-        order: z.enum(['desc', 'asc']),
-        limit: z.number().int().min(0).max(200).describe('Rows to show at most, after filtering and sorting; 0: all. Keep charts to about 15 bars.'),
-      }),
-    )
+    .array(VisualSchema)
     .max(3)
     .describe('Up to three small tables or charts that make the findings easy to see, each from one query result: pick the columns, filter, sort and limit so it shows only what matters.'),
   alert: z
@@ -155,27 +157,50 @@ export function answerProblems(answer: AnalysisAnswer, evidence: Map<string, str
   };
   answer.findings.forEach((f, i) => cite(f.evidence, `Finding ${i + 1}`));
   answer.ruled_out.forEach((r, i) => cite(r.evidence, `Ruled-out explanation ${i + 1}`));
-  answer.visuals.forEach((v, i) => {
-    const columns = evidence.get(v.evidence);
-    if (!columns) return cite([v.evidence], `Visual ${i + 1}`);
-    const need = (col: string) => {
-      if (!columns.includes(col)) problems.push(`Visual ${i + 1} uses column "${col}", which ${v.evidence} does not have. Its columns: ${columns.join(', ')}.`);
-    };
-    if (v.kind === 'table') v.columns.forEach(need);
-    else {
-      [v.x, ...v.y].forEach(need);
-      if (!v.y.length) problems.push(`Visual ${i + 1} is a ${v.kind} chart: name at least one number column in y.`);
-    }
-    if (v.sort_by) need(v.sort_by);
-    for (const w of v.where) {
-      const c = parseCondition(w);
-      if (!c) {
-        problems.push(`Visual ${i + 1}: "${w}" is not a condition. Write it like "valid_sales == 0" or "spend > 100".`);
-        continue;
-      }
-      need(c.left[0] ?? '');
-      if (c.right.kind === 'path') need(c.right.value[0] ?? '');
-    }
-  });
+  answer.visuals.forEach((v, i) => problems.push(...visualProblems(v, evidence, `Visual ${i + 1}`)));
   return problems;
 }
+
+/** What is wrong with a visual: evidence it does not have, columns its evidence lacks, a condition that is not one. */
+export function visualProblems(v: Visual, evidence: Map<string, string[]>, label: string): string[] {
+  const problems: string[] = [];
+  const columns = evidence.get(v.evidence);
+  if (!columns) return [`${label} cites ${v.evidence}, which does not exist. Evidence so far: ${[...evidence.keys()].join(', ') || 'none'}.`];
+  const need = (col: string) => {
+    if (!columns.includes(col)) problems.push(`${label} uses column "${col}", which ${v.evidence} does not have. Its columns: ${columns.join(', ')}.`);
+  };
+  if (v.kind === 'table') v.columns.forEach(need);
+  else {
+    [v.x, ...v.y].forEach(need);
+    if (!v.y.length) problems.push(`${label} is a ${v.kind} chart: name at least one number column in y.`);
+  }
+  if (v.sort_by) need(v.sort_by);
+  for (const w of v.where) {
+    const c = parseCondition(w);
+    if (!c) {
+      problems.push(`${label}: "${w}" is not a condition. Write it like "valid_sales == 0" or "spend > 100".`);
+      continue;
+    }
+    need(c.left[0] ?? '');
+    if (c.right.kind === 'path') need(c.right.value[0] ?? '');
+  }
+  return problems;
+}
+
+export const SHOW_VISUAL = 'show_visual';
+/** Visuals one answer of the chat may show at most. */
+export const MAX_VISUALS_PER_TURN = 6;
+
+/** The chat's way to show figures without changing a dashboard. Handled by the platform, not by MCP. */
+export const SHOW_VISUAL_TOOL: BetaTool = {
+  name: SHOW_VISUAL,
+  description:
+    'Show the person a small table or chart in the chat, drawn from a query result you already have (its evidence id, like E2), without changing any dashboard. Pick the columns, filter, sort and limit so it shows only what matters; never type the figures yourself. At most six per answer.',
+  input_schema: (() => {
+    const schema = z.toJSONSchema(VisualSchema) as Record<string, unknown>;
+    delete schema['$schema'];
+    return schema as BetaTool['input_schema'];
+  })(),
+  // Checked against VisualSchema when it arrives, like every tool input.
+  eager_input_streaming: true,
+};

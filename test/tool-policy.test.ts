@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SUBMIT_ANALYSIS } from '../src/ai/analysis.js';
+import { SHOW_VISUAL, SUBMIT_ANALYSIS } from '../src/ai/analysis.js';
 import { SUBMIT_PLAN, SUBMIT_PROPOSALS } from '../src/ai/create.js';
 import { ANALYSIS_TOOLS, EVIDENCE_TOOLS, PLANNING_TOOLS, RUN_ALONE, TOOL_POLICY } from '../src/ai/tool-policy.js';
 import { BUILD_BUDGET, profileFor } from '../src/ai/profiles.js';
@@ -8,7 +8,8 @@ import { BUILD_BUDGET, profileFor } from '../src/ai/profiles.js';
 /** Every tool the assistant can call has one row of policy, and every row is a tool that exists. */
 
 const registered = [...readFileSync('src/mcp.ts', 'utf8').matchAll(/registerTool\(\s*'(\w+)'/g)].map((m) => m[1]!);
-const answers = [SUBMIT_ANALYSIS, SUBMIT_PLAN, SUBMIT_PROPOSALS];
+/** Tools the loop itself handles: the answers that end a turn, and showing a visual. */
+const answers = [SUBMIT_ANALYSIS, SUBMIT_PLAN, SUBMIT_PROPOSALS, SHOW_VISUAL];
 
 describe('the tools’ policy', () => {
   it('has a row for every tool of the platform and every answer that ends a turn', () => {

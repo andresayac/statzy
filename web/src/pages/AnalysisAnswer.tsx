@@ -142,6 +142,69 @@ function VisualFrame({
   return <iframe ref={ref} className="ana-frame" title={visual.title} sandbox="allow-scripts" loading="lazy" src="/frame?plugins=core" style={{ height }} />;
 }
 
+/**
+ * One table or chart of the conversation's evidence, with its title and
+ * evidence, a way to pin it to a dashboard and one to see it larger: in an
+ * analysis answer, or on its own in the chat (show_visual).
+ */
+export function VisualCard(props: {
+  conversation: string;
+  visual: Answer['visuals'][number];
+  locale?: string | undefined;
+  onEvidence: (id: string) => void;
+  dashboard?: string | undefined;
+  tab?: string | undefined;
+  onPinned?: ((change: ChatChange) => void) | undefined;
+  readOnly?: boolean | undefined;
+}) {
+  const { conversation, visual: v, locale } = props;
+  const [pinning, setPinning] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const active = useTabActive();
+  return (
+    <figure className="ana-visual">
+      <figcaption>
+        <span>
+          {v.title}{' '}
+          <span className="ana-chips">
+            <EvidenceChip id={v.evidence} onOpen={props.onEvidence} />
+          </span>
+        </span>
+        <span className="row">
+          {!props.readOnly && (
+            <button type="button" className="btn btn-small btn-ghost" aria-expanded={pinning} onClick={() => setPinning(!pinning)}>
+              {t('ana.pin.short')}
+            </button>
+          )}
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => setExpanded(true)}>
+            {t('ana.expand')}
+          </button>
+        </span>
+      </figcaption>
+      {pinning && <PinMenu conversation={conversation} visual={v} current={props.dashboard} currentTab={props.tab} onPinned={props.onPinned} onClose={() => setPinning(false)} />}
+      <VisualFrame conversation={conversation} visual={v} locale={locale} />
+      {expanded && (
+        <Dialog onClose={() => setExpanded(false)} label={v.title} active={active}>
+          <div className="modal-head">
+            <h2>
+              {v.title}{' '}
+              <span className="ana-chips">
+                <EvidenceChip id={v.evidence} onOpen={props.onEvidence} />
+              </span>
+            </h2>
+            <button type="button" className="btn" onClick={() => setExpanded(false)} data-autofocus>
+              {t('ana.evidence.close')}
+            </button>
+          </div>
+          <div className="modal-body">
+            <VisualFrame conversation={conversation} visual={v} locale={locale} wide />
+          </div>
+        </Dialog>
+      )}
+    </figure>
+  );
+}
+
 export function EvidenceChip({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
   return (
     <button type="button" className="ana-chip" onClick={() => onOpen(id)} title={t('ana.evidence.open', { id })}>
@@ -493,10 +556,6 @@ export const AnalysisAnswer = memo(function AnalysisAnswer({
   /** Someone else's investigation, shared with the team: nothing of it is pinned to a dashboard. */
   readOnly?: boolean | undefined;
 }) {
-  const [pinning, setPinning] = useState<number | null>(null);
-  const [expanded, setExpanded] = useState<number | null>(null);
-  const active = useTabActive();
-  const shown = expanded === null ? null : answer.visuals[expanded];
   const chips = (ids: string[]) =>
     ids.length > 0 && (
       <span className="ana-chips">
@@ -516,43 +575,8 @@ export const AnalysisAnswer = memo(function AnalysisAnswer({
       )}
       <p className="ana-conclusion">{answer.conclusion}</p>
       {answer.visuals.map((v, i) => (
-        <figure key={i} className="ana-visual">
-          <figcaption>
-            <span>
-              {v.title} {chips([v.evidence])}
-            </span>
-            <span className="row">
-              {!readOnly && (
-                <button type="button" className="btn btn-small btn-ghost" aria-expanded={pinning === i} onClick={() => setPinning(pinning === i ? null : i)}>
-                  {t('ana.pin.short')}
-                </button>
-              )}
-              <button type="button" className="btn btn-small btn-ghost" onClick={() => setExpanded(i)}>
-                {t('ana.expand')}
-              </button>
-            </span>
-          </figcaption>
-          {pinning === i && (
-            <PinMenu conversation={conversation} visual={v} current={dashboard} currentTab={tab} onPinned={onPinned} onClose={() => setPinning(null)} />
-          )}
-          <VisualFrame conversation={conversation} visual={v} locale={locale} />
-        </figure>
+        <VisualCard key={i} conversation={conversation} visual={v} locale={locale} onEvidence={onEvidence} dashboard={dashboard} tab={tab} onPinned={onPinned} readOnly={readOnly} />
       ))}
-      {shown && (
-        <Dialog onClose={() => setExpanded(null)} label={shown.title} active={active}>
-          <div className="modal-head">
-            <h2>
-              {shown.title} {chips([shown.evidence])}
-            </h2>
-            <button type="button" className="btn" onClick={() => setExpanded(null)} data-autofocus>
-              {t('ana.evidence.close')}
-            </button>
-          </div>
-          <div className="modal-body">
-            <VisualFrame conversation={conversation} visual={shown} locale={locale} wide />
-          </div>
-        </Dialog>
-      )}
       {answer.findings.length > 0 && (
         <section>
           <h3 className="ana-head">{t('ana.findings')}</h3>

@@ -399,6 +399,38 @@ describe('a selection in the dashboard', () => {
   });
 });
 
+describe('a question in the chat', () => {
+  const QUERY = 'SELECT campaign, count() AS sales FROM orders GROUP BY campaign';
+  const visual = (y: string) => ({ evidence: 'E1', kind: 'bar', title: 'Sales by campaign', x: 'campaign', y: [y], columns: [], where: [], sort_by: '', order: 'desc', limit: 10 });
+
+  it('answers with a chart drawn from what it read, without changing any dashboard, and keeps it in the conversation', async () => {
+    const c = (await ana.req('POST', '/api/chat', {})).json.id as string;
+    replies.push(
+      { content: [{ type: 'tool_use', id: 'toolu_v1', name: 'run_query', input: { sql: QUERY } }], stop_reason: 'tool_use' },
+      // A column the result does not have is sent back, and nothing is shown.
+      { content: [{ type: 'tool_use', id: 'toolu_v2', name: 'show_visual', input: visual('revenue') }], stop_reason: 'tool_use' },
+      { content: [{ type: 'tool_use', id: 'toolu_v3', name: 'show_visual', input: visual('sales') }], stop_reason: 'tool_use' },
+      { content: [{ type: 'text', text: 'campaign_6 sells the most.' }], stop_reason: 'end_turn' },
+    );
+    const calls = seen.length;
+    const r = await ana.say(c, 'Which campaign sells the most?');
+    expect(r.events.filter((e) => e.type === 'error')).toEqual([]);
+    expect(seen[calls]!.tools!.map((t) => ('name' in t ? t.name : ''))).toContain('show_visual');
+    // Its rows are evidence, as in an analysis.
+    expect(JSON.stringify(seen[calls + 1]!.messages.at(-1))).toContain('Evidence E1: cite it as E1.');
+    expect(JSON.stringify(seen[calls + 2]!.messages.at(-1))).toContain('does not have. Its columns: campaign, sales');
+    const shown = r.events.filter((e) => e.type === 'visual');
+    expect(shown).toHaveLength(1);
+    expect(shown[0]!.visual).toMatchObject({ evidence: 'E1', y: ['sales'] });
+    expect(r.events.some((e) => e.type === 'change')).toBe(false);
+    const t = await ana.req('GET', `/api/chat/${c}`);
+    const kinds = t.json.items.map((i: { kind: string }) => i.kind);
+    expect(kinds.filter((k: string) => k === 'visual')).toHaveLength(1);
+    expect(t.json.items.find((i: { kind: string }) => i.kind === 'visual').visual.y).toEqual(['sales']);
+    expect((await ana.req('GET', `/api/chat/${c}/evidence/E1`)).status).toBe(200);
+  });
+});
+
 describe('the analysis assistant', () => {
   const answer = (evidence: string) => ({
     conclusion: 'campaign_6 sells the most.',

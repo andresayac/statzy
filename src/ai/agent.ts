@@ -28,7 +28,12 @@ import {
   BUDGET_WARNING,
   EVIDENCE_TOOLS,
   evidenceFrom,
+  MAX_VISUALS_PER_TURN,
+  SHOW_VISUAL,
   SUBMIT_ANALYSIS,
+  VisualSchema,
+  visualProblems,
+  type Visual,
   type AnalysisAnswer,
   type EvidenceData,
 } from './analysis.js';
@@ -153,6 +158,8 @@ export type ChatEvent =
   | { type: 'plan'; plan: PlanView }
   | { type: 'proposals'; proposals: Proposals }
   | { type: 'change'; dashboard: string; title: string; from: number; to: number; blocks: BlockChanges }
+  /** A table or chart the assistant shows in the chat (show_visual), from one of the conversation's evidence. */
+  | { type: 'visual'; visual: Visual }
   /** An action in one of the team's applications, waiting for the person to confirm or reject it. */
   | { type: 'action'; id: string; action: ActionView }
   /** The team's month, and what this conversation has cost and how many tokens its last request held. */
@@ -654,6 +661,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   const setAside = new Set<string>();
   /** The person was told in this turn that the conversation is long. */
   let toldLong = false;
+  /** Visuals shown in this turn (show_visual). */
+  let shownVisuals = 0;
   let retries = 0;
 
   try {
@@ -909,6 +918,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   async function runTool(use: BetaToolUseBlock, stepSaves: Map<string, { from: number; to: number }>): Promise<ToolOutput> {
     if (lastCall && use.name !== deliverTool) return { text: `The budget is spent: only ${deliverTool} can run now.`, isError: true };
     if (use.name === SUBMIT_ANALYSIS) return submit(use.input);
+    if (use.name === SHOW_VISUAL) return showVisual(use.input);
     if (apps.has(use.name)) {
       try {
         return await apps.call(use.name, use.input, signal, use.id);
@@ -978,6 +988,18 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
     // Stored with references to the pictures; the model gets the pictures themselves (Conversations.withFiles).
     const content = pictures.length ? ([{ type: 'text', text }, ...pictures.map((id): FileRef => ({ type: 'platform_file', id }))] as unknown as BetaToolResultBlockParam['content']) : text;
     return { type: 'tool_result' as const, tool_use_id: use.id, content, ...(out.isError ? { is_error: true } : {}) };
+  }
+
+  /** Checks a visual against the conversation's evidence and shows it under the answer. */
+  async function showVisual(raw: unknown): Promise<ToolOutput> {
+    const parsed = VisualSchema.safeParse(raw);
+    if (!parsed.success) return { text: `The visual does not have the expected shape: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, isError: true };
+    if (shownVisuals >= MAX_VISUALS_PER_TURN) return { text: `At most ${MAX_VISUALS_PER_TURN} visuals per answer: say the rest in words.`, isError: true };
+    const problems = visualProblems(parsed.data, await conversations.evidenceColumns(conv.id), 'The visual');
+    if (problems.length) return { text: problems.join('\n'), isError: true };
+    shownVisuals += 1;
+    emit({ type: 'visual', visual: parsed.data });
+    return { text: 'Shown to the person in the chat.', isError: false };
   }
 
   /** Checks the analysis answer against the evidence and shows it. */

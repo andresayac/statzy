@@ -14,7 +14,7 @@ import {
 } from '../api';
 import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT } from '../../../src/shared/chat';
 import { ModelPicker } from './chat/ModelPicker';
-import { AnalysisAnswer, EvidenceChip, EvidenceDialog } from './AnalysisAnswer';
+import { AnalysisAnswer, EvidenceChip, EvidenceDialog, VisualCard } from './AnalysisAnswer';
 import { applyItems, nextCursor, unitsOf, type LiveItem } from './chat/events';
 import { StepMark, toolLabel } from './chat/steps';
 
@@ -391,6 +391,20 @@ const ChatLog = memo(function ChatLog(props: LogProps) {
                 onPinned={props.onPinned}
                 turn={item.turn}
                 rating={item.rating}
+                readOnly={props.readOnly}
+              />
+            ) : null;
+          case 'visual':
+            return conv ? (
+              <VisualCard
+                key={i}
+                conversation={conv}
+                visual={item.visual}
+                locale={props.locale}
+                onEvidence={props.onEvidence}
+                dashboard={props.dashboard}
+                tab={props.tab}
+                onPinned={props.onPinned}
                 readOnly={props.readOnly}
               />
             ) : null;

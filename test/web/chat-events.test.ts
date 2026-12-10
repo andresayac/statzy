@@ -45,6 +45,14 @@ describe('the events of a turn', () => {
     expect(play([{ type: 'tool', id: 'p', name: 'submit_plan' }]).items).toEqual([]);
   });
 
+  it('show a visual of the chat as an item of its own, never as a step', () => {
+    const visual = { evidence: 'E1', kind: 'bar' as const, title: 'Sales', x: 'campaign', y: ['sales'], columns: [], where: [], sort_by: '', order: 'desc' as const, limit: 10 };
+    const cursor: Cursor = { turn: 2, newBlock: false };
+    expect(applyItems([], cursor, { type: 'tool', id: 't1', name: 'show_visual' })).toEqual([]);
+    expect(applyItems([], cursor, { type: 'visual', visual })).toEqual([{ kind: 'visual', turn: 2, visual }]);
+    expect(nextCursor(cursor, { type: 'visual', visual }).newBlock).toBe(true);
+  });
+
   it('keep one change card per dashboard and turn, and make earlier ones of it final', () => {
     const change = (from: number, to: number) => ({ type: 'change', dashboard: 'sales', title: 'Sales', from, to, blocks: { added: [], changed: [], removed: [], settings: false } }) as unknown as ChatEvent;
     const first = play([{ type: 'turn', turn: 1, conversation: 'c' }, change(1, 2)]);

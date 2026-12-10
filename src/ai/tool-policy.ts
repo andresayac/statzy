@@ -64,6 +64,8 @@ export const TOOL_POLICY: Record<string, ToolPolicy> = {
   get_page_files: {},
   // The answers that end a turn, added by the loop itself.
   submit_analysis: { alone: true },
+  // Draws from evidence the conversation already has: it reads nothing new.
+  show_visual: {},
   submit_plan: { alone: true },
   submit_proposals: { alone: true },
 };

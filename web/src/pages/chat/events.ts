@@ -22,7 +22,8 @@ export interface Cursor {
 }
 
 /** The answers that end a turn: drawn when their result arrives, never as a step. */
-export const ANSWER_TOOLS = new Set(['submit_analysis', 'submit_plan', 'submit_proposals']);
+/** Tools whose result shows as something of its own (an answer, a plan, a visual), not as a step. */
+export const ANSWER_TOOLS = new Set(['submit_analysis', 'submit_plan', 'submit_proposals', 'show_visual']);
 
 /** The cursor after an event. */
 export function nextCursor(cursor: Cursor, e: ChatEvent): Cursor {
@@ -35,6 +36,7 @@ export function nextCursor(cursor: Cursor, e: ChatEvent): Cursor {
     case 'block':
     case 'tool':
     case 'analysis':
+    case 'visual':
     case 'plan':
     case 'proposals':
     case 'action':
@@ -64,6 +66,8 @@ export function applyItems(items: LiveItem[], cursor: Cursor, e: ChatEvent): Liv
     case 'analysis':
       // Rated as soon as it arrives.
       return [...items, { kind: 'analysis', turn: now, answer: e.answer, rating: { up: 0, down: 0, mine: null, notes: [] } }];
+    case 'visual':
+      return [...items, { kind: 'visual', turn: now, visual: e.visual }];
     case 'plan':
       return [...items, { kind: 'plan', turn: now, plan: e.plan }];
     case 'proposals':

@@ -1,5 +1,5 @@
 import type { BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/messages';
-import { ANALYSIS_BUDGET, ANALYSIS_SYSTEM_PROMPT, BUDGET_NOTE, FINAL_NOTE, SUBMIT_ANALYSIS, SUBMIT_ANALYSIS_TOOL } from './analysis.js';
+import { ANALYSIS_BUDGET, ANALYSIS_SYSTEM_PROMPT, BUDGET_NOTE, FINAL_NOTE, SHOW_VISUAL_TOOL, SUBMIT_ANALYSIS, SUBMIT_ANALYSIS_TOOL } from './analysis.js';
 export { BUDGET_WARNING } from './analysis.js';
 import { CREATE_SYSTEM_PROMPT, PLANNING_BUDGET, SUBMIT_PLAN, SUBMIT_PLAN_TOOL, SUBMIT_PROPOSALS, SUBMIT_PROPOSALS_TOOL, type WizardPhase } from './create.js';
 import { CHAT_SYSTEM_PROMPT } from './prompt.js';
@@ -71,10 +71,11 @@ const BUILD: AgentProfile = {
   lastCallNote: null,
   warnOnSteps: false,
   budgetNotice: 'turn_budget',
-  tools: (platform, apps) => [...platform, ...apps],
+  // The chat shows figures with show_visual, from the results it reads (its evidence).
+  tools: (platform, apps) => [...platform, SHOW_VISUAL_TOOL, ...apps],
   refuses: () => null,
   apps: true,
-  evidence: false,
+  evidence: true,
   audit: 'ai.question',
 };
 
@@ -100,7 +101,7 @@ const ANALYSIS: AgentProfile = {
  */
 function creating(phase: WizardPhase): AgentProfile {
   const tools = <T extends Tool>(platform: T[]) => [...platform, SUBMIT_PLAN_TOOL, SUBMIT_PROPOSALS_TOOL];
-  if (phase === 'build') return { ...BUILD, prompt: CREATE_SYSTEM_PROMPT, tools, apps: false };
+  if (phase === 'build') return { ...BUILD, prompt: CREATE_SYSTEM_PROMPT, tools, apps: false, evidence: false };
   const deliver = phase === 'propose' ? SUBMIT_PROPOSALS : SUBMIT_PLAN;
   return {
     id: phase === 'propose' ? 'propose' : 'plan',
