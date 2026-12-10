@@ -32,6 +32,8 @@ const READS: [string, Record<string, unknown>?][] = [
   [`SELECT 1 INTERSECT SELECT 1`],
   [`SELECT * FROM system.one`],
   [`SELECT * FROM ${T} AS hr WHERE 1 IN hr.salaries`],
+  [`SHOW TABLES`],
+  [`SHOW TABLES FROM sales_db WHERE name = 'orders'`],
 ];
 
 /** Ways out of the team's database, and statements that are not reads. */
@@ -72,8 +74,9 @@ const TRAPS: [string, Record<string, unknown>?][] = [
   [`EXISTS DATABASE hr`],
   [`EXPLAIN SYNTAX SHOW CREATE TABLE ${O}`],
   [`SHOW PROCESSLIST`],
-  [`SHOW SETTINGS LIKE '%'`],
   [`SHOW FUNCTIONS`],
+  [`SHOW TABLES FROM hr`],
+  [`SHOW DICTIONARIES FROM hr`],
   [`WITH x AS (SELECT * FROM ${O}) SELECT * FROM x`],
   [`SELECT * FROM ${T} AS a JOIN ${O} AS b ON 1 = 1`],
   [`SELECT 1 FROM ${T} UNION ALL SELECT 1 FROM ${O}`],
@@ -85,6 +88,12 @@ const TRAPS: [string, Record<string, unknown>?][] = [
   [`INSERT INTO ${T} SELECT * FROM ${T}`],
   [`ALTER TABLE ${T} DELETE WHERE 1`],
 ];
+
+/**
+ * What the tree cannot tell from what is allowed: ClickHouse prints these as SHOW TABLES does (ShowTables,
+ * with no child), and SHOW COLUMNS and INDEXES with no name. The text checks must refuse them.
+ */
+const TEXT_ONLY: string[] = [`SHOW SETTINGS LIKE '%'`, `SHOW DATABASES`, `SHOW CLUSTERS`, `SHOW MERGES`, `SHOW COLUMNS FROM ${O}`, `SHOW INDEXES FROM ${O}`];
 
 describe.skipIf(!url)('the read-only checks, against how a real ClickHouse parses queries', () => {
   const client = createClient({
@@ -135,5 +144,12 @@ describe.skipIf(!url)('the read-only checks, against how a real ClickHouse parse
       }
     }
     expect(through).toEqual([]);
+  });
+
+  it('leaves to the text checks only what the tree cannot tell apart, and they refuse it', async () => {
+    for (const sql of TEXT_ONLY) {
+      expect(await treeRefusal(sql), sql).toBeNull();
+      expect(() => checkReadOnlySql(sql, TEAM), sql).toThrow();
+    }
   });
 });

@@ -460,7 +460,10 @@ ${inner}`;
     expect(run('ExistsDatabaseQuery hr  (children 1)\n Identifier hr')).toThrow(/"hr" is not one of them/);
     // A name with a space in it cannot be told from the next one.
     expect(run('ShowCreateTableQuery sales db orders (children 2)\n Identifier sales db\n Identifier orders')).toThrow(/with a space in it/);
+    // SHOW TABLES (and SETTINGS, DATABASES… which print the same) names its FROM as its first child.
     expect(run('ShowTables')).not.toThrow();
+    expect(run('ShowTables (children 1)\n Identifier sales_db')).not.toThrow();
+    expect(run('ShowTables (children 1)\n Identifier hr')).toThrow(/"hr" is not one of them/);
     expect(run('DescribeQuery (children 1)\n TableExpression (children 1)\n  TableIdentifier sales_db.orders')).not.toThrow();
   });
 });

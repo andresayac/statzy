@@ -1809,9 +1809,18 @@ export function checkParsedQuery(lines: readonly string[], databases: readonly s
   counts(root);
 
   // The statement, and the one EXPLAIN explains: only the forms the text checks let through, never
-  // SHOW PROCESSLIST (other people's queries), SETTINGS, FUNCTIONS or GRANTS.
+  // SHOW PROCESSLIST (other people's queries), FUNCTIONS or GRANTS.
+  //
+  // What the tree cannot tell, the text checks hold alone: ClickHouse prints SHOW TABLES, SETTINGS,
+  // DATABASES, CLUSTERS, MERGES and DICTIONARIES all as ShowTables, and SHOW COLUMNS and INDEXES with
+  // no name at all (26.9, read on a server). The database a ShowTables names (FROM) is its first child.
   const statement = (n: Node) => {
     if (!READ_STATEMENTS.has(n.type)) throw refuse('Only read queries are allowed (SELECT, WITH, SHOW, DESCRIBE, EXPLAIN).');
+    if (n.type === 'ShowTables') {
+      const from = n.children[0];
+      if (from?.type === 'Identifier' && !databases.includes(from.detail)) throw notTeamDatabase(from.detail, databases);
+      return;
+    }
     const named = NAMED_STATEMENT.exec(n.type);
     if (!named) return;
     // SHOW CREATE and EXISTS print their names as "Query database table", each after a space: the database
