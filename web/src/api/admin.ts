@@ -337,6 +337,20 @@ export interface OrganizationAi {
   team_models: Record<string, string[]>;
 }
 
+/** What an organization's assistant cost in one month. */
+export interface AiSpending {
+  /** YYYY-MM. */
+  month: string;
+  total_usd: number;
+  calls: number;
+  days: { day: string; usd: number }[];
+  teams: { team: string; name: string; usd: number }[];
+  people: { name: string | null; email: string | null; usd: number }[];
+  models: { model: string; provider: AiProvider | null; usd: number; calls: number }[];
+  purposes: { purpose: AiRole | null; usd: number }[];
+  tokens: { input: number; output: number; cache_read: number; cache_write: number };
+}
+
 export interface AiModelView {
   id: string;
   /** As the provider writes it. */
@@ -767,6 +781,7 @@ export const admin = {
   removeOrganizationAi: (org: string) => request<{ ok: true }>('DELETE', `/api/admin/orgs/${enc(org)}/ai`),
   setTeamAiLimit: (org: string, team: string, limit: number | null) =>
     request<{ ok: true }>('PUT', `/api/admin/orgs/${enc(org)}/teams/${enc(team)}/ai`, { limit_usd: limit }),
+  aiSpending: (org: string, month?: string) => request<AiSpending>('GET', `/api/admin/orgs/${enc(org)}/ai/usage${month ? `?month=${enc(month)}` : ''}`),
   addAiProvider: (org: string, input: { kind: AiProvider; name?: string; base_url?: string; api_key?: string }) =>
     request<OrganizationAi & { id: string }>('POST', `/api/admin/orgs/${enc(org)}/ai/providers`, input),
   updateAiProvider: (org: string, id: string, input: { name?: string; base_url?: string; api_key?: string }) =>

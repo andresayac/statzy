@@ -329,6 +329,13 @@ export async function recordUsage(
     provider?: AiProvider | undefined;
     /** The task it was for. */
     purpose?: AiRole | undefined;
+    /** The model's row in ai_models. */
+    modelId?: string | undefined;
+    durationMs?: number | undefined;
+    /** Why the call ended: the API's stop reason, or stopped / failed. */
+    stop?: string | undefined;
+    /** How many tokens its request held. */
+    contextTokens?: number | undefined;
   },
 ): Promise<void> {
   metrics.aiCalls.inc({ model: input.model.slice(0, 80) });
@@ -338,8 +345,9 @@ export async function recordUsage(
   metrics.aiTokens.inc({ kind: 'cache_write' }, input.cost.cacheWrite);
   metrics.aiCost.inc({}, input.cost.usd);
   await db.query(
-    `INSERT INTO ai_usage (id, organization_id, team_id, user_id, conversation_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, provider, purpose)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    `INSERT INTO ai_usage (id, organization_id, team_id, user_id, conversation_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
+                           provider, purpose, model_id, duration_ms, stop, context_tokens)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
     [
       randomUUID(),
       input.organizationId,
@@ -354,6 +362,96 @@ export async function recordUsage(
       input.cost.usd,
       input.provider ?? null,
       input.purpose ?? null,
+      input.modelId ?? null,
+      input.durationMs === undefined ? null : Math.round(input.durationMs),
+      input.stop?.slice(0, 40) ?? null,
+      input.contextTokens ?? null,
     ],
   );
+}
+
+/** What a conversation has cost, and how many tokens its last request held (how full it is). */
+export async function conversationUsage(db: Db, conversationId: string): Promise<{ usd: number; context_tokens: number }> {
+  const rows = await db.query<{ usd: number | null; context: number | null }>(
+    `SELECT (SELECT sum(cost_usd) FROM ai_usage WHERE conversation_id = $1) AS usd,
+            (SELECT COALESCE(context_tokens, input_tokens + cache_read_tokens + cache_write_tokens)
+               FROM ai_usage WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 1) AS context`,
+    [conversationId],
+  );
+  return { usd: Number(rows[0]?.usd ?? 0), context_tokens: Number(rows[0]?.context ?? 0) };
+}
+
+// ---------------------------------------------------------------- spending
+
+/** What an organization's assistant cost in one month, in the installation's time zone. */
+export interface Spending {
+  /** YYYY-MM. */
+  month: string;
+  total_usd: number;
+  calls: number;
+  days: { day: string; usd: number }[];
+  teams: { team: string; name: string; usd: number }[];
+  /** People who left the platform have no name: their spending stays. */
+  people: { name: string | null; email: string | null; usd: number }[];
+  models: { model: string; provider: string | null; usd: number; calls: number }[];
+  /** Calls recorded before tasks were kept have none. */
+  purposes: { purpose: string | null; usd: number }[];
+  tokens: { input: number; output: number; cache_read: number; cache_write: number };
+}
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** By day, team, person, model and task; the current month unless another (YYYY-MM) is given. */
+export async function organizationSpending(db: Db, input: { organizationId: string; timeZone: string; month?: string | undefined }): Promise<Spending> {
+  const month =
+    input.month && MONTH.test(input.month)
+      ? input.month
+      : (await db.query<{ m: string }>(`SELECT to_char(now() AT TIME ZONE $1, 'YYYY-MM') AS m`, [input.timeZone]))[0]!.m;
+  // The month's bounds as instants, in the installation's time zone.
+  const within = `u.organization_id = $1
+      AND u.created_at >= (($3 || '-01')::date::timestamp AT TIME ZONE $2)
+      AND u.created_at < ((($3 || '-01')::date + interval '1 month')::timestamp AT TIME ZONE $2)`;
+  const params = [input.organizationId, input.timeZone, month];
+  const num = (v: unknown) => Number(v ?? 0);
+  const [totals, days, teams, people, models, purposes] = await Promise.all([
+    db.query<Record<string, unknown>>(
+      `SELECT sum(cost_usd) AS usd, count(*) AS calls, sum(input_tokens) AS input, sum(output_tokens) AS output,
+              sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write
+         FROM ai_usage u WHERE ${within}`,
+      params,
+    ),
+    db.query<{ day: string; usd: number }>(
+      `SELECT to_char(u.created_at AT TIME ZONE $2, 'YYYY-MM-DD') AS day, sum(u.cost_usd) AS usd FROM ai_usage u WHERE ${within} GROUP BY 1 ORDER BY 1`,
+      params,
+    ),
+    db.query<{ slug: string; name: string; usd: number }>(
+      `SELECT t.slug, t.name, sum(u.cost_usd) AS usd FROM ai_usage u JOIN teams t ON t.id = u.team_id WHERE ${within} GROUP BY t.slug, t.name ORDER BY 3 DESC`,
+      params,
+    ),
+    db.query<{ name: string | null; email: string | null; usd: number }>(
+      `SELECT p.name, p.email, sum(u.cost_usd) AS usd FROM ai_usage u LEFT JOIN users p ON p.id = u.user_id WHERE ${within}
+        GROUP BY u.user_id, p.name, p.email ORDER BY 3 DESC`,
+      params,
+    ),
+    db.query<{ model: string; provider: string | null; usd: number; calls: number }>(
+      `SELECT u.model, u.provider, sum(u.cost_usd) AS usd, count(*) AS calls FROM ai_usage u WHERE ${within} GROUP BY u.model, u.provider ORDER BY 3 DESC`,
+      params,
+    ),
+    db.query<{ purpose: string | null; usd: number }>(
+      `SELECT u.purpose, sum(u.cost_usd) AS usd FROM ai_usage u WHERE ${within} GROUP BY u.purpose ORDER BY 2 DESC`,
+      params,
+    ),
+  ]);
+  const t = totals[0] ?? {};
+  return {
+    month,
+    total_usd: num(t['usd']),
+    calls: num(t['calls']),
+    days: days.map((d) => ({ day: d.day, usd: num(d.usd) })),
+    teams: teams.map((r) => ({ team: r.slug, name: r.name, usd: num(r.usd) })),
+    people: people.map((r) => ({ name: r.name, email: r.email, usd: num(r.usd) })),
+    models: models.map((r) => ({ model: r.model, provider: r.provider, usd: num(r.usd), calls: num(r.calls) })),
+    purposes: purposes.map((r) => ({ purpose: r.purpose, usd: num(r.usd) })),
+    tokens: { input: num(t['input']), output: num(t['output']), cache_read: num(t['cache_read']), cache_write: num(t['cache_write']) },
+  };
 }

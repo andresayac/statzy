@@ -376,6 +376,7 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
         conversations,
         model: modelFor(creds, ai.model),
         modelName: creds.model,
+        modelId: creds.modelId,
         provider: creds.provider,
         ...(creds.price ? { price: creds.price } : {}),
         ...(ai.toolBox ? { toolBox: ai.toolBox } : {}),

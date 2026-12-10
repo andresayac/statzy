@@ -151,6 +151,8 @@ export interface Conversation {
   mode: ConversationMode;
   /** The model the person chose; null follows its task's. */
   model_id?: string | null;
+  /** What it has cost so far and how many tokens its last request held: for its owner. */
+  usage?: ConversationUsage;
   dashboard: string | null;
   running: boolean;
   items: ChatItem[];
@@ -202,11 +204,17 @@ export type ChatEvent =
   | { type: 'proposals'; proposals: Proposal[] }
   | ({ type: 'change' } & ChatChange)
   | { type: 'action'; id: string; action: AppAction }
-  | { type: 'usage'; used_usd: number; limit_usd: number }
+  /** The team's month, and what this conversation has cost and how many tokens its last request held. */
+  | { type: 'usage'; used_usd: number; limit_usd: number; conversation_usd?: number; context_tokens?: number }
   /** code: a NoticeCode, or one a newer server sends, shown as it wrote it. */
   | { type: 'notice'; code: NoticeCode | (string & {}); message: string }
   | { type: 'error'; code: string; message: string; params?: Record<string, string | number> }
   | { type: 'done'; turn: number };
+
+export interface ConversationUsage {
+  usd: number;
+  context_tokens: number;
+}
 
 export interface ModelChoice {
   id: string;

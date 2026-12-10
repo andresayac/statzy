@@ -45,7 +45,7 @@ import {
 } from '../access.js';
 import { checkApiKey, type ModelCall } from '../ai/agent.js';
 import { checkOpenAiKey } from '../ai/providers/openai-compatible.js';
-import { checkBaseUrl, checkKeyShape, checkProvider, DEFAULT_MODEL, organizationUsage, setTeamAiLimit, teamUsage } from '../ai/settings.js';
+import { checkBaseUrl, checkKeyShape, checkProvider, DEFAULT_MODEL, organizationSpending, organizationUsage, setTeamAiLimit, teamUsage } from '../ai/settings.js';
 import {
   addModel,
   addProvider,
@@ -855,6 +855,15 @@ export function adminRoutes(app: ApiApp, services: PlatformServices, options: Ad
       const org = await managedOrganization(c, s.userId);
       await removeAiKey(db, org.id);
       return c.json({ ok: true });
+    }),
+  );
+
+  /** What the assistant cost in a month (?month=YYYY-MM; the current one by default): by day, team, person, model and task. */
+  app.get(
+    '/api/admin/orgs/:org/ai/usage',
+    guarded(async (c, s) => {
+      const org = await managedOrganization(c, s.userId);
+      return c.json(await organizationSpending(db, { organizationId: org.id, timeZone: services.timeZone, month: c.req.query('month') }));
     }),
   );
 

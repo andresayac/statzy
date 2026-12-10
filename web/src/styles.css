@@ -1779,6 +1779,16 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .chat-usage { margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 11px; color: var(--muted); }
 .meter { width: 72px; height: 4px; background: var(--sunken); overflow: hidden; display: inline-block; }
 .meter i { display: block; height: 100%; background: var(--ai); }
+.meter.context { position: relative; width: 48px; }
+.spend { display: grid; gap: 12px; }
+.spend p { margin: 0; }
+.spend-month { min-width: 9em; text-align: center; font-size: 13px; }
+.spend-days { display: flex; align-items: flex-end; gap: 2px; height: 72px; padding-bottom: 1px; border-bottom: 1px solid var(--line); }
+.spend-days i { flex: 1; min-width: 2px; background: var(--ai); border-radius: 2px 2px 0 0; }
+.spend-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; align-items: start; }
+.spend-table caption { text-align: start; font-weight: 600; font-size: 12px; padding: 0 0 4px; }
+.spend-table td.num { text-align: end; font-variant-numeric: tabular-nums; }
+.meter.context b { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); }
 
 /* Analysis: the thread in the middle, the evidence beside it */
 .ana-page { display: grid; grid-template-columns: minmax(0, 1fr); height: var(--sheet-h); }

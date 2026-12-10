@@ -34,6 +34,7 @@ import {
 } from './analysis.js';
 import {
   AI_MODELS,
+  conversationUsage,
   costOf,
   offeredModel,
   recordUsage,
@@ -114,7 +115,7 @@ const BETAS = {
  * dashboard document. Neither edits the stored conversation: the API applies
  * them to its own copy, and preserved reasoning stays valid.
  */
-export const CLEAR_TOOL_RESULTS_AT = 150_000;
+export const CLEAR_TOOL_RESULTS_AT = CONTEXT_TRIM_AT;
 const CLEAR_AT_LEAST = 50_000;
 /** Tool calls whose results are kept when older ones are cleared. */
 const KEEP_TOOL_USES = 6;
@@ -126,7 +127,7 @@ const KEEP_TOOL_USES = 6;
  * model opens only what the question needs, each read capped at 30,000 characters. search_guides
  * is not kept: its matches point to passages, and the passage that matters is read with read_guide.
  */
-export const COMPACT_AT = 400_000;
+export const COMPACT_AT = CONTEXT_SUMMARY_AT;
 /** A conversation whose request reaches this many tokens is long: the person is told, once a turn. */
 export const LONG_CONVERSATION_TOKENS = 150_000;
 
@@ -154,14 +155,15 @@ export type ChatEvent =
   | { type: 'change'; dashboard: string; title: string; from: number; to: number; blocks: BlockChanges }
   /** An action in one of the team's applications, waiting for the person to confirm or reject it. */
   | { type: 'action'; id: string; action: ActionView }
-  | { type: 'usage'; used_usd: number; limit_usd: number }
+  /** The team's month, and what this conversation has cost and how many tokens its last request held. */
+  | { type: 'usage'; used_usd: number; limit_usd: number; conversation_usd?: number; context_tokens?: number }
   | { type: 'notice'; code: NoticeCode; message: string }
   /** params: the values in the message, for the web app's translation (as in the API's errors). */
   | { type: 'error'; code: string; message: string; params?: Record<string, string | number> }
   | { type: 'done'; turn: number };
 
 export type { NoticeCode } from '../shared/chat.js';
-import type { NoticeCode } from '../shared/chat.js';
+import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT, type NoticeCode } from '../shared/chat.js';
 
 export interface StreamHandlers {
   /** A block starts; a tool the API runs itself (tool search) starts as 'tool' and ends with 'tool_done' when its result comes. */
@@ -287,6 +289,8 @@ export interface TurnDeps {
    * otherwise the loop finds the one for the conversation's task.
    */
   modelName?: string | undefined;
+  /** That model's row in ai_models, recorded with what each call cost. */
+  modelId?: string | undefined;
   /** Whose model it is: Claude (the default) or one behind an OpenAI-compatible API. */
   provider?: AiProvider;
   /** Another provider's prices, to count what the team spends; without them the highest known price is counted. */
@@ -509,6 +513,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   let model: string;
   let provider = deps.provider;
   let price = deps.price;
+  let modelId = deps.modelId;
   try {
     if (deps.modelName) model = deps.modelName;
     else {
@@ -517,6 +522,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
         model = found.model;
         provider = found.provider;
         price = found.price;
+        modelId = found.modelId;
       } else {
         // Nothing set up (tests that pass their own model): the conversation's own, while the platform offers it.
         const own = offeredModel(conv.model);
@@ -544,7 +550,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
 
   const limitReached = async (): Promise<boolean> => {
     const usage = await teamUsage(services.db, { teamId: who.teamId, timeZone: services.timeZone });
-    emit({ type: 'usage', used_usd: usage.used_usd, limit_usd: usage.limit_usd });
+    const here = await conversationUsage(services.db, conv.id);
+    emit({ type: 'usage', used_usd: usage.used_usd, limit_usd: usage.limit_usd, conversation_usd: here.usd, context_tokens: here.context_tokens });
     if (!usage.enabled || usage.used_usd < usage.limit_usd) return false;
     emit({ type: 'notice', code: 'limit', message: "This team has used this month's assistant budget. An organization admin can raise it." });
     return true;
@@ -686,6 +693,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
       let message: BetaMessage;
       /** What the call reported using before it ended, in case it does not finish. */
       let partial: BetaUsage | null = null;
+      const callStarted = Date.now();
       try {
         message = await deps.model(
           buildRequest(model, tools, fitToTools(messages, tools), systemPrompt, { contextManagement: contextManagementOn }),
@@ -715,7 +723,19 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
         if (partial) {
           const cost = costOf(partial, model, price);
           spent += cost.usd;
-          await recordUsage(services.db, { organizationId: who.organizationId, teamId: who.teamId, userId: who.userId, conversationId: conv.id, model, cost, provider, purpose: role }).catch(
+          await recordUsage(services.db, {
+            organizationId: who.organizationId,
+            teamId: who.teamId,
+            userId: who.userId,
+            conversationId: conv.id,
+            model,
+            cost,
+            provider,
+            purpose: role,
+            modelId,
+            durationMs: Date.now() - callStarted,
+            stop: signal.aborted ? 'stopped' : 'failed',
+          }).catch(
             (e: unknown) => console.error('[ai] could not record usage', e),
           );
         }
@@ -755,7 +775,20 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
 
       const cost = costOf(message.usage, model, price);
       spent += cost.usd;
-      await recordUsage(services.db, { organizationId: who.organizationId, teamId: who.teamId, userId: who.userId, conversationId: conv.id, model, cost, provider, purpose: role });
+      await recordUsage(services.db, {
+        organizationId: who.organizationId,
+        teamId: who.teamId,
+        userId: who.userId,
+        conversationId: conv.id,
+        model,
+        cost,
+        provider,
+        purpose: role,
+        modelId,
+        durationMs: Date.now() - callStarted,
+        stop: message.stop_reason ?? undefined,
+        contextTokens: requestTokens(message),
+      });
       const warning = droppedReasoningWarning(message.input_transformations, setAside);
       if (warning) console.warn(`[ai] conversation ${conv.id}, turn ${turn}: ${warning}`);
       if (message.content.some((b) => b.type === 'fallback')) {
@@ -868,7 +901,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
     });
   }
   const usage = await teamUsage(services.db, { teamId: who.teamId, timeZone: services.timeZone });
-  emit({ type: 'usage', used_usd: usage.used_usd, limit_usd: usage.limit_usd });
+  const here = await conversationUsage(services.db, conv.id);
+  emit({ type: 'usage', used_usd: usage.used_usd, limit_usd: usage.limit_usd, conversation_usd: here.usd, context_tokens: here.context_tokens });
   emit({ type: 'done', turn });
 
   /** One tool the model asked for: the platform's own, or one of the MCP tools. */

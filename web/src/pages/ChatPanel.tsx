@@ -9,8 +9,10 @@ import {
   type ChatItem,
   type Conversation,
   type ConversationMode,
+  type ConversationUsage,
   type ModelChoices,
 } from '../api';
+import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT } from '../../../src/shared/chat';
 import { ModelPicker } from './chat/ModelPicker';
 import { AnalysisAnswer, EvidenceChip, EvidenceDialog } from './AnalysisAnswer';
 import { applyItems, nextCursor, unitsOf, type LiveItem } from './chat/events';
@@ -477,6 +479,8 @@ export function ChatPanel(props: ChatPanelProps) {
   /** The models the team may choose, and the conversation's choice (null: its task's model). */
   const [choices, setChoices] = useState<ModelChoices | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  /** What the open conversation has cost, and how full it is. */
+  const [meter, setMeter] = useState<ConversationUsage | null>(null);
   useEffect(() => {
     chat.models().then(setChoices, () => setChoices(null));
   }, []);
@@ -516,6 +520,7 @@ export function ChatPanel(props: ChatPanelProps) {
       if (mine !== loadSeq.current) return;
       setConvMode(c.mode);
       setChosen(c.model_id ?? null);
+      setMeter(c.usage ?? null);
       setItems(c.items);
       const asked = c.items.find((i) => i.kind === 'user');
       setShared(c.mine === false ? { owner: c.owner ?? '', question: asked && asked.kind === 'user' ? asked.text : c.title } : null);
@@ -583,6 +588,7 @@ export function ChatPanel(props: ChatPanelProps) {
     loadSeq.current++;
     setConv(null);
     setChosen(null);
+    setMeter(null);
     setItems([]);
     setShared(null);
     setError('');
@@ -603,6 +609,7 @@ export function ChatPanel(props: ChatPanelProps) {
       latest.current.onChange?.(change);
     } else if (e.type === 'usage') {
       setUsage((u) => ({ enabled: true, default_limit: u?.default_limit ?? true, used_usd: e.used_usd, limit_usd: e.limit_usd }));
+      if (e.conversation_usd !== undefined) setMeter({ usd: e.conversation_usd, context_tokens: e.context_tokens ?? 0 });
     }
   };
 
@@ -856,6 +863,7 @@ export function ChatPanel(props: ChatPanelProps) {
         </div>
         {usage && usage.enabled && (
           <p className="chat-usage">
+            {conv && meter && meter.usd > 0 && <ConversationMeter usage={meter} />}
             <span>{t('chat.usage', { used: formatUsd(usage.used_usd), limit: formatUsd(usage.limit_usd) })}</span>
             <span className="meter" aria-hidden="true">
               <i style={{ width: `${Math.min(100, (usage.used_usd / Math.max(usage.limit_usd, 0.01)) * 100)}%` }} />
@@ -866,6 +874,28 @@ export function ChatPanel(props: ChatPanelProps) {
       )}
       {evidence && conv && <EvidenceDialog conversation={conv} id={evidence} onClose={closeEvidence} />}
     </aside>
+  );
+}
+
+/**
+ * What the open conversation has cost, and how full it is: a bar of its last
+ * request against the point where older tool results are left out (the mark)
+ * and the point where its start is summarized (the end).
+ */
+function ConversationMeter({ usage }: { usage: ConversationUsage }) {
+  const tokens = (n: number) => new Intl.NumberFormat(currentLanguage(), { notation: 'compact' }).format(n);
+  const full = Math.min(100, (usage.context_tokens / CONTEXT_SUMMARY_AT) * 100);
+  const label = t('chat.context', { tokens: tokens(usage.context_tokens), trim: tokens(CONTEXT_TRIM_AT), summary: tokens(CONTEXT_SUMMARY_AT) });
+  return (
+    <>
+      <span>{t('chat.usage.conversation', { usd: formatUsd(usage.usd) })}</span>
+      {usage.context_tokens > 0 && (
+        <span className="meter context" role="img" aria-label={label} title={label}>
+          <i style={{ width: `${full}%` }} />
+          <b style={{ left: `${(CONTEXT_TRIM_AT / CONTEXT_SUMMARY_AT) * 100}%` }} />
+        </span>
+      )}
+    </>
   );
 }
 

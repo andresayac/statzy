@@ -5,7 +5,7 @@ import { contextMessage, selectionData, type ChatContext, type ChatSelection } f
 import { listGuides } from '../guides.js';
 import { nodeInfo } from '../dashboards/nodes.js';
 import { pinVisual, PinSchema } from '../ai/pin.js';
-import { teamUsage } from '../ai/settings.js';
+import { conversationUsage, teamUsage } from '../ai/settings.js';
 import { checkChoice, modelChoices, resolveModel, type ResolvedModel } from '../ai/registry.js';
 import { modelFor } from '../ai/models.js';
 import type { Principal } from '../auth.js';
@@ -373,6 +373,8 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
         mode: conv.mode,
         // The model the person chose; null follows its task's.
         model_id: conv.mine ? (conv.model_id ?? null) : null,
+        // What it has cost so far, and how full it is: for its owner.
+        ...(conv.mine ? { usage: await conversationUsage(db, conv.id) } : {}),
         dashboard: slug,
         running: await isTurnRunning(db, conv.id),
         items,
@@ -647,7 +649,7 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
             who: ctx.who,
             conversations,
             model,
-            ...(creds ? { modelName: creds.model, provider: creds.provider } : {}),
+            ...(creds ? { modelName: creds.model, modelId: creds.modelId, provider: creds.provider } : {}),
             ...(creds?.price ? { price: creds.price } : {}),
             ...(options.toolBox ? { toolBox: options.toolBox } : {}),
           },

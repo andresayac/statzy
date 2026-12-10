@@ -22,3 +22,11 @@ export type NoticeCode = (typeof NOTICE_CODES)[number];
 export function isNoticeCode(code: string): code is NoticeCode {
   return (NOTICE_CODES as readonly string[]).includes(code);
 }
+
+/**
+ * How full a conversation is, in tokens of its last request: past the first
+ * mark the API leaves older tool results out of what the model reads, past the
+ * second it summarizes the earlier part. The chat shows both marks.
+ */
+export const CONTEXT_TRIM_AT = 150_000;
+export const CONTEXT_SUMMARY_AT = 400_000;

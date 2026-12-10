@@ -261,6 +261,34 @@ describe('ChatPanel', () => {
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true);
   });
 
+  it('shows what the open conversation has cost and how full it is, and keeps it up as answers come', async () => {
+    fakeServer({
+      'GET /api/chat': () => ({ conversations: [] }),
+      'GET /api/chat/c7': () => ({
+        id: 'c7',
+        title: 'Sales',
+        mode: 'build',
+        dashboard: null,
+        running: false,
+        items: [{ kind: 'user', turn: 1, text: 'Sales' }],
+        usage: { usd: 0.42, context_tokens: 52_000 },
+      }),
+      'POST /api/chat/c7/messages': () =>
+        eventStream([
+          { type: 'turn', turn: 2, conversation: 'c7' },
+          { type: 'usage', used_usd: 2, limit_usd: 10, conversation_usd: 0.9, context_tokens: 160_000 },
+          { type: 'done', turn: 2 },
+        ]),
+    });
+    render(<ChatPanel conversation="c7" usage={usage} context={() => ({})} />);
+    await screen.findByText(t('chat.usage.conversation', { usd: '$0.42' }));
+    const meter = screen.getByRole('img', { name: t('chat.context', { tokens: '52K', trim: '150K', summary: '400K' }) });
+    expect((meter.querySelector('i') as HTMLElement).style.width).toBe('13%');
+    await ask('More');
+    await screen.findByText(t('chat.usage.conversation', { usd: '$0.90' }));
+    expect(screen.getByRole('img', { name: t('chat.context', { tokens: '160K', trim: '150K', summary: '400K' }) })).toBeTruthy();
+  });
+
   it('names each attached file for what it is: a web page is kept as text, like a spreadsheet', async () => {
     const file = (name: string, file_kind: 'image' | 'pdf' | 'text') => ({ kind: 'file', turn: 1, name, media_type: 'text/plain', file_kind });
     const server = fakeServer({

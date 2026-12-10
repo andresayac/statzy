@@ -192,6 +192,7 @@ export async function designFromImage(
     // One more request when the first answer did not call the tool: the model is asked again, with what it said kept.
     for (let attempt = 0; attempt < 2 && !call; attempt++) {
       let message: BetaMessage;
+      const callStarted = Date.now();
       try {
         message = await model(
           {
@@ -219,6 +220,9 @@ export async function designFromImage(
         cost: costOf(message.usage, creds.model, creds.price),
         provider: creds.provider,
         purpose: 'vision',
+        modelId: creds.modelId,
+        durationMs: Date.now() - callStarted,
+        stop: message.stop_reason ?? undefined,
       });
       call = message.content.find((b) => b.type === 'tool_use' && b.name === SUBMIT) as { input?: unknown } | undefined;
       if (!call) {
