@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, useId } from 'react';
 import { KeyRound } from 'lucide-react';
 import { account, api, errorText, isApiError } from '../api';
 import { t, type MessageKey } from '../i18n';
@@ -15,6 +15,7 @@ export function ssoErrorText(code: string): string {
 }
 
 export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
+  const uid = useId();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -126,7 +127,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             aria-invalid={wrong ? true : undefined}
-            aria-describedby={wrong ? 'login-error' : undefined}
+            aria-describedby={wrong ? `${uid}-login-error` : undefined}
           />
         </label>
         <label className="field">
@@ -139,10 +140,10 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             aria-invalid={wrong === 'both' ? true : undefined}
-            aria-describedby={wrong === 'both' ? 'login-error' : undefined}
+            aria-describedby={wrong === `${uid}-both` ? `${uid}-login-error` : undefined}
           />
         </label>
-        <ErrorText id="login-error">{error}</ErrorText>
+        <ErrorText id={`${uid}-login-error`}>{error}</ErrorText>
         <button type="submit" className="btn btn-primary" disabled={busy}>
           {busy ? t('login.submitting') : t('login.submit')}
         </button>

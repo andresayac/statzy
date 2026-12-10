@@ -192,6 +192,11 @@ function Thread(props: {
   onChanged: (thread: CommentThread | null, id: string) => void;
 }) {
   const { thread } = props;
+  // The thread an email's link points at comes into view (by its element: the page may be open in two tabs).
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (props.focused) box.current?.scrollIntoView?.({ block: 'center' });
+  }, [props.focused]);
   const [replying, setReplying] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -201,7 +206,7 @@ function Thread(props: {
       (err: unknown) => setError(errorText(err, t('app.error'))),
     );
   return (
-    <article id={`thread-${thread.id}`} className={`comment-thread${props.focused ? ' focused' : ''}${thread.resolved ? ' resolved' : ''}`} aria-label={t('cm.thread', { who: thread.comments[0]?.author ?? '—' })}>
+    <article ref={box} className={`comment-thread${props.focused ? ' focused' : ''}${thread.resolved ? ' resolved' : ''}`} aria-label={t('cm.thread', { who: thread.comments[0]?.author ?? '—' })}>
       {thread.comments.map((c) =>
         editing === c.id ? (
           <CommentBox
@@ -334,10 +339,6 @@ export function CommentsPanel(props: {
       started.current();
     }
   }, [props.startOn]);
-
-  useEffect(() => {
-    if (data && props.focus) document.getElementById(`thread-${props.focus}`)?.scrollIntoView?.({ block: 'center' });
-  }, [data, props.focus]);
 
   if (error) return <ErrorText>{error}</ErrorText>;
   if (!data) return <p className="muted">{t('app.loading')}</p>;

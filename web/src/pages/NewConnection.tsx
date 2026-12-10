@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, useId } from 'react';
 import { admin, installationExtras, type DatabaseAgent } from '../api';
 import { localized, t } from '../i18n';
 import { ErrorText, Notice, useAction, WarnTag } from '../ui';
@@ -16,12 +16,13 @@ import { CONNECTION_KIND_NAMES, connectionKind, type ConnectionKind } from '../.
  */
 /** How the platform reaches a database: itself, or through one of the team's agents. */
 export function AgentChoice({ agents, value, onChange }: { agents: DatabaseAgent[]; value: string; onChange: (agent: string) => void }) {
+  const uid = useId();
   if (!agents.length && !value) return null;
   return (
     <div className="stack-tight">
       <label className="field">
         <span>{t('team.conn.reachedBy')}</span>
-        <select value={value} onChange={(e) => onChange(e.target.value)} aria-describedby="conn-agent-hint">
+        <select value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={`${uid}-conn-agent-hint`}>
           <option value="">{t('team.conn.direct')}</option>
           {agents.map((a) => (
             <option key={a.name} value={a.name}>
@@ -30,7 +31,7 @@ export function AgentChoice({ agents, value, onChange }: { agents: DatabaseAgent
           ))}
         </select>
       </label>
-      <p id="conn-agent-hint" className="muted small">
+      <p id={`${uid}-conn-agent-hint`} className="muted small">
         {t('team.conn.agentHint')}
       </p>
     </div>
@@ -112,6 +113,7 @@ export function NewConnection({
   onDone: (extra: string[]) => Promise<void>;
   onCancel: () => void;
 }) {
+  const uid = useId();
   const [form, setForm] = useState({ name: '', url: '', username: '', password: '', agent: '', timeout_s: '60', max_rows: '10000', max_concurrent: '4' });
   // Kinds of database plugins add: told by the address's scheme, some without user or password (a file).
   const { kinds } = installationExtras();
@@ -164,7 +166,7 @@ export function NewConnection({
             placeholder="replica"
             value={form.name}
             onChange={set('name')}
-            aria-describedby="conn-name-hint"
+            aria-describedby={`${uid}-conn-name-hint`}
           />
         </label>
         <label className="field grow">
@@ -177,13 +179,13 @@ export function NewConnection({
               </>
             )}
           </span>
-          <input required placeholder="http://10.0.0.5:8123" value={form.url} onChange={set('url')} aria-describedby="conn-url-hint" />
+          <input required placeholder="http://10.0.0.5:8123" value={form.url} onChange={set('url')} aria-describedby={`${uid}-conn-url-hint`} />
         </label>
       </div>
-      <p id="conn-name-hint" className="muted small">
+      <p id={`${uid}-conn-name-hint`} className="muted small">
         {t('team.conn.nameHint')}
       </p>
-      <p id="conn-url-hint" className="muted small">
+      <p id={`${uid}-conn-url-hint`} className="muted small">
         {t('team.conn.urlHint')}
         {kinds.map((k) => (
           <span key={k.kind}>

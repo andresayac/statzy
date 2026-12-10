@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, useId } from 'react';
 import { useChatStatus, useDashboards } from '../queries';
 import {
   api,
@@ -146,6 +146,7 @@ export function CreateWizard({
   from?: string | null | undefined;
   theme: 'light' | 'dark';
 }) {
+  const uid = useId();
   const navigate = useNavigate();
   const [restored] = useState(() => load(conversation));
   /** Another team's template to start from, for a new wizard only (the page is drawn anew for another one). */
@@ -711,11 +712,11 @@ export function CreateWizard({
 
           <div className="row end wizard-foot">
             {startWhy && !running && (
-              <span className="muted small wizard-why" id="wizard-why-start">
+              <span className="muted small wizard-why" id={`${uid}-wizard-why-start`}>
                 {t(startWhy)}
               </span>
             )}
-            <button type="button" className="btn btn-primary" disabled={!startReady || running} onClick={goData} aria-describedby={startWhy && !running ? 'wizard-why-start' : undefined}>
+            <button type="button" className="btn btn-primary" disabled={!startReady || running} onClick={goData} aria-describedby={startWhy && !running ? `${uid}-wizard-why-start` : undefined}>
               {t('wizard.next.data')}
             </button>
           </div>
@@ -791,11 +792,11 @@ export function CreateWizard({
             </button>
             <span className="row wizard-foot-end">
               {!planCurrent && !running && (
-                <span className="muted small wizard-why" id="wizard-why-data">
+                <span className="muted small wizard-why" id={`${uid}-wizard-why-data`}>
                   {t('wizard.why.plan')}
                 </span>
               )}
-              <button type="button" className="btn btn-primary" disabled={!planCurrent || running} onClick={() => set({ step: 'look' })} aria-describedby={!planCurrent && !running ? 'wizard-why-data' : undefined}>
+              <button type="button" className="btn btn-primary" disabled={!planCurrent || running} onClick={() => set({ step: 'look' })} aria-describedby={!planCurrent && !running ? `${uid}-wizard-why-data` : undefined}>
                 {t('wizard.next.look')}
               </button>
             </span>

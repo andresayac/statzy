@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode, useId } from 'react';
 import { account, api, errorText, isApiError, type InvitationView } from '../api';
 import { t, type MessageKey } from '../i18n';
 import { Link, navigate } from '../router';
@@ -43,6 +43,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function NewPassword({ onSubmit, busy, submit, extra }: { onSubmit: (password: string) => void; busy: boolean; submit: string; extra?: ReactNode }) {
+  const uid = useId();
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [mismatch, setMismatch] = useState(false);
@@ -67,14 +68,14 @@ function NewPassword({ onSubmit, busy, submit, extra }: { onSubmit: (password: s
           minLength={MIN_PASSWORD_LENGTH}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          aria-describedby="password-hint"
+          aria-describedby={`${uid}-password-hint`}
         />
       </label>
       <label className="field">
         <span>{t('reset.repeat')}</span>
         <input type="password" autoComplete="new-password" required minLength={MIN_PASSWORD_LENGTH} value={repeat} onChange={(e) => setRepeat(e.target.value)} />
       </label>
-      <p id="password-hint" className="muted small">
+      <p id={`${uid}-password-hint`} className="muted small">
         {t('reset.hint', { n: MIN_PASSWORD_LENGTH })}
       </p>
       <ErrorText>{mismatch ? t('reset.mismatch') : ''}</ErrorText>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useId } from 'react';
 import { FORMATS } from '../../../../src/shared/template';
 import { api, type ComponentAttribute, type ComponentSpec, type DashboardData, type TouchEdit } from '../../api';
 import { plural, t } from '../../i18n';
@@ -129,6 +129,7 @@ function componentName(tag: string, spec: ComponentSpec | null): string {
 }
 
 function ComponentForm(props: { component: PageComponent; spec: ComponentSpec | null; context: ControlContext; busy: boolean; onEdit: (edit: TouchEdit) => void }) {
+  const uid = useId();
   const { component, spec } = props;
   const name = componentName(component.tag, spec);
   const initial = useMemo(() => {
@@ -155,7 +156,7 @@ function ComponentForm(props: { component: PageComponent; spec: ComponentSpec | 
   const main = entries.filter(([attr, a]) => a.required || initial[attr] !== null);
   const more = entries.filter(([attr, a]) => !a.required && initial[attr] === null);
   const field = ([attr, a]: [string, ComponentAttribute]) => (
-    <Field key={attr} id={`ctrl-${component.node}-${attr}`} name={attr} spec={a} value={values[attr] ?? null} values={values} context={props.context} busy={props.busy} onChange={(v) => set(attr, v)} />
+    <Field key={attr} id={`${uid}-ctrl-${component.node}-${attr}`} name={attr} spec={a} value={values[attr] ?? null} values={values} context={props.context} busy={props.busy} onChange={(v) => set(attr, v)} />
   );
   return (
     <form

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useId } from 'react';
 import { downloadFile, errorText, getJson, type DataFormat, type DrillRows } from '../../api';
 import { plural, t } from '../../i18n';
 import { useTabActive } from '../../tabs';
@@ -23,6 +23,7 @@ export function DrillPanel(props: {
   locale: string;
   onClose: () => void;
 }) {
+  const uid = useId();
   const { base, request, onClose, shareKey } = props;
   const [rows, setRows] = useState<DrillRows | null>(null);
   /** The first row of the page on screen. */
@@ -60,10 +61,10 @@ export function DrillPanel(props: {
   const csv = `${base}/drill/${encodeURIComponent(request.name)}/csv?${qs}`;
 
   return (
-    <Dialog onClose={onClose} labelledBy="drill-title" active={active}>
+    <Dialog onClose={onClose} labelledBy={`${uid}-drill-title`} active={active}>
           <div className="modal-head">
             <div className="stack-tight">
-              <h2 id="drill-title">{request.title || props.label}</h2>
+              <h2 id={`${uid}-drill-title`}>{request.title || props.label}</h2>
               <span className="muted small">
                 {request.title ? `${props.label} · ` : ''}
                 {rows

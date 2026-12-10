@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, useId } from 'react';
 import { Mail } from 'lucide-react';
 import { api, errorText, views as viewsApi, type Frequency, type PersonalDeliveries, type SavedView } from '../../api';
 import { t } from '../../i18n';
@@ -13,6 +13,7 @@ const FREQUENCIES: Exclude<Frequency, 'hourly'>[] = ['daily', 'weekdays', 'weekl
  * of a view, and stops it here or in Security. Up to three per dashboard.
  */
 export function SendToMe({ name, title, onClose }: { name: string; title: string; onClose: () => void }) {
+  const uid = useId();
   const [state, setState] = useState<PersonalDeliveries | null>(null);
   const [views, setViews] = useState<SavedView[]>([]);
   const [error, setError] = useState('');
@@ -70,10 +71,10 @@ export function SendToMe({ name, title, onClose }: { name: string; title: string
   };
 
   return (
-    <Dialog onClose={onClose} labelledBy="send-to-me-title" className="send-to-me">
+    <Dialog onClose={onClose} labelledBy={`${uid}-send-to-me-title`} className="send-to-me">
       <div className="modal-head">
         <div className="stack-tight">
-          <h2 id="send-to-me-title">{t('sendToMe.title')}</h2>
+          <h2 id={`${uid}-send-to-me-title`}>{t('sendToMe.title')}</h2>
           <span className="muted small">{t('sendToMe.intro', { title })}</span>
         </div>
         <button type="button" className="btn" onClick={onClose}>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, useId } from 'react';
 import { AppWindow, ArrowRight, Eye, LayoutDashboard, LayoutGrid, LayoutList, LayoutTemplate, Plus, Search, Sparkles, X } from 'lucide-react';
 import { invalidate } from '../lib/query';
 import { useChatStatus, useDashboards } from '../queries';
@@ -57,6 +57,7 @@ type Ask = 'create' | 'analyze';
  * the data. It only carries the words to the page that does it; nothing is sent here.
  */
 function AskBox() {
+  const uid = useId();
   const navigate = useNavigate();
   const [text, setText] = useState('');
   const [mode, setMode] = useState<Ask>('create');
@@ -78,11 +79,11 @@ function AskBox() {
     <form className="ask-box" onSubmit={submit}>
       <div className="ask-row">
         <Icon icon={Sparkles} className="ask-glyph" />
-        <label className="sr-only" htmlFor="home-ask">
+        <label className="sr-only" htmlFor={`${uid}-home-ask`}>
           {t('home.ask.label')}
         </label>
         <textarea
-          id="home-ask"
+          id={`${uid}-home-ask`}
           rows={2}
           maxLength={4000}
           value={text}
@@ -450,6 +451,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
  * other teams share with it. Each card opens the creation wizard with it.
  */
 function Templates({ gallery, words, area }: { gallery: { team: TeamTemplate[]; shared: SharedTemplate[] } | null; words: string[]; area: string }) {
+  const uid = useId();
   if (!gallery) return <p className="muted">{t('app.loading')}</p>;
   const matches = (text: string) => words.every((w) => fold(text).includes(w));
   const own = gallery.team.filter((x) => (!area || x.area?.id === area) && matches(`${x.title} ${x.note} ${x.by ?? ''}`));
@@ -466,8 +468,8 @@ function Templates({ gallery, words, area }: { gallery: { team: TeamTemplate[]; 
   return (
     <div className="lib-groups">
       {own.length > 0 && (
-        <section className="lib-section" aria-labelledby="lib-templates">
-          <h2 id="lib-templates" className="lib-heading">
+        <section className="lib-section" aria-labelledby={`${uid}-lib-templates`}>
+          <h2 id={`${uid}-lib-templates`} className="lib-heading">
             {t('wizard.template.gallery')} · {own.length}
           </h2>
           <ul className="lib-gallery">
@@ -485,8 +487,8 @@ function Templates({ gallery, words, area }: { gallery: { team: TeamTemplate[]; 
         </section>
       )}
       {shared.length > 0 && (
-        <section className="lib-section" aria-labelledby="lib-templates-shared">
-          <h2 id="lib-templates-shared" className="lib-heading">
+        <section className="lib-section" aria-labelledby={`${uid}-lib-templates-shared`}>
+          <h2 id={`${uid}-lib-templates-shared`} className="lib-heading">
             {t('wizard.template.shared')} · {shared.length}
           </h2>
           <ul className="lib-gallery">
@@ -512,9 +514,10 @@ function Templates({ gallery, words, area }: { gallery: { team: TeamTemplate[]; 
  * read-only; a template starts a dashboard of this team's own in the wizard.
  */
 function FromTeams({ shares }: { shares: ReceivedShare[] }) {
+  const uid = useId();
   return (
-    <section className="lib-section" aria-labelledby="lib-from-teams">
-      <h2 id="lib-from-teams" className="lib-heading">
+    <section className="lib-section" aria-labelledby={`${uid}-lib-from-teams`}>
+      <h2 id={`${uid}-lib-from-teams`} className="lib-heading">
         {t('home.fromTeams')} · {shares.length}
       </h2>
       <ul className="lib-gallery">

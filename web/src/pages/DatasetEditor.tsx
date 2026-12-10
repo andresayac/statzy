@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, useId } from 'react';
 import { BadgeCheck, Play, Plus, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
 import { api, datasets, errorText, PARAM_TYPES, type DatasetDetail, type ParamDeclaration, type ParamType, type QueryPreview, type TeamData } from '../api';
 import { plural, relativeTime, t } from '../i18n';
@@ -111,6 +111,7 @@ const cellText = (v: unknown) => (v === null || v === undefined ? '–' : typeof
  * `name` null: a new dataset.
  */
 export function DatasetEditor({ name }: { name: string | null }) {
+  const uid = useId();
   const go = useNavigate();
   const { query } = useLocation();
   const { data, error, reload } = useLoad(() => Promise.all([api.teamData(), name ? datasets.get(name) : Promise.resolve(null)]), [name]);
@@ -250,9 +251,9 @@ export function DatasetEditor({ name }: { name: string | null }) {
       <form className="qe-form" onSubmit={submit}>
         {!detail && (
           <div className="field">
-            <label htmlFor="ds-name">{t('dsEditor.name')}</label>
-            <input id="ds-name" className="qe-mono" required autoFocus value={form.name} pattern="[a-z][a-z0-9_]*" maxLength={63} spellCheck={false} onChange={(e) => set({ name: e.target.value })} aria-describedby="ds-name-hint" />
-            <span id="ds-name-hint" className="hint">
+            <label htmlFor={`${uid}-ds-name`}>{t('dsEditor.name')}</label>
+            <input id={`${uid}-ds-name`} className="qe-mono" required autoFocus value={form.name} pattern="[a-z][a-z0-9_]*" maxLength={63} spellCheck={false} onChange={(e) => set({ name: e.target.value })} aria-describedby={`${uid}-ds-name-hint`} />
+            <span id={`${uid}-ds-name-hint`} className="hint">
               {t('dsEditor.nameHint')}
             </span>
           </div>
@@ -275,9 +276,9 @@ export function DatasetEditor({ name }: { name: string | null }) {
         </div>
 
         <div className="field qe-sql">
-          <label htmlFor="qe-sql">{t('dsEditor.sql')}</label>
+          <label htmlFor={`${uid}-qe-sql`}>{t('dsEditor.sql')}</label>
           <textarea
-            id="qe-sql"
+            id={`${uid}-qe-sql`}
             value={form.sql}
             rows={14}
             spellCheck={false}
@@ -286,9 +287,9 @@ export function DatasetEditor({ name }: { name: string | null }) {
             readOnly={!canEdit}
             onChange={(e) => set({ sql: e.target.value })}
             onKeyDown={onSqlKey}
-            aria-describedby="ds-sql-hint"
+            aria-describedby={`${uid}-ds-sql-hint`}
           />
-          <span id="ds-sql-hint" className="hint">
+          <span id={`${uid}-ds-sql-hint`} className="hint">
             {t('dsEditor.sqlHint')}
           </span>
         </div>

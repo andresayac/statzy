@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useId } from 'react';
 import { chat, type AiUsage, type Conversation, type SharedInvestigation } from '../../api';
 import { useChatStatus } from '../../queries';
 import { EvidenceBody } from '../AnalysisAnswer';
@@ -35,6 +35,7 @@ export function AnalysisPage({
   /** Where an organization admin turns the assistant on. */
   assistantSetup?: string | null;
 }) {
+  const uid = useId();
   const navigate = useNavigate();
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [list, setList] = useState<{ id: string; title: string; updated_at: string }[]>([]);
@@ -294,9 +295,9 @@ export function AnalysisPage({
         </div>
       </div>
       {scheduled && !evidence && (
-        <aside className="inspector" aria-labelledby="inv-title">
+        <aside className="inspector" aria-labelledby={`${uid}-inv-title`}>
           <div className="inspector-head">
-            <strong id="inv-title" className="inspector-title">
+            <strong id={`${uid}-inv-title`} className="inspector-title">
               {t('inv.title')}
             </strong>
             <button type="button" className="btn btn-icon btn-ghost" onClick={() => setScheduled(false)} aria-label={t('inv.close')} title={t('inv.close')}>
@@ -309,9 +310,9 @@ export function AnalysisPage({
         </aside>
       )}
       {evidence && (
-        <aside className="inspector" aria-labelledby="evidence-title">
+        <aside className="inspector" aria-labelledby={`${uid}-evidence-title`}>
           <div className="inspector-head">
-            <strong id="evidence-title" className="inspector-title">
+            <strong id={`${uid}-evidence-title`} className="inspector-title">
               {t('ana.evidence.title', { id: evidence.id })}
             </strong>
             <button type="button" className="btn btn-icon btn-ghost" onClick={() => setEvidence(null)} aria-label={t('ana.evidence.close')} title={t('ana.evidence.close')}>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, type ScimStatus } from '../api';
 import { plural, t } from '../i18n';
@@ -20,6 +20,7 @@ export function keptText(scim: Pick<ScimStatus, 'people' | 'groups'>): string {
  * and deactivate them when they leave. The token is shown once.
  */
 export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const { scim } = props;
   const action = useAction();
   const [created, setCreated] = useState<string | null>(null);
@@ -42,11 +43,11 @@ export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () =
   };
 
   // Until single sign-on is set up there is nothing to do here: one line says so, and nothing else shows.
-  if (!scim.ready) return <SettingRow id="scim" plain label={t('sec.scim.label')} description={t('scim.needsSso')} info={t('scim.intro')} />;
+  if (!scim.ready) return <SettingRow id={`${uid}-scim`} plain label={t('sec.scim.label')} description={t('scim.needsSso')} info={t('scim.intro')} />;
 
   return (
     <SettingRow
-      id="scim"
+      id={`${uid}-scim`}
       plain
       label={t('sec.scim.label')}
       description={t('sec.scim.desc')}
@@ -89,7 +90,7 @@ export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () =
         <div className="stack-tight">
           <label className="field">
             <span>{t('scim.created')}</span>
-            <input readOnly value={created} onFocus={(e) => e.target.select()} aria-describedby="scim-once" />
+            <input readOnly value={created} onFocus={(e) => e.target.select()} aria-describedby={`${uid}-scim-once`} />
           </label>
           <div className="row">
             <CopyButton text={created} />
@@ -97,7 +98,7 @@ export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () =
               {t('share.createdDone')}
             </button>
           </div>
-          <span className="muted small" id="scim-once">
+          <span className="muted small" id={`${uid}-scim-once`}>
             {t('share.once')}
           </span>
         </div>

@@ -497,6 +497,7 @@ function ImportSummary({ team, result, onClose }: { team: string; result: GuideI
 
 /** Writes a new guide, or changes one (name is '' for a new one); onDone gets the name it was saved with. */
 export function GuideForm({ team, name, onDone, onCancel }: { team: string; name: string; onDone: (saved: string) => Promise<void>; onCancel: () => void }) {
+  const uid = useId();
   const isNew = name === '';
   const [form, setForm] = useState<GuideText | null>(isNew ? { name: '', description: '', body: '' } : null);
   const [note, setNote] = useState('');
@@ -583,10 +584,10 @@ export function GuideForm({ team, name, onDone, onCancel }: { team: string; name
           placeholder="sales-drop"
           value={form.name}
           onChange={set('name')}
-          aria-describedby="guide-name-hint"
+          aria-describedby={`${uid}-guide-name-hint`}
         />
       </label>
-      <p id="guide-name-hint" className="muted small">
+      <p id={`${uid}-guide-name-hint`} className="muted small">
         {t('team.guides.nameHint')}
       </p>
       <label className="field">
@@ -597,10 +598,10 @@ export function GuideForm({ team, name, onDone, onCancel }: { team: string; name
           placeholder={t('team.guides.descriptionPlaceholder')}
           value={form.description}
           onChange={set('description')}
-          aria-describedby="guide-description-hint"
+          aria-describedby={`${uid}-guide-description-hint`}
         />
       </label>
-      <p id="guide-description-hint" className="muted small">
+      <p id={`${uid}-guide-description-hint`} className="muted small">
         {t('team.guides.descriptionHint')}
       </p>
       <label className="field">

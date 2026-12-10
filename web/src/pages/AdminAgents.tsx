@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, useId } from 'react';
 import { KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, type DatabaseAgent } from '../api';
 import { plural, relativeTime, t } from '../i18n';
@@ -21,6 +21,7 @@ export function agentCommand(token: string, allow: readonly string[] = []): stri
  * start the agent.
  */
 export function AgentsPanel({ team, agents, reload }: { team: string; agents: DatabaseAgent[]; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const action = useAction();
   const [name, setName] = useState('');
   const [adding, setAdding] = useState(false);
@@ -141,7 +142,7 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
           <div className="set-extra">
             <label className="field">
               <span>{t('agents.token', { name: shown.name })}</span>
-              <input readOnly value={shown.token} onFocus={(e) => e.target.select()} aria-describedby="agent-once" />
+              <input readOnly value={shown.token} onFocus={(e) => e.target.select()} aria-describedby={`${uid}-agent-once`} />
             </label>
             <div className="row">
               <CopyButton text={shown.token} />
@@ -149,7 +150,7 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
                 {t('share.createdDone')}
               </button>
             </div>
-            <span className="muted small" id="agent-once">
+            <span className="muted small" id={`${uid}-agent-once`}>
               {t('share.once')}
             </span>
             <p className="small">{t('agents.howToRun')}</p>
@@ -163,7 +164,7 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
           <form className="set-extra row" onSubmit={add}>
             <label className="field">
               <span>{t('agents.name')}</span>
-              <input required autoFocus pattern="[a-z0-9][a-z0-9_\-]{0,47}" placeholder="office" value={name} onChange={(e) => setName(e.target.value)} aria-describedby="agent-name-hint" />
+              <input required autoFocus pattern="[a-z0-9][a-z0-9_\-]{0,47}" placeholder="office" value={name} onChange={(e) => setName(e.target.value)} aria-describedby={`${uid}-agent-name-hint`} />
             </label>
             <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
               <Icon icon={KeyRound} />
@@ -172,7 +173,7 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
             <button type="button" className="btn btn-ghost field-button" onClick={() => setAdding(false)}>
               {t('common.cancel')}
             </button>
-            <p id="agent-name-hint" className="muted small full">
+            <p id={`${uid}-agent-name-hint`} className="muted small full">
               {t('agents.nameHint')}
             </p>
           </form>

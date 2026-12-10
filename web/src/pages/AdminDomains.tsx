@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, useId } from 'react';
 import { BadgeCheck, Clock, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, type OrgDomain } from '../api';
 import { t } from '../i18n';
@@ -11,6 +11,7 @@ import { confirmAction, CopyButton, ErrorText, formatDay, Icon, SettingRow, Sett
  * verified domains.
  */
 export function DomainsSetting(props: { org: string; domains: OrgDomain[]; canByHand: boolean; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const action = useAction();
   const [text, setText] = useState('');
 
@@ -44,7 +45,7 @@ export function DomainsSetting(props: { org: string; domains: OrgDomain[]; canBy
       {props.domains.map((d) => (
         <SettingRow
           key={d.domain}
-          id={`domain-${d.domain}`}
+          id={`${uid}-domain-${d.domain}`}
           plain
           label={
             <>
@@ -111,13 +112,13 @@ export function DomainsSetting(props: { org: string; domains: OrgDomain[]; canBy
         </SettingRow>
       ))}
       <SettingRow
-        id="domain-new"
+        id={`${uid}-domain-new`}
         label={t('domains.label')}
         description={props.domains.length === 0 ? t('domains.none') : undefined}
         control={
           <form className="row" onSubmit={add}>
             <input
-              id="domain-new"
+              id={`${uid}-domain-new`}
               className="set-input"
               value={text}
               required

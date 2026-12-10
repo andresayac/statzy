@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, useMemo } from 'react';
+import { memo, useEffect, useRef, useState, useMemo, useId } from 'react';
 import { CircleAlert, CircleCheck, CircleHelp, ThumbsDown, ThumbsUp, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useFrameHost } from './dashboard/useFrameHost';
 import { useDashboards } from '../queries';
@@ -307,11 +307,12 @@ export function EvidenceBody({ conversation, id }: { conversation: string; id: s
 
 /** A piece of evidence over the page, where there is no side panel for it. */
 export function EvidenceDialog({ conversation, id, onClose }: { conversation: string; id: string; onClose: () => void }) {
+  const uid = useId();
   const active = useTabActive();
   return (
-    <Dialog onClose={onClose} labelledBy="evidence-title" active={active}>
+    <Dialog onClose={onClose} labelledBy={`${uid}-evidence-title`} active={active}>
       <div className="modal-head">
-        <h2 id="evidence-title">{t('ana.evidence.title', { id })}</h2>
+        <h2 id={`${uid}-evidence-title`}>{t('ana.evidence.title', { id })}</h2>
         <button type="button" className="btn" onClick={onClose} data-autofocus>
           {t('ana.evidence.close')}
         </button>

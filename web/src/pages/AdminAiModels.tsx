@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, useId } from 'react';
 import {
   admin,
   AI_ROLES,
@@ -47,6 +47,7 @@ function ProbeResult({ probe, at }: { probe: ProbeCheck[] | null; at: string | n
  * for a conversation, by every team or only by those whose list names them.
  */
 export function AiModelsSettings({ org, data, reload }: { org: string; data: OrganizationAi; reload: () => Promise<unknown> }) {
+  const uid = useId();
   const action = useAction();
   const models: Listed[] = data.providers.flatMap((provider) => provider.models.map((m) => ({ ...m, provider })));
   const inUse = new Set(Object.values(data.roles));
@@ -192,11 +193,11 @@ export function AiModelsSettings({ org, data, reload }: { org: string; data: Org
         {AI_ROLES.map((role) => (
           <SettingRow
             key={role}
-            id={`ai-role-${role}`}
+            id={`${uid}-ai-role-${role}`}
             label={t(`ai.role.${role}`)}
             control={
               <select
-                id={`ai-role-${role}`}
+                id={`${uid}-ai-role-${role}`}
                 value={data.roles[role] ?? ''}
                 disabled={action.busy}
                 onChange={(e) => run(() => admin.setAiRoles(org, { [role]: e.target.value } as Partial<Record<AiRole, string>>))}
@@ -263,6 +264,7 @@ export function AiModelsSettings({ org, data, reload }: { org: string; data: Org
 
 /** Adds a model to a provider the organization has, or to a new one with its own key. */
 function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; onAdded: () => Promise<unknown> }) {
+  const uid = useId();
   const action = useAction();
   const [providerId, setProviderId] = useState(data.providers[0]?.id ?? NEW);
   const [kind, setKind] = useState<AiProvider>('openai');
@@ -318,10 +320,10 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
   return (
     <form onSubmit={add} aria-label={t('ai.models.add')}>
       <SettingRow
-        id="ai-add-provider"
+        id={`${uid}-ai-add-provider`}
         label={t('ai.models.addTo')}
         control={
-          <select id="ai-add-provider" value={fresh ? NEW : providerId} onChange={(e) => setProviderId(e.target.value)}>
+          <select id={`${uid}-ai-add-provider`} value={fresh ? NEW : providerId} onChange={(e) => setProviderId(e.target.value)}>
             {data.providers.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -334,7 +336,7 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
       {fresh && (
         <>
           <SettingRow
-            id="ai-add-kind"
+            id={`${uid}-ai-add-kind`}
             plain
             label={t('ai.models.newKind')}
             control={
@@ -349,10 +351,10 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
           />
           {kind === 'openai' && (
             <SettingRow
-              id="ai-add-server"
+              id={`${uid}-ai-add-server`}
               label={t('ai.models.newServer')}
               control={
-                <select id="ai-add-server" value={server} onChange={(e) => setServer(e.target.value as ServerKind)}>
+                <select id={`${uid}-ai-add-server`} value={server} onChange={(e) => setServer(e.target.value as ServerKind)}>
                   {SERVERS.map((k) => (
                     <option key={k} value={k}>
                       {t(`ai.server.${k}`)}
@@ -364,11 +366,11 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
           )}
           {kind === 'openai' && (
             <SettingRow
-              id="ai-add-url"
+              id={`${uid}-ai-add-url`}
               label={t('ai.models.newUrl')}
               control={
                 <input
-                  id="ai-add-url"
+                  id={`${uid}-ai-add-url`}
                   className="set-input wide"
                   required
                   spellCheck={false}
@@ -380,11 +382,11 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
             />
           )}
           <SettingRow
-            id="ai-add-key"
+            id={`${uid}-ai-add-key`}
             label={t('ai.models.newKey')}
             control={
               <input
-                id="ai-add-key"
+                id={`${uid}-ai-add-key`}
                 className="set-input wide"
                 type="password"
                 autoComplete="off"
@@ -399,11 +401,11 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
         </>
       )}
       <SettingRow
-        id="ai-add-model"
+        id={`${uid}-ai-add-model`}
         label={t('ai.models.newModel')}
         control={
           claude ? (
-            <select id="ai-add-model" value={modelValue} onChange={(e) => setModel(e.target.value)} required>
+            <select id={`${uid}-ai-add-model`} value={modelValue} onChange={(e) => setModel(e.target.value)} required>
               {claudeChoices.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
@@ -411,22 +413,22 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
               ))}
             </select>
           ) : (
-            <input id="ai-add-model" className="set-input" required spellCheck={false} placeholder="gpt-…" value={model} onChange={(e) => setModel(e.target.value)} />
+            <input id={`${uid}-ai-add-model`} className="set-input" required spellCheck={false} placeholder="gpt-…" value={model} onChange={(e) => setModel(e.target.value)} />
           )
         }
       />
       <SettingRow
-        id="ai-add-label"
+        id={`${uid}-ai-add-label`}
         label={t('ai.models.label')}
-        control={<input id="ai-add-label" className="set-input" maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />}
+        control={<input id={`${uid}-ai-add-label`} className="set-input" maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />}
       />
       {!claude && (
         <SettingRow
-          id="ai-add-max-output"
+          id={`${uid}-ai-add-max-output`}
           label={t('ai.models.maxOutput')}
           control={
             <input
-              id="ai-add-max-output"
+              id={`${uid}-ai-add-max-output`}
               className="set-input narrow"
               type="number"
               min={256}
@@ -440,12 +442,12 @@ function AddModel({ org, data, onAdded }: { org: string; data: OrganizationAi; o
       )}
       {!claude && (
         <SettingRow
-          id="ai-add-price-in"
+          id={`${uid}-ai-add-price-in`}
           label={t('ai.models.newPrices')}
           control={
             <>
               <input
-                id="ai-add-price-in"
+                id={`${uid}-ai-add-price-in`}
                 className="set-input narrow"
                 aria-label={t('ai.models.newPriceIn')}
                 placeholder={t('sec.ai.priceIn')}

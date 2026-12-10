@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, useId } from 'react';
 import { Pencil, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import { admin, type Role, type ServiceProvider, type SsoInput, type SsoProtocol, type SsoRule, type SsoSettings } from '../api';
 import { t, type MessageKey } from '../i18n';
@@ -23,6 +23,7 @@ export function SsoSetting(props: {
   teams: { id: string; name: string }[];
   reload: () => Promise<void> | void;
 }) {
+  const uid = useId();
   const { sso } = props;
   const action = useAction();
   const [editing, setEditing] = useState(false);
@@ -37,7 +38,7 @@ export function SsoSetting(props: {
 
   return (
     <SettingRow
-      id="sso"
+      id={`${uid}-sso`}
       plain
       label={t('sec.sso.label')}
       description={sso ? sso.label : t('sec.sso.desc')}
@@ -189,6 +190,7 @@ function SsoForm(props: {
   onCancel: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const uid = useId();
   const s = props.sso;
   const action = useAction();
   const saml = s?.protocol === 'saml' ? s.saml : null;
@@ -286,12 +288,12 @@ function SsoForm(props: {
                   value={form.metadata_url}
                   required
                   spellCheck={false}
-                  aria-describedby="sso-metadata-hint"
+                  aria-describedby={`${uid}-sso-metadata-hint`}
                   onChange={(e) => set({ metadata_url: e.target.value })}
                   placeholder="https://login.microsoftonline.com/<tenant-id>/federationmetadata/2007-06/federationmetadata.xml?appid=<app-id>"
                 />
               </label>
-              <span id="sso-metadata-hint" className="muted small">
+              <span id={`${uid}-sso-metadata-hint`} className="muted small">
                 {t('sso.saml.metadataUrlHint')}
               </span>
             </div>
@@ -335,12 +337,12 @@ function SsoForm(props: {
                 value={form.issuer}
                 required
                 spellCheck={false}
-                aria-describedby="sso-issuer-hint"
+                aria-describedby={`${uid}-sso-issuer-hint`}
                 onChange={(e) => set({ issuer: e.target.value })}
                 placeholder="https://login.microsoftonline.com/<tenant-id>/v2.0"
               />
             </label>
-            <span id="sso-issuer-hint" className="muted small">
+            <span id={`${uid}-sso-issuer-hint`} className="muted small">
               {t('sso.issuerHint')}
             </span>
           </div>
@@ -371,12 +373,12 @@ function SsoForm(props: {
             required
             spellCheck={false}
             autoCapitalize="none"
-            aria-describedby="sso-domains-hint"
+            aria-describedby={`${uid}-sso-domains-hint`}
             onChange={(e) => set({ domains: e.target.value })}
             placeholder="example.com, example.org"
           />
         </label>
-        <span id="sso-domains-hint" className="muted small">
+        <span id={`${uid}-sso-domains-hint`} className="muted small">
           {t('sso.domainsHint')}
         </span>
       </div>
@@ -417,10 +419,10 @@ function SsoForm(props: {
         <div className="field">
           <label className="field inline">
             <span>{t(isSaml ? 'sso.groupsAttribute' : 'sso.groupsClaim')}</span>
-            <input value={form.groups_claim} spellCheck={false} aria-describedby={isSaml ? 'sso-groups-hint' : undefined} onChange={(e) => set({ groups_claim: e.target.value })} />
+            <input value={form.groups_claim} spellCheck={false} aria-describedby={isSaml ? `${uid}-sso-groups-hint` : undefined} onChange={(e) => set({ groups_claim: e.target.value })} />
           </label>
           {isSaml && (
-            <span id="sso-groups-hint" className="muted small">
+            <span id={`${uid}-sso-groups-hint`} className="muted small">
               {t('sso.groupsAttributeHint')}
             </span>
           )}

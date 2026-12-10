@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, useId } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { errorText, sharing, type CreatedLink, type ShareLink } from '../api';
 import { confirmAction, copyText, ErrorText, formatDate, Icon, Notice } from '../ui';
@@ -68,6 +68,7 @@ export function SharePanel({
   onCreated: (link: CreatedLink) => void;
   onDismiss: () => void;
 }) {
+  const uid = useId();
   const [links, setLinks] = useState<ShareLink[] | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [expires, setExpires] = useState<number>(30);
@@ -240,10 +241,10 @@ export function SharePanel({
           </label>
           {withPassword ? (
             <div className="field">
-              <label htmlFor="share-password">{t('share.password')}</label>
+              <label htmlFor={`${uid}-share-password`}>{t('share.password')}</label>
               <div className="row nowrap">
                 <input
-                  id="share-password"
+                  id={`${uid}-share-password`}
                   className="grow"
                   type={hidePassword ? 'password' : 'text'}
                   autoComplete="off"

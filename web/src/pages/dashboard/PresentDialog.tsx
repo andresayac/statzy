@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, useId } from 'react';
 import { MonitorPlay } from 'lucide-react';
 import { t } from '../../i18n';
 import { Dialog, Icon } from '../../ui';
@@ -9,6 +9,7 @@ const EVERY = [15, 30, 60, 120, 300];
 
 /** How to put a dashboard on a wall screen: how often its data is read again and whether its tabs take turns. It opens in a browser tab of its own. */
 export function PresentDialog({ name, tabs, onClose }: { name: string; tabs: number; onClose: () => void }) {
+  const uid = useId();
   const [refreshMinutes, setRefresh] = useState(5);
   const [rotateTabs, setRotate] = useState(tabs > 1);
   const [everySeconds, setEvery] = useState(30);
@@ -18,11 +19,11 @@ export function PresentDialog({ name, tabs, onClose }: { name: string; tabs: num
     onClose();
   };
   return (
-    <Dialog onClose={onClose} labelledBy="present-title" className="present-dialog">
+    <Dialog onClose={onClose} labelledBy={`${uid}-present-title`} className="present-dialog">
       <form onSubmit={open}>
         <div className="modal-head">
           <div className="stack-tight">
-            <h2 id="present-title">{t('present.title')}</h2>
+            <h2 id={`${uid}-present-title`}>{t('present.title')}</h2>
             <span className="muted small">{t('present.intro')}</span>
           </div>
           <button type="button" className="btn" onClick={onClose}>

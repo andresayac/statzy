@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useId } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, MousePointerClick, PanelRightClose, Sparkles, Trash2, X } from 'lucide-react';
 import { useMedia } from '../../shell';
 import type { TouchEdit } from '../../api';
@@ -61,6 +61,8 @@ export function Inspector(props: {
   chat: ReactNode;
   children: ReactNode;
 }) {
+  // Ids of its tabs and panels, this page's own: two dashboards open in two tabs do not share them.
+  const uid = useId();
   const { shown, onShow } = props;
   // On a phone the panel is a sheet from the bottom: it closes with an X, not a side panel's glyph.
   const sheet = useMedia(MEDIA.phone);
@@ -89,7 +91,7 @@ export function Inspector(props: {
     e.preventDefault();
     const id = ids[(next + ids.length) % ids.length]!;
     onShow(id);
-    requestAnimationFrame(() => document.getElementById(`insp-tab-${id}`)?.focus());
+    requestAnimationFrame(() => document.getElementById(`${uid}-insp-tab-${id}`)?.focus());
   };
   return (
     <>
@@ -103,18 +105,18 @@ export function Inspector(props: {
           {...(covers ? { role: 'dialog', 'aria-modal': true } : {})}
         >
           <div className="inspector-head">
-            <InspectorTabs panels={props.panels} shown={shown} onShow={onShow} onKeyDown={onTabsKey} />
+            <InspectorTabs ids={uid} panels={props.panels} shown={shown} onShow={onShow} onKeyDown={onTabsKey} />
             <button type="button" className="btn btn-icon btn-ghost" onClick={() => onShow(null)} aria-label={t('insp.close')} title={t('insp.close')}>
               <Icon icon={sheet ? X : PanelRightClose} />
             </button>
           </div>
           {props.chat && (
-            <div className="inspector-body chat-body" role="tabpanel" id="insp-assistant" aria-labelledby="insp-tab-assistant" hidden={shown !== 'assistant'}>
+            <div className="inspector-body chat-body" role="tabpanel" id={`${uid}-insp-assistant`} aria-labelledby={`${uid}-insp-tab-assistant`} hidden={shown !== 'assistant'}>
               {props.chat}
             </div>
           )}
           {shown && shown !== 'assistant' && (
-            <div className="inspector-body" role="tabpanel" id={`insp-${shown}`} aria-labelledby={`insp-tab-${shown}`}>
+            <div className="inspector-body" role="tabpanel" id={`${uid}-insp-${shown}`} aria-labelledby={`${uid}-insp-tab-${shown}`}>
               {props.children}
             </div>
           )}
@@ -130,6 +132,8 @@ export function Inspector(props: {
  * from a hidden copy of every tab, so the row is worked out before it is drawn, and again when its room changes.
  */
 function InspectorTabs(props: {
+  /** The prefix of the inspector's ids. */
+  ids: string;
   panels: PanelTab[];
   shown: Panel | null;
   onShow: (panel: Panel) => void;
@@ -201,9 +205,9 @@ function InspectorTabs(props: {
             key={p.id}
             type="button"
             role="tab"
-            id={`insp-tab-${p.id}`}
+            id={`${props.ids}-insp-tab-${p.id}`}
             aria-selected={shown === p.id}
-            aria-controls={`insp-${p.id}`}
+            aria-controls={`${props.ids}-insp-${p.id}`}
             tabIndex={shown === p.id ? 0 : -1}
             onClick={() => onShow(p.id)}
           >
@@ -223,7 +227,7 @@ function InspectorTabs(props: {
                 onClick={() => {
                   close();
                   onShow(p.id);
-                  requestAnimationFrame(() => document.getElementById(`insp-tab-${p.id}`)?.focus());
+                  requestAnimationFrame(() => document.getElementById(`${props.ids}-insp-tab-${p.id}`)?.focus());
                 }}
               >
                 <span>{p.label}</span>

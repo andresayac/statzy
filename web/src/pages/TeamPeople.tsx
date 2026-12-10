@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, useId } from 'react';
 import { Search, Trash2, UserPlus, X } from 'lucide-react';
 import { admin, type Delivery, type Invitation, type Me, type Role, type TeamAdmin } from '../api';
 import { plural, t, type MessageKey } from '../i18n';
@@ -86,6 +86,7 @@ interface InviteResult {
  * is no email here.
  */
 export function BulkInvite(props: { team: string; mail: boolean; onDone: () => Promise<void> | void; onClose: () => void }) {
+  const uid = useId();
   const [text, setText] = useState('');
   const [role, setRole] = useState<Role>('viewer');
   const [results, setResults] = useState<InviteResult[] | null>(null);
@@ -123,10 +124,10 @@ export function BulkInvite(props: { team: string; mail: boolean; onDone: () => P
             placeholder={'ana@empresa.com\nluis@empresa.com, marta@empresa.com'}
             spellCheck={false}
             autoCapitalize="none"
-            aria-describedby="bulk-invite-hint"
+            aria-describedby={`${uid}-bulk-invite-hint`}
           />
         </label>
-        <p id="bulk-invite-hint" className="muted small">
+        <p id={`${uid}-bulk-invite-hint`} className="muted small">
           {emails.length ? plural(emails.length, 'people.invite.found.one', 'people.invite.found.other') : t('people.invite.hint')}
           {invalid.length > 0 && ` ${t('people.invite.invalid', { list: invalid.join(', ') })}`}
           {emails.length > INVITATIONS_PER_HOUR && ` ${t('people.invite.tooMany', { n: INVITATIONS_PER_HOUR })}`}
@@ -190,6 +191,7 @@ type PersonRow = { kind: 'member'; m: Member; i: number } | { kind: 'invite'; in
 const NO_AREA = ' none';
 
 export function Members({ team, data, me, reload }: { team: string; data: TeamAdmin; me: Me; reload: () => Promise<void> }) {
+  const uid = useId();
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [areaFilter, setAreaFilter] = useState('');
@@ -361,7 +363,7 @@ export function Members({ team, data, me, reload }: { team: string; data: TeamAd
               aria-label={t('team.roleOf', { name: m.name })}
               value={m.role}
               disabled={action.busy || lastLead(m)}
-              aria-describedby={lastLead(m) ? `last-lead-${r.i}` : undefined}
+              aria-describedby={lastLead(m) ? `${uid}-last-lead-${r.i}` : undefined}
               onChange={(e) => void changeRole(m, e.target.value as Role)}
             >
               {ROLES.map((role) => (
@@ -424,7 +426,7 @@ export function Members({ team, data, me, reload }: { team: string; data: TeamAd
             {/* The team keeps one lead: instead of a button that would fail, its role is locked and an ⓘ says why. */}
             {lastLead(m) ? (
               <>
-                <span className="sr-only" id={`last-lead-${r.i}`}>
+                <span className="sr-only" id={`${uid}-last-lead-${r.i}`}>
                   {t('team.lastLead')}
                 </span>
                 <InfoTip text={t('team.lastLead')} about={m.name} />
@@ -647,6 +649,7 @@ export function PeoplePicker(props: {
 }
 
 export function Areas({ team, data, reload }: { team: string; data: TeamAdmin; reload: () => Promise<void> }) {
+  const uid = useId();
   const [name, setName] = useState('');
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   // The area whose people are being picked: one at a time, and a new one at once.
@@ -820,11 +823,11 @@ export function Areas({ team, data, reload }: { team: string; data: TeamAdmin; r
         />
       )}
       <SettingRow
-        id="area-new"
+        id={`${uid}-area-new`}
         label={t('team.areas.new')}
         control={
           <form className="row" onSubmit={create}>
-            <input id="area-new" className="set-input" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+            <input id={`${uid}-area-new`} className="set-input" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
             <button type="submit" className="btn btn-small btn-primary" disabled={action.busy}>
               {t('common.create')}
             </button>

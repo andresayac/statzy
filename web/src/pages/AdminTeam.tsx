@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent, useId } from 'react';
 import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, FlaskConical, History, Network, Plug, Plus, Puzzle, Settings2, Shapes, Trash2, Users, type LucideIcon, Send } from 'lucide-react';
 import { AgentChoice, DatabasePicker, LimitFields, NewConnection } from './NewConnection';
 import { admin, installationExtras, type DatabaseAgent, type Me, type TeamAdmin } from '../api';
@@ -56,6 +56,7 @@ function localeName(code: string): string {
 
 /** Where the team works: the currency of its money, its "today" and how its numbers and dates read. */
 function TeamRegionForm({ team, data, reload }: { team: string; data: TeamAdmin; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const [currency, setCurrency] = useState(data.region.currency ?? '');
   const [timeZone, setTimeZone] = useState(data.region.time_zone ?? '');
   const [locale, setLocale] = useState(data.region.locale ?? '');
@@ -91,22 +92,22 @@ function TeamRegionForm({ team, data, reload }: { team: string; data: TeamAdmin;
     <form onSubmit={(e) => void save(e)} aria-label={t('team.region.title')}>
       <SettingsSection title={t('team.region.title')} description={t('sec.region.desc')} info={t('team.region.hint')}>
         <SettingRow
-          id="region-currency"
+          id={`${uid}-region-currency`}
           label={t('team.currency.label')}
           description={empty(d.currency)}
-          control={<input id="region-currency" className="set-input narrow code" aria-describedby="region-currency-desc" value={currency} onChange={edit(setCurrency)} list="team-currencies" maxLength={3} placeholder={d.currency} />}
+          control={<input id={`${uid}-region-currency`} className="set-input narrow code" aria-describedby={`${uid}-region-currency-desc`} value={currency} onChange={edit(setCurrency)} list="team-currencies" maxLength={3} placeholder={d.currency} />}
         />
         <SettingRow
-          id="region-time-zone"
+          id={`${uid}-region-time-zone`}
           label={t('team.region.timeZone')}
           description={empty(d.time_zone)}
-          control={<input id="region-time-zone" className="set-input" aria-describedby="region-time-zone-desc" value={timeZone} onChange={edit(setTimeZone)} list="team-time-zones" placeholder={d.time_zone} />}
+          control={<input id={`${uid}-region-time-zone`} className="set-input" aria-describedby={`${uid}-region-time-zone-desc`} value={timeZone} onChange={edit(setTimeZone)} list="team-time-zones" placeholder={d.time_zone} />}
         />
         <SettingRow
-          id="region-locale"
+          id={`${uid}-region-locale`}
           label={t('team.region.locale')}
           description={empty(`${localeName(d.locale)} (${d.locale})`)}
-          control={<input id="region-locale" className="set-input" aria-describedby="region-locale-desc" value={locale} onChange={edit(setLocale)} list="team-locales" placeholder={d.locale} />}
+          control={<input id={`${uid}-region-locale`} className="set-input" aria-describedby={`${uid}-region-locale-desc`} value={locale} onChange={edit(setLocale)} list="team-locales" placeholder={d.locale} />}
         />
         <div className="set-foot">
           <div className="set-foot-start">
@@ -123,17 +124,17 @@ function TeamRegionForm({ team, data, reload }: { team: string; data: TeamAdmin;
           </button>
         </div>
       </SettingsSection>
-      <datalist id="team-currencies">
+      <datalist id={`${uid}-team-currencies`}>
         {COMMON_CURRENCIES.map((c) => (
           <option key={c} value={c} />
         ))}
       </datalist>
-      <datalist id="team-time-zones">
+      <datalist id={`${uid}-team-time-zones`}>
         {TIME_ZONES.map((z) => (
           <option key={z} value={z} />
         ))}
       </datalist>
-      <datalist id="team-locales">
+      <datalist id={`${uid}-team-locales`}>
         {COMMON_LOCALES.map((l) => (
           <option key={l} value={l}>
             {localeName(l)}
@@ -146,12 +147,13 @@ function TeamRegionForm({ team, data, reload }: { team: string; data: TeamAdmin;
 
 /** The design system the team's dashboards are drawn with, one of its organization's; saved as soon as it is picked. */
 export function TeamDesignForm({ team, data, reload }: { team: string; data: TeamAdmin; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const action = useAction();
   const saved = useSavedMark();
   const { systems } = data.design;
   return (
     <SettingRow
-      id="team-design"
+      id={`${uid}-team-design`}
       plain={!systems.length}
       label={t('team.design.title')}
       description={systems.length ? t('team.design.intro') : t('team.design.none')}
@@ -160,8 +162,8 @@ export function TeamDesignForm({ team, data, reload }: { team: string; data: Tea
           <>
             <SavedMark show={saved.saved === 'design'} label={t('team.design.saved')} />
             <select
-              id="team-design"
-              aria-describedby="team-design-desc"
+              id={`${uid}-team-design`}
+              aria-describedby={`${uid}-team-design-desc`}
               value={data.design.default ?? ''}
               disabled={action.busy}
               onChange={(e) => {
@@ -191,9 +193,10 @@ export function TeamDesignForm({ team, data, reload }: { team: string; data: Tea
 
 /** What the team spent on the assistant this month, or that it is off: a row of the team's general settings. */
 function AssistantUsageRow({ usage }: { usage: TeamAdmin['ai'] }) {
+  const uid = useId();
   return (
     <SettingRow
-      id="team-ai"
+      id={`${uid}-team-ai`}
       plain
       label={t('ai.title')}
       description={usage.enabled ? t('ai.teamUsage', { used: formatUsd(usage.used_usd), limit: formatUsd(usage.limit_usd) }) : t('ai.teamOff')}

@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent, useId } from 'react';
 import { admin, RETENTION_CHOICES, SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES, type Delivery, type Invitation, type OrganizationAdmin, type Retention, type SessionLimits } from '../api';
 import { plural, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
@@ -15,6 +15,7 @@ import { ScimSetting } from './AdminScim';
 
 /** Share links on or off for every team of the organization; while off, the links that exist stop working (asked first). */
 function ShareLinksRow({ org, enabled, active, reload }: { org: string; enabled: boolean; active: number; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const action = useAction();
   const toggle = async () => {
     if (enabled && !(await confirmAction(t('org.share.confirmOff', { n: active }), { danger: true, confirm: t('org.share.turnOff') }))) return;
@@ -25,11 +26,11 @@ function ShareLinksRow({ org, enabled, active, reload }: { org: string; enabled:
   };
   return (
     <SettingRow
-      id="share-links"
+      id={`${uid}-share-links`}
       label={t('org.share.title')}
       description={`${t('sec.share.desc')} ${plural(active, 'org.share.active.one', 'org.share.active.other')}.`}
       info={t('org.share.intro')}
-      control={<Switch id="share-links" checked={enabled} disabled={action.busy} describedBy="share-links-desc" onChange={() => void toggle()} />}
+      control={<Switch id={`${uid}-share-links`} checked={enabled} disabled={action.busy} describedBy={`${uid}-share-links-desc`} onChange={() => void toggle()} />}
     >
       <ErrorText>{action.error}</ErrorText>
     </SettingRow>
@@ -38,6 +39,7 @@ function ShareLinksRow({ org, enabled, active, reload }: { org: string; enabled:
 
 /** Whether the organization's teams may post outside the platform: Slack, Teams, a webhook. Off until turned on. */
 function ChannelsRow({ org, allowed, reload }: { org: string; allowed: boolean; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const action = useAction();
   const toggle = () =>
     void action.run(async () => {
@@ -46,10 +48,10 @@ function ChannelsRow({ org, allowed, reload }: { org: string; allowed: boolean; 
     });
   return (
     <SettingRow
-      id="channels"
+      id={`${uid}-channels`}
       label={t('org.channels.title')}
       description={t('org.channels.desc')}
-      control={<Switch id="channels" checked={allowed} disabled={action.busy} describedBy="channels-desc" onChange={toggle} />}
+      control={<Switch id={`${uid}-channels`} checked={allowed} disabled={action.busy} describedBy={`${uid}-channels-desc`} onChange={toggle} />}
     >
       <ErrorText>{action.error}</ErrorText>
     </SettingRow>
@@ -58,6 +60,7 @@ function ChannelsRow({ org, allowed, reload }: { org: string; allowed: boolean; 
 
 /** Two-step sign-in required of the organization's members who sign in with a password: they set it up at their next sign-in. */
 function TwoFactorRow({ org, required, reload }: { org: string; required: boolean; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const action = useAction();
   const toggle = async () => {
     if (!required && !(await confirmAction(t('org.tf.confirmOn'), { confirm: t('org.tf.turnOn') }))) return;
@@ -68,11 +71,11 @@ function TwoFactorRow({ org, required, reload }: { org: string; required: boolea
   };
   return (
     <SettingRow
-      id="two-factor"
+      id={`${uid}-two-factor`}
       label={t('org.tf.title')}
       description={t('sec.tf.desc')}
       info={t('org.tf.intro')}
-      control={<Switch id="two-factor" checked={required} disabled={action.busy} describedBy="two-factor-desc" onChange={() => void toggle()} />}
+      control={<Switch id={`${uid}-two-factor`} checked={required} disabled={action.busy} describedBy={`${uid}-two-factor-desc`} onChange={() => void toggle()} />}
     >
       <ErrorText>{action.error}</ErrorText>
     </SettingRow>
@@ -85,6 +88,7 @@ function TwoFactorRow({ org, required, reload }: { org: string; required: boolea
  * shortens the ones that last longer, which is said before.
  */
 function SessionLimitRows({ org, limits, reload }: { org: string; limits: SessionLimits; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const action = useAction();
   const saved = useSavedMark();
   const [notice, setNotice] = useState('');
@@ -103,7 +107,7 @@ function SessionLimitRows({ org, limits, reload }: { org: string; limits: Sessio
   return (
     <>
       <SettingRow
-        id="session-idle"
+        id={`${uid}-session-idle`}
         label={t('sec.idle.label')}
         description={t('sec.idle.desc')}
         info={t('org.sess.intro')}
@@ -111,8 +115,8 @@ function SessionLimitRows({ org, limits, reload }: { org: string; limits: Sessio
           <>
             <SavedMark show={saved.saved === 'idle'} />
             <select
-              id="session-idle"
-              aria-describedby="session-idle-desc"
+              id={`${uid}-session-idle`}
+              aria-describedby={`${uid}-session-idle-desc`}
               value={String(limits.idle_hours)}
               disabled={action.busy}
               onChange={(e) => void choose({ idle_hours: Number(e.target.value) }, 'idle')}
@@ -127,15 +131,15 @@ function SessionLimitRows({ org, limits, reload }: { org: string; limits: Sessio
         }
       />
       <SettingRow
-        id="token-max"
+        id={`${uid}-token-max`}
         label={t('sec.tokens.label')}
         description={t('sec.tokens.desc')}
         control={
           <>
             <SavedMark show={saved.saved === 'tokens'} />
             <select
-              id="token-max"
-              aria-describedby="token-max-desc"
+              id={`${uid}-token-max`}
+              aria-describedby={`${uid}-token-max-desc`}
               value={limits.token_max_days === null ? '' : String(limits.token_max_days)}
               disabled={action.busy}
               onChange={(e) => void choose({ token_max_days: e.target.value === '' ? null : Number(e.target.value) }, 'tokens')}
@@ -167,6 +171,7 @@ function tokenFor(days: number): string {
  * and the activity log. Each change applies at the next hourly sweep.
  */
 export function RetentionSetting({ org, retention, reload }: { org: string; retention: Retention; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const action = useAction();
   const saved = useSavedMark();
   const kinds = Object.keys(RETENTION_CHOICES) as (keyof Retention)[];
@@ -187,15 +192,15 @@ export function RetentionSetting({ org, retention, reload }: { org: string; rete
       {kinds.map((kind, i) => (
         <SettingRow
           key={kind}
-          id={`keep-${kind}`}
+          id={`${uid}-keep-${kind}`}
           label={t(`org.keep.${kind}` as MessageKey)}
           description={kind === 'conversations' ? t('sec.keep.conversations.desc') : undefined}
           control={
             <>
               <SavedMark show={saved.saved === kind} />
               <select
-                id={`keep-${kind}`}
-                {...(kind === 'conversations' ? { 'aria-describedby': 'keep-conversations-desc' } : {})}
+                id={`${uid}-keep-${kind}`}
+                {...(kind === 'conversations' ? { 'aria-describedby': `${uid}-keep-conversations-desc` } : {})}
                 value={retention[kind] === null ? '' : String(retention[kind])}
                 disabled={action.busy}
                 onChange={(e) => void choose(kind, e.target.value === '' ? null : Number(e.target.value))}
@@ -229,6 +234,7 @@ function keepFor(days: number): string {
  * listed, and get them again if it comes back.
  */
 export function DeliveryDomainsSetting({ org, domains, outside, reload }: { org: string; domains: string[]; outside: number; reload: () => Promise<void> | void }) {
+  const uid = useId();
   const action = useAction();
   const [text, setText] = useState(domains.join(', '));
   const [saved, setSaved] = useState(false);
@@ -244,16 +250,16 @@ export function DeliveryDomainsSetting({ org, domains, outside, reload }: { org:
   return (
     <SettingsSection title={t('org.outside.title')} description={t('sec.outside.desc')} info={t('org.outside.intro')}>
       <SettingRow
-        id="outside-domains"
+        id={`${uid}-outside-domains`}
         label={t('org.outside.domains')}
         description={domains.length ? plural(outside, 'org.outside.count.one', 'org.outside.count.other') : t('org.outside.none')}
         control={
           <form className="row" onSubmit={save}>
             {saved && <span className="muted small">{t('org.outside.saved')}</span>}
             <input
-              id="outside-domains"
+              id={`${uid}-outside-domains`}
               className="set-input wide"
-              aria-describedby="outside-domains-desc"
+              aria-describedby={`${uid}-outside-domains-desc`}
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
@@ -290,6 +296,7 @@ type AdminRow = { kind: 'admin'; a: OrganizationAdmin['admins'][number] } | { ki
 type OrgTab = 'general' | 'assistant' | 'security' | 'privacy' | 'appearance' | 'activity';
 
 export function AdminOrganization({ org, onChanged }: { org: string; onChanged: () => Promise<void> }) {
+  const uid = useId();
   const { query } = useLocation();
   const asked = query.get('tab');
   const tab: OrgTab = ORG_TABS.some((x) => x.tab === asked) ? (asked as OrgTab) : 'general';
@@ -414,7 +421,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
                       pattern="[a-z0-9]+(-[a-z0-9]+)*"
                       value={editing.newId}
                       onChange={(e) => setEditing({ ...editing, newId: e.target.value })}
-                      aria-describedby="team-id-hint"
+                      aria-describedby={`${uid}-team-id-hint`}
                     />
                   </label>
                   <button type="submit" className="btn btn-primary field-button" disabled={action.busy}>
@@ -423,7 +430,7 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
                   <button type="button" className="btn btn-ghost field-button" onClick={() => setEditing(null)}>
                     {t('common.cancel')}
                   </button>
-                  <p id="team-id-hint" className="muted small full">
+                  <p id={`${uid}-team-id-hint`} className="muted small full">
                     {t('org.teamIdHint')}
                   </p>
                 </form>
@@ -432,11 +439,11 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
           />
         )}
         <SettingRow
-          id="team-new"
+          id={`${uid}-team-new`}
           label={t('org.newTeam')}
           control={
             <form className="row" onSubmit={createTeam}>
-              <input id="team-new" className="set-input" required maxLength={120} value={teamName} onChange={(e) => setTeamName(e.target.value)} />
+              <input id={`${uid}-team-new`} className="set-input" required maxLength={120} value={teamName} onChange={(e) => setTeamName(e.target.value)} />
               <button type="submit" className="btn btn-small btn-primary" disabled={action.busy}>
                 {t('common.create')}
               </button>
@@ -512,11 +519,11 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
           ]}
         />
         <SettingRow
-          id="admin-invite"
+          id={`${uid}-admin-invite`}
           label={t('org.inviteAdmin')}
           control={
             <form className="row" onSubmit={invite}>
-              <input id="admin-invite" className="set-input wide" type="email" required placeholder={t('common.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
+              <input id={`${uid}-admin-invite`} className="set-input wide" type="email" required placeholder={t('common.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
               <button type="submit" className="btn btn-small btn-primary" disabled={action.busy}>
                 {data.mail ? t('invite.send') : t('invite.createLink')}
               </button>

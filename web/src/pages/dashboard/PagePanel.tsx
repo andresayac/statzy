@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { LockKeyhole, ShieldCheck } from 'lucide-react';
 import { api, type Dashboard, type PageSaved } from '../../api';
 import { relativeTime, t, type MessageKey } from '../../i18n';
@@ -13,6 +13,7 @@ const kb = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(b
  * uploading them again as a new draft.
  */
 export function PagePanel({ dash, onUploaded, onAllowed }: { dash: Dashboard; onUploaded: (saved: PageSaved) => void; onAllowed: () => void }) {
+  const uid = useId();
   const page = dash.page;
   const allow = useAction();
   const [skipped, setSkipped] = useState<PageSaved['skipped']>([]);
@@ -32,8 +33,8 @@ export function PagePanel({ dash, onUploaded, onAllowed }: { dash: Dashboard; on
 
   return (
     <div className="page-panel">
-      <section className={`page-state${page.allowed ? ' is-allowed' : ''}`} aria-labelledby="page-state-title">
-        <h3 id="page-state-title">
+      <section className={`page-state${page.allowed ? ' is-allowed' : ''}`} aria-labelledby={`${uid}-page-state-title`}>
+        <h3 id={`${uid}-page-state-title`}>
           <Icon icon={page.allowed ? ShieldCheck : LockKeyhole} />
           {page.allowed ? t('page.state.allowed') : t('page.state.closed')}
         </h3>
@@ -63,8 +64,8 @@ export function PagePanel({ dash, onUploaded, onAllowed }: { dash: Dashboard; on
         <ErrorText small>{allow.error}</ErrorText>
       </section>
 
-      <section aria-labelledby="page-files-title">
-        <h3 id="page-files-title">{t('page.files')}</h3>
+      <section aria-labelledby={`${uid}-page-files-title`}>
+        <h3 id={`${uid}-page-files-title`}>{t('page.files')}</h3>
         <p className="small muted">
           {files.length === 1
             ? t('page.files.summary.one', { size: kb(page.size ?? 0), entry: page.entry ?? '' })
@@ -106,8 +107,8 @@ export function PagePanel({ dash, onUploaded, onAllowed }: { dash: Dashboard; on
         )}
       </section>
 
-      <section aria-labelledby="page-data-title">
-        <h3 id="page-data-title">{t('page.data')}</h3>
+      <section aria-labelledby={`${uid}-page-data-title`}>
+        <h3 id={`${uid}-page-data-title`}>{t('page.data')}</h3>
         <p className="small">{t('page.data.hint')}</p>
         <pre className="page-snippet">{'platform.onData(function (s) {\n  // s.data.<source>.rows, s.filters\n});'}</pre>
       </section>

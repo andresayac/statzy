@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, useId } from 'react';
 import {
   chat,
   ApiError,
@@ -519,6 +519,7 @@ const ChangeCard = memo(function ChangeCard(props: {
 });
 
 export function ChatPanel(props: ChatPanelProps) {
+  const uid = useId();
   const navigate = useNavigate();
   const [conversations, setConversations] = useState<{ id: string; title: string; mode: ConversationMode; updated_at: string }[]>([]);
   const [conv, setConv] = useState<string | null>(null);
@@ -1121,11 +1122,11 @@ export function ChatPanel(props: ChatPanelProps) {
           </div>
         )}
         <AttachmentTray files={attachments.pending} onRemove={attachments.remove} />
-        <label className="sr-only" htmlFor="chat-input">
+        <label className="sr-only" htmlFor={`${uid}-chat-input`}>
           {t('chat.placeholder')}
         </label>
         <textarea
-          id="chat-input"
+          id={`${uid}-chat-input`}
           ref={input}
           rows={3}
           value={text}

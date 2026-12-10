@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, useId } from 'react';
 import { admin, type AiProvider } from '../api';
 import { t } from '../i18n';
 import { confirmAction, ErrorText, formatDate, formatUsd, Notice, SettingRow, SettingsSection, useAction, useLoad } from '../ui';
@@ -21,6 +21,7 @@ const PRESETS: { label: string; url: string; model: string }[] = [
  * again), the model, and how much each team may spend per month.
  */
 export function AssistantSettings({ org }: { org: string }) {
+  const uid = useId();
   const { data, error, reload } = useLoad(() => admin.organizationAi(org), [org]);
   const action = useAction();
   const [key, setKey] = useState('');
@@ -113,7 +114,7 @@ export function AssistantSettings({ org }: { org: string }) {
       <form onSubmit={save}>
         <SettingsSection title={t('sec.ai.title')} description={t('sec.ai.desc')} info={t('ai.intro')}>
           <SettingRow
-            id="ai-provider"
+            id={`${uid}-ai-provider`}
             plain
             label={t('ai.provider')}
             description={other ? t('sec.ai.openai') : undefined}
@@ -130,11 +131,11 @@ export function AssistantSettings({ org }: { org: string }) {
           />
           {other && (
             <SettingRow
-              id="ai-base-url"
+              id={`${uid}-ai-base-url`}
               label={t('ai.baseUrl')}
               control={
                 <input
-                  id="ai-base-url"
+                  id={`${uid}-ai-base-url`}
                   className="set-input wide"
                   required
                   spellCheck={false}
@@ -163,14 +164,14 @@ export function AssistantSettings({ org }: { org: string }) {
             </SettingRow>
           )}
           <SettingRow
-            id="ai-model"
+            id={`${uid}-ai-model`}
             label={other ? t('ai.modelName') : t('ai.model')}
             info={other ? undefined : t('ai.fallbackNote')}
             control={
               other ? (
-                <input id="ai-model" className="set-input" required spellCheck={false} placeholder={placeholder || 'gpt-…'} value={modelValue} onChange={(e) => setModel(e.target.value)} />
+                <input id={`${uid}-ai-model`} className="set-input" required spellCheck={false} placeholder={placeholder || 'gpt-…'} value={modelValue} onChange={(e) => setModel(e.target.value)} />
               ) : (
-                <select id="ai-model" value={modelValue} onChange={(e) => setModel(e.target.value)} required>
+                <select id={`${uid}-ai-model`} value={modelValue} onChange={(e) => setModel(e.target.value)} required>
                   {data.model_retired && !switched && (
                     <option value="" disabled>
                       {t('ai.modelRetired.choose')}
@@ -192,7 +193,7 @@ export function AssistantSettings({ org }: { org: string }) {
             )}
           </SettingRow>
           <SettingRow
-            id="ai-key"
+            id={`${uid}-ai-key`}
             plain={!askKey}
             label={t(other ? 'ai.keyOther' : 'ai.key')}
             description={
@@ -205,9 +206,9 @@ export function AssistantSettings({ org }: { org: string }) {
             control={
               askKey ? (
                 <input
-                  id="ai-key"
+                  id={`${uid}-ai-key`}
                   className="set-input wide"
-                  aria-describedby="ai-key-desc"
+                  aria-describedby={`${uid}-ai-key-desc`}
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
@@ -230,13 +231,13 @@ export function AssistantSettings({ org }: { org: string }) {
           />
           {other && (
             <SettingRow
-              id="ai-price-in"
+              id={`${uid}-ai-price-in`}
               label={t('sec.ai.prices')}
               description={t('sec.ai.pricesDesc')}
               control={
                 <>
                   <input
-                    id="ai-price-in"
+                    id={`${uid}-ai-price-in`}
                     className="set-input narrow"
                     aria-label={t('ai.priceInput')}
                     placeholder={t('sec.ai.priceIn')}
@@ -261,14 +262,14 @@ export function AssistantSettings({ org }: { org: string }) {
             />
           )}
           <SettingRow
-            id="ai-limit"
+            id={`${uid}-ai-limit`}
             label={t('sec.ai.limit')}
             description={t('sec.ai.limitDesc')}
             control={
               <input
-                id="ai-limit"
+                id={`${uid}-ai-limit`}
                 className="set-input narrow"
-                aria-describedby="ai-limit-desc"
+                aria-describedby={`${uid}-ai-limit-desc`}
                 type="number"
                 min={0}
                 step={1}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useId } from 'react';
 import { admin, type TeamEvalRun } from '../api';
 import { formatDate, formatUsd, confirmAction, ErrorText, LoadFailed, SettingRow, SettingsSection, useAction, useLoad } from '../ui';
 import { plural, t } from '../i18n';
@@ -14,6 +14,7 @@ const CHECKS = ['answered', 'cited', 'no_error', 'within_budget'] as const;
  * reference figures it found again.
  */
 export function TeamEvals({ team }: { team: string }) {
+  const uid = useId();
   const { data, error, reload } = useLoad(() => admin.teamEvals(team), [team]);
   const action = useAction();
   const [model, setModel] = useState('');
@@ -54,10 +55,10 @@ export function TeamEvals({ team }: { team: string }) {
         ) : (
           <>
             <SettingRow
-              id="eval-model"
+              id={`${uid}-eval-model`}
               label={t('eval.model')}
               control={
-                <select id="eval-model" value={chosen} onChange={(e) => setModel(e.target.value)}>
+                <select id={`${uid}-eval-model`} value={chosen} onChange={(e) => setModel(e.target.value)}>
                   {data.models.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label} · {m.provider}
@@ -67,11 +68,11 @@ export function TeamEvals({ team }: { team: string }) {
               }
             />
             <SettingRow
-              id="eval-repeats"
+              id={`${uid}-eval-repeats`}
               label={t('eval.repeats')}
               description={t('eval.repeatsDesc')}
               control={
-                <select id="eval-repeats" value={repeats} onChange={(e) => setRepeats(Number(e.target.value))}>
+                <select id={`${uid}-eval-repeats`} value={repeats} onChange={(e) => setRepeats(Number(e.target.value))}>
                   {Array.from({ length: data.max_repeats }, (_, i) => i + 1).map((n) => (
                     <option key={n} value={n}>
                       {n}

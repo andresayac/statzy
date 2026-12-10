@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AppWindow, LogIn, Unplug } from 'lucide-react';
 import { api, type MyAppAccount } from '../api';
 import { t } from '../i18n';
@@ -11,6 +11,8 @@ import { confirmAction, ErrorText, formatDate, Icon, Notice, useAction, useLoad,
  * when the team has none.
  */
 export function MyAppsSection() {
+  const uid = useId();
+  const section = useRef<HTMLElement>(null);
   const { data, error, reload } = useLoad(() => api.myApps(), []);
   const action = useAction();
   // What the application's sign-in came back with: the address says it once, then forgets it.
@@ -22,7 +24,7 @@ export function MyAppsSection() {
   useEffect(() => {
     if (!back.app && !back.error) return;
     history.replaceState(history.state, '', `${location.pathname}${location.hash}`);
-    if (location.hash === '#apps') document.getElementById('apps')?.scrollIntoView();
+    if (location.hash === '#apps') section.current?.scrollIntoView();
   }, [back]);
 
   if (!data) return error ? <LoadFailed error={error} retry={reload} /> : null;
@@ -43,9 +45,10 @@ export function MyAppsSection() {
     });
   };
 
+  // #apps in an address (from a link that asks to connect an account) scrolls here: that id stays as it is.
   return (
-    <section className="panel stack" id="apps" aria-labelledby="apps-title">
-      <h2 className="row" id="apps-title">
+    <section className="panel stack" id="apps" ref={section} aria-labelledby={`${uid}-apps-title`}>
+      <h2 className="row" id={`${uid}-apps-title`}>
         <Icon icon={AppWindow} />
         {t('myApps.title')}
       </h2>

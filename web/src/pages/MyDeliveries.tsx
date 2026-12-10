@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useId } from 'react';
 import { Mail } from 'lucide-react';
 import { api, errorText, isApiError, type Schedule } from '../api';
 import { t } from '../i18n';
@@ -12,6 +12,7 @@ import { scheduleText } from './dashboard/SchedulePanel';
  * have none, or no team.
  */
 export function MyDeliveries() {
+  const uid = useId();
   const [list, setList] = useState<(Schedule & { dashboard: string; title: string })[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,8 +37,8 @@ export function MyDeliveries() {
       .finally(() => setBusy(false));
   };
   return (
-    <section className="panel stack" aria-labelledby="my-deliveries">
-      <h2 className="row" id="my-deliveries">
+    <section className="panel stack" aria-labelledby={`${uid}-my-deliveries`}>
+      <h2 className="row" id={`${uid}-my-deliveries`}>
         <Icon icon={Mail} />
         {t('myDeliveries.title')}
       </h2>

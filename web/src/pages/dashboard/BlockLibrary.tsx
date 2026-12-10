@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, useId } from 'react';
 import { LayoutGrid, Plus, Search, Sparkles } from 'lucide-react';
 import { api, datasets, errorText, type ComponentExample, type FrameComponents } from '../../api';
 import { currentLanguage, t, type MessageKey } from '../../i18n';
@@ -63,6 +63,7 @@ export function BlockLibrary(props: {
   onInsert: (insert: BlockInsert) => void;
   onClose: () => void;
 }) {
+  const uid = useId();
   const [specs, setSpecs] = useState<ComponentExample[] | null>(null);
   const [teamDatasets, setTeamDatasets] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -101,10 +102,10 @@ export function BlockLibrary(props: {
   return (
     <OnTop>
       <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
-        <div className="modal block-library" role="dialog" aria-modal="true" aria-labelledby="block-library-title" ref={box}>
+        <div className="modal block-library" role="dialog" aria-modal="true" aria-labelledby={`${uid}-block-library-title`} ref={box}>
           <div className="modal-head">
             <div className="stack-tight">
-              <h2 id="block-library-title">{t('lib.title')}</h2>
+              <h2 id={`${uid}-block-library-title`}>{t('lib.title')}</h2>
               <span className="muted small">{t('lib.intro')}</span>
             </div>
             <button type="button" className="btn" onClick={props.onClose}>
@@ -120,8 +121,8 @@ export function BlockLibrary(props: {
             <div className="block-library-index">
               {specs && !groups.length && <p className="muted">{t('lib.none')}</p>}
               {groups.map((g) => (
-                <section key={g.id} className="block-library-group" aria-labelledby={`lib-${g.id}`}>
-                  <h3 id={`lib-${g.id}`} className="nav-label">
+                <section key={g.id} className="block-library-group" aria-labelledby={`${uid}-lib-${g.id}`}>
+                  <h3 id={`${uid}-lib-${g.id}`} className="nav-label">
                     {g.label}
                   </h3>
                   <ul className="block-library-list">

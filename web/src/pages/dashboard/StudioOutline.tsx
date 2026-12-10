@@ -1,5 +1,5 @@
 import { ChartColumn, ChartLine, ChevronDown, ChevronUp, Hash, Table2, Type, type LucideIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import type { FrameComponents } from '../../api';
 import { BlockLibrary, type BlockInsert } from './BlockLibrary';
 import { t, type MessageKey } from '../../i18n';
@@ -36,6 +36,7 @@ export function StudioOutline(props: {
   /** No room for a column of its own: it folds above the canvas, closed until opened. */
   folds?: boolean | undefined;
 }) {
+  const uid = useId();
   const [open, setOpen] = useState(false);
   /** The library, open on a component (a tile's) or on the first. */
   const [library, setLibrary] = useState<{ start?: string } | null>(null);
@@ -51,12 +52,12 @@ export function StudioOutline(props: {
   return (
     <aside className={`studio-outline${props.folds ? ' folds' : ''}`} aria-label={t('studio.outline')}>
       {props.folds && (
-        <button type="button" className="studio-fold" aria-expanded={open} aria-controls="studio-outline-body" onClick={() => setOpen((o) => !o)}>
+        <button type="button" className="studio-fold" aria-expanded={open} aria-controls={`${uid}-studio-outline-body`} onClick={() => setOpen((o) => !o)}>
           <Icon icon={open ? ChevronUp : ChevronDown} />
           <span>{t('studio.outlineCount', { n: props.blocks.length })}</span>
         </button>
       )}
-      <div id="studio-outline-body" className="studio-outline-body" hidden={shut}>
+      <div id={`${uid}-studio-outline-body`} className="studio-outline-body" hidden={shut}>
         <div className="studio-section">
           <p className="nav-label">{t('studio.outline')}</p>
           <ol className="outline-list">

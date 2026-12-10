@@ -11,6 +11,7 @@ import { MIN_PASSWORD_LENGTH } from '../../../src/shared/limits';
  * link. Someone who signs in only with the organization's provider has no password here, and is told so.
  */
 export function PasswordSection() {
+  const uid = useId();
   const [state, setState] = useState<{ has_password: boolean; allowed: boolean } | null>(null);
   const [loadError, setLoadError] = useState('');
   const [open, setOpen] = useState(false);
@@ -49,8 +50,8 @@ export function PasswordSection() {
   };
 
   return (
-    <section className="panel stack" aria-labelledby="password-title">
-      <h2 className="row" id="password-title">
+    <section className="panel stack" aria-labelledby={`${uid}-password-title`}>
+      <h2 className="row" id={`${uid}-password-title`}>
         <Icon icon={KeyRound} />
         {t('password.section')}
       </h2>
