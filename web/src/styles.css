@@ -2429,6 +2429,12 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 .qe-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .qe-h2 { font-size: 14px; font-weight: 600; margin: 0 0 var(--space-2); }
 .qe-diff-wrap, .qe-preview { max-width: 1100px; margin-bottom: var(--space-5); }
+.qe-notes { display: flex; flex-direction: column; gap: var(--space-2); max-width: 1100px; margin-bottom: var(--space-5); }
+.qe-notes-list { display: flex; flex-direction: column; gap: 10px; }
+.qe-note { display: grid; grid-template-columns: minmax(140px, 220px) 1fr; gap: 4px 12px; align-items: center; }
+.qe-note-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.qe-note-suggestion { grid-column: 2; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); margin: 0; }
+@media (max-width: 640px) { .qe-note { grid-template-columns: 1fr; } .qe-note-suggestion { grid-column: 1; } }
 .qe-diff { margin: 0; max-height: 320px; overflow: auto; padding: 8px 10px; font-family: var(--mono); font-size: 12px; line-height: 1.5; background: var(--sunken); border-radius: var(--radius-md); white-space: pre; }
 .qe-diff > span { display: block; }
 .qe-diff .same { color: var(--muted); }

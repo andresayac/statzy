@@ -126,6 +126,43 @@ describe('the dataset editor', () => {
     expect(server.requests.find((r) => r.method === 'PUT')!.body).toMatchObject({ connection: 'replica', parameters: [{ name: 'top', type: 'int', default: 10 }] });
   });
 
+  it('keeps what each column means: notes written here, and the assistant’s suggestions used or dropped', async () => {
+    const server = fakeServer({
+      'GET /api/data': () => team(),
+      'GET /api/datasets/sales_by_campaign': () =>
+        detail({
+          columns: [
+            { name: 'campaign', type: 'String', note: 'The ad platform’s name.' },
+            { name: 'sales', type: 'UInt64' },
+          ],
+          suggested_notes: { sales: 'Paid orders, returns left out.', campaign: 'Campaign.' },
+        }),
+      'PUT /api/datasets/sales_by_campaign/notes': () => ({ name: 'sales_by_campaign', column_notes: {}, suggested_notes: {} }),
+    });
+    render(<DatasetEditor name="sales_by_campaign" />);
+    const section = await screen.findByRole('region', { name: t('dsEditor.notes.title') });
+    const campaign = within(section).getByRole('textbox', { name: /campaign/ }) as HTMLInputElement;
+    const sales = within(section).getByRole('textbox', { name: /sales/ }) as HTMLInputElement;
+    expect(campaign.value).toBe('The ad platform’s name.');
+    expect(sales.value).toBe('');
+    expect(within(section).getByText(t('dsEditor.notes.suggested', { n: 2 }))).toBeTruthy();
+    const user = userEvent.setup({ delay: null });
+    // Use the one for sales; drop the one for campaign, which has its own.
+    const [useCampaign, useSales] = within(section).getAllByRole('button', { name: t('dsEditor.notes.use') });
+    expect(useCampaign).toBeTruthy();
+    await user.click(useSales!);
+    expect(sales.value).toBe('Paid orders, returns left out.');
+    await user.click(within(section).getAllByRole('button', { name: t('dsEditor.notes.dismiss') })[0]!);
+    await user.type(campaign, ' Lower case.');
+    await user.click(within(section).getByRole('button', { name: t('dsEditor.notes.save') }));
+    await waitFor(() =>
+      expect(server.to('PUT /api/datasets/sales_by_campaign/notes')[0]!.body).toEqual({
+        notes: { campaign: 'The ad platform’s name. Lower case.', sales: 'Paid orders, returns left out.' },
+        dismiss: ['campaign'],
+      }),
+    );
+  });
+
   it('lets a viewer read a dataset, without trying or saving it', async () => {
     fakeServer({
       'GET /api/data': () => team({ can_edit: false }),

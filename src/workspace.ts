@@ -220,7 +220,12 @@ interface DatasetRow {
   certified_at: Date | string | null;
   certified_by_name: string | null;
   bases: string[];
+  column_notes: Record<string, string>;
+  suggested_notes: Record<string, string>;
 }
+
+/** Longest note on a column: a sentence or two. */
+export const MAX_COLUMN_NOTE = 300;
 
 /** One saved version of a dataset, as it runs. */
 interface DatasetVersionRow {
@@ -617,7 +622,8 @@ export class Workspace {
   async datasetDetail(name: string) {
     const rows = await this.#s.db.query<DatasetRow>(
       `SELECT d.id, d.name, d.description, d.sql, d.parameters, d.columns, d.connection_id,
-              c.name AS connection_name, d.version, d.updated_at, d.certified_at, u.name AS certified_by_name, d.bases
+              c.name AS connection_name, d.version, d.updated_at, d.certified_at, u.name AS certified_by_name, d.bases,
+              d.column_notes, d.suggested_notes
          FROM datasets d JOIN connections c ON c.id = d.connection_id LEFT JOIN users u ON u.id = d.certified_by
         WHERE d.team_id = $1 AND d.name = $2`,
       [this.who.teamId, name],
@@ -633,13 +639,75 @@ export class Workspace {
       description: d.description,
       connection: d.connection_name,
       parameters: d.parameters,
-      columns: d.columns,
+      // Each column with what it means, when someone wrote or accepted it: the dictionary the assistant reads too.
+      columns: d.columns.map((col) => (Object.hasOwn(d.column_notes, col.name) ? { ...col, note: d.column_notes[col.name]! } : col)),
+      // Notes the assistant suggested that nobody accepted yet: for the people who keep the dataset, not facts.
+      ...(Object.keys(d.suggested_notes).length ? { suggested_notes: d.suggested_notes } : {}),
       sql: d.sql,
       // The datasets its SQL selects from, as {{dataset:name}}: their latest versions run inside it.
       ...(d.bases.length ? { built_on: d.bases } : {}),
       version: d.version,
       updated_at: new Date(d.updated_at).toISOString(),
     };
+  }
+
+  /**
+   * What the dataset's columns mean, written or accepted by someone who may change it: a note for each column
+   * named (null takes it away). A suggestion for the same column is settled with it; dismiss drops others.
+   */
+  async noteColumns(name: string, input: { notes: Record<string, string | null>; dismiss?: readonly string[] }) {
+    const d = await this.#notesOf(name);
+    const notes = { ...d.column_notes };
+    const suggested = { ...d.suggested_notes };
+    for (const [column, note] of Object.entries(input.notes)) {
+      this.#knownColumn(d, column);
+      delete suggested[column];
+      const text = note?.trim();
+      if (text) notes[column] = text.slice(0, MAX_COLUMN_NOTE);
+      else delete notes[column];
+    }
+    for (const column of input.dismiss ?? []) delete suggested[column];
+    await this.#s.db.query('UPDATE datasets SET column_notes = $2, suggested_notes = $3 WHERE id = $1', [d.id, JSON.stringify(notes), JSON.stringify(suggested)]);
+    return { name, column_notes: notes, suggested_notes: suggested };
+  }
+
+  /**
+   * Notes the assistant drafted for a dataset's columns (from its SQL, its rows and the team's guides): kept as
+   * suggestions until someone who keeps the dataset accepts them, so a wrong guess never reads as a fact.
+   */
+  async suggestNotes(name: string, notes: Record<string, string>) {
+    const d = await this.#notesOf(name);
+    const suggested = { ...d.suggested_notes };
+    for (const [column, note] of Object.entries(notes)) {
+      this.#knownColumn(d, column);
+      const text = note.trim();
+      if (text && text !== d.column_notes[column]) suggested[column] = text.slice(0, MAX_COLUMN_NOTE);
+    }
+    await this.#s.db.query('UPDATE datasets SET suggested_notes = $2 WHERE id = $1', [d.id, JSON.stringify(suggested)]);
+    return {
+      name,
+      suggested: Object.keys(suggested).length,
+      next: 'They wait as suggestions: someone who keeps the dataset accepts them in Data › the dataset › Columns. Tell the person.',
+    };
+  }
+
+  async #notesOf(name: string) {
+    if (this.who.role === 'viewer') {
+      throw new UserError('Your role in this team is viewer: you can read datasets but not change them. Ask your team lead for the editor role.', 'forbidden', 'dataset.viewer');
+    }
+    const rows = await this.#s.db.query<{ id: string; columns: { name: string }[]; column_notes: Record<string, string>; suggested_notes: Record<string, string> }>(
+      'SELECT id, columns, column_notes, suggested_notes FROM datasets WHERE team_id = $1 AND name = $2',
+      [this.who.teamId, name],
+    );
+    const d = rows[0];
+    if (!d) throw new UserError(`There is no dataset "${name}" in this team.`, 'not_found', 'dataset.not_found', { p1: name });
+    return d;
+  }
+
+  #knownColumn(d: { columns: { name: string }[] }, column: string) {
+    if (!d.columns.some((c) => c.name === column)) {
+      throw new UserError(`The dataset has no column "${column}". Columns: ${d.columns.map((c) => c.name).join(', ')}.`, 'invalid', 'dataset.no_column', { p1: column });
+    }
   }
 
   async saveDataset(

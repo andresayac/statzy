@@ -359,6 +359,8 @@ export function DatasetEditor({ name }: { name: string | null }) {
         </section>
       )}
 
+      {detail && <ColumnNotes key={`${detail.name}:${detail.version}`} detail={detail} canEdit={canEdit} onSaved={reload} />}
+
       {canEdit && (
         <section className="qe-preview" aria-label={t('dsEditor.preview')} aria-busy={running}>
           <h2 className="qe-h2">{t('dsEditor.preview')}</h2>
@@ -413,6 +415,99 @@ export function DatasetEditor({ name }: { name: string | null }) {
           )}
         </section>
       )}
+    </section>
+  );
+}
+
+/**
+ * The dataset's dictionary: what each output column means, for the people who read its rows and for the
+ * assistant. Notes the assistant suggested wait under their column until someone uses or drops them.
+ */
+function ColumnNotes({ detail, canEdit, onSaved }: { detail: DatasetDetail; canEdit: boolean; onSaved: () => Promise<unknown> | void }) {
+  const uid = useId();
+  const start = useMemo(() => Object.fromEntries(detail.columns.map((c) => [c.name, c.note ?? ''])), [detail]);
+  const [notes, setNotes] = useState<Record<string, string>>(start);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [saved, setSaved] = useState('');
+  const save = useAction();
+  const suggested = Object.entries(detail.suggested_notes ?? {}).filter(([column]) => !dismissed.includes(column) && detail.columns.some((c) => c.name === column));
+  const changed = Object.keys(notes).filter((column) => (notes[column] ?? '').trim() !== (start[column] ?? '').trim());
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSaved('');
+    void save.run(async () => {
+      await datasets.notes(detail.name, {
+        notes: Object.fromEntries(changed.map((column) => [column, notes[column]?.trim() ? notes[column]!.trim() : null])),
+        ...(dismissed.length ? { dismiss: dismissed } : {}),
+      });
+      setSaved(t('dsEditor.notes.saved'));
+      await onSaved();
+    });
+  };
+  return (
+    <section className="qe-notes" aria-labelledby={`${uid}-notes`}>
+      <h2 className="qe-h2" id={`${uid}-notes`}>
+        {t('dsEditor.notes.title')}
+      </h2>
+      <p className="muted small">{t('dsEditor.notes.intro')}</p>
+      {suggested.length > 0 && canEdit && (
+        <p className="small">
+          {t('dsEditor.notes.suggested', { n: suggested.length })}{' '}
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => setNotes((now) => ({ ...now, ...Object.fromEntries(suggested.filter(([column]) => !(now[column] ?? '').trim()).map(([column, note]) => [column, note])) }))}
+          >
+            {t('dsEditor.notes.useAll')}
+          </button>
+        </p>
+      )}
+      <form className="qe-notes-list" onSubmit={submit}>
+        {detail.columns.map((c) => {
+          const suggestion = suggested.find(([column]) => column === c.name)?.[1];
+          return (
+            <div key={c.name} className="qe-note">
+              <label htmlFor={`${uid}-note-${c.name}`} className="qe-note-name">
+                <code>{c.name}</code> <span className="muted small">{c.type}</span>
+              </label>
+              {canEdit ? (
+                <input
+                  id={`${uid}-note-${c.name}`}
+                  value={notes[c.name] ?? ''}
+                  maxLength={300}
+                  placeholder={t('dsEditor.notes.placeholder')}
+                  onChange={(e) => setNotes((now) => ({ ...now, [c.name]: e.target.value }))}
+                />
+              ) : (
+                <span>{c.note ?? <span className="muted">{t('dsEditor.notes.none')}</span>}</span>
+              )}
+              {suggestion && canEdit && suggestion !== notes[c.name] && (
+                <p className="qe-note-suggestion small">
+                  <Icon icon={Sparkles} />
+                  <span>{suggestion}</span>
+                  <button type="button" className="btn btn-small btn-ghost" onClick={() => setNotes((now) => ({ ...now, [c.name]: suggestion }))}>
+                    {t('dsEditor.notes.use')}
+                  </button>
+                  <button type="button" className="btn btn-small btn-ghost" onClick={() => setDismissed((now) => [...now, c.name])}>
+                    {t('dsEditor.notes.dismiss')}
+                  </button>
+                </p>
+              )}
+            </div>
+          );
+        })}
+        {canEdit && (
+          <div className="row">
+            <button type="submit" className="btn btn-primary btn-small" disabled={save.busy || (!changed.length && !dismissed.length)}>
+              {t('dsEditor.notes.save')}
+            </button>
+            <span className="muted small" role="status">
+              {saved}
+            </span>
+          </div>
+        )}
+        <ErrorText>{save.error}</ErrorText>
+      </form>
     </section>
   );
 }

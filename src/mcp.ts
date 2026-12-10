@@ -241,6 +241,21 @@ Changing the query of a certified dataset removes its certification until a team
   );
 
   server.registerTool(
+    'document_dataset',
+    {
+      title: 'Suggest what a dataset’s columns mean',
+      description:
+        "Drafts the dataset's data dictionary: a note per column saying what it holds, its unit and which rows count, from its SQL, a few of its rows and the team's guides (read them first: list_datasets with the name, run_dataset). Write what a reader needs and the column name does not say: 'Net revenue in the order's currency, after returns; empty for cancelled orders', not 'Revenue'. The notes wait as suggestions until someone who keeps the dataset accepts them in Data; accepted ones come back with list_datasets (name) as each column's note. Requires the editor or lead role.",
+      inputSchema: z.object({
+        name: z.string().describe('The dataset.'),
+        notes: z.record(z.string(), z.string().max(300)).describe('A note per column, by column name; at most 300 characters each.'),
+      }),
+      annotations: { ...write, idempotentHint: true },
+    },
+    (args) => guard(() => ws.suggestNotes(args.name, args.notes)),
+  );
+
+  server.registerTool(
     'run_dataset',
     {
       title: 'Run a dataset',

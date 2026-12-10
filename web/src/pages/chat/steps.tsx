@@ -13,6 +13,7 @@ export const TOOL_KEYS = new Set([
   'compute',
   'list_datasets',
   'save_dataset',
+  'document_dataset',
   'run_dataset',
   'get_dashboard_guide',
   'list_components',

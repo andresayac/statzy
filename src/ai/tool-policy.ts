@@ -41,6 +41,8 @@ export const TOOL_POLICY: Record<string, ToolPolicy> = {
   list_datasets: { ...READ, cutAdvice: 'Ask for one dataset by name.' },
   run_dataset: { ...READ, evidence: true, cutAdvice: 'Pass parameters that return fewer rows, or write a query that aggregates.' },
   save_dataset: { alone: true },
+  // Notes wait as suggestions a person accepts: they change nobody's page.
+  document_dataset: { alone: true },
   // Dashboards.
   list_dashboards: { ...READ, cutAdvice: 'Search with query.' },
   get_dashboard: {

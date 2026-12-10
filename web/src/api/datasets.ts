@@ -12,7 +12,10 @@ export interface DatasetDetail {
   description: string;
   connection: string;
   parameters: ParamDeclaration[];
-  columns: { name: string; type: string }[];
+  /** Each output column, with what it means when someone wrote or accepted it. */
+  columns: { name: string; type: string; note?: string }[];
+  /** Notes the assistant suggested that nobody accepted yet, by column. */
+  suggested_notes?: Record<string, string>;
   sql: string;
   built_on?: string[];
   version: number;
@@ -53,4 +56,7 @@ export const datasets = {
   /** Saves a dataset: the query runs once to check it; a changed query is a new version. */
   save: (name: string, input: { description: string; connection?: string; sql: string; parameters: ParamDeclaration[] }) =>
     request<SavedDataset>('PUT', `/api/datasets/${enc(name)}`, input),
+  /** What its columns mean: notes written or accepted (null takes one away), and suggestions dismissed. */
+  notes: (name: string, input: { notes: Record<string, string | null>; dismiss?: string[] }) =>
+    request<{ name: string; column_notes: Record<string, string>; suggested_notes: Record<string, string> }>('PUT', `/api/datasets/${enc(name)}/notes`, input),
 };

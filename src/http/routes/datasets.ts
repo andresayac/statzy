@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { datasetUsage } from '../../catalog.js';
 import { UserError } from '../../errors.js';
 import { ParamDefSchema, ParamValue } from '../../params.js';
-import { Workspace } from '../../workspace.js';
+import { MAX_COLUMN_NOTE, Workspace } from '../../workspace.js';
 import type { Principal } from '../../auth.js';
 import { body, memberOf, type ApiApp, type Ctx } from '../kit.js';
 import type { RouteContext } from './context.js';
@@ -18,6 +18,12 @@ const PreviewSchema = z.object({
   sql: SQL,
   params: z.record(z.string(), ParamValue).optional(),
   max_rows: z.number().int().min(1).max(PREVIEW_ROWS).optional(),
+});
+
+/** Notes on a dataset's columns: by column name, a text or null to take it away; and suggestions to drop. */
+const NotesSchema = z.object({
+  notes: z.record(z.string().max(200), z.string().max(MAX_COLUMN_NOTE).nullable()).refine((r) => Object.keys(r).length <= 500, 'At most 500 columns.'),
+  dismiss: z.array(z.string().max(200)).max(500).optional(),
 });
 
 const SaveSchema = z.object({
@@ -78,6 +84,16 @@ export function datasetRoutes(app: ApiApp, k: RouteContext) {
     const name = c.req.param('name');
     const detail = await new Workspace(services, who).datasetDetail(name);
     return c.json({ ...detail, used_by: await datasetUsage(db, who.teamId, name), can_edit: who.role !== 'viewer' });
+  });
+
+  /**
+   * What the dataset's columns mean: notes written or accepted here (null takes one away), and suggestions of the
+   * assistant dismissed. For those who may change datasets.
+   */
+  app.put('/api/datasets/:name/notes', async (c) => {
+    const who = editor(c);
+    const input = parsed(NotesSchema, await body(c));
+    return c.json(await new Workspace(services, who).noteColumns(c.req.param('name'), { notes: input.notes, ...(input.dismiss ? { dismiss: input.dismiss } : {}) }));
   });
 
   /** Tries a query as the assistant's run_query does: its first rows, how long it took, or the error as it came. */
