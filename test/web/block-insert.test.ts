@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ComponentSpec } from '../../web/src/api';
-import { blockContent, freeName, sourceName, textContent, widthFor } from '../../web/src/pages/dashboard/insert';
+import { blockContent, freeName, sourceName, widthFor } from '../../web/src/pages/dashboard/insert';
 import { validateDashboard } from '../../src/dashboards/validate';
 import type { ComponentSpec as ServerSpec } from '../../src/plugins';
 
@@ -54,6 +54,5 @@ describe('a block added by hand', () => {
     expect(sourceName('leads_by_day', {})).toBe('leads_by_day');
     expect(sourceName('leads_by_day', { leads_by_day: { dataset: 'leads_by_day' } })).toBe('leads_by_day');
     expect(sourceName('leads_by_day', { leads_by_day: { dataset: 'other' } })).toBe('leads_by_day_2');
-    expect(textContent('Notes <b>', 'Type here')).toBe('<h2 class="title">Notes &lt;b></h2>\n  <p>Type here</p>');
   });
 });

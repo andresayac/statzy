@@ -1,4 +1,4 @@
-import { plainText, webAddress, type MdBlock } from './markdown';
+import { plainText, webAddress, type MdBlock } from '../../src/shared/markdown';
 import { t, type MessageKey } from './i18n';
 import { SKILL_FILE, type GuideReadMode } from '../../src/shared/skill';
 import { fold } from './lib/text';

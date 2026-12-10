@@ -474,9 +474,16 @@ test('a block is added by hand from the library: drawn with sample data first, t
     // It is picked, its settings open beside it, and it draws on the page's data.
     await expect(page.getByRole('tabpanel', { name: 'Block' })).toBeVisible();
     await expect(frameOf(page).locator('section[data-block="Sales by store"]').locator('.pt-chart canvas, .pt-chart svg').first()).toBeVisible();
-    // A text block goes in with one click, to type over.
+    // A text is written in a box with the marks of a chat, figures of the data in braces, and goes in as the page's own elements.
     await outline.locator('.block-tile', { hasText: 'Text' }).click();
-    await expect(outline.locator('.outline-label', { hasText: /^Text$/ })).toBeVisible();
+    const writing = page.getByRole('dialog', { name: 'Write a text' });
+    await writing.getByLabel('Title (optional)').fill('Notes');
+    await writing.getByLabel('Text', { exact: true }).fill('Revenue so far: **{{totals.revenue|money0}}**.\n\n- Ask the stores for their week\n- Prices on the [shop](https://shop.example.com/prices)');
+    await writing.getByRole('button', { name: 'Add text' }).click();
+    await expect(outline.locator('.outline-label', { hasText: /^Notes$/ })).toBeVisible();
+    const notes = frameOf(page).locator('section[data-block="Notes"]');
+    await expect(notes.locator('strong')).toHaveText(/^\$[\d,]+$/);
+    await expect(notes.getByRole('link', { name: 'shop' })).toBeVisible();
     // Undo takes them away again, one at a time.
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await page.getByRole('button', { name: 'Undo', exact: true }).click();

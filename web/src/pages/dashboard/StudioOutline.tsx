@@ -4,10 +4,10 @@ import type { FrameComponents } from '../../api';
 import { BlockLibrary, type BlockInsert } from './BlockLibrary';
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../ui';
-import { freeName, textContent } from './insert';
 import type { OutlineBlock } from './outline';
+import { TextBlockDialog } from './TextBlockDialog';
 
-/** What the palette offers: a component opens the library on it; text adds a block to type over. */
+/** What the palette offers: a component opens the library on it; text opens a box to write it in. */
 const ELEMENTS: { id: string; icon: LucideIcon; label: MessageKey; tag?: string }[] = [
   { id: 'kpi', icon: Hash, label: 'studio.el.kpi', tag: 'pt-kpi' },
   { id: 'bar', icon: ChartColumn, label: 'studio.el.bar', tag: 'pt-bar-chart' },
@@ -40,14 +40,14 @@ export function StudioOutline(props: {
   const [open, setOpen] = useState(false);
   /** The library, open on a component (a tile's) or on the first. */
   const [library, setLibrary] = useState<{ start?: string } | null>(null);
+  const [writing, setWriting] = useState(false);
   const shut = Boolean(props.folds) && !open;
   const tile = (el: (typeof ELEMENTS)[number]) => {
     if (el.tag) {
       setLibrary({ start: el.tag });
       return;
     }
-    const title = freeName(t('studio.text.title'), props.names);
-    props.onInsert({ block: title, width: 'full', html: textContent(title, t('studio.text.body')) });
+    setWriting(true);
   };
   return (
     <aside className={`studio-outline${props.folds ? ' folds' : ''}`} aria-label={t('studio.outline')}>
@@ -88,6 +88,7 @@ export function StudioOutline(props: {
           <button type="button" className="btn btn-small" onClick={() => setLibrary({})}>
             {t('lib.open')}
           </button>
+          {writing && <TextBlockDialog names={props.names} onInsert={props.onInsert} onClose={() => setWriting(false)} />}
           {library && (
             <BlockLibrary
               start={library.start}

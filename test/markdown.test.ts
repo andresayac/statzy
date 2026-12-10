@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseInline, parseMarkdown } from '../web/src/markdown.js';
+import { parseInline, parseMarkdown } from '../src/shared/markdown.js';
 
 /** The assistant's answers, as the chat panel reads them. Examples come from real answers. */
 

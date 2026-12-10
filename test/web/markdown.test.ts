@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseInline, parseMarkdown, plainText, webAddress, type MdBlock } from '../../web/src/markdown';
+import { parseInline, parseMarkdown, plainText, webAddress, type MdBlock } from '../../src/shared/markdown';
 
 /**
  * The Markdown the guide reader draws: code fences, six heading levels,

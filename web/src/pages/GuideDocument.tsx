@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Check, Copy, ExternalLink, Image, TriangleAlert } from 'lucide-react';
-import { parseInline, type MdBlock, type MdSpan } from '../markdown';
+import { parseInline, type MdBlock, type MdSpan } from '../../../src/shared/markdown';
 import { formatOf, linkTarget, missingFile, resolveGuidePath, type GuideIndex, type GuideTarget, type OutlineEntry } from '../guideReader';
 import { t } from '../i18n';
 import { copyText, Icon } from '../ui';

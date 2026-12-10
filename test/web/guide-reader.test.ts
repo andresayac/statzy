@@ -19,7 +19,7 @@ import {
   treeRows,
   type TreeRow,
 } from '../../web/src/guideReader';
-import { parseMarkdown } from '../../web/src/markdown';
+import { parseMarkdown } from '../../src/shared/markdown';
 
 /**
  * What the guide reader works out from a guide: its tree, which words of a

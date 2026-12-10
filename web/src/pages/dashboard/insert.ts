@@ -137,8 +137,3 @@ export function blockContent(spec: ComponentSpec & { example: string }, source: 
   const opening = wrapper.outerHTML.slice(0, wrapper.outerHTML.indexOf('>') + 1);
   return `${opening}${tag}</${wrapper.tagName.toLowerCase()}>`;
 }
-
-/** A block of text written by hand: a title and a paragraph to type over. */
-export function textContent(title: string, text: string): string {
-  return `<h2 class="title">${escape(title)}</h2>\n  <p>${escape(text)}</p>`;
-}

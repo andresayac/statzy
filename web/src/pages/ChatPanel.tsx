@@ -28,7 +28,7 @@ import { currentLanguage, plural, t, type MessageKey } from '../i18n';
 import { useNavigate } from '../router';
 import { hueStyle } from '../shell';
 import { useTabBusy, useTabTitle } from '../tabs';
-import { parseInline, parseMarkdown, webAddress, type MdBlock } from '../markdown';
+import { parseInline, parseMarkdown, webAddress, type MdBlock } from '../../../src/shared/markdown';
 import { ArrowUp, History, Paperclip, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users } from 'lucide-react';
 import { ErrorText, formatDate, formatUsd, Icon, Popover } from '../ui';
 import { ConversationList } from './chat/ConversationList';

@@ -21,7 +21,7 @@ import {
   type GuideTarget,
 } from '../guideReader';
 import { currentLanguage, plural, relativeTime, t } from '../i18n';
-import { parseMarkdown } from '../markdown';
+import { parseMarkdown } from '../../../src/shared/markdown';
 import { Link, useNavigate } from '../router';
 import { ErrorText, Icon, Popover, scrollParent, useAction, useLoad } from '../ui';
 import { GUIDE_READ, SKILL_FILE, skillFile } from '../../../src/shared/skill';
