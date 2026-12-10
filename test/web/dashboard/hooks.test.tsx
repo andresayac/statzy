@@ -276,6 +276,23 @@ describe('useDraftPresence', () => {
     await until(() => expect(server.to('POST /api/dashboards/sales/presence').at(-1)!.body).toMatchObject({ client: first['client'], gone: true }));
   });
 
+  it('works over plain http, where the browser has no crypto.randomUUID, and keeps one id per window', async () => {
+    const randomUUID = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(crypto), 'randomUUID');
+    Object.defineProperty(Object.getPrototypeOf(crypto), 'randomUUID', { value: undefined, configurable: true });
+    try {
+      const server = fakeServer({ 'POST /api/dashboards/sales/presence': () => ({ draft_version: 3, saved_by: null, people: [] }) });
+      const { rerender, unmount } = mount({ editing: true, block: 'Detail' });
+      await until(() => expect(server.to('POST /api/dashboards/sales/presence').length).toBeGreaterThan(0));
+      rerender({ block: 'Summary' });
+      await until(() => expect(server.to('POST /api/dashboards/sales/presence').some((r) => body(r)['block'] === 'Summary')).toBe(true));
+      const ids = new Set(server.to('POST /api/dashboards/sales/presence').map((r) => body(r)['client']));
+      expect([...ids]).toEqual([expect.stringMatching(/^w-[0-9a-f]{32}$/)]);
+      unmount();
+    } finally {
+      if (randomUUID) Object.defineProperty(Object.getPrototypeOf(crypto), 'randomUUID', randomUUID);
+    }
+  });
+
   it('says nothing for a page the person cannot edit, or not on the draft', async () => {
     const server = fakeServer({ 'POST /api/dashboards/sales/presence': () => ({ draft_version: 3, saved_by: null, people: [] }) });
     const { result } = mount({ enabled: false });

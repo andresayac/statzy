@@ -7,6 +7,17 @@ export const BEAT_MS = 4_000;
 export type Present = DraftPresence['people'];
 
 /**
+ * An id for this window, made once. crypto.randomUUID exists only in secure
+ * contexts (https, localhost): an installation reached over plain http on its
+ * network lacks it, and calling it broke every dashboard there.
+ * getRandomValues is everywhere.
+ */
+export function windowId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `w-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
  * Editing a draft with others (CRE-15): while the draft is on screen and the
  * person can edit it, this window says every few seconds that it is there,
  * whether its person edits and which block they work on. The answer says who
@@ -28,7 +39,8 @@ export function useDraftPresence(o: {
   onNewer: (p: DraftPresence) => void;
 }): Present {
   const [present, setPresent] = useState<Present>([]);
-  const client = useRef(`w-${crypto.randomUUID()}`);
+  const client = useRef('');
+  client.current ||= windowId();
   const now = useRef(o);
   now.current = o;
   const beatRef = useRef<(() => void) | null>(null);
