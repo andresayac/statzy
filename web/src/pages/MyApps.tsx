@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { AppWindow, LogIn, Unplug } from 'lucide-react';
 import { api, type MyAppAccount } from '../api';
 import { t } from '../i18n';
-import { confirmAction, ErrorText, formatDate, Icon, Notice, useAction, useLoad, LoadFailed, StaleNotice } from '../ui';
+import { ErrorText, formatDate, Icon, Notice, useAction, useLoad, LoadFailed, StaleNotice } from '../ui';
 
 /**
  * The person's own accounts in the team's applications (MCP-10): those that
@@ -36,9 +36,8 @@ export function MyAppsSection() {
       // The application's own page: the person signs in there, as themselves.
       location.assign(url);
     });
-  const disconnect = async (a: MyAppAccount) => {
-    if (!(await confirmAction(t('myApps.confirmDisconnect', { name: a.name }), { confirm: t('myApps.disconnect') }))) return;
-    void action.run(async () => {
+  const disconnect = (a: MyAppAccount) => {
+    void action.confirmRun(t('myApps.confirmDisconnect', { name: a.name }), { confirm: t('myApps.disconnect') }, async () => {
       await api.disconnectApp(a.name);
       setNotice(t('myApps.disconnected', { name: a.name }));
       await reload();

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { CircleCheck, ExternalLink, ShieldCheck } from 'lucide-react';
 import { admin, type PendingPage } from '../api';
 import { plural, relativeTime, t } from '../i18n';
-import { confirmAction, ErrorText, Icon, SettingsSection, useAction, useLoad, LoadFailed, StaleNotice } from '../ui';
+import { ErrorText, Icon, SettingsSection, useAction, useLoad, LoadFailed, StaleNotice } from '../ui';
 
 const kb = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
@@ -18,8 +18,7 @@ export function AdminPages({ team, reload }: { team: string; reload: () => Promi
 
   const allow = async (p: PendingPage) => {
     const message = p.sites.length ? t('page.allow.confirmSites', { sites: p.sites.join(', ') }) : t('page.allow.confirm');
-    if (!(await confirmAction(message, { confirm: t('page.allow') }))) return;
-    void action.run(async () => {
+    void action.confirmRun(message, { confirm: t('page.allow') }, async () => {
       await admin.allowPendingPage(team, p.bundle);
       await again();
       await reload();

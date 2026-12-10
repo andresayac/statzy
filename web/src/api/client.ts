@@ -1,6 +1,6 @@
 /** How the web app calls the server: the session, the active team, errors in the person's language, downloads. */
 
-import { translateError } from '../i18n';
+import { t, translateError } from '../i18n';
 export type { DataFormat } from '../../../src/shared/api/session';
 
 /** Calls to the platform API. Session cookies travel automatically. */
@@ -22,7 +22,8 @@ export const isApiError = (err: unknown, status: number, code?: string): err is 
   err instanceof ApiError && err.status === status && (code === undefined || err.code === code);
 
 /** The message of any error, or the general one when it has none (a proxy's 502 comes without words). */
-export const errorText = (err: unknown, fallback: string): string => (err instanceof Error && err.message.trim() ? err.message : fallback);
+/** What went wrong, to show: the error's message (already in the person's language when the server sent a code), or the fallback. */
+export const errorText = (err: unknown, fallback = t('app.error')): string => (err instanceof Error && err.message.trim() ? err.message : fallback);
 
 /*
  * The session as the app knows it. Every call names the team the window works

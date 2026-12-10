@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorText, isApiError, type Dashboard } from '../../api';
-import { t } from '../../i18n';
 import { rememberDashboard } from '../../shell';
 
 /**
@@ -45,7 +44,7 @@ export function useDashboardDoc(o: {
       .catch((err: unknown) => {
         if (!live) return;
         if (!hasDash.current && (isApiError(err, 404) || isApiError(err, 403))) setDash('missing');
-        else setError(errorText(err, t('app.error')));
+        else setError(errorText(err));
       })
       .finally(() => live && setLoading(false));
     return () => {

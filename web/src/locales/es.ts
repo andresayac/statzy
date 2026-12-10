@@ -2966,6 +2966,7 @@ export const es: Record<MessageKey, string> = {
   'tabs.attention': 'listo para ver',
   'tabs.close': 'Cerrar {title}',
   'tabs.closeBusy': 'El asistente sigue trabajando en «{title}». ¿Cerrar la pestaña y detenerlo?',
+  'tabs.closeUnsaved': '«{title}» tiene cambios sin guardar. ¿Cerrar la pestaña y perderlos?',
   'tabs.new': 'Nueva pestaña',
   'tabs.more': 'Todas las pestañas',
   'tabs.open': 'Abiertas',

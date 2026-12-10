@@ -412,9 +412,8 @@ export function Members({ team, data, me, reload }: { team: string; data: TeamAd
                 type="button"
                 className="btn btn-small btn-ghost"
                 disabled={action.busy}
-                onClick={async () => {
-                  if (!(await confirmAction(t('team.tfResetConfirm', { name: m.name }), { danger: true, confirm: t('team.tfReset') }))) return;
-                  void action.run(async () => {
+                onClick={() => {
+                  void action.confirmRun(t('team.tfResetConfirm', { name: m.name }), { danger: true, confirm: t('team.tfReset') }, async () => {
                     await admin.resetTwoFactor(team, m.email);
                     await reload();
                   });
@@ -437,9 +436,8 @@ export function Members({ team, data, me, reload }: { team: string; data: TeamAd
                 className="btn btn-small btn-ghost btn-danger-quiet"
                 disabled={action.busy}
                 aria-label={`${t('common.remove')} ${m.name}`}
-                onClick={async () => {
-                  if (!(await confirmAction(t('team.confirmRemove', { name: m.name, team: data.name }), { danger: true, confirm: t('common.remove') }))) return;
-                  void action.run(async () => {
+                onClick={() => {
+                  void action.confirmRun(t('team.confirmRemove', { name: m.name, team: data.name }), { danger: true, confirm: t('common.remove') }, async () => {
                     await admin.removeMember(team, m.email);
                     await reload();
                   });
@@ -766,9 +764,8 @@ export function Areas({ team, data, reload }: { team: string; data: TeamAdmin; r
                     className="btn btn-small btn-ghost btn-danger-quiet"
                     disabled={action.busy}
                     aria-label={`${t('common.delete')} ${area.name}`}
-                    onClick={async () => {
-                      if (!(await confirmAction(t('team.areas.confirmDelete', { name: area.name }), { danger: true, confirm: t('common.delete') }))) return;
-                      void action.run(async () => {
+                    onClick={() => {
+                      void action.confirmRun(t('team.areas.confirmDelete', { name: area.name }), { danger: true, confirm: t('common.delete') }, async () => {
                         await admin.deleteArea(team, area.id);
                         await reload();
                       });

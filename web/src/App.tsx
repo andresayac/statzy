@@ -379,7 +379,7 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
     try {
       await api.switchTeam(id);
     } catch (err) {
-      setToast({ tone: 'warn', text: errorText(err, t('app.error')) });
+      setToast({ tone: 'warn', text: errorText(err) });
       return;
     }
     // What was read for the other team is forgotten.
@@ -395,7 +395,7 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
     } catch (err) {
       // Already signed out is signed out; anything else, the session is still open and the person must know.
       if (!isApiError(err, 401)) {
-        setToast({ tone: 'warn', text: t('nav.signOutFailed', { error: errorText(err, t('app.error')) }) });
+        setToast({ tone: 'warn', text: t('nav.signOutFailed', { error: errorText(err) }) });
         return;
       }
     }

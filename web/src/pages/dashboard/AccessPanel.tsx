@@ -40,7 +40,7 @@ export function AccessPanel({ name, onChanged }: { name: string; onChanged: () =
     api
       .access(name)
       .then((a) => alive && take(a))
-      .catch((err: unknown) => alive && setError(errorText(err, t('app.error'))));
+      .catch((err: unknown) => alive && setError(errorText(err)));
     return () => {
       alive = false;
     };
@@ -72,7 +72,7 @@ export function AccessPanel({ name, onChanged }: { name: string; onChanged: () =
       setSaved(true);
       onChanged();
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

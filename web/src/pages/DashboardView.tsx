@@ -393,7 +393,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     try {
       await run();
     } catch (err) {
-      setMoreError(err instanceof Error ? err.message : t('app.error'));
+      setMoreError(errorText(err));
     } finally {
       setMoreBusy(false);
     }
@@ -472,7 +472,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
       const params = dataParams();
       if (format.id !== 'csv') params.set('format', format.id);
       await downloadFile(`/api/dashboards/${encodeURIComponent(name)}/csv/${encodeURIComponent(source)}?${params.toString()}`, exportName(source, format.extension));
-    })().catch((err: unknown) => setError(errorText(err, t('app.error'))));
+    })().catch((err: unknown) => setError(errorText(err)));
   };
 
   const onFrameRequest = (r: FrameRequest) => {

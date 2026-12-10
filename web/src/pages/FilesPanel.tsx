@@ -3,7 +3,7 @@ import { files as filesApi, type FilesState, type ImportedTable, type ImportWarn
 import { currentLanguage, plural, t, translateError } from '../i18n';
 import { Link } from '../router';
 import { Trash2 } from 'lucide-react';
-import { confirmAction, ErrorText, FilePicker, formatDate, Icon, Notice, useAction, useLoad, LoadFailed, StaleNotice } from '../ui';
+import { ErrorText, FilePicker, formatDate, Icon, Notice, useAction, useLoad, LoadFailed, StaleNotice } from '../ui';
 
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.json';
 
@@ -240,9 +240,8 @@ function TableList({ state, reload }: { state: FilesState; reload: () => Promise
                       className="btn btn-small btn-ghost btn-danger-quiet"
                       disabled={action.busy}
                       aria-label={t('files.deleteTable', { name: x.name })}
-                      onClick={async () => {
-                        if (!(await confirmAction(t('files.confirmDelete', { name: x.name }), { danger: true, confirm: t('common.delete') }))) return;
-                        void action.run(async () => {
+                      onClick={() => {
+                        void action.confirmRun(t('files.confirmDelete', { name: x.name }), { danger: true, confirm: t('common.delete') }, async () => {
                           await filesApi.remove(x.name);
                           await reload();
                         });

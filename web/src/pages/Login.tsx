@@ -62,7 +62,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
       // Only a 401 means the email or the password is wrong; anything else (offline, the server, a wrong
       // PUBLIC_URL that refuses the request) says what happened, so nobody types their password again for nothing.
       const credentials = isApiError(err, 401);
-      setError(credentials ? t('login.failed') : errorText(err, t('app.error')));
+      setError(credentials ? t('login.failed') : errorText(err));
       setWrong(credentials ? 'both' : null);
       // Most often the password was mistyped: the caret goes back to it, with it chosen to type over.
       if (credentials) requestAnimationFrame(() => passwordField.current?.select());
@@ -86,7 +86,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
       const { url } = await account.ssoStart(sso === 'discover' ? email.trim() : undefined);
       window.location.assign(url);
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
       setBusy(false);
     }
   };

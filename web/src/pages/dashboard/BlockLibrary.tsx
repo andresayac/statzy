@@ -74,7 +74,7 @@ export function BlockLibrary(props: {
   useEffect(() => {
     api.componentExamples().then(
       (r) => setSpecs(r.components),
-      (err: unknown) => setError(errorText(err, t('app.error'))),
+      (err: unknown) => setError(errorText(err)),
     );
     api.teamData().then(
       (r) => setTeamDatasets(r.datasets.map((d) => d.name)),
@@ -217,7 +217,7 @@ function LibraryEntry(props: {
       },
       (err: unknown) => {
         setBusy(false);
-        setError(errorText(err, t('app.error')));
+        setError(errorText(err));
       },
     );
   };

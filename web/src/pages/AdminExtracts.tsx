@@ -3,6 +3,7 @@ import { CalendarClock, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, EXTRACT_EVERY, EXTRACT_KEEP, type DatasetExtract, type ExtractMode } from '../api';
 import { currentLanguage, plural, relativeTime, t } from '../i18n';
 import { confirmAction, ErrorText, Icon, SettingsSection, useAction, useLoad, WarnTag, LoadFailed, StaleNotice } from '../ui';
+import { useForm } from '../forms';
 
 /**
  * Scheduled extracts (FUE-13): a team lead has a dataset saved on a schedule
@@ -168,7 +169,7 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
 
 function NewExtract(props: { team: string; datasets: string[]; onDone: () => Promise<void>; onCancel: () => void }) {
   const first = props.datasets[0] ?? '';
-  const [form, setForm] = useState<{ dataset: string; table: string; mode: ExtractMode; every: number; keep: number }>({
+  const { values: form, patch: setForm, reset } = useForm<{ dataset: string; table: string; mode: ExtractMode; every: number; keep: number }>({
     dataset: first,
     table: `${first}_history`.slice(0, 63),
     mode: 'append',
@@ -189,6 +190,7 @@ function NewExtract(props: { team: string; datasets: string[]; onDone: () => Pro
             every_minutes: form.every,
             ...(form.mode === 'append' ? { keep_days: form.keep } : {}),
           });
+          reset(form);
           // Its first run at once, to see that it works.
           await admin.runExtract(props.team, made.extract.id);
           await props.onDone();

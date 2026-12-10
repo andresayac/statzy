@@ -21,7 +21,7 @@ function CodeConfirm({ label, danger, onSubmit, onCancel }: { label: string; dan
     try {
       await onSubmit(code.trim());
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
       setBusy(false);
     }
   };
@@ -53,7 +53,7 @@ export function SecurityPage() {
     () =>
       security.status().then(
         (s) => setStatus(s),
-        (err: unknown) => setError(errorText(err, t('app.error'))),
+        (err: unknown) => setError(errorText(err)),
       ),
     [],
   );

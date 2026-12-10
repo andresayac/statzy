@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, errorText, type Dashboard, type FilterValues } from '../../api';
-import { t } from '../../i18n';
 import { toParams } from './filters';
 import type { PageData } from './payload';
 
@@ -58,7 +57,7 @@ export function useDashboardData(o: { name: string; dash: Dashboard | null; valu
             if (!controller.signal.aborted) setData({ ...d, tab: forTab, version: forVersion });
           })
           .catch((err: unknown) => {
-            if (!controller.signal.aborted) setError(errorText(err, t('app.error')));
+            if (!controller.signal.aborted) setError(errorText(err));
           })
           .finally(() => {
             if (!controller.signal.aborted) setLoading(false);

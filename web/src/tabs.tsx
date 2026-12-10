@@ -2,6 +2,7 @@ import {
   createContext,
   memo,
   Suspense,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -59,6 +60,8 @@ interface Tab {
   /** The name its page gave it; empty until then, and the default name (in the language on screen) shows. */
   title: string;
   busy: boolean;
+  /** Its page holds a form with changes not saved: kept like a tab at work, and closing it asks first. */
+  unsaved: boolean;
   /** Its work ended, or it moved, while it was behind. */
   attention: boolean;
   /** When it was last in front; 0 for a tab opened behind and not seen yet. */
@@ -149,14 +152,18 @@ const fresh = (url: string, used: number): Tab => ({
   view: url,
   title: '',
   busy: false,
+  unsaved: false,
   attention: false,
   used,
   pinned: false,
 });
 
+/** A tab nothing may close or reuse by itself: at work, or with a form not saved. */
+const held = (x: Tab) => x.busy || x.unsaved;
+
 /** The tab of a part or a dashboard seen last, if one is open. */
 const lastOf = (tabs: Tab[], key: string, idle = false) =>
-  tabs.filter((x) => x.key === key && (!idle || !x.busy)).sort((a, b) => b.used - a.used)[0];
+  tabs.filter((x) => x.key === key && (!idle || !held(x))).sort((a, b) => b.used - a.used)[0];
 
 /** The tabs are kept per person and team: whoever signs in next on this browser has their own. */
 const storeKey = (team: string) => userKey('workspace-tabs', team);
@@ -217,6 +224,7 @@ export interface TabApi {
   active: boolean;
   setTitle(title: string): void;
   setBusy(busy: boolean): void;
+  setUnsaved(unsaved: boolean): void;
   open(url: string, focus: boolean): void;
   /** Brings forward the tab of that part of the app, or opens one: this tab stays as it is. */
   show(url: string): void;
@@ -267,6 +275,27 @@ export function useTabBusy(busy: boolean) {
   useEffect(() => () => setBusy?.(false), [setBusy]);
 }
 
+/**
+ * Marks the page's tab as holding a form with changes not saved: closing the tab asks first, a link followed
+ * from it opens in a tab of its own, and it is never the one closed to make room. Closing or reloading the
+ * browser's window asks too (the browser's own question), while there are changes.
+ *
+ * What it returns says the changes were just saved, at once: a page that goes somewhere right after saving
+ * moves in its own tab instead of opening another (the next render would say it too late).
+ */
+export function useUnsaved(dirty: boolean): () => void {
+  const setUnsaved = useTab()?.setUnsaved;
+  useEffect(() => {
+    setUnsaved?.(dirty);
+    if (!dirty) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [dirty, setUnsaved]);
+  useEffect(() => () => setUnsaved?.(false), [setUnsaved]);
+  return useCallback(() => setUnsaved?.(false), [setUnsaved]);
+}
+
 interface Actions {
   activate(id: string): void;
   move(id: string, url: string, options: NavigateOptions): void;
@@ -285,6 +314,7 @@ interface Actions {
   reorder(id: string, to: number): void;
   setTitle(id: string, title: string): void;
   setBusy(id: string, busy: boolean): void;
+  setUnsaved(id: string, unsaved: boolean): void;
   host: Navigate;
 }
 
@@ -315,7 +345,7 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
       let tabs = s.tabs;
       let closed = s.closed;
       if (tabs.length >= MAX_TABS) {
-        const victim = tabs.filter((x) => x.id !== s.active && !x.busy && !x.pinned).sort((x, y) => x.used - y.used)[0];
+        const victim = tabs.filter((x) => x.id !== s.active && !held(x) && !x.pinned).sort((x, y) => x.used - y.used)[0];
         if (!victim) {
           // Every other tab is pinned or at work: nothing may close by itself, so the person is told.
           setRefused('full');
@@ -332,7 +362,7 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
     /** Closes several tabs at once, leaving the pinned ones and those at work; focus comes forward if the one in front went. */
     const closeWhere = (keep: (x: Tab, i: number) => boolean, focus: string) => {
       const s = ref.current;
-      const gone = s.tabs.filter((x, i) => !keep(x, i) && !x.busy && !x.pinned);
+      const gone = s.tabs.filter((x, i) => !keep(x, i) && !held(x) && !x.pinned);
       if (!gone.length) return;
       const tabs = s.tabs.filter((x) => !gone.includes(x));
       const closed = remembered(gone, s.closed);
@@ -395,7 +425,7 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
         // A page left behind that goes somewhere (a draft finished) does not take the screen: its tab says so.
         const focus = from.id === s.active;
         if (from.key === key) {
-          if (from.busy && identity(url) !== identity(from.url)) a.open(url, focus);
+          if (held(from) && identity(url) !== identity(from.url)) a.open(url, focus);
           else a.move(from.id, url, options);
           return;
         }
@@ -405,7 +435,7 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
           return;
         }
         const otherPage = identity(url) !== identity(same.url);
-        if (same.busy && otherPage) {
+        if (held(same) && otherPage) {
           a.open(url, focus);
           return;
         }
@@ -423,8 +453,9 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
         const i = s.tabs.findIndex((x) => x.id === id);
         const tab = s.tabs[i];
         if (!tab) return;
-        if (remember && tab.busy && !asked) {
-          void confirmAction(t('tabs.closeBusy', { title: tab.title || defaultTitle(tab.url, team) }), { danger: true, confirm: t('tabs.closeTab') }).then(
+        if (remember && held(tab) && !asked) {
+          const title = tab.title || defaultTitle(tab.url, team);
+          void confirmAction(tab.busy ? t('tabs.closeBusy', { title }) : t('tabs.closeUnsaved', { title }), { danger: true, confirm: t('tabs.closeTab') }).then(
             (yes) => yes && a.close(id, true, true),
           );
           return;
@@ -507,6 +538,12 @@ export function TabHost({ team, render }: { team: string; render: (loc: Location
         if (!tab || tab.busy === busy) return;
         const attention = !busy && s.active !== id ? true : tab.attention;
         commit({ ...s, tabs: s.tabs.map((x) => (x.id === id ? { ...x, busy, attention } : x)) });
+      },
+      setUnsaved(id, unsaved) {
+        const s = ref.current;
+        const tab = s.tabs.find((x) => x.id === id);
+        if (!tab || tab.unsaved === unsaved) return;
+        commit({ ...s, tabs: s.tabs.map((x) => (x.id === id ? { ...x, unsaved } : x)) });
       },
       // Going somewhere from outside the pages: the sidebar, the search.
       host(url, options = {}) {
@@ -642,6 +679,7 @@ const TabPage = memo(function TabPage(props: { id: string; active: boolean; loc:
     () => ({
       setTitle: (title: string) => actions.setTitle(id, title),
       setBusy: (busy: boolean) => actions.setBusy(id, busy),
+      setUnsaved: (unsaved: boolean) => actions.setUnsaved(id, unsaved),
       open: (url: string, focus: boolean) => actions.open(url, focus),
       show: actions.show,
       close: () => actions.close(id, false),
@@ -912,7 +950,7 @@ function AllTabs(props: { state: State; actions: Actions; hidden: Tab[]; close: 
   const needle = norm(q.trim());
   // The ones out of sight first: those are why the list was opened.
   const list = [...props.hidden, ...state.tabs.filter((x) => !props.hidden.includes(x))].filter((x) => !needle || norm(x.title).includes(needle));
-  const others = state.tabs.some((x) => x.id !== state.active && !x.pinned && !x.busy);
+  const others = state.tabs.some((x) => x.id !== state.active && !x.pinned && !held(x));
   return (
     <>
       {state.tabs.length > 5 && (
@@ -1036,7 +1074,7 @@ function TabMenu({ state, actions, at, onClose }: { state: State; actions: Actio
   }, [at.id, onClose]);
 
   if (!tab) return null;
-  const closable = (x: Tab) => !x.pinned && !x.busy;
+  const closable = (x: Tab) => !x.pinned && !held(x);
   const item = (label: string, icon: typeof X, run: () => void, disabled = false) => (
     <button
       type="button"

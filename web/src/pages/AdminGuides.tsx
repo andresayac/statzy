@@ -38,6 +38,8 @@ import {
   type GuideFileProblem,
   type GuideText,
 } from '../../../src/shared/skill';
+import { FormActions } from '../forms';
+import { useUnsaved } from '../tabs';
 
 /**
  * The team's guides for the assistant (Agent Skills format): the leads write
@@ -139,9 +141,8 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
       saveFile(skillFile(g), `${summary.name}.SKILL.md`, 'text/markdown;charset=utf-8');
     });
 
-  const remove = async (name: string) => {
-    if (!(await confirmAction(t('team.guides.confirmDelete', { name }), { danger: true, confirm: t('common.delete') }))) return;
-    void action.run(async () => {
+  const remove = (name: string) => {
+    void action.confirmRun(t('team.guides.confirmDelete', { name }), { danger: true, confirm: t('common.delete') }, async () => {
       await admin.deleteGuide(team, name);
       await reload();
     });
@@ -500,6 +501,9 @@ export function GuideForm({ team, name, onDone, onCancel }: { team: string; name
   const uid = useId();
   const isNew = name === '';
   const [form, setForm] = useState<GuideText | null>(isNew ? { name: '', description: '', body: '' } : null);
+  // Typed or imported and not saved: closing the tab asks first.
+  const [touched, setTouched] = useState(false);
+  const markSaved = useUnsaved(touched);
   const [note, setNote] = useState('');
   const load = useAction();
   const save = useAction();
@@ -519,6 +523,8 @@ export function GuideForm({ team, name, onDone, onCancel }: { team: string; name
     if (!form) return;
     void save.run(async () => {
       const saved = isNew ? await admin.createGuide(team, form) : await admin.updateGuide(team, name, form);
+      setTouched(false);
+      markSaved();
       await onDone(saved.name);
     });
   };
@@ -531,6 +537,7 @@ export function GuideForm({ team, name, onDone, onCancel }: { team: string; name
       body: parsed.body,
     }));
     setNote(t('team.guides.imported', { file: f.name }));
+    setTouched(true);
   };
 
   if (!form) {
@@ -547,7 +554,10 @@ export function GuideForm({ team, name, onDone, onCancel }: { team: string; name
     );
   }
 
-  const set = (key: keyof GuideText) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const set = (key: keyof GuideText) => (e: { target: { value: string } }) => {
+    setForm({ ...form, [key]: e.target.value });
+    setTouched(true);
+  };
 
   return (
     <form className="panel" onSubmit={submit}>
@@ -617,15 +627,7 @@ export function GuideForm({ team, name, onDone, onCancel }: { team: string; name
         />
         <span className="muted small">{t('team.guides.count', { n: form.body.length.toLocaleString(currentLanguage()), max: GUIDE_LIMITS.body.toLocaleString(currentLanguage()) })}</span>
       </label>
-      <ErrorText>{save.error}</ErrorText>
-      <div className="row end">
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
-          {t('common.cancel')}
-        </button>
-        <button type="submit" className="btn btn-primary" disabled={save.busy}>
-          {save.busy ? t('team.guides.saving') : t('common.save')}
-        </button>
-      </div>
+      <FormActions end busy={save.busy} error={save.error} submit={t('common.save')} busyLabel={t('team.guides.saving')} onCancel={onCancel} />
     </form>
   );
 }

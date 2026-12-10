@@ -30,7 +30,7 @@ export function HistoryPanel(props: {
     let live = true;
     api.versions(props.name).then(
       (d) => live && setData(d),
-      (err: unknown) => live && setError(errorText(err, t('app.error'))),
+      (err: unknown) => live && setError(errorText(err)),
     );
     return () => {
       live = false;

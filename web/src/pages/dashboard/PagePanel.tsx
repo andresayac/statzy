@@ -2,7 +2,7 @@ import { useState, useId } from 'react';
 import { LockKeyhole, ShieldCheck } from 'lucide-react';
 import { api, type Dashboard, type PageSaved } from '../../api';
 import { relativeTime, t, type MessageKey } from '../../i18n';
-import { confirmAction, ErrorText, Icon, useAction } from '../../ui';
+import { ErrorText, Icon, useAction } from '../../ui';
 import { PageUploadMenu } from '../PageUpload';
 
 const kb = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
@@ -24,8 +24,7 @@ export function PagePanel({ dash, onUploaded, onAllowed }: { dash: Dashboard; on
 
   const allowIt = async () => {
     const message = sites.length ? t('page.allow.confirmSites', { sites: sites.join(', ') }) : t('page.allow.confirm');
-    if (!(await confirmAction(message, { confirm: t('page.allow') }))) return;
-    void allow.run(async () => {
+    void allow.confirmRun(message, { confirm: t('page.allow') }, async () => {
       await api.allowPage(dash.name, page.bundle!);
       onAllowed();
     });

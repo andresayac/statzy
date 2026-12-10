@@ -2,7 +2,8 @@ import { useState, type FormEvent, useId } from 'react';
 import { Pencil, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import { admin, type Role, type ServiceProvider, type SsoInput, type SsoProtocol, type SsoRule, type SsoSettings } from '../api';
 import { t, type MessageKey } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, formatDay, Icon, SettingRow, useAction } from '../ui';
+import { CopyButton, ErrorText, formatDay, Icon, SettingRow, useAction } from '../ui';
+import { useForm } from '../forms';
 
 const ROLES: Role[] = ['lead', 'editor', 'viewer'];
 /** A certificate this close to its end is said to be ending, so the provider's new one is added in time. */
@@ -28,9 +29,8 @@ export function SsoSetting(props: {
   const action = useAction();
   const [editing, setEditing] = useState(false);
 
-  const remove = async () => {
-    if (!(await confirmAction(t('sso.confirmRemove'), { danger: true, confirm: t('sso.remove') }))) return;
-    void action.run(async () => {
+  const remove = () => {
+    void action.confirmRun(t('sso.confirmRemove'), { danger: true, confirm: t('sso.remove') }, async () => {
       await admin.removeSso(props.org);
       await props.reload();
     });
@@ -194,7 +194,7 @@ function SsoForm(props: {
   const s = props.sso;
   const action = useAction();
   const saml = s?.protocol === 'saml' ? s.saml : null;
-  const [form, setForm] = useState<SsoInput>({
+  const { values: form, patch: set, reset } = useForm<SsoInput>({
     protocol: s?.protocol ?? 'oidc',
     issuer: s?.protocol === 'oidc' ? s.issuer : '',
     client_id: s?.client_id ?? '',
@@ -213,7 +213,6 @@ function SsoForm(props: {
   });
   // A provider set up by hand is edited by hand; otherwise from its metadata's address.
   const [source, setSource] = useState<SamlSource>(saml && !saml.metadata_url ? 'hand' : 'url');
-  const set = (patch: Partial<SsoInput>) => setForm((f) => ({ ...f, ...patch }));
   const setRule = (i: number, patch: Partial<SsoRule>) => set({ rules: form.rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   const isSaml = form.protocol === 'saml';
 
@@ -235,6 +234,7 @@ function SsoForm(props: {
           }
         : { ...common, issuer: form.issuer, client_id: form.client_id, client_secret: form.client_secret };
       await admin.saveSso(props.org, input);
+      reset(form);
       await props.onSaved();
     });
   };

@@ -4,7 +4,7 @@ import { api, datasets, errorText, PARAM_TYPES, type DatasetDetail, type ParamDe
 import { plural, relativeTime, t } from '../i18n';
 import { lineDiff } from '../lib/line-diff';
 import { Link, useLocation, useNavigate } from '../router';
-import { useTabTitle } from '../tabs';
+import { useTabTitle, useUnsaved } from '../tabs';
 import { Breadcrumbs, ErrorText, Icon, LoadFailed, Notice, PageLoading, useAction, useLoad } from '../ui';
 
 /** A dataset's name: lowercase letters, digits and underscores, starting with a letter (as the server checks it). */
@@ -132,6 +132,8 @@ export function DatasetEditor({ name }: { name: string | null }) {
   }, [team, detail]);
 
   const diff = useMemo(() => (detail && form && form.sql !== detail.sql ? lineDiff(detail.sql, form.sql) : null), [detail, form]);
+  // A query typed and not saved: closing the tab asks first. A saved one is the start again (detail follows it).
+  const markSaved = useUnsaved(Boolean(form) && (detail ? form!.sql !== detail.sql || form!.description !== detail.description : Boolean(form!.sql.trim() || form!.name.trim())));
 
   if (error) return <LoadFailed error={error} retry={reload} compact={false} />;
   if (!team || !form) return <PageLoading />;
@@ -156,7 +158,7 @@ export function DatasetEditor({ name }: { name: string | null }) {
     } catch (err) {
       if (mine !== runs.current) return;
       setPreview(null);
-      setFailure(errorText(err, t('app.error')));
+      setFailure(errorText(err));
     } finally {
       if (mine === runs.current) setRunning(false);
     }
@@ -180,6 +182,7 @@ export function DatasetEditor({ name }: { name: string | null }) {
             ? t('dsEditor.saved.same', { n: saved.version })
             : t('dsEditor.saved.updated', { n: saved.version });
       setDone(saved.note ? `${said} ${saved.note}` : said);
+      markSaved();
       if (!detail) go(`/data/dataset/${encodeURIComponent(saved.name)}?created`, { replace: true });
       else await reload();
     });

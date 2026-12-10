@@ -33,9 +33,8 @@ export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () =
       await props.reload();
     });
   };
-  const remove = async () => {
-    if (!(await confirmAction(t('scim.confirmRemove'), { danger: true, confirm: t('scim.remove') }))) return;
-    void action.run(async () => {
+  const remove = () => {
+    void action.confirmRun(t('scim.confirmRemove'), { danger: true, confirm: t('scim.remove') }, async () => {
       await admin.removeScimToken(props.org);
       setCreated(null);
       await props.reload();

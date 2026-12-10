@@ -185,7 +185,7 @@ export function Home({ team }: { team: Me['teams'][number] }) {
     let live = true;
     api.templates().then(
       (g) => live && setGallery(g),
-      (e: unknown) => live && setError(errorText(e, t('app.error'))),
+      (e: unknown) => live && setError(errorText(e)),
     );
     return () => {
       live = false;

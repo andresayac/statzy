@@ -124,7 +124,7 @@ export function useDraftHistory(o: {
           setStack({ undo: [], redo: [] });
         }
         on.failed?.(stale);
-        setStatus({ kind: 'error', text: errorText(err, t('app.error')) });
+        setStatus({ kind: 'error', text: errorText(err) });
       } finally {
         pendingRef.current -= 1;
         setPending(pendingRef.current);
@@ -146,7 +146,7 @@ export function useDraftHistory(o: {
           return await api.edit(name, edit, base, t('edit.copyLabel'));
         } catch (err) {
           if (!isConflict(err)) throw err;
-          const choice = await chooseAction(errorText(err, t('app.error')), [
+          const choice = await chooseAction(errorText(err), [
             { id: 'theirs', label: t('live.keepTheirs') },
             { id: 'mine', label: t('live.keepMine') },
           ]);

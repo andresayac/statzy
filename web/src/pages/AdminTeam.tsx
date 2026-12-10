@@ -1,11 +1,11 @@
 import { useCallback, useState, type FormEvent, useId } from 'react';
 import { AppWindow, Blocks, BookOpen, CalendarClock, Database, FileCode2, FlaskConical, History, Network, Plug, Plus, Puzzle, Settings2, Shapes, Trash2, Users, type LucideIcon, Send } from 'lucide-react';
 import { AgentChoice, DatabasePicker, LimitFields, NewConnection } from './NewConnection';
-import { admin, installationExtras, type DatabaseAgent, type Me, type TeamAdmin } from '../api';
+import { admin, errorText, installationExtras, type DatabaseAgent, type Me, type TeamAdmin } from '../api';
 import { currentLanguage, localized, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { Breadcrumbs, confirmAction, ErrorText, formatUsd, Icon, Notice, SavedMark, useAction, useLoad, useSavedMark, WarnTag, PageLoading, SettingRow, SettingsSection, Switch, LoadFailed, StaleNotice } from '../ui';
+import { Breadcrumbs, ErrorText, formatUsd, Icon, Notice, SavedMark, useAction, useLoad, useSavedMark, WarnTag, PageLoading, SettingRow, SettingsSection, Switch, LoadFailed, StaleNotice } from '../ui';
 import { Guides } from './AdminGuides';
 import { GuideReader } from './GuideReader';
 import { SHOW_PARAM, SHOW_UNMENTIONED } from '../guideReader';
@@ -81,7 +81,7 @@ function TeamRegionForm({ team, data, reload }: { team: string; data: TeamAdmin;
       await reload();
       setSaved(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('app.error'));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -570,9 +570,8 @@ export function ConnectionCard({
               type="button"
               className="btn btn-small btn-ghost btn-danger-quiet"
               disabled={action.busy}
-              onClick={async () => {
-                if (!(await confirmAction(t('team.conn.confirmDelete', { name: conn.name }), { danger: true, confirm: t('common.delete') }))) return;
-                void action.run(async () => {
+              onClick={() => {
+                void action.confirmRun(t('team.conn.confirmDelete', { name: conn.name }), { danger: true, confirm: t('common.delete') }, async () => {
                   await admin.deleteConnection(team, conn.name);
                   await reload();
                 });

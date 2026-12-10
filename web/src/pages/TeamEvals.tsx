@@ -1,6 +1,6 @@
 import { useEffect, useState, useId } from 'react';
 import { admin, type TeamEvalRun } from '../api';
-import { formatDate, formatUsd, confirmAction, ErrorText, LoadFailed, SettingRow, SettingsSection, useAction, useLoad } from '../ui';
+import { formatDate, formatUsd, ErrorText, LoadFailed, SettingRow, SettingsSection, useAction, useLoad } from '../ui';
 import { plural, t } from '../i18n';
 import { Link } from '../router';
 import { pageChatHref } from './chat/links';
@@ -39,9 +39,8 @@ export function TeamEvals({ team }: { team: string }) {
   const chosen = model || data.models[0]?.id || '';
   const maxUsd = data.cases * repeats * data.max_usd_per_question;
 
-  const start = async () => {
-    if (!(await confirmAction(t('eval.confirm', { n: data.cases * repeats, max: formatUsd(maxUsd) }), { confirm: t('eval.start') }))) return;
-    void action.run(async () => {
+  const start = () => {
+    void action.confirmRun(t('eval.confirm', { n: data.cases * repeats, max: formatUsd(maxUsd) }), { confirm: t('eval.start') }, async () => {
       await admin.startEval(team, { model_id: chosen, repeats });
       await reload();
     });

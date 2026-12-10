@@ -156,7 +156,29 @@ describe('workspace tabs', () => {
     await waitFor(() => expect(names()).toHaveLength(1));
   });
 
-  it('close to the right neighbour, can be reopened, and leave the library when the last one goes', () => {
+  it('keep a tab with a form not saved: a link from it opens beside it, and closing it asks first', async () => {
+    mount('/admin/t/demo/spain');
+    act(() => pages.get('/admin/t/demo/spain')!.tab.setUnsaved(true));
+    // The form stays: what it links to opens in a tab of its own.
+    act(() => {
+      later();
+      pages.get('/admin/t/demo/spain')!.go('/files');
+    });
+    expect(alive()).toEqual(['/admin/t/demo/spain', '/files']);
+    const title = names()[0]!;
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByTitle(t('tabs.close', { title })));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(t('tabs.closeUnsaved', { title })));
+    expect(names()).toHaveLength(2);
+    // Saved: it closes without a word.
+    confirm.mockClear();
+    act(() => pages.get('/admin/t/demo/spain')!.tab.setUnsaved(false));
+    fireEvent.click(screen.getByTitle(t('tabs.close', { title })));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(names()).toHaveLength(1);
+  });
+
+    it('close to the right neighbour, can be reopened, and leave the library when the last one goes', () => {
     mount('/d/a');
     go('/d/b');
     go('/d/c');

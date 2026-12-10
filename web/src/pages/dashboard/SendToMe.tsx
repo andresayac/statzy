@@ -29,7 +29,7 @@ export function SendToMe({ name, title, onClose }: { name: string; title: string
   const load = () =>
     api.personalDeliveries(name).then(
       (r) => setState(r),
-      (err: unknown) => setError(errorText(err, t('app.error'))),
+      (err: unknown) => setError(errorText(err)),
     );
   useEffect(() => {
     void load();
@@ -50,7 +50,7 @@ export function SendToMe({ name, title, onClose }: { name: string; title: string
         await load();
         if (said) setDone(said);
       })
-      .catch((err: unknown) => setError(errorText(err, t('app.error'))))
+      .catch((err: unknown) => setError(errorText(err)))
       .finally(() => setBusy(false));
   };
 

@@ -130,7 +130,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
           if (key) forgetKey(token);
           setDash('password');
         } else if (isApiError(err, 404)) setDash('gone');
-        else setDash({ failed: errorText(err, t('app.error')) });
+        else setDash({ failed: errorText(err) });
       },
     );
     return () => {
@@ -164,7 +164,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
           .catch((err: unknown) => {
             if (controller.signal.aborted) return;
             if (isApiError(err, 401)) locked(err);
-            else setError(errorText(err, t('app.error')));
+            else setError(errorText(err));
           })
           .finally(() => {
             if (!controller.signal.aborted) setLoading(false);
@@ -225,7 +225,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
       setPassword('');
       setKey(r.key);
     } catch (err) {
-      setUnlockError(errorText(err, t('app.error')));
+      setUnlockError(errorText(err));
     }
   };
 
@@ -257,7 +257,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
       await downloadFile(`${base}/csv/${encodeURIComponent(source)}?${params.toString()}`, `${source}.${format.extension}`, key);
     })().catch((err: unknown) => {
       if (isApiError(err, 401)) locked(err);
-      else setError(errorText(err, t('app.error')));
+      else setError(errorText(err));
     });
   };
 

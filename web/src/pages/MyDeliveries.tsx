@@ -21,7 +21,7 @@ export function MyDeliveries() {
     api.myDeliveries().then(
       (r) => setList(r.deliveries),
       // Without a team there is nothing of a team to list.
-      (err: unknown) => (isApiError(err, 403) ? setList([]) : setError(errorText(err, t('app.error')))),
+      (err: unknown) => (isApiError(err, 403) ? setList([]) : setError(errorText(err))),
     );
   useEffect(() => {
     void load();
@@ -33,7 +33,7 @@ export function MyDeliveries() {
     api
       .deleteSchedule(id)
       .then(load)
-      .catch((err: unknown) => setError(errorText(err, t('app.error'))))
+      .catch((err: unknown) => setError(errorText(err)))
       .finally(() => setBusy(false));
   };
   return (

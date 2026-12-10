@@ -40,9 +40,8 @@ export function PluginsSetting() {
     });
   };
 
-  const remove = async (p: PluginsAdmin['installed'][number]) => {
-    if (!(await confirmAction(t('plugins.confirmRemove', { name: p.title }), { danger: true, confirm: t('plugins.remove') }))) return;
-    void action.run(async () => {
+  const remove = (p: PluginsAdmin['installed'][number]) => {
+    void action.confirmRun(t('plugins.confirmRemove', { name: p.title }), { danger: true, confirm: t('plugins.remove') }, async () => {
       await admin.removePlugin(p.name);
       setDone(t('plugins.removed', { name: p.title }));
       await reload();

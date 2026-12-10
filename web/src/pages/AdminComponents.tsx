@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
 import { admin, type OwnComponentVersion, type TeamAdmin } from '../api';
 import { currentLanguage, relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, ListTable, SettingsSection, LoadFailed, StaleNotice } from '../ui';
+import { ErrorText, Icon, useAction, useLoad, WarnTag, PageLoading, ListTable, SettingsSection, LoadFailed, StaleNotice } from '../ui';
 import { frameAddress } from './dashboard/frame';
 import { useFrameHost } from './dashboard/useFrameHost';
 import { useLocation, useNavigate } from '../router';
@@ -95,9 +95,8 @@ function OwnComponentReview(props: { team: string; tag: string; locale: string; 
       await reload();
       await props.reload();
     });
-  const remove = async () => {
-    if (!(await confirmAction(t('own.confirmDelete', { tag: props.tag }), { danger: true, confirm: t('own.delete') }))) return;
-    void action.run(async () => {
+  const remove = () => {
+    void action.confirmRun(t('own.confirmDelete', { tag: props.tag }), { danger: true, confirm: t('own.delete') }, async () => {
       await admin.deleteComponent(props.team, props.tag);
       await props.reload();
       props.onBack();

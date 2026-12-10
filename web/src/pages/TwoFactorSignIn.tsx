@@ -94,7 +94,7 @@ export function TwoFactorEnroll(props: {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    start().then(setSetup, (err: unknown) => setError(errorText(err, t('app.error'))));
+    start().then(setSetup, (err: unknown) => setError(errorText(err)));
   }, [start]);
 
   if (codes) return <RecoveryCodes codes={codes} onDone={() => void props.onDone()} />;
@@ -106,7 +106,7 @@ export function TwoFactorEnroll(props: {
     try {
       setCodes((await props.confirm(code.trim())).recovery_codes);
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -171,7 +171,7 @@ export function SecondStepCard({ step, ticket, onSignedIn, onRestart }: { step: 
       await account.twoFactor(ticket, code.trim());
       await onSignedIn();
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
       setBusy(false);
     }
   };

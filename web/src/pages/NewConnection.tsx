@@ -3,6 +3,7 @@ import { admin, installationExtras, type DatabaseAgent } from '../api';
 import { localized, t } from '../i18n';
 import { ErrorText, Notice, useAction, WarnTag } from '../ui';
 import { CONNECTION_KIND_NAMES, connectionKind, type ConnectionKind } from '../../../src/shared/connection-kind';
+import { useForm } from '../forms';
 
 /**
  * Connecting a database: the form for a new connection, the databases its
@@ -114,7 +115,8 @@ export function NewConnection({
   onCancel: () => void;
 }) {
   const uid = useId();
-  const [form, setForm] = useState({ name: '', url: '', username: '', password: '', agent: '', timeout_s: '60', max_rows: '10000', max_concurrent: '4' });
+  // Its tab asks before closing while something is typed and not saved.
+  const { values: form, set: setField, reset } = useForm({ name: '', url: '', username: '', password: '', agent: '', timeout_s: '60', max_rows: '10000', max_concurrent: '4' });
   // Kinds of database plugins add: told by the address's scheme, some without user or password (a file).
   const { kinds } = installationExtras();
   const kind = connectionKind(form.url, kinds);
@@ -124,7 +126,7 @@ export function NewConnection({
   const [chosen, setChosen] = useState<string[]>([]);
   const action = useAction();
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => {
-    setForm({ ...form, [key]: e.target.value });
+    setField(key, e.target.value);
     if (key === 'url' || key === 'username' || key === 'password' || key === 'agent') setFound(null);
   };
 
@@ -150,6 +152,7 @@ export function NewConnection({
         max_rows: Number(form.max_rows),
         max_concurrent: Number(form.max_concurrent),
       });
+      reset(form);
       await onDone(r.extra);
     });
   };

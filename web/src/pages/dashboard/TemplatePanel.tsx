@@ -24,7 +24,7 @@ export function TemplatePanel({ dash, onChanged }: { dash: Dashboard; onChanged:
       await work();
       await onChanged();
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

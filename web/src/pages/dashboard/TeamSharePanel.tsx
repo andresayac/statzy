@@ -26,7 +26,7 @@ export function TeamSharePanel({ name, published, visibility }: { name: string; 
       (err: unknown) => {
         if (!alive) return;
         if (isApiError(err, 403)) setHidden(true);
-        else setError(errorText(err, t('app.error')));
+        else setError(errorText(err));
       },
     );
     return () => {
@@ -54,7 +54,7 @@ export function TeamSharePanel({ name, published, visibility }: { name: string; 
     try {
       setPage(await work());
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

@@ -12,7 +12,7 @@ import { MIN_PASSWORD_LENGTH } from '../../../src/shared/limits';
 
 /** A link read from the server: only a 404 means the link itself does not work; anything else can be tried again. */
 type Read<T> = T | 'invalid' | { error: string } | null;
-const readFailure = (err: unknown): 'invalid' | { error: string } => (isApiError(err, 404) ? 'invalid' : { error: errorText(err, t('app.error')) });
+const readFailure = (err: unknown): 'invalid' | { error: string } => (isApiError(err, 404) ? 'invalid' : { error: errorText(err) });
 
 /** The link could not be read for a reason other than the link: what happened, and a way to try again. */
 function ReadFailed({ title, error, onRetry }: { title: string; error: string; onRetry: () => void }) {

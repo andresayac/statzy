@@ -42,7 +42,7 @@ export function ViewsMenu(props: {
   const load = () =>
     viewsApi.list(name).then(
       (r) => setList(r.views),
-      (err: unknown) => setError(errorText(err, t('app.error'))),
+      (err: unknown) => setError(errorText(err)),
     );
   useEffect(() => {
     let live = true;
@@ -71,7 +71,7 @@ export function ViewsMenu(props: {
     setError('');
     action()
       .then(load)
-      .catch((err: unknown) => setError(errorText(err, t('app.error'))))
+      .catch((err: unknown) => setError(errorText(err)))
       .finally(() => setBusy(false));
   };
 

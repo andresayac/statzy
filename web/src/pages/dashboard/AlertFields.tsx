@@ -245,7 +245,7 @@ export function AlertFields(props: {
           setLive({ check: r.check, error: '' });
         })
         .catch((err: unknown) => {
-          if (!ctrl.signal.aborted) setLive({ check: null, error: errorText(err, t('app.error')) });
+          if (!ctrl.signal.aborted) setLive({ check: null, error: errorText(err) });
         });
     }, 300);
     return () => {

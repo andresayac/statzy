@@ -90,7 +90,7 @@ export function SchedulePanel({ name, published, me }: { name: string; published
       })
       .catch((err: unknown) => {
         if (isApiError(err, 403)) setHidden(true);
-        else setError(errorText(err, t('app.error')));
+        else setError(errorText(err));
       });
 
   useEffect(() => {
@@ -101,7 +101,7 @@ export function SchedulePanel({ name, published, me }: { name: string; published
       .catch((err: unknown) => {
         if (!alive) return;
         if (isApiError(err, 403)) setHidden(true);
-        else setError(errorText(err, t('app.error')));
+        else setError(errorText(err));
       });
     return () => {
       alive = false;
@@ -129,7 +129,7 @@ export function SchedulePanel({ name, published, me }: { name: string; published
       if (said && typeof said === 'object' && 'text' in said) setNotice(said as { text: string; tone: 'good' | 'warn' });
       await load();
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setBusy(null);
     }
@@ -364,7 +364,7 @@ function ScheduleForm(props: {
         ...(page.summaries || summary ? { summary } : {}),
       });
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
       setBusy(false);
     }
   };

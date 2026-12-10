@@ -2964,6 +2964,7 @@ export const en = {
   'tabs.attention': 'ready to see',
   'tabs.close': 'Close {title}',
   'tabs.closeBusy': 'The assistant is still working in “{title}”. Close the tab and stop it?',
+  'tabs.closeUnsaved': '“{title}” has changes not saved. Close the tab and lose them?',
   'tabs.new': 'New tab',
   'tabs.more': 'All tabs',
   'tabs.open': 'Open',

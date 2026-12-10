@@ -2,7 +2,7 @@ import { useState, type FormEvent, useId } from 'react';
 import { KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, type DatabaseAgent } from '../api';
 import { plural, relativeTime, t } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, Icon, ListTable, SettingsSection, useAction, WarnTag } from '../ui';
+import { CopyButton, ErrorText, Icon, ListTable, SettingsSection, useAction, WarnTag } from '../ui';
 
 /**
  * How to start the agent with a token: by its environment, which no process
@@ -37,17 +37,15 @@ export function AgentsPanel({ team, agents, reload }: { team: string; agents: Da
       await reload();
     });
   };
-  const rotate = async (a: DatabaseAgent) => {
-    if (!(await confirmAction(t('agents.confirmRotate', { name: a.name }), { danger: true, confirm: t('agents.rotate') }))) return;
-    void action.run(async () => {
+  const rotate = (a: DatabaseAgent) => {
+    void action.confirmRun(t('agents.confirmRotate', { name: a.name }), { danger: true, confirm: t('agents.rotate') }, async () => {
       const r = await admin.rotateAgentToken(team, a.name);
       setShown({ name: r.name, token: r.token, allow: a.allow });
       await reload();
     });
   };
-  const remove = async (a: DatabaseAgent) => {
-    if (!(await confirmAction(t('agents.confirmDelete', { name: a.name }), { danger: true, confirm: t('common.delete') }))) return;
-    void action.run(async () => {
+  const remove = (a: DatabaseAgent) => {
+    void action.confirmRun(t('agents.confirmDelete', { name: a.name }), { danger: true, confirm: t('common.delete') }, async () => {
       await admin.deleteAgent(team, a.name);
       if (shown?.name === a.name) setShown(null);
       await reload();

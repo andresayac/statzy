@@ -106,7 +106,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
       setData(value);
       setError('');
     } catch (err) {
-      if (mine === seq.current) setError(errorText(err, t('app.error')));
+      if (mine === seq.current) setError(errorText(err));
     }
   }, [run]);
   useEffect(() => {
@@ -214,13 +214,19 @@ export function useAction() {
       await action();
       return true;
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
       return false;
     } finally {
       setBusy(false);
     }
   }, []);
-  return { busy, error, setError, run };
+  /** Asks first (confirmAction), and runs only when the person goes ahead; false when they go back or it fails. */
+  const confirmRun = useCallback(
+    async (message: string, options: { confirm?: string; danger?: boolean }, action: () => Promise<unknown>): Promise<boolean> =>
+      (await confirmAction(message, options)) && run(action),
+    [run],
+  );
+  return { busy, error, setError, run, confirmRun };
 }
 
 /**

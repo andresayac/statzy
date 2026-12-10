@@ -486,9 +486,8 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
                     className="btn btn-small btn-ghost btn-danger-quiet"
                     disabled={action.busy}
                     aria-label={`${t('common.remove')} ${r.a.name}`}
-                    onClick={async () => {
-                      if (!(await confirmAction(t('org.confirmRemoveAdmin', { name: r.a.name, organization: data.name }), { danger: true, confirm: t('common.remove') }))) return;
-                      void action.run(async () => {
+                    onClick={() => {
+                      void action.confirmRun(t('org.confirmRemoveAdmin', { name: r.a.name, organization: data.name }), { danger: true, confirm: t('common.remove') }, async () => {
                         await admin.removeAdmin(org, r.a.email);
                         await reload();
                         await onChanged();

@@ -372,7 +372,7 @@ export function CreateWizard({
       return got;
     } catch (err) {
       if (controller.signal.aborted) setLive((l) => ({ ...l, notices: [...l.notices, t('chat.notice.stopped')] }));
-      else setError(errorText(err, t('app.error')));
+      else setError(errorText(err));
       // What arrived before it broke off (a plan, a draft) still counts.
       return got.plan || got.proposals || got.change ? got : null;
     } finally {
@@ -413,7 +413,7 @@ export function CreateWizard({
             // Kept, so trying the plan again does not upload the same file again.
             set({ uploaded: { key, id: uploaded.id } });
           } catch (err) {
-            setError(errorText(err, t('app.error')));
+            setError(errorText(err));
             return;
           }
         }

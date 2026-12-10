@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Hash, Send, Trash2, TriangleAlert, Webhook } from 'lucide-react';
 import { admin, type ChannelKind, type TeamChannel } from '../api';
 import { plural, relativeTime, t } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, Icon, ListTable, LoadFailed, Notice, PageLoading, SettingsSection, useAction, useLoad } from '../ui';
+import { CopyButton, ErrorText, Icon, ListTable, LoadFailed, Notice, PageLoading, SettingsSection, useAction, useLoad } from '../ui';
 
 const KINDS: ChannelKind[] = ['slack', 'teams', 'webhook'];
 
@@ -39,9 +39,8 @@ export function Channels({ team }: { team: string }) {
       setTested({ id: c.id, ...(await admin.testChannel(team, c.id)) });
       await reload();
     });
-  const remove = async (c: TeamChannel) => {
-    if (!(await confirmAction(t('channels.deleteConfirm', { name: c.name }), { danger: true, confirm: t('common.delete') }))) return;
-    void action.run(async () => {
+  const remove = (c: TeamChannel) => {
+    void action.confirmRun(t('channels.deleteConfirm', { name: c.name }), { danger: true, confirm: t('common.delete') }, async () => {
       await admin.deleteChannel(team, c.id);
       await reload();
     });

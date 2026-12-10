@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { admin, api, type AppCall, type AppInput, type AppSignIn, type AppTool, type AppToolChanges, type AppToolClass, type TeamApp } from '../api';
 import { currentLanguage, plural, relativeTime, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, Notice, SettingsSection, useAction, useLoad, WarnTag, PageLoading, LoadFailed, StaleNotice } from '../ui';
+import { ErrorText, Icon, Notice, SettingsSection, useAction, useLoad, WarnTag, PageLoading, LoadFailed, StaleNotice } from '../ui';
+import { FormActions, useForm } from '../forms';
 
 /**
  * The team's other applications (a CRM, a ticketing tool), through their MCP
@@ -158,9 +159,8 @@ function AppCard({ team, app, reload, setNotice }: { team: string; app: TeamApp;
             className="btn btn-small btn-ghost btn-danger-quiet"
             disabled={action.busy}
             aria-label={`${t('common.delete')} ${app.name}`}
-            onClick={async () => {
-              if (!(await confirmAction(t('apps.confirmDelete', { name: app.name }), { danger: true, confirm: t('common.delete') }))) return;
-              void action.run(async () => {
+            onClick={() => {
+              void action.confirmRun(t('apps.confirmDelete', { name: app.name }), { danger: true, confirm: t('common.delete') }, async () => {
                 await admin.deleteApp(team, app.name);
                 await reload();
               });
@@ -416,7 +416,7 @@ function AppFields({ form, set, editing }: { form: Required<Omit<AppInput, 'head
 }
 
 function NewApp({ team, onDone, onCancel }: { team: string; onDone: (tools: number, needsAccount: boolean) => Promise<void>; onCancel: () => void }) {
-  const [form, setForm] = useState({ name: '', url: '', description: '', header_name: '', secret: '', timeout_s: 30, sign_in: 'team' as AppSignIn });
+  const { values: form, patch: setForm, reset } = useForm({ name: '', url: '', description: '', header_name: '', secret: '', timeout_s: 30, sign_in: 'team' as AppSignIn });
   const action = useAction();
   return (
     <form
@@ -425,27 +425,20 @@ function NewApp({ team, onDone, onCancel }: { team: string; onDone: (tools: numb
         e.preventDefault();
         void action.run(async () => {
           const r = await admin.createApp(team, { ...form, ...(form.header_name.trim() ? {} : { header_name: '', secret: '' }) });
+          reset(form);
           await onDone(r.tools, Boolean(r.needs_account));
         });
       }}
     >
       <h2>{t('apps.new')}</h2>
       <AppFields form={form} set={setForm} editing={false} />
-      <ErrorText>{action.error}</ErrorText>
-      <div className="row">
-        <button type="submit" className="btn btn-primary" disabled={action.busy}>
-          {action.busy ? t('apps.connecting') : t('apps.connect')}
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
-          {t('common.cancel')}
-        </button>
-      </div>
+      <FormActions busy={action.busy} error={action.error} submit={t('apps.connect')} busyLabel={t('apps.connecting')} onCancel={onCancel} />
     </form>
   );
 }
 
 function EditApp({ team, app, onDone, onCancel }: { team: string; app: TeamApp; onDone: (c: AppToolChanges) => Promise<void>; onCancel: () => void }) {
-  const [form, setForm] = useState({ name: app.name, url: app.url, description: app.description, header_name: app.header_name ?? '', secret: '', timeout_s: app.timeout_s, sign_in: app.sign_in });
+  const { values: form, patch: setForm, reset } = useForm({ name: app.name, url: app.url, description: app.description, header_name: app.header_name ?? '', secret: '', timeout_s: app.timeout_s, sign_in: app.sign_in });
   const action = useAction();
   return (
     <form
@@ -462,20 +455,13 @@ function EditApp({ team, app, onDone, onCancel }: { team: string; app: TeamApp; 
             header_name: header ? header : null,
             ...(header && form.secret ? { secret: form.secret } : {}),
           });
+          reset(form);
           await onDone(r);
         });
       }}
     >
       <AppFields form={form} set={setForm} editing />
-      <ErrorText>{action.error}</ErrorText>
-      <div className="row">
-        <button type="submit" className="btn btn-primary" disabled={action.busy}>
-          {action.busy ? t('apps.connecting') : t('common.save')}
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
-          {t('common.cancel')}
-        </button>
-      </div>
+      <FormActions busy={action.busy} error={action.error} submit={t('common.save')} busyLabel={t('apps.connecting')} onCancel={onCancel} />
     </form>
   );
 }

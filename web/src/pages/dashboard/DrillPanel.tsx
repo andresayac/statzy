@@ -44,7 +44,7 @@ export function DrillPanel(props: {
     setError('');
     getJson<DrillRows>(`${base}/drill/${encodeURIComponent(request.name)}?${qs}&offset=${offset}&limit=${PAGE}`, shareKey, controller.signal).then(
       (r) => !controller.signal.aborted && setRows(r),
-      (err: unknown) => !controller.signal.aborted && setError(errorText(err, t('app.error'))),
+      (err: unknown) => !controller.signal.aborted && setError(errorText(err)),
     );
     return () => controller.abort();
   }, [base, request.name, qs, shareKey, offset]);
@@ -79,7 +79,7 @@ export function DrillPanel(props: {
                 <button
                   type="button"
                   className="btn btn-small"
-                  onClick={() => void downloadFile(csv, exportName(request.name, 'csv'), shareKey).catch((err: unknown) => setError(errorText(err, t('app.error'))))}
+                  onClick={() => void downloadFile(csv, exportName(request.name, 'csv'), shareKey).catch((err: unknown) => setError(errorText(err)))}
                 >
                   {t('drill.csv')}
                 </button>
@@ -92,7 +92,7 @@ export function DrillPanel(props: {
                     type="button"
                     className="btn btn-small"
                     onClick={() =>
-                      void downloadFile(`${csv}&format=${encodeURIComponent(f.id)}`, exportName(request.name, f.extension), shareKey).catch((err: unknown) => setError(errorText(err, t('app.error'))))
+                      void downloadFile(`${csv}&format=${encodeURIComponent(f.id)}`, exportName(request.name, f.extension), shareKey).catch((err: unknown) => setError(errorText(err)))
                     }
                   >
                     {t('drill.download', { format: f.title })}

@@ -31,7 +31,7 @@ export function CopyLook(props: { current: string; disabled?: boolean | undefine
       },
       (err: unknown) => {
         setBusy(false);
-        setError(errorText(err, t('app.error')));
+        setError(errorText(err));
       },
     );
   };

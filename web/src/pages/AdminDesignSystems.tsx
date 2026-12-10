@@ -17,7 +17,7 @@ import {
 } from '../../../src/shared/design';
 import { admin, type DesignSuggestion, type DesignSystem, type DesignTokens, type PluginTheme } from '../api';
 import { currentLanguage, localized, plural, t, type MessageKey } from '../i18n';
-import { confirmAction, ErrorText, Icon, ListTable, SettingsSection, useAction, WarnTag } from '../ui';
+import { ErrorText, Icon, ListTable, SettingsSection, useAction, WarnTag } from '../ui';
 
 /**
  * The organization's design systems: colors, type and component styles its
@@ -62,8 +62,7 @@ export function DesignSystemsSetting({
 
   const remove = async (s: DesignSystem) => {
     const message = s.teams.length ? t('ds.confirmDeleteUsed', { name: s.name, teams: s.teams.join(', ') }) : t('ds.confirmDelete', { name: s.name });
-    if (!(await confirmAction(message, { danger: true, confirm: t('ds.delete') }))) return;
-    void action.run(async () => {
+    void action.confirmRun(message, { danger: true, confirm: t('ds.delete') }, async () => {
       await admin.deleteDesignSystem(org, s.id);
       await reload();
     });

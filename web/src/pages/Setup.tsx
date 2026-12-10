@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ApiError, gettingStarted } from '../api';
+import { errorText, gettingStarted } from '../api';
 import { t } from '../i18n';
 import { useNavigate } from '../router';
 import { ErrorText } from '../ui';
@@ -26,7 +26,7 @@ export function Setup({ onDone }: { onDone: () => Promise<void> }) {
       await onDone();
       navigate('/');
     } catch (err) {
-      setError(err instanceof ApiError || err instanceof Error ? err.message : t('app.error'));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

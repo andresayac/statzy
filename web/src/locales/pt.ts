@@ -2918,6 +2918,7 @@ export const pt: Record<MessageKey, string> = {
   'tabs.attention': 'pronta para ver',
   'tabs.close': 'Fechar {title}',
   'tabs.closeBusy': 'O assistente ainda está trabalhando em “{title}”. Fechar a aba e pará-lo?',
+  'tabs.closeUnsaved': '“{title}” tem alterações não salvas. Fechar a aba e perdê-las?',
   'tabs.new': 'Nova aba',
   'tabs.more': 'Todas as abas',
   'tabs.open': 'Abrir',

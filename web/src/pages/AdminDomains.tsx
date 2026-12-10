@@ -32,9 +32,8 @@ export function DomainsSetting(props: { org: string; domains: OrgDomain[]; canBy
     if (!(await confirmAction(t('domains.confirmByHand', { domain }), { confirm: t('domains.byHand') }))) return;
     verify(domain, true);
   };
-  const remove = async (domain: string) => {
-    if (!(await confirmAction(t('domains.confirmRemove', { domain }), { danger: true, confirm: t('domains.remove') }))) return;
-    void action.run(async () => {
+  const remove = (domain: string) => {
+    void action.confirmRun(t('domains.confirmRemove', { domain }), { danger: true, confirm: t('domains.remove') }, async () => {
       await admin.removeDomain(props.org, domain);
       await props.reload();
     });

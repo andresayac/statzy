@@ -2,7 +2,7 @@ import { CalendarClock, Mail, Sparkles, TriangleAlert } from 'lucide-react';
 import { admin, type TeamScheduled } from '../api';
 import { hasMessage, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link } from '../router';
-import { confirmAction, ErrorText, Icon, ListTable, LoadFailed, PageLoading, SettingsSection, useAction, useLoad } from '../ui';
+import { ErrorText, Icon, ListTable, LoadFailed, PageLoading, SettingsSection, useAction, useLoad } from '../ui';
 import { scheduleText } from './dashboard/SchedulePanel';
 
 type Delivery = TeamScheduled['deliveries'][number];
@@ -34,9 +34,8 @@ export function Scheduled({ team }: { team: string }) {
       await admin.pauseScheduled(team, kind, id, paused);
       await reload();
     });
-  const remove = async (kind: 'deliveries' | 'investigations', id: string, what: string) => {
-    if (!(await confirmAction(t('scheduled.deleteConfirm', { what }), { danger: true, confirm: t('common.delete') }))) return;
-    void action.run(async () => {
+  const remove = (kind: 'deliveries' | 'investigations', id: string, what: string) => {
+    void action.confirmRun(t('scheduled.deleteConfirm', { what }), { danger: true, confirm: t('common.delete') }, async () => {
       await admin.deleteScheduled(team, kind, id);
       await reload();
     });

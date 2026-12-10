@@ -87,7 +87,7 @@ export function CrossPicker(props: {
                 },
                 (err: unknown) => {
                   setBusy(false);
-                  setError(errorText(err, t('app.error')));
+                  setError(errorText(err));
                 },
               );
             }}

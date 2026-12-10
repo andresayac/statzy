@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { errorText, onChanged } from '../api/client';
-import { t } from '../i18n';
 
 /**
  * What the server says, kept once for the whole app: each read has a key
@@ -58,7 +57,7 @@ function fetchEntry(key: string): Promise<void> {
       notify(e);
     },
     (err: unknown) => {
-      e.error = errorText(err, t('app.error'));
+      e.error = errorText(err);
       e.promise = null;
       notify(e);
     },

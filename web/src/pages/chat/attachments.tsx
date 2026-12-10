@@ -71,7 +71,7 @@ export function useAttachments(ensureConversation: () => Promise<string>) {
             const up = await chat.upload(conv.current, p.file);
             change(p.key, { state: 'ready', id: up.id, kind: up.kind });
           } catch (err) {
-            change(p.key, { state: 'failed', error: errorText(err, t('app.error')) });
+            change(p.key, { state: 'failed', error: errorText(err) });
           }
         })();
       }

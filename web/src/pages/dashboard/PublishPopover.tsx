@@ -45,7 +45,7 @@ export function PublishPopover(props: {
       setVisibility(null);
       props.onPublished();
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
       if (isApiError(err, 400, 'dashboard.stale') || isApiError(err, 409, 'dashboard.stale')) props.onStale();
     } finally {
       setBusy(false);

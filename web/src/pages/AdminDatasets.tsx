@@ -156,9 +156,8 @@ export function Datasets({ team, data, reload }: { team: string; data: TeamAdmin
     });
   };
 
-  const remove = async (name: string) => {
-    if (!(await confirmAction(t('team.datasets.confirmDelete', { name }), { danger: true, confirm: t('common.delete') }))) return;
-    void action.run(async () => {
+  const remove = (name: string) => {
+    void action.confirmRun(t('team.datasets.confirmDelete', { name }), { danger: true, confirm: t('common.delete') }, async () => {
       await admin.deleteDataset(team, name);
       if (open === name) setOpen(null);
       await reload();

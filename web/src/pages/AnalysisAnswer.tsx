@@ -92,7 +92,7 @@ function VisualFrame({
     let live = true;
     loadEvidence(conversation, visual.evidence).then(
       (e) => live && setEvidence(e),
-      (err: unknown) => live && setError(errorText(err, t('app.error'))),
+      (err: unknown) => live && setError(errorText(err)),
     );
     return () => {
       live = false;
@@ -239,7 +239,7 @@ export function EvidenceBody({ conversation, id }: { conversation: string; id: s
     setError('');
     loadEvidence(conversation, id).then(
       (e) => live && setEvidence(e),
-      (err: unknown) => live && setError(errorText(err, t('app.error'))),
+      (err: unknown) => live && setError(errorText(err)),
     );
     return () => {
       live = false;
@@ -385,7 +385,7 @@ function PinMenu({
       setDone({ dashboard: name, title, version: r.version });
       onPinned?.({ dashboard: name, title, from: r.from, to: r.version, blocks: { added: [r.block], changed: [], removed: [], settings: true } });
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -487,7 +487,7 @@ function AnswerRating({ conversation, turn, initial }: { conversation: string; t
       setRating(await chat.rate(conversation, turn, value, withNote));
       return true;
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
       return false;
     } finally {
       setBusy(false);

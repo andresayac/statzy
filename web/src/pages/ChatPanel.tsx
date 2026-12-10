@@ -608,7 +608,7 @@ export function ChatPanel(props: ChatPanelProps) {
       .catch(async (err: unknown) => {
         if (controller.signal.aborted || !current()) return;
         if (!(err instanceof ApiError && err.status === 404)) {
-          setError(errorText(err, t('app.error')));
+          setError(errorText(err));
           return;
         }
         setElsewhere(true);
@@ -653,7 +653,7 @@ export function ChatPanel(props: ChatPanelProps) {
       // Still answering (a reload, another tab): follow it.
       if (c.running && c.mine !== false) resume.current(id, mine);
     } catch (err) {
-      if (mine === loadSeq.current) setError(errorText(err, t('app.error')));
+      if (mine === loadSeq.current) setError(errorText(err));
     } finally {
       if (mine === loadSeq.current) setLoading(false);
     }
@@ -771,7 +771,7 @@ export function ChatPanel(props: ChatPanelProps) {
   /** Another model for the conversation's next turns; a new conversation starts with it. */
   const choose = (id: string | null) => {
     setChosen(id);
-    if (conv) void chat.setModel(conv, id).catch((err: unknown) => setError(errorText(err, t('app.error'))));
+    if (conv) void chat.setModel(conv, id).catch((err: unknown) => setError(errorText(err)));
   };
 
   /** One message written while the assistant answers: it goes when the answer ends. */
@@ -852,7 +852,7 @@ export function ChatPanel(props: ChatPanelProps) {
           setItems((prev) => prev.filter((i) => i !== bubble && !attached.includes(i)));
           setText((now) => (now ? now : body));
         }
-        setError(errorText(err, t('app.error')));
+        setError(errorText(err));
       }
     } finally {
       setRunning(false);
@@ -888,7 +888,7 @@ export function ChatPanel(props: ChatPanelProps) {
         input.current?.focus();
       }
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     }
   };
 
@@ -901,7 +901,7 @@ export function ChatPanel(props: ChatPanelProps) {
       setItems((prev) => prev.map((i) => (i === item ? { ...i, undoable: false, undone: true } : i)));
       latest.current.onChange?.({ dashboard: item.dashboard, title: item.title, from: item.from, to: r.version, blocks: item.blocks, undone: true });
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     }
   }, []);
 

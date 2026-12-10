@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type Dashboard, type DashboardData, type FrameSelection, type SourceInfo } from '../api';
+import { api, errorText, type Dashboard, type DashboardData, type FrameSelection, type SourceInfo } from '../api';
 import { keptFor, t, type MessageKey } from '../i18n';
 import { ErrorText } from '../ui';
 
@@ -124,7 +124,7 @@ function Source({ dashboard, version, source, loadedAt }: { dashboard: Dashboard
     try {
       setInfo(await api.source(dashboard.name, source, version));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('app.error'));
+      setError(errorText(err));
     }
   };
   return (

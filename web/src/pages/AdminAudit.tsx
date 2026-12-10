@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AuditEntry, AuditPage } from '../api';
+import { errorText, type AuditEntry, type AuditPage } from '../api';
 import { currentLanguage, hasMessage, relativeTime, t } from '../i18n';
 import { ErrorText, ListTable, SettingsSection } from '../ui';
 
@@ -23,7 +23,7 @@ export function AuditLog(props: { load: (before?: number) => Promise<AuditPage>;
       setEntries((cur) => (before && cur ? [...cur, ...page.entries] : page.entries));
       setMore(page.more);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('app.error'));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

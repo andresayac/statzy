@@ -90,7 +90,7 @@ export function SharePanel({
           setLinks(r.links);
           setEnabled(r.enabled);
         },
-        (err: unknown) => setError(errorText(err, t('app.error'))),
+        (err: unknown) => setError(errorText(err)),
       ),
     [name],
   );
@@ -122,7 +122,7 @@ export function SharePanel({
       setSigned(false);
       await load();
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -136,7 +136,7 @@ export function SharePanel({
       await sharing.revoke(name, prefix);
       await load();
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

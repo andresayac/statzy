@@ -63,7 +63,7 @@ export function InvestigationsPanel({ me, question }: { me: string; question: st
     () =>
       investigations.list().then(
         (p) => setPage(p),
-        (err: unknown) => setError(errorText(err, t('app.error'))),
+        (err: unknown) => setError(errorText(err)),
       ),
     [],
   );
@@ -82,7 +82,7 @@ export function InvestigationsPanel({ me, question }: { me: string; question: st
       setNotice(said);
       await load();
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setBusy(null);
     }
@@ -242,7 +242,7 @@ function InvestigationForm(props: {
         language: currentLanguage(),
       });
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
       setBusy(false);
     }
   };

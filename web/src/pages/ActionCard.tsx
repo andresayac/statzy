@@ -63,7 +63,7 @@ export function ActionCard(props: { conversation: string | null; action: AppActi
       },
       (err: unknown) => {
         setBusy(null);
-        setError(errorText(err, t('app.error')));
+        setError(errorText(err));
       },
     );
   };

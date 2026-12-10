@@ -19,7 +19,7 @@ export function SessionsSection() {
     () =>
       security.sessions().then(
         (r) => setSessions(r.sessions),
-        (err: unknown) => setLoadError(errorText(err, t('app.error'))),
+        (err: unknown) => setLoadError(errorText(err)),
       ),
     [],
   );

@@ -103,7 +103,7 @@ export function CommentBox(props: {
       },
       (err: unknown) => {
         setBusy(false);
-        setError(errorText(err, t('app.error')));
+        setError(errorText(err));
       },
     );
   };
@@ -203,7 +203,7 @@ function Thread(props: {
   const run = (work: () => Promise<{ thread: CommentThread | null }>) =>
     work().then(
       (r) => props.onChanged(r.thread, thread.id),
-      (err: unknown) => setError(errorText(err, t('app.error'))),
+      (err: unknown) => setError(errorText(err)),
     );
   return (
     <article ref={box} className={`comment-thread${props.focused ? ' focused' : ''}${thread.resolved ? ' resolved' : ''}`} aria-label={t('cm.thread', { who: thread.comments[0]?.author ?? '—' })}>
@@ -318,7 +318,7 @@ export function CommentsPanel(props: {
         const focused = props.focus ? d.threads.find((th) => th.id === props.focus) : undefined;
         if (focused?.resolved) setFilter('resolved');
       },
-      (err: unknown) => live && setError(errorText(err, t('app.error'))),
+      (err: unknown) => live && setError(errorText(err)),
     );
     return () => {
       live = false;

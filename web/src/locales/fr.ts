@@ -2918,6 +2918,7 @@ export const fr: Record<MessageKey, string> = {
   'tabs.attention': 'prêt à voir',
   'tabs.close': 'Fermer {title}',
   'tabs.closeBusy': 'L’assistant travaille encore dans « {title} ». Fermer l’onglet et l’arrêter ?',
+  'tabs.closeUnsaved': '« {title} » a des modifications non enregistrées. Fermer l’onglet et les perdre ?',
   'tabs.new': 'Nouvel onglet',
   'tabs.more': 'Tous les onglets',
   'tabs.open': 'Ouvrir',

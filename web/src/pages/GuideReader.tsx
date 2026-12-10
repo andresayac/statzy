@@ -23,7 +23,7 @@ import {
 import { currentLanguage, plural, relativeTime, t } from '../i18n';
 import { parseMarkdown } from '../markdown';
 import { Link, useNavigate } from '../router';
-import { confirmAction, ErrorText, Icon, Popover, scrollParent, useAction, useLoad } from '../ui';
+import { ErrorText, Icon, Popover, scrollParent, useAction, useLoad } from '../ui';
 import { GUIDE_READ, SKILL_FILE, skillFile } from '../../../src/shared/skill';
 import { GuideForm, saveFile } from './AdminGuides';
 import { CodeDocument, CopyTextButton, lineElement, MarkdownBody, type DocLinks } from './GuideDocument';
@@ -122,7 +122,7 @@ export function GuideReader(props: {
       cache.current.set(key, f);
       return { path: current, file: f };
     } catch (err) {
-      return { path: current, error: errorText(err, t('app.error')) };
+      return { path: current, error: errorText(err) };
     }
   }, [team, name, current, isSkill]);
   const opened = doc.data?.path === current ? doc.data : null;
@@ -204,7 +204,7 @@ export function GuideReader(props: {
       admin.searchGuide(team, name, q, stop.signal).then(
         (result) => setSearch({ status: 'done', q, result }),
         (err) => {
-          if (!stop.signal.aborted) setSearch({ status: 'error', q, error: errorText(err, t('app.error')) });
+          if (!stop.signal.aborted) setSearch({ status: 'error', q, error: errorText(err) });
         },
       );
     }, 250);
@@ -334,9 +334,8 @@ export function GuideReader(props: {
       return next;
     });
 
-  const removeFile = async (path: string) => {
-    if (!(await confirmAction(t('team.guides.file.confirmDelete', { path, name }), { danger: true, confirm: t('common.delete') }))) return;
-    void action.run(async () => {
+  const removeFile = (path: string) => {
+    void action.confirmRun(t('team.guides.file.confirmDelete', { path, name }), { danger: true, confirm: t('common.delete') }, async () => {
       await admin.deleteGuideFile(team, name, path);
       cache.current.delete(`${name}\n${path}`);
       const next = tree ? nextAfter(treeOrder(tree), path) : null;
@@ -354,9 +353,8 @@ export function GuideReader(props: {
       setAllowedNote(true);
     });
 
-  const removeGuide = async () => {
-    if (!(await confirmAction(t('team.guides.confirmDelete', { name }), { danger: true, confirm: t('common.delete') }))) return;
-    void action.run(async () => {
+  const removeGuide = () => {
+    void action.confirmRun(t('team.guides.confirmDelete', { name }), { danger: true, confirm: t('common.delete') }, async () => {
       await admin.deleteGuide(team, name);
       await reload();
       go(listUrl, { replace: true });

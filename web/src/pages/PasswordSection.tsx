@@ -24,7 +24,7 @@ export function PasswordSection() {
   const hint = useId();
 
   useEffect(() => {
-    security.password().then(setState, (err: unknown) => setLoadError(errorText(err, t('app.error'))));
+    security.password().then(setState, (err: unknown) => setLoadError(errorText(err)));
   }, []);
 
   const close = () => {

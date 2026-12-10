@@ -44,7 +44,7 @@ export function useConversations(filter: { mode?: ConversationMode | undefined; 
           },
           (err: unknown) => {
             if (controller.signal.aborted) return;
-            setError(errorText(err, t('app.error')));
+            setError(errorText(err));
             setLoading(false);
           },
         );
@@ -65,7 +65,7 @@ export function useConversations(filter: { mode?: ConversationMode | undefined; 
       setItems((now) => [...now, ...r.conversations.filter((c) => !now.some((x) => x.id === c.id))]);
       setNext(r.next);
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -117,7 +117,7 @@ export function ConversationList(props: {
     try {
       await task();
     } catch (err) {
-      setError(errorText(err, t('app.error')));
+      setError(errorText(err));
     }
   };
 
