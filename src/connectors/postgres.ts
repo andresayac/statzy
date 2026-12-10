@@ -1,18 +1,8 @@
 import pg from 'pg';
-import { UserError } from '../errors.js';
 import { checkPostgresPlan, replacePlaceholders } from '../sql-guard.js';
-import { Gate } from './pool.js';
+import { guarded, hexOf, type Driver } from './kernel.js';
 import { exactDecimal, exactInteger, postgresError, quoteName } from './sql-values.js';
-import {
-  RESULT_BYTES,
-  type ColumnInfo,
-  type ConnectionSettings,
-  type Connector,
-  type ConnectorContext,
-  type QueryOptions,
-  type QueryResult,
-  type TableInfo,
-} from './types.js';
+import type { ColumnInfo, ConnectionSettings, Connector, ConnectorContext } from './types.js';
 
 /**
  * PostgreSQL. A connection is to one database; the team's "databases" are the
@@ -23,9 +13,6 @@ import {
  * Rows are read through a cursor, so a query of millions of rows sends only
  * the ones shown, in its own order.
  */
-
-/** A statement still running this long after its time limit is cancelled from here. */
-const STOP_AFTER_MS = 2_000;
 
 /** The PostgreSQL type of a {name:Type} placeholder, from the types the platform's parameters use. */
 export function postgresType(type: string): string {
@@ -99,6 +86,15 @@ function target(url: string): { host: string; port: number; database: string; ss
 }
 
 export function createPostgresConnector(settings: ConnectionSettings, password: string, context: ConnectorContext = {}): Connector {
+  return guarded(postgresDriver(settings, password), settings, context);
+}
+
+/**
+ * The driver: one statement in a read-only transaction, with the search path on the team's schemas, the server's
+ * own time limit, the plan checked when a person wrote the query, and its rows read through a cursor. The rest
+ * (turns, the time limit from here, rows and bytes kept) is the kernel's.
+ */
+export function postgresDriver(settings: ConnectionSettings, password: string): Driver<{ text: string; values: unknown[] }> {
   const where = target(settings.url);
   const config: pg.PoolConfig = {
     host: where.host,
@@ -116,7 +112,6 @@ export function createPostgresConnector(settings: ConnectionSettings, password: 
   const pool = new pg.Pool(config);
   // A connection dropped while idle must not take the server down.
   pool.on('error', (err) => console.error('[postgres] an idle connection was lost:', err.message));
-  const gate = new Gate(settings.maxConcurrent);
   const schemas = settings.databases ?? [];
   /** Type names looked up once, for types outside TYPE_NAMES (citext, geometry, domains…). */
   const looked = new Map<number, string>();
@@ -144,140 +139,73 @@ export function createPostgresConnector(settings: ConnectionSettings, password: 
     return fields.map((f) => TYPE_NAMES[f.dataTypeID] ?? looked.get(f.dataTypeID) ?? 'VARCHAR');
   }
 
-  /**
-   * One statement in a read-only transaction: the search path on the team's
-   * schemas, a time limit, the plan checked when a person wrote the query, and
-   * at most maxRows rows (and maxBytes of them) read through a cursor.
-   */
-  async function runOnce(sql: string, values: unknown[], options: QueryOptions, checkPlan: boolean): Promise<QueryResult> {
-    if (options.signal?.aborted) throw new UserError('The query was cancelled.');
-    const client = await pool.connect();
-    const pid = (client as unknown as { processID?: number }).processID;
-    let broken = false;
-    let timedOut = false;
-    const stop = () => void cancel(pid);
-    const timer = setTimeout(() => {
-      timedOut = true;
-      broken = true;
-      stop();
-    }, options.timeoutMs + STOP_AFTER_MS);
-    options.signal?.addEventListener('abort', stop, { once: true });
-    const started = performance.now();
-    try {
-      await client.query('BEGIN READ ONLY');
-      await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.ceil(options.timeoutMs))}`);
-      // The checks read '…' without backslash escapes, as PostgreSQL does with this setting on.
-      await client.query('SET LOCAL standard_conforming_strings = on');
-      if (schemas.length) await client.query(`SET LOCAL search_path = ${schemas.map((s) => quoteName(s, 'postgres')).join(', ')}`);
-      if (checkPlan && schemas.length) {
-        const plan = await client.query({ text: `EXPLAIN (VERBOSE, FORMAT JSON) ${sql}`, values });
-        // JSON comes as its text (see parsers): the plan is read as the structure it describes.
-        const raw: unknown = plan.rows[0]?.['QUERY PLAN'];
-        checkPostgresPlan(typeof raw === 'string' ? JSON.parse(raw) : raw, schemas);
-      }
-      await client.query({ text: `DECLARE pt_rows NO SCROLL CURSOR FOR ${sql}`, values });
-      const fetched = await client.query({ text: `FETCH FORWARD ${options.maxRows + 1} FROM pt_rows`, rowMode: 'array' });
-      const names = await typeNames(client, fetched.fields);
-      const columns: ColumnInfo[] = fetched.fields.map((f, i) => ({ name: f.name, type: names[i]! }));
-      const maxBytes = options.maxBytes ?? RESULT_BYTES.dashboard;
-      const rows: unknown[][] = [];
-      let bytes = 0;
-      let truncated = false;
-      for (const row of fetched.rows as unknown[][]) {
-        if (rows.length >= options.maxRows) {
-          truncated = true;
-          break;
-        }
-        bytes += JSON.stringify(row).length;
-        if (bytes > maxBytes) {
-          truncated = true;
-          break;
-        }
-        rows.push(row.map((v) => (Buffer.isBuffer(v) ? `0x${v.subarray(0, 64).toString('hex')}${v.length > 64 ? '…' : ''}` : v)));
-      }
-      await client.query('ROLLBACK');
-      return { columns, rows, truncated, elapsedMs: Math.round(performance.now() - started) };
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {
-        broken = true;
-      });
-      if (options.signal?.aborted) throw new UserError('The query was cancelled.');
-      if (timedOut) throw new UserError(`The query took longer than ${Math.round(options.timeoutMs / 1000)} s. Filter by date, aggregate more or read fewer columns.`);
-      throw postgresError(err);
-    } finally {
-      clearTimeout(timer);
-      options.signal?.removeEventListener('abort', stop);
-      client.release(broken);
-    }
-  }
-
-  /** With slots shared by every server process, a query also takes one of the connection's there. */
-  const slotted = <T>(options: QueryOptions, fn: () => Promise<T>): Promise<T> =>
-    context.slots && context.connectionId
-      ? context.slots.run(context.connectionId, { size: settings.maxConcurrent, holdMs: options.timeoutMs + STOP_AFTER_MS, waitMs: options.timeoutMs, signal: options.signal }, fn)
-      : fn();
-
-  const run = (sql: string, options: QueryOptions, checked: boolean) => {
-    const bound = bindPostgres(sql, options.params);
-    return gate.run(() => slotted(options, () => runOnce(bound.text, bound.values, options, checked)), options.signal, options.timeoutMs);
-  };
-
-  const internal = (sql: string, params: Record<string, unknown> = {}, maxRows = 10_000) =>
-    run(sql, { params, maxRows, timeoutMs: settings.timeoutMs }, false);
-
   return {
     dialect: 'postgres',
-    async listDatabases() {
-      const r = await internal(
-        `SELECT nspname FROM pg_catalog.pg_namespace
+    bind: bindPostgres,
+    async run({ text, values }, control, sink) {
+      const client = await pool.connect();
+      control.heard();
+      const pid = (client as unknown as { processID?: number }).processID;
+      let broken = false;
+      const stop = () => {
+        broken = true;
+        void cancel(pid);
+      };
+      if (control.signal.aborted) stop();
+      else control.signal.addEventListener('abort', stop, { once: true });
+      try {
+        await client.query('BEGIN READ ONLY');
+        await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.ceil(control.timeoutMs))}`);
+        // The checks read '…' without backslash escapes, as PostgreSQL does with this setting on.
+        await client.query('SET LOCAL standard_conforming_strings = on');
+        if (schemas.length) await client.query(`SET LOCAL search_path = ${schemas.map((s) => quoteName(s, 'postgres')).join(', ')}`);
+        if (control.checked && schemas.length) {
+          const plan = await client.query({ text: `EXPLAIN (VERBOSE, FORMAT JSON) ${text}`, values });
+          // JSON comes as its text (see parsers): the plan is read as the structure it describes.
+          const raw: unknown = plan.rows[0]?.['QUERY PLAN'];
+          checkPostgresPlan(typeof raw === 'string' ? JSON.parse(raw) : raw, schemas);
+        }
+        await client.query({ text: `DECLARE pt_rows NO SCROLL CURSOR FOR ${text}`, values });
+        // One more row than is kept tells that the answer was cut.
+        const fetched = await client.query({ text: `FETCH FORWARD ${control.maxRows + 1} FROM pt_rows`, rowMode: 'array' });
+        const names = await typeNames(client, fetched.fields);
+        sink.columns(fetched.fields.map((f, i): ColumnInfo => ({ name: f.name, type: names[i]! })));
+        for (const row of fetched.rows as unknown[][]) {
+          if (!sink.row(row.map((v) => (Buffer.isBuffer(v) ? hexOf(v) : v)))) break;
+        }
+        await client.query('ROLLBACK');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {
+          broken = true;
+        });
+        throw err;
+      } finally {
+        control.signal.removeEventListener('abort', stop);
+        client.release(broken);
+      }
+    },
+    catalog: {
+      sql: {
+        databases: `SELECT nspname FROM pg_catalog.pg_namespace
           WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' AND has_schema_privilege(nspname, 'USAGE')
           ORDER BY 1`,
-      );
-      return r.rows.map((row) => String(row[0]));
-    },
-    async listTables(databases: readonly string[]): Promise<TableInfo[]> {
-      if (!databases.length) return [];
-      const r = await internal(
-        `SELECT n.nspname, c.relname,
+        tables: `SELECT n.nspname, c.relname,
                 CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' ELSE 'foreign table' END,
                 CASE WHEN c.reltuples >= 0 THEN c.reltuples::bigint END,
                 coalesce(obj_description(c.oid, 'pg_class'), '')
            FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = ANY({schemas:Array(String)}) AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND has_table_privilege(c.oid, 'SELECT')
+          WHERE n.nspname = ANY({databases:Array(String)}) AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND has_table_privilege(c.oid, 'SELECT')
           ORDER BY 1, 2`,
-        { schemas: [...databases] },
-      );
-      return r.rows.map((row) => ({
-        database: String(row[0]),
-        name: String(row[1]),
-        engine: String(row[2]),
-        rows: row[3] === null || row[3] === undefined ? null : Number(row[3]),
-        comment: String(row[4] ?? ''),
-      }));
-    },
-    async describeTable(database: string, table: string): Promise<ColumnInfo[]> {
-      const r = await internal(
-        `SELECT a.attname, format_type(a.atttypid, a.atttypmod), coalesce(col_description(a.attrelid, a.attnum), '')
+        columns: `SELECT a.attname, format_type(a.atttypid, a.atttypmod), coalesce(col_description(a.attrelid, a.attnum), '')
            FROM pg_catalog.pg_attribute a
            JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = {schema:String} AND c.relname = {table:String} AND a.attnum > 0 AND NOT a.attisdropped
+          WHERE n.nspname = {database:String} AND c.relname = {table:String} AND a.attnum > 0 AND NOT a.attisdropped
           ORDER BY a.attnum`,
-        { schema: database, table },
-      );
-      return r.rows.map((row) => ({ name: String(row[0]), type: String(row[1]), ...(row[2] ? { comment: String(row[2]) } : {}) }));
+      },
     },
-    sampleRows(database, table, rows, options = {}) {
-      return run(`SELECT * FROM ${quoteName(database, 'postgres')}.${quoteName(table, 'postgres')} LIMIT ${Math.max(0, Math.floor(rows))}`, {
-        maxRows: rows,
-        timeoutMs: settings.timeoutMs,
-        ...(options.maxBytes ? { maxBytes: options.maxBytes } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
-      }, false);
-    },
-    query(sql: string, options: QueryOptions) {
-      return run(sql, options, true);
-    },
+    sampleQuery: (database, table, rows) => ({ sql: `SELECT * FROM ${quoteName(database, 'postgres')}.${quoteName(table, 'postgres')} LIMIT ${Math.max(0, Math.floor(rows))}` }),
+    explain: postgresError,
     async close() {
       await pool.end();
     },

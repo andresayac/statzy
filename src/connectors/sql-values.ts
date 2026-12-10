@@ -1,4 +1,5 @@
 import { UserError } from '../errors.js';
+import { cannotReach, isUnreachable } from './kernel.js';
 
 /**
  * What PostgreSQL and MySQL connectors share: values the servers send as text
@@ -28,17 +29,9 @@ export function quoteName(name: string, dialect: 'postgres' | 'mysql'): string {
   return dialect === 'postgres' ? `"${name.replace(/"/g, '""')}"` : `\`${name.replace(/`/g, '``')}\``;
 }
 
-/** Errors that mean the server could not be reached, whatever the database. */
-const UNREACHABLE = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNRESET|socket hang up|Connection terminated|connect ETIMEDOUT|Connection lost/i;
-
 /** A failure on the way to the server, in words. Null when the server answered with an error of its own. */
 export function unreachable(err: unknown): UserError | null {
-  const message = err instanceof Error ? err.message : String(err);
-  const code = (err as { code?: unknown } | null)?.code;
-  if (UNREACHABLE.test(message) || (typeof code === 'string' && UNREACHABLE.test(code))) {
-    return new UserError(`Cannot reach the database server (${message.slice(0, 200)}). Check the address, the network or the VPN.`);
-  }
-  return null;
+  return isUnreachable(err) ? cannotReach(err) : null;
 }
 
 /** What to do about PostgreSQL's commonest errors, by SQLSTATE. */

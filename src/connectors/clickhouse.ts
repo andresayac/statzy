@@ -3,17 +3,8 @@ import { ClickHouseError, ClickHouseLogLevel, createClient, type ClickHouseSetti
 import { UserError } from '../errors.js';
 import { checkParsedQuery } from '../sql-guard.js';
 import { nameParameters, plainValue } from './clickhouse-params.js';
-import { Gate, notAnswering, Silence } from './pool.js';
-import {
-  RESULT_BYTES,
-  type ColumnInfo,
-  type ConnectionSettings,
-  type Connector,
-  type ConnectorContext,
-  type QueryOptions,
-  type QueryResult,
-  type TableInfo,
-} from './types.js';
+import { cannotReach, guarded, isUnreachable, type Driver, type RowSink, type RunControl } from './kernel.js';
+import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type ConnectorContext } from './types.js';
 
 const HINTS: Record<string, string> = {
   '47': 'Use describe_table to check the column names.',
@@ -33,8 +24,6 @@ const HINTS: Record<string, string> = {
 
 /** Lines of EXPLAIN AST read at most: a query whose tree is longer is not run. */
 const MAX_AST_LINES = 20_000;
-/** A statement still running this long after its time limit is stopped from here. */
-const STOP_AFTER_MS = 2_000;
 /** How long a query the parsed check let through is not asked about again, and how many of them are kept. */
 const PASSED_FOR_MS = 24 * 60 * 60 * 1000;
 const PASSED_KEPT = 2_000;
@@ -53,9 +42,7 @@ function translate(err: unknown): Error {
     const hint = HINTS[err.code];
     return new UserError(`ClickHouse error ${err.code}${err.type ? ` (${err.type})` : ''}: ${cleanServerText(err.message)}${hint ? ` ${hint}` : ''}`);
   }
-  if (err instanceof Error && /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ECONNRESET|socket hang up/i.test(err.message)) {
-    return new UserError(`Cannot reach the database server (${err.message}). Check the address, the network or the VPN.`);
-  }
+  if (isUnreachable(err)) return cannotReach(err);
   return err instanceof Error ? err : new Error(String(err));
 }
 
@@ -102,6 +89,22 @@ function converter(type: string): Convert | undefined {
 type SettingsMode = 'all' | 'base' | 'none';
 
 export function createClickHouseConnector(settings: ConnectionSettings, password: string, context: ConnectorContext = {}): Connector {
+  return guarded(clickHouseDriver(settings, password), settings, context);
+}
+
+/** A ClickHouse statement: its text and the values of its {name:Type} placeholders, which the server binds itself. */
+interface Statement {
+  sql: string;
+  params: Record<string, unknown>;
+}
+
+/**
+ * The driver: settings decided once for the credential's profile (the server's own limits when it takes them), a
+ * query a person wrote checked against how the server parsed it (EXPLAIN AST, remembered for a day once it
+ * passed), and the answer streamed, with an error the server writes after the result started told as such. The
+ * rest (turns, the time limit from here, a server not answering, rows and bytes kept) is the kernel's.
+ */
+export function clickHouseDriver(settings: ConnectionSettings, password: string): Driver<Statement> {
   const clientOptions = {
     url: settings.url,
     username: settings.username,
@@ -121,11 +124,6 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
   const packed = createClient({ ...clientOptions, compression: { response: true, request: false } });
   /** The client queries go through: the compressed one when the profile takes it. */
   let reader = client;
-  const gate = new Gate(settings.maxConcurrent);
-  // Taken as not answering for about one time limit (5 to 15 s): no sooner could a query tell otherwise.
-  const silence = new Silence(2, Math.min(15_000, Math.max(5_000, settings.timeoutMs)));
-  /** Errors that mean nothing answered at that address: no server, no route, a dropped connection. */
-  const unreachable = (err: unknown) => err instanceof Error && /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNRESET|socket hang up/i.test(err.message);
 
   const settingsFor = (mode: SettingsMode, timeoutMs: number, maxRows: number, maxBytes: number): ClickHouseSettings | undefined => {
     if (mode === 'none') return undefined;
@@ -138,7 +136,7 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
       output_format_json_quote_decimals: 1,
     };
     if (mode === 'base') return base;
-    // The server stops building the result past the limits; the rows read here are counted again below.
+    // The server stops building the result past the limits; the rows read here are counted again by the kernel.
     // Its bytes are counted in memory, which can be several times the text: the text budget stops first.
     return { ...base, max_result_rows: String(maxRows + 1), max_result_bytes: String(maxBytes * 10), result_overflow_mode: 'break' };
   };
@@ -184,10 +182,29 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
     return mode;
   };
 
-  async function runOnce(sql: string, options: QueryOptions, settingsMode: SettingsMode): Promise<QueryResult> {
-    const { params, maxRows, timeoutMs, signal } = options;
-    const maxBytes = options.maxBytes ?? RESULT_BYTES.dashboard;
-    if (signal?.aborted) throw new UserError('The query was cancelled.');
+  /** The decided settings, or the caller's patience: the probe is one for every query and cannot be stopped for one. */
+  const probed = (signal: AbortSignal): Promise<SettingsMode> =>
+    new Promise<SettingsMode>((resolve, reject) => {
+      const leave = () => reject(new UserError('The query was cancelled.'));
+      if (signal.aborted) return leave();
+      signal.addEventListener('abort', leave, { once: true });
+      settingsMode().then(
+        (decided) => {
+          signal.removeEventListener('abort', leave);
+          resolve(decided);
+        },
+        (err: unknown) => {
+          signal.removeEventListener('abort', leave);
+          reject(err);
+        },
+      );
+    });
+
+  /**
+   * One statement, its rows to the sink as they come. The server's own time limit stops it (and says so); the
+   * kernel's signal stops it from here.
+   */
+  async function stream(sql: string, params: Record<string, unknown>, control: RunControl, sink: RowSink, current: SettingsMode): Promise<void> {
     const ctrl = new AbortController();
     let resultSet: ResultSet<'JSONCompactEachRowWithNamesAndTypes'> | undefined;
     // Before the answer starts, aborting the request stops it; once rows are streaming the
@@ -196,31 +213,41 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
       ctrl.abort();
       resultSet?.close();
     };
-    signal?.addEventListener('abort', stop, { once: true });
-    let timedOut = false;
-    let heard = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, timeoutMs + STOP_AFTER_MS);
-    const started = performance.now();
+    if (control.signal.aborted) stop();
+    else control.signal.addEventListener('abort', stop, { once: true });
     try {
-      const clickhouseSettings = settingsFor(settingsMode, timeoutMs, maxRows, maxBytes);
-      const rs = await reader.query({
-        query: sql,
-        format: 'JSONCompactEachRowWithNamesAndTypes',
-        abort_signal: ctrl.signal,
-        ...(params && Object.keys(params).length ? { query_params: params } : {}),
-        ...(clickhouseSettings ? { clickhouse_settings: clickhouseSettings } : {}),
-      });
+      const clickhouseSettings = settingsFor(current, control.timeoutMs, control.maxRows, control.maxBytes);
+      let rs: ResultSet<'JSONCompactEachRowWithNamesAndTypes'>;
+      try {
+        rs = await reader.query({
+          query: sql,
+          format: 'JSONCompactEachRowWithNamesAndTypes',
+          abort_signal: ctrl.signal,
+          ...(Object.keys(params).length ? { query_params: params } : {}),
+          ...(clickhouseSettings ? { clickhouse_settings: clickhouseSettings } : {}),
+        });
+      } catch (err) {
+        // An error of the server's own: it is there.
+        if (err instanceof ClickHouseError) control.heard();
+        throw err;
+      }
       resultSet = rs;
-      heard = true;
-      if (timedOut || signal?.aborted) rs.close();
+      control.heard();
+      if (control.signal.aborted) rs.close();
       let names: string[] | undefined;
       let types: string[] | undefined;
-      const rows: unknown[][] = [];
-      let truncated = false;
-      let bytes = 0;
+      let convert: (Convert | undefined)[] = [];
+      // With one column, the last row is held back: a server that writes errors in the output format ends the body
+      // with ["Code: …"], which reads like a row.
+      let held: { values: unknown[]; weight: number } | null = null;
+      let open = true;
+      const give = (values: unknown[], weight: number): boolean => {
+        for (let i = 0; i < values.length; i++) {
+          const f = convert[i];
+          if (f && values[i] !== null) values[i] = f(values[i]);
+        }
+        return sink.row(values, weight);
+      };
       read: for await (const batch of rs.stream()) {
         for (const row of batch as Row[]) {
           // Before 25.x, a query WITH TOTALS (or with extremes) adds a blank line and then
@@ -237,94 +264,42 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
           if (!names || !types) {
             if (!values.every((v) => typeof v === 'string')) throw brokenResult(row.text);
             if (!names) names = values as string[];
-            else types = values as string[];
+            else {
+              types = values as string[];
+              const columns: ColumnInfo[] = names.map((name, i) => ({ name, type: types![i] ?? '' }));
+              convert = columns.map((c) => converter(c.type));
+              sink.columns(columns);
+            }
             continue;
           }
-          bytes += row.text.length + 1;
-          if (rows.length >= maxRows || bytes > maxBytes) {
-            truncated = true;
+          const weight = row.text.length + 1;
+          if (names.length !== 1) {
+            if (!give(values, weight)) {
+              open = false;
+              break read;
+            }
+            continue;
+          }
+          if (held && !give(held.values, held.weight)) {
+            open = false;
+            held = null;
             break read;
           }
-          rows.push(values);
+          held = { values, weight };
         }
       }
-      // A server that writes errors in the output format ends the body with ["Code: …"]:
-      // with one column it reads like a row.
-      if (!truncated && names?.length === 1 && rows.length && typeof rows.at(-1)![0] === 'string' && SERVER_ERROR.test(rows.at(-1)![0] as string)) {
-        throw brokenResult(rows.at(-1)![0] as string);
+      if (held) {
+        const last = held.values[0];
+        if (open && typeof last === 'string' && SERVER_ERROR.test(last)) throw brokenResult(last);
+        give(held.values, held.weight);
       }
-      const columns: ColumnInfo[] = (names ?? []).map((name, i) => ({ name, type: types?.[i] ?? '' }));
-      const convert = columns.map((c) => converter(c.type));
-      if (convert.some(Boolean)) {
-        for (const row of rows) {
-          for (let i = 0; i < row.length; i++) {
-            const f = convert[i];
-            if (f && row[i] !== null) row[i] = f(row[i]);
-          }
-        }
-      }
-      return { columns, rows, truncated, elapsedMs: Math.round(performance.now() - started) };
-    } catch (err) {
-      if (err instanceof ClickHouseError) heard = true;
-      if (timedOut) {
-        // A server that may limit the query's time stops it itself and says so: when not even that came, it is not answering.
-        if (!heard && settingsMode !== 'none') {
-          silence.missed();
-          throw notAnswering(Math.round(silence.forMs / 1000));
-        }
-        throw new UserError(
-          `The query took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Filter by date, aggregate, or read fewer columns.`,
-        );
-      }
-      if (signal?.aborted) throw new UserError('The query was cancelled.');
-      throw err;
+      // No rows at all still has its columns.
+      if (names && !types) sink.columns(names.map((name) => ({ name, type: '' })));
     } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', stop);
+      control.signal.removeEventListener('abort', stop);
       resultSet?.close();
     }
   }
-
-  /**
-   * With slots shared by every server process, a query also takes one of the
-   * connection's there. Its lease lasts as long as the statements it sends can
-   * take: each one is stopped STOP_AFTER_MS after its time limit (runOnce).
-   * The probe of the settings, a SELECT 1 sent once, runs before, outside it.
-   */
-  const slotted = <T>(statements: number, options: QueryOptions, fn: () => Promise<T>): Promise<T> =>
-    context.slots && context.connectionId
-      ? context.slots.run(
-          context.connectionId,
-          { size: settings.maxConcurrent, holdMs: statements * (options.timeoutMs + STOP_AFTER_MS), waitMs: options.timeoutMs, signal: options.signal },
-          fn,
-        )
-      : fn();
-
-  /** The probe of the settings, within the query's time limit and its caller's patience. */
-  const probed = (options: QueryOptions): Promise<SettingsMode> =>
-    new Promise<SettingsMode>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        silence.missed();
-        reject(notAnswering(Math.round(silence.forMs / 1000)));
-      }, options.timeoutMs + STOP_AFTER_MS);
-      const leave = () => {
-        clearTimeout(timer);
-        reject(new UserError('The query was cancelled.'));
-      };
-      options.signal?.addEventListener('abort', leave, { once: true });
-      settingsMode().then(
-        (mode) => {
-          clearTimeout(timer);
-          options.signal?.removeEventListener('abort', leave);
-          resolve(mode);
-        },
-        (err: unknown) => {
-          clearTimeout(timer);
-          options.signal?.removeEventListener('abort', leave);
-          reject(err);
-        },
-      );
-    });
 
   // A query the parsed check let through is not asked about again for a day: its text, the databases it may
   // read and the values of the parameters that could name something (nameParameters) are all the check reads.
@@ -352,102 +327,61 @@ export function createClickHouseConnector(settings: ConnectionSettings, password
     if (passed.size > PASSED_KEPT) passed.delete(passed.keys().next().value!);
   };
 
-  /** Runs a query the platform wrote, or one a person wrote (checked against how the server parsed it). */
-  async function run(sql: string, options: QueryOptions, checked: boolean): Promise<QueryResult> {
-    const databases = checked ? settings.databases : undefined;
-    const key = databases ? passKey(sql, databases, options.params) : undefined;
-    // While the database is not answering, said at once: no turn taken, no time waited.
-    silence.check();
-    return gate.run(async () => {
-      try {
-        // Others in the queue may have learned meanwhile that it is not answering.
-        silence.check();
-        const current = await probed(options);
-        const unchecked = databases && !hasPassed(key) ? databases : undefined;
-        return await slotted(unchecked ? 2 : 1, options, async () => {
-          if (unchecked) {
-            const tree = await runOnce(`EXPLAIN AST ${sql}`, { ...options, maxRows: MAX_AST_LINES, maxBytes: 4 * 1024 * 1024 }, current);
-            if (tree.truncated) throw new UserError('The query is too long to check. Split it into smaller queries.');
-            checkParsedQuery(
-              tree.rows.map((r) => String(r[0])),
-              unchecked,
-            );
-            remember(key);
-          }
-          const result = await runOnce(sql, options, current);
-          silence.answered();
-          return result;
-        });
-      } catch (err) {
-        if (err instanceof ClickHouseError) silence.answered();
-        else if (unreachable(err)) silence.missed();
-        throw translate(err);
-      }
-    }, options.signal, options.timeoutMs);
+  /** How the server parsed a query, line by line; a tree too long to read is refused. */
+  async function parsedTree(statement: Statement, control: RunControl, current: SettingsMode): Promise<string[]> {
+    const lines: string[] = [];
+    let cut = false;
+    const sink: RowSink = {
+      columns: () => undefined,
+      row: (values) => {
+        if (lines.length >= MAX_AST_LINES) {
+          cut = true;
+          return false;
+        }
+        lines.push(String(values[0]));
+        return true;
+      },
+    };
+    await stream(`EXPLAIN AST ${statement.sql}`, statement.params, { ...control, maxRows: MAX_AST_LINES, maxBytes: 4 * 1024 * 1024 }, sink, current);
+    if (cut) throw new UserError('The query is too long to check. Split it into smaller queries.');
+    return lines;
   }
-
-  const internal = (sql: string, params?: Record<string, unknown>) =>
-    run(sql, { maxRows: 100_000, timeoutMs: settings.timeoutMs, ...(params ? { params } : {}) }, false);
 
   return {
     dialect: 'clickhouse',
-    async listDatabases() {
-      const r = await internal(
-        "SELECT name FROM system.databases WHERE name NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema') ORDER BY name",
-      );
-      return r.rows.map((row) => String(row[0]));
+    // The server binds the values itself (query_params).
+    bind: (sql, params) => ({ sql, params }),
+    async run(statement, control, sink) {
+      const current = await probed(control.signal);
+      // Without the settings, the server sets no time limit of its own: a silence would not mean it is down.
+      if (current === 'none') control.heard();
+      const databases = control.checked ? settings.databases : undefined;
+      if (databases) {
+        const key = passKey(statement.sql, databases, statement.params);
+        if (!hasPassed(key)) {
+          checkParsedQuery(await parsedTree(statement, control, current), databases);
+          remember(key);
+          control.next();
+        }
+      }
+      await stream(statement.sql, statement.params, control, sink, current);
     },
-
-    async listTables(databases) {
-      if (!databases.length) return [];
-      const r = await internal(
-        `SELECT database, name, engine, total_rows, comment
+    // A query a person wrote may first be checked: two statements.
+    statements: (checked) => (checked && settings.databases ? 2 : 1),
+    catalog: {
+      sql: {
+        databases: "SELECT name FROM system.databases WHERE name NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema') ORDER BY name",
+        tables: `SELECT database, name, engine, total_rows, comment
          FROM system.tables
-         WHERE database IN {dbs:Array(String)} AND NOT is_temporary
+         WHERE database IN {databases:Array(String)} AND NOT is_temporary
          ORDER BY database, name`,
-        { dbs: [...databases] },
-      );
-      return r.rows.map(
-        ([database, name, engine, rows, comment]): TableInfo => ({
-          database: String(database),
-          name: String(name),
-          engine: String(engine),
-          rows: rows === null || rows === undefined ? null : Number(rows),
-          comment: String(comment ?? ''),
-        }),
-      );
-    },
-
-    async describeTable(database, table) {
-      const r = await internal(
-        `SELECT name, type, comment FROM system.columns
-         WHERE database = {db:String} AND table = {t:String}
+        columns: `SELECT name, type, comment FROM system.columns
+         WHERE database = {database:String} AND table = {table:String}
          ORDER BY position`,
-        { db: database, t: table },
-      );
-      return r.rows.map(([name, type, comment]) => ({
-        name: String(name),
-        type: String(type),
-        ...(comment ? { comment: String(comment) } : {}),
-      }));
+      },
     },
-
-    async sampleRows(database, table, rows, options = {}) {
-      return run(
-        'SELECT * FROM {db:Identifier}.{t:Identifier} LIMIT {n:UInt32}',
-        {
-          params: { db: database, t: table, n: rows },
-          maxRows: rows,
-          timeoutMs: settings.timeoutMs,
-          ...(options.maxBytes ? { maxBytes: options.maxBytes } : {}),
-          ...(options.signal ? { signal: options.signal } : {}),
-        },
-        false,
-      );
-    },
-
-    query: (sql, options) => run(sql, options, true),
-
+    sampleQuery: (database, table, rows) => ({ sql: 'SELECT * FROM {db:Identifier}.{t:Identifier} LIMIT {n:UInt32}', params: { db: database, t: table, n: rows } }),
+    explain: translate,
     async close() {
       await Promise.all([client.close(), packed.close()]);
     },

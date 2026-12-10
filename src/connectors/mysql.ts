@@ -1,19 +1,9 @@
 import mysql from 'mysql2/promise';
 import type { Connection as CoreConnection, FieldPacket } from 'mysql2';
-import { UserError } from '../errors.js';
 import { replacePlaceholders } from '../sql-guard.js';
-import { Gate } from './pool.js';
+import { guarded, hexOf, TimeUp, type Driver } from './kernel.js';
 import { exactDecimal, exactInteger, mysqlError, quoteName } from './sql-values.js';
-import {
-  RESULT_BYTES,
-  type ColumnInfo,
-  type ConnectionSettings,
-  type Connector,
-  type ConnectorContext,
-  type QueryOptions,
-  type QueryResult,
-  type TableInfo,
-} from './types.js';
+import type { ConnectionSettings, Connector, ConnectorContext } from './types.js';
 
 /**
  * MySQL and MariaDB. The team's databases are the server's databases it may
@@ -24,8 +14,6 @@ import {
  * order (MySQL drops ORDER BY inside a derived table).
  */
 
-/** A statement still running this long after its time limit is killed from here. */
-const STOP_AFTER_MS = 2_000;
 /** How long the connection that sends a kill may take to open. */
 const KILL_CONNECT_MS = 5_000;
 
@@ -58,7 +46,7 @@ function value(v: unknown, type: number | undefined): unknown {
   if (v === null || v === undefined) return null;
   if (type === 8) return exactInteger(v);
   if (type === 0 || type === 246) return exactDecimal(v);
-  if (Buffer.isBuffer(v)) return `0x${v.subarray(0, 64).toString('hex')}${v.length > 64 ? '…' : ''}`;
+  if (Buffer.isBuffer(v)) return hexOf(v);
   if (typeof v === 'object' && !(v instanceof Date)) return JSON.stringify(v);
   return v;
 }
@@ -76,6 +64,15 @@ function target(url: string): { host: string; port: number; database?: string; s
 const SAFE_SQL_MODE = `SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(REPLACE(REPLACE(CONCAT(',', @@SESSION.sql_mode, ','), ',ANSI_QUOTES,', ','), ',NO_BACKSLASH_ESCAPES,', ','), ',,', ','))`;
 
 export function createMysqlConnector(settings: ConnectionSettings, password: string, context: ConnectorContext = {}): Connector {
+  return guarded(mysqlDriver(settings, password), settings, context);
+}
+
+/**
+ * The driver: one statement in a read-only transaction with the server's own time limit, in a session whose SQL
+ * mode reads quotes and backslashes as the checks do, its rows streamed and the stream cut once the kernel keeps no
+ * more. The rest (turns, the time limit from here, rows and bytes kept) is the kernel's.
+ */
+export function mysqlDriver(settings: ConnectionSettings, password: string): Driver<{ text: string; values: unknown[] }> {
   const where = target(settings.url);
   const databases = settings.databases ?? [];
   const server = { host: where.host, port: where.port, user: settings.username, password, ...(where.ssl ? { ssl: where.ssl } : {}) };
@@ -91,7 +88,6 @@ export function createMysqlConnector(settings: ConnectionSettings, password: str
     multipleStatements: false,
     charset: 'utf8mb4',
   });
-  const gate = new Gate(settings.maxConcurrent);
   /** MariaDB limits statements in seconds (max_statement_time); MySQL in milliseconds (max_execution_time). */
   let flavour: Promise<'mysql' | 'mariadb'> | undefined;
   const flavourOf = (conn: mysql.PoolConnection) => {
@@ -120,150 +116,90 @@ export function createMysqlConnector(settings: ConnectionSettings, password: str
     }
   };
 
-  async function runOnce(sql: string, values: unknown[], options: QueryOptions): Promise<QueryResult> {
-    if (options.signal?.aborted) throw new UserError('The query was cancelled.');
-    const conn = await pool.getConnection();
-    let broken = false;
-    let timedOut = false;
-    let cancelled = false;
-    let over = false;
-    const ended = () => over;
-    const stop = () => {
-      cancelled = true;
-      void kill(conn.threadId, ended);
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      broken = true;
-      void kill(conn.threadId, ended);
-    }, options.timeoutMs + STOP_AFTER_MS);
-    options.signal?.addEventListener('abort', stop, { once: true });
-    const started = performance.now();
-    try {
-      await conn.query(SAFE_SQL_MODE);
-      if ((await flavourOf(conn)) === 'mariadb') await conn.query(`SET SESSION max_statement_time = ${Math.max(0.001, options.timeoutMs / 1000)}`);
-      else await conn.query(`SET SESSION max_execution_time = ${Math.max(1, Math.ceil(options.timeoutMs))}`);
-      await conn.query('START TRANSACTION READ ONLY');
-      const maxBytes = options.maxBytes ?? RESULT_BYTES.dashboard;
-      const statementStarted = performance.now();
-      const result = await new Promise<{ fields: FieldPacket[]; rows: unknown[][]; truncated: boolean }>((resolve, reject) => {
-        let fields: FieldPacket[] = [];
-        const rows: unknown[][] = [];
-        let bytes = 0;
-        let done = false;
-        const finish = (truncated: boolean) => {
-          if (done) return;
-          done = true;
-          resolve({ fields, rows, truncated });
-        };
-        // The connection under the promise wrapper streams rows as events.
-        const core = (conn as unknown as { connection: CoreConnection }).connection;
-        const q = core.query({ sql, values, rowsAsArray: true });
-        q.on('fields', (f: FieldPacket[]) => {
-          fields = f;
-        });
-        q.on('result', (row: unknown) => {
-          if (done) return;
-          const cells = (row as unknown[]).map((v, i) => value(v, fields[i]?.columnType));
-          bytes += JSON.stringify(cells).length;
-          if (rows.length >= options.maxRows || bytes > maxBytes) {
-            // Past the limit: the rest of the result is not read; the connection is closed rather than drained.
-            broken = true;
-            finish(true);
-            core.destroy();
-            return;
-          }
-          rows.push(cells);
-        });
-        q.on('error', (err: Error) => {
-          if (done) return;
-          done = true;
-          reject(err);
-        });
-        q.on('end', () => finish(false));
-      });
-      // A stopped statement may still end with a row (BENCHMARK and SLEEP return one when the server's limit
-      // or a KILL stops them): it was stopped all the same, and its row is not a result.
-      if (cancelled || options.signal?.aborted) throw new UserError('The query was cancelled.');
-      if (timedOut || performance.now() - statementStarted >= options.timeoutMs) {
-        throw new UserError(`The query took longer than ${Math.round(options.timeoutMs / 1000)} s. Filter by date, aggregate more or read fewer columns.`);
-      }
-      if (!broken) await conn.query('ROLLBACK');
-      const columns: ColumnInfo[] = result.fields.map((f) => ({ name: f.name, type: TYPE_NAMES[f.columnType ?? -1] ?? 'VARCHAR' }));
-      return { columns, rows: result.rows, truncated: result.truncated, elapsedMs: Math.round(performance.now() - started) };
-    } catch (err) {
-      if (!broken) {
-        await conn.query('ROLLBACK').catch(() => {
-          broken = true;
-        });
-      }
-      if (cancelled || options.signal?.aborted) throw new UserError('The query was cancelled.');
-      if (timedOut) throw new UserError(`The query took longer than ${Math.round(options.timeoutMs / 1000)} s. Filter by date, aggregate more or read fewer columns.`);
-      throw mysqlError(err);
-    } finally {
-      over = true;
-      clearTimeout(timer);
-      options.signal?.removeEventListener('abort', stop);
-      if (broken) conn.destroy();
-      else conn.release();
-    }
-  }
-
-  const slotted = <T>(options: QueryOptions, fn: () => Promise<T>): Promise<T> =>
-    context.slots && context.connectionId
-      ? context.slots.run(context.connectionId, { size: settings.maxConcurrent, holdMs: options.timeoutMs + STOP_AFTER_MS, waitMs: options.timeoutMs, signal: options.signal }, fn)
-      : fn();
-
-  const run = (sql: string, options: QueryOptions) => {
-    const bound = bindMysql(sql, options.params);
-    return gate.run(() => slotted(options, () => runOnce(bound.text, bound.values, options)), options.signal, options.timeoutMs);
-  };
-
-  const internal = (sql: string, params: Record<string, unknown> = {}) => run(sql, { params, maxRows: 10_000, timeoutMs: settings.timeoutMs });
-
   return {
     dialect: 'mysql',
-    async listDatabases() {
-      const r = await internal(
-        `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA
+    bind: bindMysql,
+    async run({ text, values }, control, sink) {
+      const conn = await pool.getConnection();
+      control.heard();
+      let broken = false;
+      let over = false;
+      const ended = () => over;
+      // Stopped from here (the caller gave up, or past the time limit): the statement is killed, and the
+      // connection closed rather than given back with a statement that may still be ending.
+      const stop = () => {
+        broken = true;
+        void kill(conn.threadId, ended);
+      };
+      if (control.signal.aborted) stop();
+      else control.signal.addEventListener('abort', stop, { once: true });
+      try {
+        await conn.query(SAFE_SQL_MODE);
+        if ((await flavourOf(conn)) === 'mariadb') await conn.query(`SET SESSION max_statement_time = ${Math.max(0.001, control.timeoutMs / 1000)}`);
+        else await conn.query(`SET SESSION max_execution_time = ${Math.max(1, Math.ceil(control.timeoutMs))}`);
+        await conn.query('START TRANSACTION READ ONLY');
+        const statementStarted = performance.now();
+        await new Promise<void>((resolve, reject) => {
+          let fields: FieldPacket[] = [];
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            resolve();
+          };
+          // The connection under the promise wrapper streams rows as events.
+          const core = (conn as unknown as { connection: CoreConnection }).connection;
+          const q = core.query({ sql: text, values, rowsAsArray: true });
+          q.on('fields', (f: FieldPacket[]) => {
+            fields = f;
+            sink.columns(f.map((field) => ({ name: field.name, type: TYPE_NAMES[field.columnType ?? -1] ?? 'VARCHAR' })));
+          });
+          q.on('result', (row: unknown) => {
+            if (done) return;
+            if (!sink.row((row as unknown[]).map((v, i) => value(v, fields[i]?.columnType)))) {
+              // Past what is kept: the rest of the result is not read; the connection is closed rather than drained.
+              broken = true;
+              finish();
+              core.destroy();
+            }
+          });
+          q.on('error', (err: Error) => {
+            if (done) return;
+            done = true;
+            reject(err);
+          });
+          q.on('end', finish);
+        });
+        // A statement the server stopped at its own limit may still end with a row (BENCHMARK and SLEEP return one):
+        // it took too long all the same, and its row is not a result.
+        if (performance.now() - statementStarted >= control.timeoutMs) throw new TimeUp();
+        if (!broken) await conn.query('ROLLBACK');
+      } catch (err) {
+        if (!broken) {
+          await conn.query('ROLLBACK').catch(() => {
+            broken = true;
+          });
+        }
+        throw err;
+      } finally {
+        over = true;
+        control.signal.removeEventListener('abort', stop);
+        if (broken) conn.destroy();
+        else conn.release();
+      }
+    },
+    catalog: {
+      sql: {
+        databases: `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA
           WHERE SCHEMA_NAME NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys') ORDER BY 1`,
-      );
-      return r.rows.map((row) => String(row[0]));
+        tables: `SELECT TABLE_SCHEMA, TABLE_NAME, CASE WHEN TABLE_TYPE = 'VIEW' THEN 'view' ELSE COALESCE(ENGINE, 'table') END, TABLE_ROWS, TABLE_COMMENT
+           FROM information_schema.TABLES WHERE TABLE_SCHEMA IN ({databases:Array(String)}) ORDER BY 1, 2`,
+        columns: `SELECT COLUMN_NAME, COLUMN_TYPE, COLUMN_COMMENT FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = {database:String} AND TABLE_NAME = {table:String} ORDER BY ORDINAL_POSITION`,
+      },
     },
-    async listTables(dbs: readonly string[]): Promise<TableInfo[]> {
-      if (!dbs.length) return [];
-      const r = await internal(
-        `SELECT TABLE_SCHEMA, TABLE_NAME, CASE WHEN TABLE_TYPE = 'VIEW' THEN 'view' ELSE COALESCE(ENGINE, 'table') END, TABLE_ROWS, TABLE_COMMENT
-           FROM information_schema.TABLES WHERE TABLE_SCHEMA IN ({dbs:Array(String)}) ORDER BY 1, 2`,
-        { dbs: [...dbs] },
-      );
-      return r.rows.map((row) => ({
-        database: String(row[0]),
-        name: String(row[1]),
-        engine: String(row[2]),
-        rows: row[3] === null || row[3] === undefined ? null : Number(row[3]),
-        comment: String(row[4] ?? ''),
-      }));
-    },
-    async describeTable(database: string, table: string): Promise<ColumnInfo[]> {
-      const r = await internal(
-        `SELECT COLUMN_NAME, COLUMN_TYPE, COLUMN_COMMENT FROM information_schema.COLUMNS
-          WHERE TABLE_SCHEMA = {db:String} AND TABLE_NAME = {table:String} ORDER BY ORDINAL_POSITION`,
-        { db: database, table },
-      );
-      return r.rows.map((row) => ({ name: String(row[0]), type: String(row[1]), ...(row[2] ? { comment: String(row[2]) } : {}) }));
-    },
-    sampleRows(database, table, rows, options = {}) {
-      return run(`SELECT * FROM ${quoteName(database, 'mysql')}.${quoteName(table, 'mysql')} LIMIT ${Math.max(0, Math.floor(rows))}`, {
-        maxRows: rows,
-        timeoutMs: settings.timeoutMs,
-        ...(options.maxBytes ? { maxBytes: options.maxBytes } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
-    },
-    query(sql: string, options: QueryOptions) {
-      return run(sql, options);
-    },
+    sampleQuery: (database, table, rows) => ({ sql: `SELECT * FROM ${quoteName(database, 'mysql')}.${quoteName(table, 'mysql')} LIMIT ${Math.max(0, Math.floor(rows))}` }),
+    explain: mysqlError,
     async close() {
       await pool.end();
     },

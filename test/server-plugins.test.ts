@@ -222,7 +222,7 @@ describe('a plugin’s connector', () => {
   });
 
   it('stops waiting at the time limit, and says what went wrong in words', async () => {
-    await expect(conn.query('SELECT slow', { maxRows: 5, timeoutMs: 1_000 })).rejects.toThrow(/took longer than the connection's limit of 1 s/);
+    await expect(conn.query('SELECT slow', { maxRows: 5, timeoutMs: 1_000 })).rejects.toThrow(/took longer than 1 s/);
     expect(aborted).toBe(true);
     await expect(conn.query('SELECT boom', { maxRows: 5, timeoutMs: 1_000 })).rejects.toMatchObject({ message: 'Fake DB: no such table: boom' });
   });

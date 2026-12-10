@@ -1,9 +1,9 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { UserError } from './errors.js';
-import { Gate } from './connectors/pool.js';
+import { guarded, type Driver, type RowSink } from './connectors/kernel.js';
 import { setPluginKinds, type PluginConnectorKind } from './connectors/kinds.js';
-import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type ConnectorContext, type ConnectorFactory, type QueryResult, type SqlDialect, type TableInfo } from './connectors/types.js';
+import type { ColumnInfo, ConnectionSettings, Connector, ConnectorContext, ConnectorFactory, SqlDialect, TableInfo } from './connectors/types.js';
 import { replacePlaceholders } from './sql-guard.js';
 import { partTexts, type ConnectorSpec, type FormatSpec, type PluginRegistry, type Translation } from './plugins.js';
 
@@ -103,8 +103,6 @@ export interface DataFormat {
 
 /** Longest a format may take to write one file. */
 const WRITE_LIMIT_MS = 30_000;
-/** A connector that answers this long after the time limit is given up on. */
-const GRACE_MS = 2_000;
 
 /** A placeholder's type without Nullable, LowCardinality or Array around it: the type of each value. */
 export function valueTypeOf(type: string): string {
@@ -208,15 +206,19 @@ async function within<T>(work: (signal: AbortSignal) => Promise<T> | T, limitMs:
 }
 
 /**
- * A plugin's connection as a connector of the platform: the same limits as the platform's own, the queries a
- * connection runs at once counted across every server process (context.slots) as the built-ins' are.
+ * A plugin's connection as a connector of the platform: the same limits as the platform's own (the kernel's),
+ * the queries a connection runs at once counted across every server process as the built-ins' are.
  */
 export function pluginConnector(kind: PluginConnectorKind, code: PluginConnectorCode, settings: ConnectionSettings, password: string, context: ConnectorContext = {}): Connector {
-  const databases = settings.databases ?? [];
+  return guarded(pluginDriver(kind, code, settings, password), settings, context);
+}
+
+/** A plugin's connector as a driver of the kernel: its calls, its answers held to what the platform keeps. */
+function pluginDriver(kind: PluginConnectorKind, code: PluginConnectorCode, settings: ConnectionSettings, password: string): Driver<ReturnType<typeof bindValues>> {
   const given: PluginConnectionSettings = {
     url: settings.url,
     username: settings.username,
-    databases,
+    databases: settings.databases ?? [],
     defaultDatabase: settings.defaultDatabase,
     timeoutMs: settings.timeoutMs,
     maxRows: settings.maxRows,
@@ -231,88 +233,51 @@ export function pluginConnector(kind: PluginConnectorKind, code: PluginConnector
       });
     return opened;
   };
-  const gate = new Gate(settings.maxConcurrent);
-  const late = () =>
-    new UserError(`The query took longer than the connection's limit of ${Math.round(settings.timeoutMs / 1000)} s: filter by date, aggregate more or read fewer columns.`);
-  /** A place among the connection's queries in every server process, while it runs. */
-  const slotted = <T>(fn: () => Promise<T>, outer?: AbortSignal): Promise<T> =>
-    context.slots && context.connectionId
-      ? context.slots.run(context.connectionId, { size: settings.maxConcurrent, holdMs: settings.timeoutMs + GRACE_MS, waitMs: settings.timeoutMs, signal: outer }, fn)
-      : fn();
-  const call = <T>(fn: (c: PluginConnection, signal: AbortSignal) => Promise<T> | T, outer?: AbortSignal): Promise<T> =>
-    gate.run(
-      () =>
-        slotted(async () => {
-          const c = await connection();
-          try {
-            return await within((signal) => fn(c, signal), settings.timeoutMs + GRACE_MS, outer, late);
-          } catch (err) {
-            throw pluginError(kind.title, err);
-          }
-        }, outer),
-      outer,
-      settings.timeoutMs,
-    );
 
-  async function query(sql: string, options: { params?: Record<string, unknown>; maxRows: number; maxBytes?: number; timeoutMs: number; signal?: AbortSignal }): Promise<QueryResult> {
-    const started = performance.now();
-    const { text, values, types } = bindValues(sql, kind.sql, kind.placeholder, options.params);
-    const limit = Math.min(options.maxRows, settings.maxRows);
-    const answer = await call(
-      (c, signal) => c.query(text, values, { maxRows: limit + 1, maxBytes: options.maxBytes ?? RESULT_BYTES.dashboard, timeoutMs: Math.min(options.timeoutMs, settings.timeoutMs), signal, types }),
-      options.signal,
-    );
-    return held(answer, limit, options.maxBytes, started);
-  }
-
-  /** A plugin's answer held to the rows and bytes kept, with values the platform can keep. */
-  function held(answer: { columns: ColumnInfo[]; rows: unknown[][] } | null | undefined, limit: number, maxBytesOption: number | undefined, started: number): QueryResult {
+  /** A plugin's answer to the sink, with values the platform can keep. */
+  function give(answer: { columns: ColumnInfo[]; rows: unknown[][] } | null | undefined, sink: RowSink): void {
     if (!answer || !Array.isArray(answer.columns) || !Array.isArray(answer.rows)) throw new UserError(`${kind.title}: the connector answered without columns and rows.`);
     const columns = answer.columns.map((col) => ({ name: String(col.name), type: String(col.type ?? 'String') }));
-    const maxBytes = maxBytesOption ?? RESULT_BYTES.dashboard;
-    const rows: unknown[][] = [];
-    let bytes = 0;
-    let truncated = answer.rows.length > limit;
-    for (const row of answer.rows.slice(0, limit)) {
-      const clean = (Array.isArray(row) ? row : []).slice(0, columns.length).map(cleanValue);
-      bytes += JSON.stringify(clean).length;
-      if (bytes > maxBytes) {
-        truncated = true;
-        break;
-      }
-      rows.push(clean);
+    sink.columns(columns);
+    for (const row of answer.rows) {
+      if (!sink.row((Array.isArray(row) ? row : []).slice(0, columns.length).map(cleanValue))) break;
     }
-    return { columns, rows, truncated, elapsedMs: Math.round(performance.now() - started) };
   }
 
   return {
     dialect: kind.sql,
-    listDatabases: () => call(async (c) => (await c.databases()).map(String)),
-    listTables: (dbs) =>
-      call(async (c) =>
-        (await c.tables(dbs)).map(
-          (t): TableInfo => ({ database: String(t.database), name: String(t.name), engine: t.engine ?? '', rows: typeof t.rows === 'number' ? t.rows : null, comment: t.comment ?? '' }),
-        ),
-      ),
-    describeTable: (database, table) =>
-      call(async (c) => (await c.columns(database, table)).map((col) => ({ name: String(col.name), type: String(col.type ?? 'String'), ...(col.comment ? { comment: String(col.comment) } : {}) }))),
-    sampleRows: async (database, table, n, options = {}) => {
-      const limit = Math.max(0, Math.floor(n));
-      const first = await connection();
-      // Read without a query when the database can (BigQuery bills a query of the whole table).
-      if (first.sample) {
-        const started = performance.now();
-        const answer = await call((c, signal) => c.sample!(database, table, limit, { timeoutMs: settings.timeoutMs, signal }), options.signal);
-        return held(answer, limit, options.maxBytes, started);
-      }
-      return query(sampleSql(database, table, n, kind.sql), {
-        maxRows: n,
-        timeoutMs: settings.timeoutMs,
-        ...(options.maxBytes ? { maxBytes: options.maxBytes } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
+    bind: (sql, params) => bindValues(sql, kind.sql, kind.placeholder, params),
+    async run({ text, values, types }, control, sink) {
+      // The platform cannot tell what a plugin's database limits itself: past the time limit, it took too long.
+      control.heard();
+      const c = await connection();
+      const timeoutMs = Math.min(control.timeoutMs, settings.timeoutMs);
+      // One row past what is kept tells that the answer was cut.
+      const limit = Math.min(control.maxRows, settings.maxRows);
+      give(await c.query(text, values, { maxRows: limit + 1, maxBytes: control.maxBytes, timeoutMs, signal: control.signal, types }), sink);
     },
-    query,
+    catalog: {
+      calls: {
+        databases: async () => (await (await connection()).databases()).map(String),
+        tables: async (dbs) => {
+          const c = await connection();
+          return (await c.tables(dbs)).map((t): TableInfo => ({ database: String(t.database), name: String(t.name), engine: t.engine ?? '', rows: typeof t.rows === 'number' ? t.rows : null, comment: t.comment ?? '' }));
+        },
+        columns: async (database, table) => (await (await connection()).columns(database, table)).map((col) => ({ name: String(col.name), type: String(col.type ?? 'String'), ...(col.comment ? { comment: String(col.comment) } : {}) })),
+      },
+    },
+    sampleQuery: (database, table, rows) => ({ sql: sampleSql(database, table, rows, kind.sql) }),
+    // Read without a query when the database can (BigQuery bills a query of the whole table).
+    async sample(database, table, rows, control, sink) {
+      control.heard();
+      const c = await connection();
+      if (!c.sample) return false;
+      give(await c.sample(database, table, rows, { timeoutMs: settings.timeoutMs, signal: control.signal }), sink);
+      return true;
+    },
+    explain: (err) => pluginError(kind.title, err),
+    // A plugin that does not stop when told is not waited for.
+    settleMs: 0,
     async close() {
       const c = opened;
       opened = null;
