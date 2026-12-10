@@ -1418,6 +1418,23 @@ export class Dashboards {
   }
 
   /**
+   * The members of the team who open the dashboard, as get() decides for each: its published version, or its draft
+   * as those who change it do. Worked out for all of them in one query.
+   */
+  async readers(name: string): Promise<{ user_id: string; email: string; name: string }[]> {
+    const d = await this.#visible(name);
+    return (await this.#members(d))
+      .filter((m) => {
+        // A lead takes over a dashboard whose owner left the team.
+        const ownerLeft = d.owner_gone && m.role === 'lead';
+        const manages = m.edits || ownerLeft;
+        if (d.archived_at !== null) return manages;
+        return manages || (d.published_version !== null && (m.sees || ownerLeft));
+      })
+      .map((m) => ({ user_id: m.user_id, email: m.email, name: m.name }));
+  }
+
+  /**
    * A published dashboard as scheduled deliveries need it: its id, and what
    * the person asking may do. Scheduling (sending it to people by email) is
    * for those who edit it with the editor or lead role, as publishing is;
@@ -1583,9 +1600,19 @@ export class Dashboards {
     return out;
   }
 
-  /** Runs every data source of a dashboard version with the viewer's permissions. */
-  /** Dataset parameters with their filter bindings replaced by the current selection. */
-  #bind(params: Record<string, unknown> | undefined, filters: Record<string, FilterState>): Record<string, unknown> {
+  /** The team's datasets' parameters, read once for this request, when a date range feeds one. */
+  #infos: ReturnType<Workspace['datasetInfo']> | undefined;
+
+  async #paramType(dataset: string, param: string) {
+    this.#infos ??= this.#ws.datasetInfo();
+    return (await this.#infos).get(dataset)?.parameters.find((p) => p.name === param)?.type;
+  }
+
+  /**
+   * Dataset parameters with their filter bindings replaced by the current selection. A date range's day feeding a
+   * datetime parameter is the whole day: its first second for from, its last for to.
+   */
+  async #bind(dataset: string, params: Record<string, unknown> | undefined, filters: Record<string, FilterState>): Promise<Record<string, unknown>> {
     const out: Record<string, unknown> = {};
     for (const [param, value] of Object.entries(params ?? {})) {
       const m = typeof value === 'string' ? PARAM_FILTER_REF.exec(value) : null;
@@ -1597,12 +1624,15 @@ export class Dashboards {
       const field = (m[2] ?? 'from') as (typeof DATE_RANGE_FIELDS)[number];
       if (typeof resolved === 'string' || typeof resolved === 'number' || Array.isArray(resolved) || resolved === undefined) out[param] = resolved;
       // A number range has from and to only; an end left open is null.
-      else if ('preset' in resolved) out[param] = resolved[field];
-      else out[param] = field === 'from' || field === 'to' ? resolved[field] : undefined;
+      else if ('preset' in resolved) {
+        const day = resolved[field];
+        out[param] = typeof day === 'string' && (await this.#paramType(dataset, param)) === 'datetime' ? `${day} ${field.endsWith('to') ? '23:59:59' : '00:00:00'}` : day;
+      } else out[param] = field === 'from' || field === 'to' ? resolved[field] : undefined;
     }
     return out;
   }
 
+  /** Runs every data source of a dashboard version with the viewer's permissions. */
   async data(
     name: string,
     kind: VersionRef | undefined,
@@ -1618,10 +1648,14 @@ export class Dashboards {
     const { filters, run } = await this.#filtersOf(dashboard.doc, pins, values, signal, Boolean(options.fresh), options.fixed);
     // With tabs, only the data the active tab reads is loaded. Every installed component counts:
     // which attributes name a data source does not depend on the team.
-    // The team's own components name data sources too.
-    const everything = this.#s.plugins.components(this.#s.plugins.list().map((p) => p.name));
-    for (const spec of await this.#own.specs('draft')) if (!everything.has(spec.tag)) everything.set(spec.tag, spec);
-    const needed = options.only ? new Set(options.only) : sourcesForTab(dashboard.doc, options.tab, everything);
+    // The team's own components name data sources too: their manifests are read only when tabs need them.
+    let needed: Set<string> | null = null;
+    if (options.only) needed = new Set(options.only);
+    else if (dashboard.doc.tabs?.length) {
+      const everything = this.#s.plugins.components(this.#s.plugins.list().map((p) => p.name));
+      for (const spec of await this.#own.specs('draft')) if (!everything.has(spec.tag)) everything.set(spec.tag, spec);
+      needed = sourcesForTab(dashboard.doc, options.tab, everything);
+    }
     if (needed) for (const source of options.also ?? []) needed.add(source);
     const entries = Object.entries(dashboard.doc.data ?? {}).filter(([source]) => !needed || needed.has(source));
     const results = await Promise.allSettled(entries.map(([source, entry]) => run(source, entry)));
@@ -1684,8 +1718,8 @@ export class Dashboards {
   async #filtersOf(doc: DashboardDoc, pins: DatasetPins | null, values: FilterValues, signal: AbortSignal | undefined, fresh: boolean, fixed: string[] = []) {
     const filters = await this.resolveFilters(doc, values);
     const runs = new Map<string, ReturnType<Workspace['datasetRows']>>();
-    const run = (source: string, entry: NonNullable<DashboardDoc['data']>[string]) => {
-      const params = this.#bind(entry.params, filters);
+    const run = async (source: string, entry: NonNullable<DashboardDoc['data']>[string]) => {
+      const params = await this.#bind(entry.dataset, entry.params, filters);
       const key = `${source}\n${JSON.stringify(params)}`;
       let pending = runs.get(key);
       if (!pending) {
@@ -1720,7 +1754,7 @@ export class Dashboards {
     const entry = ownEntry(dashboard.doc.data, source);
     if (!entry) throw new UserError(`This dashboard has no data source "${source}".`, 'not_found', 'dashboard.no_source', { p1: source });
     const { filters } = await this.#filtersOf(dashboard.doc, pins, values, signal, false, fixed);
-    const result = await this.#ws.datasetRows(entry.dataset, this.#bind(entry.params, filters), signal, { pin: pinOf(pins, entry.dataset), pins });
+    const result = await this.#ws.datasetRows(entry.dataset, await this.#bind(entry.dataset, entry.params, filters), signal, { pin: pinOf(pins, entry.dataset), pins });
     return { label: entry.label ?? source, ...result };
   }
 
@@ -1733,7 +1767,7 @@ export class Dashboards {
     const entry = ownEntry(dashboard.doc.data, source);
     if (!entry) throw new UserError(`This dashboard has no data source "${source}".`, 'not_found', 'dashboard.no_source', { p1: source });
     const { filters } = await this.#filtersOf(dashboard.doc, pins, values, signal, false);
-    const params = this.#bind(entry.params, filters);
+    const params = await this.#bind(entry.dataset, entry.params, filters);
     return {
       label: entry.label ?? source,
       run: (sink: ExportSink, stop?: AbortSignal) => this.#ws.streamDataset(entry.dataset, params, sink, stop, { pin: pinOf(pins, entry.dataset), pins }),
@@ -1782,7 +1816,7 @@ export class Dashboards {
       const def = defs.find((d) => d.name === key);
       typed[key] = def?.type.endsWith('[]') ? listInput(value, def.type) : value;
     }
-    const params = { ...this.#bind(entry.params, filters), ...typed };
+    const params = { ...(await this.#bind(entry.dataset, entry.params, filters)), ...typed };
     const result = await this.#ws.datasetRows(entry.dataset, params, signal, { limit: options.limit ?? DRILL_ROW_LIMIT, pin: pinOf(pins, entry.dataset), pins });
     return { label: entry.label ?? drillName, headers: entry.headers ?? {}, ...result };
   }

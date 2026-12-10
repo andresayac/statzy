@@ -29,6 +29,7 @@ export const profile: ComponentManifest = {
     },
     formats: {
       type: 'string',
+      syntax: 'column-formats',
       description: 'Formats of the fields as column:format pairs, e.g. "revenue:money0, conversion:ratio".',
     },
     limit: {

@@ -57,6 +57,7 @@ export const leaderboard: ComponentManifest = {
     },
     formats: {
       type: 'string',
+      syntax: 'column-formats',
       description: 'Formats of the fields, e.g. hours:hms,conversion:pct.',
     },
     compare: {
@@ -81,6 +82,7 @@ export const leaderboard: ComponentManifest = {
     drill: drillAttr('a name', 'Takes the place of click-filters.'),
     'drill-row': {
       type: 'string',
+      syntax: 'input-columns',
       description: 'Inputs of the detail list taken from the clicked row: input:column pairs, or a column name when both are the same, e.g. "agent, site".',
     },
     title: titleAttr('list'),

@@ -1,3 +1,4 @@
+import { readTone } from '../../../src/shared/attribute-syntax';
 import { fail } from '../define';
 import { make } from './dom';
 import { axisFormat } from './format';
@@ -83,8 +84,6 @@ export function scaleOf(ctx, min, max) {
 
 // ---- statuses and their tones ------------------------------------------------
 
-const TONES = ['good', 'warn', 'bad'];
-
 /**
  * tones="Paid:good, Late:warn, Failed:bad": which statuses read as good news, as a warning or as bad
  * news; the rest are neutral. A tone that is none of the three is said, with an example.
@@ -92,10 +91,9 @@ const TONES = ['good', 'warn', 'bad'];
 export function tonesOf(ctx) {
   const tones = new Map();
   ctx.list('tones').forEach(function (item) {
-    const i = item.lastIndexOf(':');
-    const tone = i > 0 ? item.slice(i + 1).trim() : '';
-    if (TONES.indexOf(tone) < 0) fail(ctx, 'attr.pair', { attribute: 'tones', item: item, example: 'Paid:good, Late:warn, Failed:bad' });
-    tones.set(item.slice(0, i).trim(), tone);
+    const t = readTone(item);
+    if (!t) fail(ctx, 'attr.pair', { attribute: 'tones', item: item, example: 'Paid:good, Late:warn, Failed:bad' });
+    tones.set(t.name, t.tone);
   });
   return tones;
 }

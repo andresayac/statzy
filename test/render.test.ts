@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createPageRenderer, MAX_SHOTS, paperFor, type PdfPage, type ShotPage } from '../src/render.js';
+import { createPageRenderer, launchSandboxed, MAX_SHOTS, paperFor, type PdfPage, type ShotPage } from '../src/render.js';
 import { PluginRegistry } from '../src/plugins.js';
 import { sampleDashboard } from './helpers.js';
 
@@ -67,6 +67,50 @@ function sheet(pdf: Buffer): [number, number] {
   const m = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]/.exec(readable(pdf));
   return m ? [Math.round(Number(m[1])), Math.round(Number(m[2]))] : [0, 0];
 }
+
+describe("Chromium's sandbox", () => {
+  /** A launch that fails in the sandbox with `error`, and records what it was asked. */
+  const launcher = (error: string | null) => {
+    const asked: boolean[] = [];
+    const launch = async (sandbox: boolean) => {
+      asked.push(sandbox);
+      if (sandbox && error) throw new Error(error);
+      return { sandbox };
+    };
+    return { asked, launch };
+  };
+  const noSandbox = 'browserType.launch: Target page, context or browser has been closed\nBrowser logs:\n[FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox! Update your kernel or see https://chromium.googlesource.com/...';
+
+  it('starts in it where the machine gives one', async () => {
+    const l = launcher(null);
+    expect(await launchSandboxed(l.launch, false)).toEqual({ browser: { sandbox: true }, sandboxed: true });
+    expect(l.asked).toEqual([true]);
+  });
+
+  it('starts without it only where the machine has none to give, and says why', async () => {
+    const l = launcher(noSandbox);
+    expect(await launchSandboxed(l.launch, false)).toEqual({ browser: { sandbox: false }, sandboxed: false, why: expect.stringMatching(/^\[FATAL.*No usable sandbox!/) });
+    expect(l.asked).toEqual([true, false]);
+    for (const message of ['Running as root without --no-sandbox is not supported. See https://crbug.com/638180.', 'Failed to move to new namespace: PID namespaces supported, Network namespace supported, but failed: errno = Operation not permitted']) {
+      expect((await launchSandboxed(launcher(message).launch, false)).sandboxed).toBe(false);
+    }
+  });
+
+  it('keeps it when the launch failed for another reason, such as taking too long under load', async () => {
+    for (const message of ['browserType.launch: Timeout 30000ms exceeded.', "browserType.launch: Executable doesn't exist at /ms-playwright/chromium/chrome"]) {
+      const l = launcher(message);
+      await expect(launchSandboxed(l.launch, false)).rejects.toThrow(message);
+      // Never tried without it: the next start tries the sandbox again.
+      expect(l.asked).toEqual([true]);
+    }
+  });
+
+  it('draws nothing without it when the installation requires it', async () => {
+    const l = launcher(noSandbox);
+    await expect(launchSandboxed(l.launch, true)).rejects.toThrow(/^Chromium could not start in its sandbox, and PDF_BROWSER_SANDBOX=required: \[FATAL.*No usable sandbox!/);
+    expect(l.asked).toEqual([true]);
+  });
+});
 
 describe('a dashboard as a PDF', () => {
   beforeAll(async () => {

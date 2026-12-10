@@ -18,6 +18,16 @@ describe('configuration', () => {
     expect(c.publicUrl).toBe('https://dashboards.example.com');
   });
 
+  it('starts the browser that draws dashboards in its sandbox, or only there when required', () => {
+    expect(loadConfig({ SECRET_KEY: KEY }).pdfBrowser).toEqual({});
+    expect(loadConfig({ SECRET_KEY: KEY, PDF_BROWSER: '/usr/bin/chromium', PDF_BROWSER_SANDBOX: 'Required' }).pdfBrowser).toEqual({ executablePath: '/usr/bin/chromium', requireSandbox: true });
+    expect(loadConfig({ SECRET_KEY: KEY, PDF_BROWSER_SANDBOX: 'auto' }).pdfBrowser).toEqual({});
+    // Empty is unset, as Docker Compose passes what is not set.
+    expect(loadConfig({ SECRET_KEY: KEY, PDF_BROWSER_SANDBOX: '' }).pdfBrowser).toEqual({});
+    expect(loadConfig({ SECRET_KEY: KEY, PDF_BROWSER: 'off', PDF_BROWSER_SANDBOX: 'required' }).pdfBrowser).toBeNull();
+    expect(() => loadConfig({ SECRET_KEY: KEY, PDF_BROWSER_SANDBOX: 'off' })).toThrow(/PDF_BROWSER_SANDBOX must be auto or required/);
+  });
+
   it('adds extra host names to the defaults, and needs no list on localhost', () => {
     // ALLOWED_HOSTS adds names: the public address and localhost (the container's health check) keep answering.
     expect(

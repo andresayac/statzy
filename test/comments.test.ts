@@ -134,3 +134,18 @@ describe('a comment on a block', () => {
     expect((await luis.req('PUT', `${C}/${mine.id}/resolved`, { resolved: true })).json.thread.resolved).toBe(true);
   });
 });
+
+describe('a draft under review', () => {
+  it('takes comments on its new blocks from those who change it, not from those who only see what is published', async () => {
+    const who = (await authenticate(world.db, world.tokens.anaSpain))!;
+    const doc = sampleDashboard();
+    await new Dashboards(world.services, who).save({ name: 'sales', doc: { ...doc, html: `${doc.html}<section data-block="Next quarter" data-width="full"><p>Coming.</p></section>` }, source: 'mcp' });
+    const made = await ana.req('POST', C, { block: 'Next quarter', body: 'Should this wait for the budget?' });
+    expect(made.status).toBe(200);
+    expect(made.json.thread.block).toBe('Next quarter');
+    expect((await luis.req('POST', C, { block: 'Next quarter', body: 'x' })).json.code).toBe('comment.no_block');
+    // Who sees it is worked out once: Ana and Luis see the published version; Eva is in another team.
+    expect((await ana.req('GET', C)).json.people.map((p: { name: string }) => p.name)).toEqual(['Ana', 'Luis']);
+    expect((await ana.req('GET', '/api/dashboards/mine/comments')).json.people.map((p: { name: string }) => p.name)).toEqual(['Ana']);
+  });
+});

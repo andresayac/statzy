@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { PluginRegistry } from '../src/plugins.js';
+import { componentProblems, PluginRegistry } from '../src/plugins.js';
+import { ATTRIBUTE_SYNTAXES } from '../src/shared/attribute-syntax.js';
+import { componentGuide } from '../src/plugin-contract.js';
 import { splitBlocks, validateDashboard, type ValidationContext } from '../src/dashboards/validate.js';
 import { sampleDashboard } from './helpers.js';
 
@@ -53,6 +55,27 @@ describe('plugins', () => {
     expect(plugins.file('core', 'index.js')).toBeDefined();
     expect(plugins.file('core', '../../package.json')).toBeUndefined();
     expect(plugins.file('missing', 'index.js')).toBeUndefined();
+  });
+
+  it('lets a string attribute say the small language it is written in, and names each in the guide', () => {
+    const spec = (attribute: Record<string, unknown>) =>
+      componentProblems({ tag: 'pt-x', title: 'X', description: 'X', example: '<pt-x></pt-x>', attributes: { data: { type: 'data', description: 'Data.' }, a: { description: 'A.', ...attribute } } } as never);
+    expect(spec({ type: 'string', syntax: 'lights' })).toEqual([]);
+    expect(spec({ type: 'number', syntax: 'lights' })).toEqual(['pt-x.a: only a string attribute has a "syntax"']);
+    expect(spec({ type: 'string', syntax: 'lights', of: 'a' })).toEqual(['pt-x.a: "of" must name a "data" attribute']);
+    for (const syntax of ATTRIBUTE_SYNTAXES) expect(componentGuide()).toContain(` ${syntax} (`);
+    // The core components say theirs.
+    const table = plugins.components([]).get('pt-table')!;
+    expect(Object.entries(table.attributes).flatMap(([name, a]) => (a.syntax ? [`${name}:${a.syntax}`] : []))).toEqual([
+      'formats:column-formats',
+      'details:column-pairs',
+      'split-colors:colors',
+      'lights:lights',
+      'compare:compare',
+      'drill-cells:column-values',
+      'drill-row:input-columns',
+      'ratios:ratios',
+    ]);
   });
 
   it('skips invalid manifests and reports why', () => {
@@ -195,6 +218,36 @@ describe('validateDashboard', () => {
     expect(headers.length).toBeGreaterThan(1000);
     expect(errorsOf(block(`<pt-table data="sales" headers="${headers}" formats="${formats}"></pt-table>`))).toEqual([]);
     expect(errorsOf(block(`<pt-table data="sales" headers="${'x'.repeat(4001)}"></pt-table>`))[0]).toMatch(/headers=".*" is too long \(at most 4000 characters\)/);
+  });
+
+  it('checks the small languages of text attributes when the page is saved, not when it draws', () => {
+    const block = (inner: string) => `<section data-block="A">${inner}</section>`;
+    const fine = [
+      '<pt-table data="sales" formats="sales:int, campaign:text, other:pct" details="campaign:campaign" lights="sales:up:30:10, sales:down:5:9" compare="sales:sales:down" totals="sales" ratios="share = sales / sales * 100" split="sales, sales" split-colors="s1, neutral" drill-cells="sales:all" drill-row="campaign, ref:campaign"></pt-table>',
+      '<pt-table data="sales" formats="sales:money:campaign"></pt-table>',
+      '<pt-metric-list data="sales" metric="campaign" value="sales" formats="Sales:int, Share: pct" better="Sales:up, Cost:none"></pt-metric-list>',
+      '<pt-status data="sales" name="campaign" date="campaign" status="campaign" tones="Up:good, Slow: warn, Down:bad"></pt-status>',
+      // Known only when it draws: the component checks it then.
+      '<pt-table data="sales" lights="sales:up:{{filters.period.from}}:10"></pt-table>',
+    ];
+    for (const html of fine) expect(errorsOf(block(html)), html).toEqual([]);
+    const wrong: [string, RegExp][] = [
+      ['<pt-table data="sales" formats="sales:pcnt"></pt-table>', /formats="sales:pcnt": "sales:pcnt" is not written as this attribute needs. Write it like "revenue:money, rate:pct"/],
+      ['<pt-table data="sales" formats="sales:money:currency"></pt-table>', /"currency" is not a column of data source "sales"/],
+      ['<pt-table data="sales" lights="sales:up:high:10"></pt-table>', /"sales:up:high:10" is not written as this attribute needs. Write it like "margin:up:0\.3:0\.15/],
+      ['<pt-table data="sales" lights="margin:up:0.3:0.15"></pt-table>', /lights=.*: "margin" is not a column of data source "sales"\. Columns: campaign, sales/],
+      ['<pt-table data="sales" compare="sales:sales_prev"></pt-table>', /"sales_prev" is not a column of data source "sales"/],
+      ['<pt-table data="sales" compare="sales:sales:better"></pt-table>', /is not written as this attribute needs/],
+      ['<pt-table data="sales" ratios="share = sales / "></pt-table>', /is not written as this attribute needs. Write it like "ctr=clicks\/impressions\*100/],
+      ['<pt-table data="sales" split="sales, sales" split-colors="s1, red"></pt-table>', /"red" is not written as this attribute needs/],
+      ['<pt-table data="sales" details="campaign"></pt-table>', /"campaign" is not written as this attribute needs/],
+      ['<pt-table data="sales" drill-cells="leads:all"></pt-table>', /"leads" is not a column of data source "sales"/],
+      ['<pt-table data="sales" drill-row="ref:campaign_ref"></pt-table>', /"campaign_ref" is not a column of data source "sales"/],
+      ['<pt-metric-list data="sales" metric="campaign" value="sales" better="Sales:higher"></pt-metric-list>', /"Sales:higher" is not written as this attribute needs/],
+      ['<pt-status data="sales" name="campaign" date="campaign" status="campaign" tones="Up:green"></pt-status>', /"Up:green" is not written as this attribute needs. Write it like "Paid:good, Late:warn, Failed:bad"/],
+      ['<pt-pace data="sales" x="campaign" value="sales" target="100" holidays="25/12/2026"></pt-pace>', /"25\/12\/2026" is not written as this attribute needs/],
+    ];
+    for (const [html, message] of wrong) expect(errorsOf(block(html)), html).toEqual([expect.stringMatching(message)]);
   });
 
   it('checks the charts of distributions, flows, time and people like any component', () => {

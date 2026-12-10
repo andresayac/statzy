@@ -12,7 +12,7 @@ import { errorsPt } from '../../web/src/locales/pt';
  */
 
 /** Codes only the assistant or the command line ever read: their English message is the one meant. */
-const NOT_FOR_PEOPLE = new Set(['picture.no_browser', 'picture.no_block', 'picture.other_tab', 'picture.no_tab', 'picture.failed']);
+const NOT_FOR_PEOPLE = new Set(['picture.no_browser', 'picture.no_block', 'picture.other_tab', 'picture.no_tab', 'picture.failed', 'picture.too_many']);
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {

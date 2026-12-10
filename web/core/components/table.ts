@@ -1,3 +1,4 @@
+import { PAGE_COLORS, readCompare, readLight, readRatio } from '../../../src/shared/attribute-syntax';
 import { checkColumn, checkFormat, columnSet, define, fail } from '../define';
 import { seriesColors } from '../shared/colour';
 import { delta } from '../shared/compare';
@@ -140,8 +141,6 @@ const TABLE_CAP = 1000;
 const SEARCH_DELAY = 150;
 
 /** The colours split-colors may name: the page's palette, grey, its accent and its tones. */
-const SPLIT_COLORS = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 'neutral', 'accent', 'good', 'bad', 'warn'];
-
 /**
  * Colours of a split bar's parts (n is two or more): the palette's for categories; for parts in an
  * order (bands of time, steps of a scale) shades of one colour, the lightest first.
@@ -213,7 +212,7 @@ define('pt-table', {
     if (namedColors.length) {
       if (namedColors.length !== split.length) fail(ctx, 'table.splitColors', { parts: split.length, colors: namedColors.length });
       splitColors = namedColors.map(function (name) {
-        if (SPLIT_COLORS.indexOf(name) < 0) fail(ctx, 'table.splitColor', { item: name });
+        if (PAGE_COLORS.indexOf(name) < 0) fail(ctx, 'table.splitColor', { item: name });
         return 'var(--' + name + ')';
       });
     }
@@ -234,14 +233,10 @@ define('pt-table', {
     // lights="margin:up:0.3:0.15": a status by thresholds, with a word and a shape, not only a colour.
     const lights = Object.create(null);
     ctx.list('lights').forEach(function (item) {
-      const parts = item.split(':').map(function (s) { return s.trim(); });
-      const good = Number(parts[2]);
-      const warn = Number(parts[3]);
-      if (parts.length !== 4 || (parts[1] !== 'up' && parts[1] !== 'down') || parts[2] === '' || parts[3] === '' || !Number.isFinite(good) || !Number.isFinite(warn)) {
-        fail(ctx, 'attr.lights', { item: item });
-      }
-      checkColumn(ctx, known, 'lights', parts[0]);
-      lights[parts[0]] = { up: parts[1] === 'up', good: good, warn: warn };
+      const light = readLight(item);
+      if (!light) fail(ctx, 'attr.lights', { item: item });
+      checkColumn(ctx, known, 'lights', light.column);
+      lights[light.column] = { up: light.up, good: light.good, warn: light.warn };
     });
     function lightOf(rule, value) {
       const v = ctx.toNumber(value);
@@ -292,10 +287,10 @@ define('pt-table', {
     // A ratio divides sums from totals (or ratios before it): anything else would stay blank.
     const summed = new Set(sumCols);
     const ratioDefs = ctx.list('ratios').map(function (item) {
-      const m = /^([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\s*\/\s*([A-Za-z_]\w*)(?:\s*\*\s*([0-9]+(?:\.[0-9]+)?))?$/.exec(item);
-      if (!m || !summed.has(m[2]) || !summed.has(m[3])) fail(ctx, 'attr.ratio', { item: item });
-      summed.add(m[1]);
-      return { name: m[1], num: m[2], den: m[3], factor: m[4] ? Number(m[4]) : 1 };
+      const ratio = readRatio(item);
+      if (!ratio || !summed.has(ratio.num) || !summed.has(ratio.den)) fail(ctx, 'attr.ratio', { item: item });
+      summed.add(ratio.name);
+      return ratio;
     });
     // A format for a column the data does not have formats nothing, and is left alone: pages often give
     // several tables one list of formats. A shown column the data lacks is refused when the page is saved.
@@ -330,12 +325,11 @@ define('pt-table', {
     // compare="spend:spend_prev:none, cpc:cpc_prev:down": change against the previous period.
     const compares = Object.create(null);
     ctx.list('compare').forEach(function (item) {
-      const parts = item.split(':').map(function (s) { return s.trim(); });
-      const better = parts[2] || 'none';
-      if (parts.length < 2 || parts.length > 3 || ['up', 'down', 'none'].indexOf(better) < 0) fail(ctx, 'attr.compare', { item: item });
-      checkColumn(ctx, known, 'compare', parts[0]);
-      checkColumn(ctx, known, 'compare', parts[1]);
-      compares[parts[0]] = { previous: parts[1], better: better };
+      const c = readCompare(item);
+      if (!c) fail(ctx, 'attr.compare', { item: item });
+      checkColumn(ctx, known, 'compare', c.column);
+      checkColumn(ctx, known, 'compare', c.previous);
+      compares[c.column] = { previous: c.previous, better: c.better };
     });
 
     const titleEl = addTitle(ctx);

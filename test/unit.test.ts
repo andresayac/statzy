@@ -100,6 +100,9 @@ describe('dataset parameters', () => {
 
   it('normalizes datetimes', () => {
     expect(resolveParams([{ name: 'h', type: 'datetime' }], { h: '2026-11-01T08:30' })).toEqual({ h: '2026-11-01 08:30:00' });
+    // A day alone is its first second.
+    expect(resolveParams([{ name: 'h', type: 'datetime' }], { h: '2026-11-01' })).toEqual({ h: '2026-11-01 00:00:00' });
+    expect(() => resolveParams([{ name: 'h', type: 'datetime' }], { h: '2026-02-30' })).toThrow(/date and time/);
   });
 
   it('checks declarations against the SQL', () => {

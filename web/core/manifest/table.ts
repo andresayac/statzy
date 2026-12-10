@@ -19,6 +19,7 @@ export const table: ComponentManifest = {
     },
     formats: {
       type: 'string',
+      syntax: 'column-formats',
       description: 'Formats per column, e.g. leads:num,rate:pct,cost:money:currency (each row in the currency of its currency column). Totals never add up rows in different currencies.',
     },
     search: {
@@ -41,6 +42,7 @@ export const table: ComponentManifest = {
     title: titleAttr('table'),
     details: {
       type: 'string',
+      syntax: 'column-pairs',
       description: 'Second line under a cell, as column:other_column pairs separated by commas, e.g. campaign:campaign_id.',
     },
     chips: {
@@ -74,6 +76,7 @@ export const table: ComponentManifest = {
     },
     'split-colors': {
       type: 'string',
+      syntax: 'colors',
       description: 'A colour for each part, comma separated in its order, when the parts mean something: s1 to s8 (the palette), neutral (grey, for parts like not reached or unknown), accent, good, bad or warn, e.g. "s6,s1,neutral". Takes the place of split-scale.',
     },
     'split-after': {
@@ -83,6 +86,7 @@ export const table: ComponentManifest = {
     },
     lights: {
       type: 'string',
+      syntax: 'lights',
       description: 'Status lights by thresholds, as column:better:good:warn, comma separated. better is up (higher is better: good from the first number, warn from the second) or down (lower is better: good up to the first, warn up to the second); anything else is bad. Each status has a shape and a word, not only a colour. E.g. "margin:up:0.3:0.15, cpl:down:20:35".',
     },
     highlight: {
@@ -92,6 +96,7 @@ export const table: ComponentManifest = {
     },
     compare: {
       type: 'string',
+      syntax: 'compare',
       description: 'Changes against the previous period under some cells: column:previous_column:better pairs, e.g. "spend:spend_prev:none, cpc:cpc_prev:down". better is up, down or none.',
     },
     change: changeAttr(),
@@ -103,6 +108,7 @@ export const table: ComponentManifest = {
     drill: drillAttr('the figure'),
     'drill-cells': {
       type: 'string',
+      syntax: 'column-values',
       description: 'Columns whose figures open the detail list, with the value each sends: column:value pairs, e.g. "leads:all, contacted:contacted". Zero and empty cells stay plain.',
     },
     'drill-param': {
@@ -122,6 +128,7 @@ export const table: ComponentManifest = {
     },
     'drill-row': {
       type: 'string',
+      syntax: 'input-columns',
       description: 'Inputs taken from the clicked row: input:column pairs, or a column name when both are the same, e.g. "campaign_ref, brand".',
     },
     where: {
@@ -141,6 +148,7 @@ export const table: ComponentManifest = {
     },
     ratios: {
       type: 'string',
+      syntax: 'ratios',
       description: 'Total row cells computed from the sums, e.g. "ctr=clicks/impressions*100, cpc=spend/clicks". Each name is a column.',
     },
     'totals-label': {

@@ -1,6 +1,7 @@
 import { parseMarkup } from '../markup.js';
 import { isTag } from 'domhandler';
 import { UserError } from '../errors.js';
+import { Limiter } from '../limiter.js';
 import type { PageRenderer, ShotDevice } from '../render.js';
 import type { Dashboards, VersionRef } from './service.js';
 
@@ -43,7 +44,21 @@ function blockNames(html: string): string[] {
     .map((n) => (isTag(n) ? n.attribs['data-block']!.trim() : ''));
 }
 
-export async function pictureDashboard(boards: Dashboards, renderer: PageRenderer, input: PictureInput, signal?: AbortSignal): Promise<Picture> {
+/**
+ * Pictures each person may have drawn in a few minutes (dashboards and component
+ * previews together). They share the server's browser, a few places at once, with
+ * the PDFs people download: one assistant looking in a loop must not keep it busy.
+ */
+export const PICTURES = new Limiter('picture', 30, 10 * 60_000);
+
+/** What the assistant is told when its person used up their pictures. */
+export const TOO_MANY_PICTURES = 'Too many pictures in a few minutes. Wait a while before looking again, and work from the document meanwhile.';
+
+/**
+ * `take` counts one picture for the person asking (`PICTURES`), once the request
+ * is known to be right: false when they used up their pictures for now.
+ */
+export async function pictureDashboard(boards: Dashboards, renderer: PageRenderer, input: PictureInput, signal?: AbortSignal, take?: () => Promise<boolean>): Promise<Picture> {
   if (!(await renderer.available())) {
     throw new UserError(
       'This server has no browser to draw dashboards with, so it cannot show you one. Work from the document (get_dashboard) and tell the person to check how it looks.',
@@ -83,6 +98,8 @@ export async function pictureDashboard(boards: Dashboards, renderer: PageRendere
       throw new UserError(`"${input.name}" has no tab "${tab}". Its tabs: ${tabs.map((t) => t.id).join(', ')}.`, 'not_found', 'picture.no_tab');
     }
   } else tab = undefined;
+
+  if (take && !(await take())) throw new UserError(TOO_MANY_PICTURES, 'invalid', 'picture.too_many');
 
   const theme = input.theme ?? 'light';
   const device = input.device ?? 'desktop';

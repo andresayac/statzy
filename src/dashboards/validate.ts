@@ -29,6 +29,7 @@ import {
 import { ALLOWED_TAGS } from '../shared/blocks.js';
 import { linkHost, MAX_LINK } from '../shared/links.js';
 import { ASSET_ID } from '../shared/assets.js';
+import { listItems, SYNTAX_RULES, type AttributeSyntax } from '../shared/attribute-syntax.js';
 
 /** Data sources and detail lists a page may declare, each. */
 export const MAX_SOURCES = 30;
@@ -588,6 +589,29 @@ class Checker {
     }
   }
 
+  /**
+   * A string attribute written in a small language (a table's formats, lights…): each item
+   * as the component reads it, and the columns it names in the data source. A value with a
+   * {{binding}} is only known when the page draws, where the component checks it.
+   */
+  checkSyntax(label: string, value: string, syntax: AttributeSyntax, source: string | undefined, where: string) {
+    if (value.includes('{{')) return;
+    const rule = SYNTAX_RULES[syntax];
+    const columns = source !== undefined ? this.sources.get(source) : undefined;
+    for (const item of listItems(value)) {
+      const named = rule.read(item);
+      if (!named) {
+        this.error(where, `${label}: "${q(item)}" is not written as this attribute needs. Write it like "${rule.example}".`);
+        return;
+      }
+      const missing = columns ? named.find((c) => !columns.includes(c)) : undefined;
+      if (missing !== undefined) {
+        this.error(where, `${label}: "${q(missing)}" is not a column of data source "${q(source ?? '')}". Columns: ${columns!.join(', ')}.`);
+        return;
+      }
+    }
+  }
+
   checkComponent(el: Element, spec: ComponentSpec, scope: Scope, where: string) {
     const attrs = el.attribs;
     for (const [name, attr] of Object.entries(spec.attributes)) {
@@ -619,6 +643,7 @@ class Checker {
           // Room for a wide table's headers and formats: a few thousand characters, as for 60 columns.
           if (value.length > MAX_STRING_ATTRIBUTE) this.error(where, `${label} is too long (at most ${MAX_STRING_ATTRIBUTE} characters).`);
           this.checkText(value, scope, where);
+          if (attr.syntax) this.checkSyntax(label, value, attr.syntax, attrs[attr.of ?? 'data'], where);
           break;
         case 'number': {
           const n = Number(value);

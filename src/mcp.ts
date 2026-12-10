@@ -10,7 +10,7 @@ import { PAGE_LIMITS, pageFileType, readPage } from './pages.js';
 import { savePage } from './page-upload.js';
 import { readGuideForAssistant, searchGuides } from './guides.js';
 import { ParamDefSchema, ParamValue, PARAM_TYPES } from './params.js';
-import { pictureDashboard } from './dashboards/picture.js';
+import { PICTURES, pictureDashboard, TOO_MANY_PICTURES } from './dashboards/picture.js';
 import { componentGuide } from './plugin-contract.js';
 import { bundleOf, TeamComponents } from './team-components.js';
 import { MAX_SHOTS, SHOT_DEVICES, type PageRenderer } from './render.js';
@@ -390,28 +390,32 @@ Prefer the existing components: propose one only for what they cannot show. Requ
         };
         const content: CallToolResult['content'] = [];
         if (services.renderer && (await services.renderer.available())) {
-          try {
-            const region = await boards.regionOf({});
-            const shot = await services.renderer.screenshot({
-              html: `<section data-block="Preview">${args.example}</section>`,
-              plugins: await boards.pluginScripts(),
-              data: Object.fromEntries(Object.entries(args.sample).map(([k, v]) => [k, { ...v, truncated: false }])),
-              filters: {},
-              locale: region.locale,
-              currency: region.currency,
-              components: bundleOf([{ tag: saved.tag, version: saved.version, code: args.code }])?.code ?? null,
-              theme: 'light',
-              device: 'desktop',
-              block: 'Preview',
-            });
-            const { errors, overflow, empty } = shot.problems;
-            summary['drawn'] = {
-              size_px: { width: shot.width, height: shot.height },
-              problems: errors.length || overflow.length || empty.length ? { errors: errors.map((e) => e.message), wider_than_its_block: overflow.length > 0, no_data: empty.length > 0 } : 'None found.',
-            };
-            content.push(...shot.images.map((image) => ({ type: 'image' as const, data: image.toString('base64'), mimeType: 'image/jpeg' })));
-          } catch (err) {
-            summary['drawn'] = `It could not be drawn: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`;
+          if (!(await PICTURES.take(services.db, who.userId))) {
+            summary['drawn'] = `Not drawn. ${TOO_MANY_PICTURES}`;
+          } else {
+            try {
+              const region = await boards.regionOf({});
+              const shot = await services.renderer.screenshot({
+                html: `<section data-block="Preview">${args.example}</section>`,
+                plugins: await boards.pluginScripts(),
+                data: Object.fromEntries(Object.entries(args.sample).map(([k, v]) => [k, { ...v, truncated: false }])),
+                filters: {},
+                locale: region.locale,
+                currency: region.currency,
+                components: bundleOf([{ tag: saved.tag, version: saved.version, code: args.code }])?.code ?? null,
+                theme: 'light',
+                device: 'desktop',
+                block: 'Preview',
+              });
+              const { errors, overflow, empty } = shot.problems;
+              summary['drawn'] = {
+                size_px: { width: shot.width, height: shot.height },
+                problems: errors.length || overflow.length || empty.length ? { errors: errors.map((e) => e.message), wider_than_its_block: overflow.length > 0, no_data: empty.length > 0 } : 'None found.',
+              };
+              content.push(...shot.images.map((image) => ({ type: 'image' as const, data: image.toString('base64'), mimeType: 'image/jpeg' })));
+            } catch (err) {
+              summary['drawn'] = `It could not be drawn: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`;
+            }
           }
         }
         return { content: [{ type: 'text', text: JSON.stringify(summary) }, ...content] };
@@ -445,7 +449,7 @@ Use it after visual changes (widths, charts, styles, a new layout) to check and 
       },
       async (args, ctx) => {
         try {
-          const picture = await pictureDashboard(boards, renderer, args, ctx.mcpReq.signal);
+          const picture = await pictureDashboard(boards, renderer, args, ctx.mcpReq.signal, () => PICTURES.take(services.db, who.userId));
           return {
             content: [
               { type: 'text', text: JSON.stringify(picture.summary) },

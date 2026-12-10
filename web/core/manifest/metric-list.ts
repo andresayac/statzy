@@ -40,10 +40,12 @@ export const metricList: ComponentManifest = {
     },
     formats: {
       type: 'string',
+      syntax: 'name-formats',
       description: 'Formats by metric name, e.g. "Revenue:money0, Conversion:ratio".',
     },
     better: {
       type: 'string',
+      syntax: 'better',
       description: 'Whether a rise is good or bad, by metric name, e.g. "Revenue:up, Refunds:down"; the rest stay grey.',
     },
     change: changeAttr(),

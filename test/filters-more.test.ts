@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { resolve } from 'node:path';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
@@ -211,5 +211,51 @@ describe('the data they give', () => {
     world.calls.length = 0;
     await boards.sourceRows('sales', 'draft', { country: 'campaign_1', city: ['gone'] }, 'sales');
     expect(world.calls.at(-1)?.options.params).toEqual({ countries: ['campaign_1'], cities: [], q: '' });
+  });
+
+  it('reads none of the team’s own components for a page without tabs, which loads all its data anyway', async () => {
+    const query = vi.spyOn(world.db, 'query');
+    try {
+      await boards.data('sales', 'draft', {});
+      expect(query.mock.calls.some(([sql]) => String(sql).includes('team_components'))).toBe(false);
+    } finally {
+      query.mockRestore();
+    }
+  });
+
+  it('gives a date and time parameter the whole days of a period: from its first second to its last', async () => {
+    const ana = (await authenticate(world.db, world.tokens.anaSpain))!;
+    const times: ParamDef[] = [
+      { name: 'from', type: 'datetime', default: '2026-11-01 00:00:00' },
+      { name: 'to', type: 'datetime', default: '2026-11-30 23:59:59' },
+      { name: 'before_from', type: 'datetime', default: '2026-10-01 00:00:00' },
+      { name: 'before_to', type: 'datetime', default: '2026-10-31 23:59:59' },
+    ];
+    await new Workspace(world.services, ana).saveDataset({
+      name: 'by_time',
+      sql: 'SELECT campaign, count() AS sales FROM orders WHERE ts BETWEEN {from:DateTime} AND {to:DateTime} OR ts BETWEEN {before_from:DateTime} AND {before_to:DateTime} GROUP BY campaign',
+      parameters: times,
+    });
+    const doc = {
+      title: 'Hours',
+      html: '<section data-block="Sales"><pt-kpi label="Sales" data="sales" value="sales" aggregate="sum"></pt-kpi></section>',
+      filters: [{ name: 'period', type: 'date_range', label: 'Period', default: 'last_7_days', compare: 'previous' }],
+      data: {
+        sales: {
+          dataset: 'by_time',
+          params: { from: '{{filters.period.from}}', to: '{{filters.period.to}}', before_from: '{{filters.period.previous_from}}', before_to: '{{filters.period.previous_to}}' },
+        },
+      },
+    };
+    expect(validateDashboard(doc, { ...ctx, datasets: new Map([['by_time', { columns, parameters: times }]]) }).errors).toEqual([]);
+    await boards.save({ name: 'hours', doc, source: 'mcp' });
+    world.calls.length = 0;
+    await boards.data('hours', 'draft', { period: 'custom', 'period.from': '2026-11-01', 'period.to': '2026-11-30' });
+    expect(world.calls.at(-1)?.options.params).toEqual({
+      from: '2026-11-01 00:00:00',
+      to: '2026-11-30 23:59:59',
+      before_from: '2026-10-02 00:00:00',
+      before_to: '2026-10-31 23:59:59',
+    });
   });
 });

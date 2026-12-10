@@ -218,11 +218,12 @@ A component is a manifest (what it is, its attributes, an example) and code that
 
 - tag: pt-… in lowercase letters, digits and hyphens. A team's own component starts with pt-x- (pt-x-cohort-grid); plugins never use pt-x-.
 - title, description: what it shows and when to use it, for whoever writes pages (the assistant reads them to choose).
-- attributes: by name (lowercase, hyphens), each { type, description, required?, values?, of?, min?, max?, default? }. Types: string, number, boolean, enum, data, column, columns, format, condition, drill, edit, filters, tab, asset.
+- attributes: by name (lowercase, hyphens), each { type, description, required?, values?, of?, min?, max?, default?, syntax? }. Types: string, number, boolean, enum, data, column, columns, format, condition, drill, edit, filters, tab, asset.
   - data: the name of one of the page's data sources. Most components have a required "data".
   - column / columns / condition: a column (columns: a comma-separated list; condition: like "leads == 0") of the data source that the attribute named in "of" holds.
   - enum: one of "values". format: a number format (num, int, pct, money, money:EUR…). drill: a detail list of the page. edit: a table of the page's "edits", whose cells people may change.
   - filters: filter:column pairs, comma separated (person:ext): a click sets each filter to that column's value in the row clicked. tab: one of the page's tabs.
+  - syntax: for a string attribute written in a small language the platform knows, checked when a page is saved (its columns against the data source in "of", data by default): column-formats (revenue:money), name-formats (Revenue:money0), column-pairs (campaign:campaign_id), column-values (leads:all), input-columns (campaign_ref, brand:brand_name), lights (margin:up:0.3:0.15), compare (spend:spend_prev:down), ratios (ctr=clicks/impressions*100), tones (Paid:good), better (Revenue:up), dates (2026-12-25), colors (s6, neutral).
   - class, style and data-if are every component's: do not declare them.
 - example: one element using the component, as a page would write it: <pt-x-cohort-grid data="cohorts" row="month" value="retention"></pt-x-cohort-grid>.
 

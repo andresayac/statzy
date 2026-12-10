@@ -315,6 +315,7 @@
         },
         "formats": {
           "type": "string",
+          "syntax": "column-formats",
           "description": "Formats per column, e.g. leads:num,rate:pct,cost:money:currency (each row in the currency of its currency column). Totals never add up rows in different currencies."
         },
         "search": {
@@ -340,6 +341,7 @@
         },
         "details": {
           "type": "string",
+          "syntax": "column-pairs",
           "description": "Second line under a cell, as column:other_column pairs separated by commas, e.g. campaign:campaign_id."
         },
         "chips": {
@@ -379,6 +381,7 @@
         },
         "split-colors": {
           "type": "string",
+          "syntax": "colors",
           "description": "A colour for each part, comma separated in its order, when the parts mean something: s1 to s8 (the palette), neutral (grey, for parts like not reached or unknown), accent, good, bad or warn, e.g. \"s6,s1,neutral\". Takes the place of split-scale."
         },
         "split-after": {
@@ -388,6 +391,7 @@
         },
         "lights": {
           "type": "string",
+          "syntax": "lights",
           "description": "Status lights by thresholds, as column:better:good:warn, comma separated. better is up (higher is better: good from the first number, warn from the second) or down (lower is better: good up to the first, warn up to the second); anything else is bad. Each status has a shape and a word, not only a colour. E.g. \"margin:up:0.3:0.15, cpl:down:20:35\"."
         },
         "highlight": {
@@ -397,6 +401,7 @@
         },
         "compare": {
           "type": "string",
+          "syntax": "compare",
           "description": "Changes against the previous period under some cells: column:previous_column:better pairs, e.g. \"spend:spend_prev:none, cpc:cpc_prev:down\". better is up, down or none."
         },
         "change": {
@@ -419,6 +424,7 @@
         },
         "drill-cells": {
           "type": "string",
+          "syntax": "column-values",
           "description": "Columns whose figures open the detail list, with the value each sends: column:value pairs, e.g. \"leads:all, contacted:contacted\". Zero and empty cells stay plain."
         },
         "drill-param": {
@@ -444,6 +450,7 @@
         },
         "drill-row": {
           "type": "string",
+          "syntax": "input-columns",
           "description": "Inputs taken from the clicked row: input:column pairs, or a column name when both are the same, e.g. \"campaign_ref, brand\"."
         },
         "where": {
@@ -463,6 +470,7 @@
         },
         "ratios": {
           "type": "string",
+          "syntax": "ratios",
           "description": "Total row cells computed from the sums, e.g. \"ctr=clicks/impressions*100, cpc=spend/clicks\". Each name is a column."
         },
         "totals-label": {
@@ -1326,6 +1334,7 @@
         },
         "formats": {
           "type": "string",
+          "syntax": "column-formats",
           "description": "Formats of the fields as column:format pairs, e.g. \"revenue:money0, conversion:ratio\"."
         },
         "limit": {
@@ -1406,6 +1415,7 @@
         },
         "formats": {
           "type": "string",
+          "syntax": "column-formats",
           "description": "Formats of the fields, e.g. hours:hms,conversion:pct."
         },
         "compare": {
@@ -1451,6 +1461,7 @@
         },
         "drill-row": {
           "type": "string",
+          "syntax": "input-columns",
           "description": "Inputs of the detail list taken from the clicked row: input:column pairs, or a column name when both are the same, e.g. \"agent, site\"."
         },
         "title": {
@@ -1704,6 +1715,7 @@
         },
         "tones": {
           "type": "string",
+          "syntax": "tones",
           "description": "Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. \"Paid:good, Late:warn, Failed:bad\". The rest stay neutral."
         },
         "value": {
@@ -1769,6 +1781,7 @@
         },
         "tones": {
           "type": "string",
+          "syntax": "tones",
           "description": "Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. \"Up:good, Slow:warn, Down:bad\". The rest stay neutral, and the share at the end of each row counts the good ones.",
           "required": true
         },
@@ -1998,6 +2011,7 @@
         },
         "holidays": {
           "type": "string",
+          "syntax": "dates",
           "description": "Days the pace does not count either, YYYY-MM-DD, comma separated, e.g. \"2026-12-08, 2026-12-25\"."
         }
       },
@@ -2055,6 +2069,7 @@
         },
         "tones": {
           "type": "string",
+          "syntax": "tones",
           "description": "Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. \"Won:good, At risk:warn, Lost:bad\". The rest stay neutral."
         },
         "age": {
@@ -2150,10 +2165,12 @@
         },
         "formats": {
           "type": "string",
+          "syntax": "name-formats",
           "description": "Formats by metric name, e.g. \"Revenue:money0, Conversion:ratio\"."
         },
         "better": {
           "type": "string",
+          "syntax": "better",
           "description": "Whether a rise is good or bad, by metric name, e.g. \"Revenue:up, Refunds:down\"; the rest stay grey."
         },
         "change": {
@@ -2353,6 +2370,7 @@
         },
         "tones": {
           "type": "string",
+          "syntax": "tones",
           "description": "Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. \"Confirmed:good, Tentative:warn, Cancelled:bad\". The rest stay neutral."
         },
         "month": {

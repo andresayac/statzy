@@ -49,6 +49,7 @@ export const board: ComponentManifest = {
     },
     tones: {
       type: 'string',
+      syntax: 'tones',
       description: 'Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. "Won:good, At risk:warn, Lost:bad". The rest stay neutral.',
     },
     age: {

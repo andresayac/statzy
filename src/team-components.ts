@@ -160,9 +160,10 @@ export class TeamComponents {
     this.#teamId = teamId;
   }
 
-  async #rows(tag?: string): Promise<Row[]> {
+  /** Every version of the team's components, or of one; without their code (up to 60,000 characters each) when only manifests are read. */
+  async #rows(tag?: string, code = true): Promise<Row[]> {
     return this.#db.query<Row>(
-      `SELECT c.id, c.tag, c.version, c.spec, c.code, c.status, p.name AS proposed_by, c.proposed_at, r.name AS reviewed_by, c.reviewed_at, c.review_note
+      `SELECT c.id, c.tag, c.version, c.spec, ${code ? 'c.code' : "'' AS code"}, c.status, p.name AS proposed_by, c.proposed_at, r.name AS reviewed_by, c.reviewed_at, c.review_note
          FROM team_components c LEFT JOIN users p ON p.id = c.proposed_by LEFT JOIN users r ON r.id = c.reviewed_by
         WHERE c.team_id = $1 ${tag ? 'AND c.tag = $2' : ''} ORDER BY c.tag, c.version`,
       tag ? [this.#teamId, tag] : [this.#teamId],
@@ -176,7 +177,7 @@ export class TeamComponents {
 
   /** Their manifests, as the validator and the controls read them. */
   async specs(mode: DrawMode): Promise<(ComponentSpec & { plugin: string })[]> {
-    return (await this.active(mode)).map((c) => ({ ...specOf(c), plugin: 'team' }));
+    return activeOf(await this.#rows(undefined, false), mode).map((c) => ({ ...specOf(c), plugin: 'team' }));
   }
 
   /** The frame's script for a page in this mode; null when the team has no component of its own. */

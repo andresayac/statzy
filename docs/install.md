@@ -79,6 +79,7 @@ With Docker the variables go in `deploy/.env` (see its `.env.example`); from the
 | `CURRENCY` | Currency of money figures (ISO 4217, such as `EUR`, `COP` or `MXN`) for teams that set none. Default `USD`. Team leads set their team's in **Administration**, and a dashboard can set its own |
 | `SMTP_URL`, `MAIL_FROM` | Outgoing mail for invitations, password recovery and scheduled deliveries, e.g. `smtps://user:password@smtp.example.com:465` (percent-encode `#`, `@` and `/` in the password). Without them, admins copy the links and dashboards cannot be sent by email |
 | `PDF_BROWSER` | The browser that draws dashboards on the server, as PDF for scheduled deliveries and for **Download › PDF**, and as pictures the assistant looks at: the path to Chrome or Chromium, or `off`. Unset, Playwright's Chromium is used when it is installed (`npx playwright install chromium`). The Docker image sets `/usr/bin/chromium` |
+| `PDF_BROWSER_SANDBOX` | `auto` (unset) or `required`. That browser runs in Chromium's sandbox; where the machine has none to give (a container without unprivileged user namespaces), `auto` starts it without one and says so in the log, while `required` draws nothing there (the PDF button then prints from the person's browser) |
 | `ADMIN_EMAIL`, `ADMIN_NAME` | Installation admin created on start while the installation has none; the log shows a link to choose their password |
 
 ## Command line

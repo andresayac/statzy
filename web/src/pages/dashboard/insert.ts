@@ -1,4 +1,5 @@
 import type { ComponentAttribute, ComponentSpec } from '../../api';
+import { listItems, SYNTAX_RULES, type AttributeSyntax } from '../../../../src/shared/attribute-syntax';
 
 /**
  * A block added by hand from the studio's library: the component's example
@@ -6,7 +7,8 @@ import type { ComponentAttribute, ComponentSpec } from '../../api';
  * column the component needs is a column of that source of the kind it
  * expects (a number for a value, a date for a day, a text for a name); what
  * only fits the example's data (its headers, its tones) is left out, for the
- * block's controls to set. Saving checks it like any draft.
+ * block's controls to set, unless the component needs it: then the example's,
+ * when what it names is in this data. Saving checks it like any draft.
  */
 
 export interface Column {
@@ -88,6 +90,18 @@ function settled(attr: ComponentAttribute, example: string | null, title: string
   }
 }
 
+/** Whether a value written in a small language reads right, naming only columns of this data. */
+function fits(syntax: AttributeSyntax, value: string, columns: Column[]): boolean {
+  const items = listItems(value);
+  return (
+    items.length > 0 &&
+    items.every((item) => {
+      const named = SYNTAX_RULES[syntax].read(item);
+      return named !== null && named.every((c) => columns.some((col) => col.name === c));
+    })
+  );
+}
+
 const escape = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 /**
@@ -122,6 +136,8 @@ export function blockContent(spec: ComponentSpec & { example: string }, source: 
       }
     } else if (name === 'title' && attr.type === 'string') {
       attrs.push([name, title]);
+    } else if (attr.type === 'string' && attr.syntax) {
+      if (attr.required && fromExample !== null && fits(attr.syntax, fromExample, columns)) attrs.push([name, fromExample]);
     } else if (attr.type === 'format' && fromExample !== null) {
       const value = settled(attr, fromExample, title);
       if (value !== null) attrs.push([name, value]);

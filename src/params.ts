@@ -88,6 +88,8 @@ export function coerceValue(def: ParamDef, value: unknown): unknown {
       if (typeof value === 'string') {
         const m = DATETIME.exec(value);
         if (m && validDate(m[1]!)) return `${m[1]} ${m[2]}${m[3] ?? ':00'}`;
+        // A day alone is its first second.
+        if (DATE.test(value) && validDate(value)) return `${value} 00:00:00`;
       }
       break;
     case 'string[]':

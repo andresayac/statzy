@@ -60,6 +60,7 @@ services:
       SERVER_PLUGINS: ${SERVER_PLUGINS:-}
       PLUGIN_GALLERY: ${PLUGIN_GALLERY:-}
       PDF_BROWSER: ${PDF_BROWSER:-/usr/bin/chromium}
+      PDF_BROWSER_SANDBOX: ${PDF_BROWSER_SANDBOX:-}
       SQLITE_DIR: ${SQLITE_DIR:-}
     volumes:
       # Files the teams import as tables (one DuckDB file per team).

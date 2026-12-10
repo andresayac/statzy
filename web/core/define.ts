@@ -5,9 +5,11 @@ import { COLUMN_ATTRIBUTES } from './column-attributes';
 const platform = window.platform;
 
 /**
- * Text attributes (formats, choices, ratios, compare…) are only checked for
- * length before saving: a wrong column or format there is said clearly here,
- * and the frame shows it in the component's error box, instead of a blank.
+ * What a page asks of a component that only its data can tell (a column gone
+ * since the page was saved, a value bound to a filter), or that a text
+ * attribute without a syntax holds: said clearly here, and the frame shows it
+ * in the component's error box, instead of a blank. Text attributes with a
+ * syntax (formats, lights, ratios…) are checked when the page is saved, too.
  */
 export function fail(ctx, key, vars?) {
   throw new Error(ctx.t(key, vars));

@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { PLATFORM_CONTRACT } from './shared/contract.js';
+import { ATTRIBUTE_SYNTAXES } from './shared/attribute-syntax.js';
 import { DESIGN_SLUG, readTokens, type DesignTokens } from './shared/design.js';
 
 /**
@@ -31,6 +32,8 @@ const AttributeSpec = z
     min: z.number().optional(),
     max: z.number().optional(),
     default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    /** A string attribute's small language (formats, lights…), checked when a page is saved. */
+    syntax: z.enum(ATTRIBUTE_SYNTAXES).optional(),
   })
   .strict();
 export type AttributeSpec = z.infer<typeof AttributeSpec>;
@@ -181,6 +184,8 @@ export function componentProblems(c: ComponentSpec): string[] {
   for (const [name, spec] of Object.entries(c.attributes)) {
     if (GENERIC_COMPONENT_ATTRIBUTES.has(name)) problems.push(`${c.tag}: "${name}" is reserved`);
     if (spec.type === 'enum' && !spec.values) problems.push(`${c.tag}.${name}: enum needs "values"`);
+    if (spec.syntax && spec.type !== 'string') problems.push(`${c.tag}.${name}: only a string attribute has a "syntax"`);
+    if (spec.syntax && spec.of !== undefined && c.attributes[spec.of]?.type !== 'data') problems.push(`${c.tag}.${name}: "of" must name a "data" attribute`);
     if (spec.type === 'column' || spec.type === 'columns' || spec.type === 'condition') {
       const source = spec.of ? c.attributes[spec.of] : undefined;
       if (!source || source.type !== 'data') problems.push(`${c.tag}.${name}: "of" must name a "data" attribute`);

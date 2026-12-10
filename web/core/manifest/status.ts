@@ -27,6 +27,7 @@ export const status: ComponentManifest = {
     },
     tones: {
       type: 'string',
+      syntax: 'tones',
       description: 'Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. "Up:good, Slow:warn, Down:bad". The rest stay neutral, and the share at the end of each row counts the good ones.',
       required: true,
     },

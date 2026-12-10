@@ -74,31 +74,32 @@ export class DashboardComments {
     this.#boards = new Dashboards(services, who);
   }
 
-  /** The dashboard as this person may see it: its id, whether they edit it, and the blocks of the version they see. */
+  /**
+   * The dashboard as this person may see it: its id, title, whether they edit it, and the blocks they may comment
+   * on: those of the version they see, and for those who change it those of its draft too (a review is when
+   * comments help most, before the blocks are published).
+   */
   async #dashboard(slug: string) {
     const d = await this.#boards.get(slug);
+    const blocks = new Set(splitBlocks(d.doc.html).map((b) => b.name));
+    if (d.can_edit && d.version.kind === 'published' && d.unpublished_changes) {
+      for (const b of splitBlocks((await this.#boards.get(slug, 'draft')).doc.html)) blocks.add(b.name);
+    }
     const [row] = await this.#s.db.query<{ id: string }>('SELECT id FROM dashboards WHERE team_id = $1 AND slug = $2', [this.#who.teamId, slug]);
-    return { id: row!.id, slug, title: d.doc.title, canEdit: d.can_edit, blocks: splitBlocks(d.doc.html).map((b) => b.name) };
+    return { id: row!.id, slug, title: d.doc.title, canEdit: d.can_edit, blocks: [...blocks] };
   }
+
+  /** Who sees each dashboard, worked out once for this request (a reply asks for it up to twice). */
+  readonly #readers = new Map<string, Promise<{ id: string; name: string; email: string }[]>>();
 
   /** The members of the team who see the dashboard: the people a comment on it may mention. */
   async people(slug: string): Promise<{ id: string; name: string; email: string }[]> {
-    await this.#dashboard(slug);
-    const members = await this.#s.db.query<{ id: string; name: string; email: string; role: Principal['role'] }>(
-      `SELECT u.id, u.name, u.email, m.role FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`,
-      [this.#who.teamId],
-    );
-    const out: { id: string; name: string; email: string }[] = [];
-    for (const m of members) {
-      const them: Principal = { ...this.#who, userId: m.id, email: m.email, userName: m.name, role: m.role };
-      delete them.tokenId;
-      const sees = await new Dashboards(this.#s, them).get(slug).then(
-        () => true,
-        () => false,
-      );
-      if (sees) out.push({ id: m.id, name: m.name, email: m.email });
+    let readers = this.#readers.get(slug);
+    if (!readers) {
+      readers = this.#boards.readers(slug).then((list) => list.map((m) => ({ id: m.user_id, name: m.name, email: m.email })));
+      this.#readers.set(slug, readers);
     }
-    return out;
+    return readers;
   }
 
   async list(slug: string): Promise<{ threads: ThreadView[]; can_moderate: boolean }> {
@@ -181,7 +182,7 @@ export class DashboardComments {
   }
 
   /** A new thread on a block of the version the person sees. */
-  async start(slug: string, input: { block: unknown; body: unknown; mentions?: unknown }): Promise<{ thread: ThreadView; notices: CommentNotice[] }> {
+  async start(slug: string, input: { block: unknown; body: unknown; mentions?: unknown }): Promise<{ thread: ThreadView; notices: CommentNotice[]; title: string }> {
     const d = await this.#dashboard(slug);
     const block = typeof input.block === 'string' ? input.block.trim() : '';
     if (!d.blocks.includes(block)) {
@@ -194,7 +195,7 @@ export class DashboardComments {
       `INSERT INTO dashboard_comments (id, dashboard_id, team_id, block, author_id, body, mentions) VALUES ($1, $2, $3, $4, $5, $6, $7::uuid[])`,
       [id, d.id, this.#who.teamId, block, this.#who.userId, body, mentioned.map((p) => p.id)],
     );
-    return { thread: (await this.#threads(d.id, d.canEdit, id))[0]!, notices: await this.#notices(slug, mentioned, null) };
+    return { thread: (await this.#threads(d.id, d.canEdit, id))[0]!, notices: await this.#notices(slug, mentioned, null), title: d.title };
   }
 
   async #thread(dashboardId: string, threadId: string) {
@@ -207,7 +208,7 @@ export class DashboardComments {
     return t;
   }
 
-  async reply(slug: string, threadId: string, input: { body: unknown; mentions?: unknown }): Promise<{ thread: ThreadView; notices: CommentNotice[] }> {
+  async reply(slug: string, threadId: string, input: { body: unknown; mentions?: unknown }): Promise<{ thread: ThreadView; notices: CommentNotice[]; title: string }> {
     const d = await this.#dashboard(slug);
     const t = await this.#thread(d.id, threadId);
     const body = this.#body(input.body);
@@ -219,7 +220,7 @@ export class DashboardComments {
     );
     // A reply opens a resolved thread again.
     await this.#s.db.query('UPDATE dashboard_comments SET resolved_at = NULL, resolved_by = NULL WHERE id = $1', [t.id]);
-    return { thread: (await this.#threads(d.id, d.canEdit, t.id))[0]!, notices };
+    return { thread: (await this.#threads(d.id, d.canEdit, t.id))[0]!, notices, title: d.title };
   }
 
   async #comment(dashboardId: string, commentId: string) {

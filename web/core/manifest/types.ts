@@ -1,3 +1,5 @@
+import type { AttributeSyntax } from '../../../src/shared/attribute-syntax.js';
+
 /** The shape of the core plugin's manifest (plugin.json): what the platform reads of a plugin's components. */
 
 export interface AttributeManifest {
@@ -10,6 +12,8 @@ export interface AttributeManifest {
   default?: string | number | boolean;
   min?: number;
   max?: number;
+  /** For a string attribute: the small language it is written in, checked when the page is saved. */
+  syntax?: AttributeSyntax;
 }
 
 export interface ComponentManifest {

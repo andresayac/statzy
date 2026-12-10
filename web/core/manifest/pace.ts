@@ -67,6 +67,7 @@ export const pace: ComponentManifest = {
     },
     holidays: {
       type: 'string',
+      syntax: 'dates',
       description: 'Days the pace does not count either, YYYY-MM-DD, comma separated, e.g. "2026-12-08, 2026-12-25".',
     },
   },

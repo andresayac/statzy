@@ -359,10 +359,37 @@ export function tilesOf(top: number, height: number, tile: number): { y: number;
   return out;
 }
 
+/** What Chromium says when the machine has no sandbox to give it: no user namespaces, no setuid helper, run as root. */
+const NO_SANDBOX_HERE = /no usable sandbox|sandbox helper|setuid sandbox|suid sandbox|without --no-sandbox|user namespace|new namespace/i;
+
+/**
+ * Starts Chromium in its sandbox and, only where the machine has none to give
+ * (and that is allowed), without it. Every other failure, such as the launch
+ * timing out under load or no browser installed, is thrown as it is, so the
+ * sandbox is never given up for good: each start tries it first.
+ */
+export async function launchSandboxed<B>(
+  launch: (sandbox: boolean) => Promise<B>,
+  requireSandbox: boolean,
+): Promise<{ browser: B; sandboxed: true } | { browser: B; sandboxed: false; why: string }> {
+  try {
+    return { browser: await launch(true), sandboxed: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!NO_SANDBOX_HERE.test(message)) throw err;
+    const why = message.split('\n').find((line) => NO_SANDBOX_HERE.test(line))?.trim() ?? message.split('\n')[0]!;
+    if (requireSandbox) throw new Error(`Chromium could not start in its sandbox, and PDF_BROWSER_SANDBOX=required: ${why}`, { cause: err });
+    return { browser: await launch(false), sandboxed: false, why };
+  }
+}
+
 export function createPageRenderer(
   plugins: PluginRegistry,
-  /** launchArgs: more of Chromium's switches (tests, to reach this machine as if it were another site). */
-  options: { executablePath?: string | undefined; launchArgs?: string[] | undefined; timeoutMs?: number; waitMs?: number } = {},
+  /**
+   * launchArgs: more of Chromium's switches (tests, to reach this machine as if it were another site).
+   * requireSandbox: draw nothing where Chromium cannot start in its sandbox.
+   */
+  options: { executablePath?: string | undefined; launchArgs?: string[] | undefined; requireSandbox?: boolean | undefined; timeoutMs?: number; waitMs?: number } = {},
 ): PageRenderer {
   const renderTimeout = options.timeoutMs ?? RENDER_TIMEOUT;
   const waitLimit = options.waitMs ?? WAIT_MS;
@@ -384,7 +411,7 @@ export function createPageRenderer(
   }
 
   let browser: Promise<Browser> | null = null;
-  /** Whether Chromium is tried in its sandbox: until it once fails to start in it. */
+  /** Whether the browser last started ran in its sandbox: said in the log when that changes. */
   let sandboxed = true;
   let checked: { ok: boolean; at: number } | null = null;
   /** A browser started at least once: a later failure is retried sooner. */
@@ -410,21 +437,16 @@ export function createPageRenderer(
           // Nothing the page does reaches the network: no name lookups ahead of time, no WebRTC outside a proxy.
           args: ['--dns-prefetch-disable', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', ...(options.launchArgs ?? [])],
         });
-      try {
-        return await launch(sandboxed);
-      } catch (err) {
-        if (!sandboxed) throw err;
-        // Without the sandbox, once: when that fails too, there is no browser at all (not installed,
-        // say), and the sandbox was not what stopped it, so nothing is said of it.
-        const plain = await launch(false);
-        sandboxed = false;
+      const started = await launchSandboxed(launch, options.requireSandbox === true);
+      if (!started.sandboxed && sandboxed) {
         console.warn(
           '[render] Chromium could not start in its sandbox, so it runs without it:',
-          (err instanceof Error ? err.message : String(err)).split('\n')[0],
-          '— in a container, allow unprivileged user namespaces (or run Chromium apart) to keep the pages it draws sandboxed.',
+          started.why,
+          '— in a container, allow unprivileged user namespaces (or run Chromium apart) to keep the pages it draws sandboxed, or set PDF_BROWSER_SANDBOX=required to draw nothing without it.',
         );
-        return plain;
-      }
+      } else if (started.sandboxed && !sandboxed) console.warn('[render] Chromium starts in its sandbox again.');
+      sandboxed = started.sandboxed;
+      return started.browser;
     });
     browser = launching;
     pages = 0;

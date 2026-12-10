@@ -194,3 +194,17 @@ describe('moving an area dashboard', () => {
     expect(await reach('launches')).toEqual({ ana: 'edit', luis: '-', marta: 'edit', pablo: '-', rosa: '-' });
   });
 });
+
+describe('who reads a dashboard', () => {
+  it('is worked out for everyone at once as each person’s own opening decides', async () => {
+    const people = ['ana', 'luis', 'marta', 'pablo', 'rosa'];
+    const slugs = (await world.db.query<{ slug: string }>('SELECT slug FROM dashboards WHERE team_id = $1 ORDER BY slug', [who['ana']!.teamId])).map((r) => r.slug);
+    expect(slugs.length).toBeGreaterThan(3);
+    for (const slug of slugs) {
+      const opens: string[] = [];
+      for (const person of people) if (await boards(person).get(slug).then(() => true, () => false)) opens.push(person);
+      const readers = await boards(opens[0]!).readers(slug);
+      expect(readers.map((r) => r.email.split('@')[0]).sort(), slug).toEqual(opens.sort());
+    }
+  });
+});

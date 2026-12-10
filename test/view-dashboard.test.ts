@@ -5,6 +5,7 @@ import { addOrganizationAdmin } from '../src/access.js';
 import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
+import { PICTURES } from '../src/dashboards/picture.js';
 import { openToolBox, type ModelCall } from '../src/ai/agent.js';
 import { toChatRequest } from '../src/ai/providers/openai-compatible.js';
 import type { PageRenderer, Shot, ShotPage } from '../src/render.js';
@@ -130,6 +131,24 @@ describe('view_dashboard', () => {
     const { out } = await look(luis, { name: 'sales' });
     expect(JSON.parse(out.text).version).toEqual({ kind: 'published', number: 1 });
     expect((await look(luis, { name: 'sales', version: 'draft' })).out.isError).toBe(true);
+  });
+
+  it('draws only so many pictures for each person in a few minutes, as the browser is shared with PDFs', async () => {
+    try {
+      // What is left of Luis's pictures goes; Ana keeps hers.
+      while (await PICTURES.take(world.db, luis.userId));
+      drawn.length = 0;
+      const spent = await look(luis, { name: 'sales' });
+      expect(spent.out).toMatchObject({ isError: true, text: expect.stringMatching(/^Too many pictures in a few minutes/) });
+      expect(spent.out.images).toBeUndefined();
+      // A wrong request says what is wrong, as before.
+      expect((await look(luis, { name: 'sales', block: 'Nope' })).out.text).toMatch(/has no block "Nope"/);
+      expect(drawn).toEqual([]);
+      expect((await look(ana, { name: 'sales' })).out.isError).toBe(false);
+      expect(drawn).toHaveLength(1);
+    } finally {
+      await PICTURES.clear(world.db, luis.userId);
+    }
   });
 
   it('reaches a model of another provider as images after the tool message', () => {

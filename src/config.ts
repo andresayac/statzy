@@ -24,6 +24,8 @@ const Env = z.object({
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().optional(),
   PDF_BROWSER: z.string().optional(),
+  /** auto (the default): Chromium's sandbox where the machine gives one; required: no drawing without it. */
+  PDF_BROWSER_SANDBOX: z.string().optional(),
   ADMIN_EMAIL: z.string().optional(),
   ADMIN_NAME: z.string().optional(),
   TRUST_PROXY: z.string().optional(),
@@ -76,7 +78,7 @@ export interface Config {
    * The browser that prints dashboards as PDF for scheduled deliveries: a path
    * to Chrome or Chromium, or Playwright's own Chromium when unset. null: off.
    */
-  pdfBrowser: { executablePath?: string } | null;
+  pdfBrowser: { executablePath?: string; requireSandbox?: boolean } | null;
   /** Installation admin to create on start when there is none (Docker installs). */
   admin?: { email: string; name?: string };
   /**
@@ -153,7 +155,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     locale,
     currency: e.CURRENCY,
     trustProxy,
-    pdfBrowser: pdfBrowserOf(e.PDF_BROWSER),
+    pdfBrowser: pdfBrowserOf(e.PDF_BROWSER, e.PDF_BROWSER_SANDBOX),
     outboundPrivateNetworks: onOff(e.OUTBOUND_PRIVATE_NETWORKS, 'OUTBOUND_PRIVATE_NETWORKS', true),
   };
   // Host names the server answers to: compared without port and case.
@@ -235,11 +237,19 @@ function onOff(value: string | undefined, name: string, fallback: boolean): bool
   throw new Error(`Invalid configuration: ${name} must be on or off; "${value}" is neither.`);
 }
 
-/** PDF_BROWSER: "off" turns PDF files off; a path names the browser; unset, Playwright's Chromium is used if installed. */
-function pdfBrowserOf(value: string | undefined): Config['pdfBrowser'] {
+/**
+ * PDF_BROWSER: "off" turns PDF files off; a path names the browser; unset, Playwright's Chromium is used if installed.
+ * PDF_BROWSER_SANDBOX: "required" draws nothing where Chromium cannot start in its sandbox; "auto" (unset) starts it
+ * without one there, and says so in the log.
+ */
+function pdfBrowserOf(value: string | undefined, sandbox: string | undefined): Config['pdfBrowser'] {
   const v = value?.trim() ?? '';
   if (v.toLowerCase() === 'off') return null;
-  return v ? { executablePath: v } : {};
+  const s = sandbox?.trim().toLowerCase() ?? '';
+  if (s !== '' && s !== 'auto' && s !== 'required') {
+    throw new Error(`Invalid configuration: PDF_BROWSER_SANDBOX must be auto or required; "${sandbox}" is neither.`);
+  }
+  return { ...(v ? { executablePath: v } : {}), ...(s === 'required' ? { requireSandbox: true } : {}) };
 }
 
 function readSecretKey(value: string | undefined, dataDir: string, production: boolean): Buffer {

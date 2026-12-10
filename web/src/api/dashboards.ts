@@ -1,4 +1,5 @@
 /** Dashboards: the library, a dashboard, its data and its versions; and the calls of the web app's pages (api). */
+import type { AttributeSyntax } from '../../../src/shared/attribute-syntax';
 import type { Look } from '../../../src/shared/template';
 
 import type { Language } from '../i18n';
@@ -222,6 +223,8 @@ export interface ComponentAttribute {
   values?: string[];
   /** For a column, columns or condition: the attribute naming the data source it reads. */
   of?: string;
+  /** For a string: the small language it is written in (formats, lights, tones…), checked when the page is saved. */
+  syntax?: AttributeSyntax;
   min?: number;
   max?: number;
   default?: string | number | boolean;

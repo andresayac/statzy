@@ -31,6 +31,7 @@ export const month: ComponentManifest = {
     },
     tones: {
       type: 'string',
+      syntax: 'tones',
       description: 'Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. "Confirmed:good, Tentative:warn, Cancelled:bad". The rest stay neutral.',
     },
     month: {

@@ -35,6 +35,7 @@ export const feed: ComponentManifest = {
     },
     tones: {
       type: 'string',
+      syntax: 'tones',
       description: 'Which statuses are good news, a warning or bad news, as status:tone pairs with tone good, warn or bad, e.g. "Paid:good, Late:warn, Failed:bad". The rest stay neutral.',
     },
     value: {
