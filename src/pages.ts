@@ -192,7 +192,46 @@ export const PageManifestSchema = z.object({
 });
 export type PageManifest = z.infer<typeof PageManifestSchema>;
 
-const INLINE_MANIFEST = /<script\b(?=[^>]*\bid\s*=\s*["']platform["'])(?=[^>]*\btype\s*=\s*["']application\/json["'])[^>]*>([\s\S]*?)<\/script\s*>/i;
+/**
+ * Where the first <name …> tag from `from` on starts, and where it ends (after
+ * its ">"): the name followed by a space, "/" or ">", so <head> and <head
+ * lang="es">, never <header>. Found in one pass over the text. A regex over
+ * attributes that never close (<head <head <head …, uploaded by anyone who
+ * saves a page) is quadratic, and froze the server for seconds per hundred
+ * kilobytes; here, once a candidate has no ">" after it, no later one has.
+ */
+function findTag(html: string, name: string, from = 0): { start: number; end: number } | null {
+  for (let i = html.indexOf('<', from); i >= 0; i = html.indexOf('<', i + 1)) {
+    if (html.slice(i + 1, i + 1 + name.length).toLowerCase() !== name) continue;
+    const next = html[i + 1 + name.length];
+    if (next === undefined) return null;
+    if (next !== '>' && next !== '/' && !/\s/.test(next)) continue;
+    const end = html.indexOf('>', i + 1 + name.length);
+    return end < 0 ? null : { start: i, end: end + 1 };
+  }
+  return null;
+}
+
+/** Where the first </name> (spaces allowed before ">") from `from` on starts, or -1; in one pass, as findTag. */
+function findClose(html: string, name: string, from: number): number {
+  const close = new RegExp(`</${name}\\s*>`, 'iy');
+  for (let i = html.indexOf('</', from); i >= 0; i = html.indexOf('</', i + 2)) {
+    close.lastIndex = i;
+    if (close.test(html)) return i;
+  }
+  return -1;
+}
+
+/** The text of the first <script id="platform" type="application/json">, if a page carries its manifest so. */
+function inlineManifest(html: string): string | undefined {
+  for (let tag = findTag(html, 'script'); tag; tag = findTag(html, 'script', tag.end)) {
+    const attributes = html.slice(tag.start, tag.end);
+    if (!/\bid\s*=\s*["']platform["']/i.test(attributes) || !/\btype\s*=\s*["']application\/json["']/i.test(attributes)) continue;
+    const close = findClose(html, 'script', tag.end);
+    return close < 0 ? undefined : html.slice(tag.end, close);
+  }
+  return undefined;
+}
 
 /** The manifest of a page: platform.json at its top, else the one in its first HTML file, else none. */
 export function manifestOf(page: Pick<ReadPage, 'files' | 'entry'>): PageManifest {
@@ -201,7 +240,7 @@ export function manifestOf(page: Pick<ReadPage, 'files' | 'entry'>): PageManifes
   let where = MANIFEST_FILE;
   if (text === undefined) {
     const html = page.files.find((f) => f.path === page.entry)?.content.toString('utf8') ?? '';
-    text = INLINE_MANIFEST.exec(html)?.[1];
+    text = inlineManifest(html);
     where = `<script id="platform"> in ${page.entry}`;
   }
   if (text === undefined || !text.trim()) return {};
@@ -236,8 +275,9 @@ export function pageSites(list: readonly string[]): string[] {
 
 /** The title an HTML file gives itself, if any. */
 export function htmlTitle(html: string): string | null {
-  const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  const text = m?.[1]
+  const open = findTag(html, 'title');
+  const close = open ? findClose(html, 'title', open.end) : -1;
+  const text = (open && close >= 0 ? html.slice(open.end, close) : undefined)
     ?.replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -485,10 +525,10 @@ export const pageSandbox = (open: boolean) => `allow-scripts allow-downloads${op
  */
 export function withBridge(html: string, src: string): string {
   const tag = `<script src="${src}"></script>`;
-  const head = /<head(\s[^>]*)?>/i.exec(html);
-  if (head) return html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length);
-  const root = /<html(\s[^>]*)?>/i.exec(html);
-  if (root) return html.slice(0, root.index + root[0].length) + `<head>${tag}</head>` + html.slice(root.index + root[0].length);
+  const head = findTag(html, 'head');
+  if (head) return html.slice(0, head.end) + tag + html.slice(head.end);
+  const root = findTag(html, 'html');
+  if (root) return html.slice(0, root.end) + `<head>${tag}</head>` + html.slice(root.end);
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
   if (doctype) return doctype[0] + tag + html.slice(doctype[0].length);
   return tag + html;

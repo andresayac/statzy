@@ -139,6 +139,27 @@ describe('a page’s address and policy', () => {
     expect(withBridge('<html lang="es"><body>Hi</body></html>', '/p/x.js')).toBe(`<html lang="es"><head>${tag}</head><body>Hi</body></html>`);
     expect(withBridge('<!DOCTYPE html><p>Hi</p>', '/p/x.js')).toBe(`<!DOCTYPE html>${tag}<p>Hi</p>`);
     expect(withBridge('<p>Hi</p>', '/p/x.js')).toBe(`${tag}<p>Hi</p>`);
+    // <header> is not <head>; the tag's attributes, upper case and line breaks are.
+    expect(withBridge('<html><header>H</header></html>', '/p/x.js')).toBe(`<html><head>${tag}</head><header>H</header></html>`);
+    expect(withBridge('<HTML><HEAD\n  data-x="1">', '/p/x.js')).toBe(`<HTML><HEAD\n  data-x="1">${tag}`);
+  });
+
+  it('reads the head, the title and the manifest of any upload in one pass', () => {
+    // Opening tags that never close made the old expressions quadratic: 300 KB of "<head " took 11 s on every request.
+    const started = performance.now();
+    expect(withBridge('<head '.repeat(200_000), '/p/x.js').startsWith('<script')).toBe(true);
+    expect(withBridge('<html '.repeat(200_000), '/p/x.js').startsWith('<script')).toBe(true);
+    expect(htmlTitle('<title>'.repeat(200_000))).toBeNull();
+    expect(htmlTitle(`${'<title '.repeat(200_000)}`)).toBeNull();
+    const platform = '<script id="platform" type="application/json">';
+    expect(manifestOf({ entry: 'index.html', files: [file('index.html', platform.repeat(40_000))] })).toEqual({});
+    expect(manifestOf({ entry: 'index.html', files: [file('index.html', `${'<script>x</script >'.repeat(40_000)}${platform}{}</script>`)] })).toEqual({});
+    expect(performance.now() - started).toBeLessThan(1_000);
+    // And they find what the expressions found.
+    expect(htmlTitle('<html><TITLE data-x="1">A <b> &lt;b&gt;</Title ></html>')).toBe('A <b> <b>');
+    expect(htmlTitle('<titlex>no</titlex><title>yes</title>')).toBe('yes');
+    const later = `<script>let a = 1;</script><script type='application/json' id='platform'>{"title":"Late"}</SCRIPT>`;
+    expect(manifestOf({ entry: 'index.html', files: [file('index.html', later)] })).toEqual({ title: 'Late' });
   });
 });
 
