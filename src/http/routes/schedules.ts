@@ -63,6 +63,26 @@ export function scheduleRoutes(app: ApiApp, k: RouteContext) {
     return c.json(created, 201);
   });
 
+  /** "Send it to me": anyone who sees the published dashboard has it sent to themselves, read as them. */
+  app.get('/api/dashboards/:name/subscriptions', async (c) => {
+    const ctx = withTeam(c);
+    return c.json(await schedulesOf(ctx.session.principal!).personalFor(c.req.param('name')));
+  });
+
+  app.post('/api/dashboards/:name/subscriptions', async (c) => {
+    const ctx = withTeam(c);
+    const who = ctx.session.principal!;
+    const created = await schedulesOf(who).createPersonal(c.req.param('name'), await body(c));
+    await scheduleAudit(who, 'schedule.create', created.dashboard, { ...scheduleDetails(created), personal: true });
+    return c.json(created, 201);
+  });
+
+  /** The deliveries the person sends to themselves, of the team's dashboards. */
+  app.get('/api/me/subscriptions', async (c) => {
+    const ctx = withTeam(c);
+    return c.json({ deliveries: await schedulesOf(ctx.session.principal!).personal() });
+  });
+
   app.put('/api/schedules/:id', async (c) => {
     const ctx = withTeam(c);
     const who = ctx.session.principal!;

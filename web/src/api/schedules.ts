@@ -81,6 +81,16 @@ export interface Schedule {
   alert: { state: 'ok' | 'firing' | null; since: string | null; check: AlertCheck | null; sent_at: string | null } | null;
 }
 
+/** A person's own deliveries of a dashboard ("Send it to me") and what making one needs. */
+export interface PersonalDeliveries {
+  mail: boolean;
+  pdf: boolean;
+  published: boolean;
+  time_zone: string;
+  can_create: boolean;
+  deliveries: Schedule[];
+}
+
 /** A dashboard's deliveries and what scheduling one needs. */
 export interface DashboardSchedules {
   /** Email is set up in this installation. */

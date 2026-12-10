@@ -1359,6 +1359,8 @@ export class Dashboards {
       title: d.title,
       published: d.published_version !== null && d.archived_at === null,
       can_schedule: this.canEdit(d) && this.#who.role !== 'viewer',
+      // Sees the published version: may have it sent to themselves.
+      can_read: this.canView(d, 'published'),
       can_manage_all: this.canShare(d),
       visibility: d.visibility,
     };

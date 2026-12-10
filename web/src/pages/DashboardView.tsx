@@ -21,6 +21,7 @@ import { SectionJump } from './dashboard/SectionJump';
 import { DrillPanel } from './dashboard/DrillPanel';
 import { clickedFilters, filterValuesFrom, FilterBar, toParams, updatedText } from './dashboard/filters';
 import { ViewsMenu } from './dashboard/ViewsMenu';
+import { SendToMe } from './dashboard/SendToMe';
 import { DashboardFrame, type FrameDataEdit, type FrameRequest } from './dashboard/frame';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { PagePanel } from './dashboard/PagePanel';
@@ -291,6 +292,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
 
   const outline = useMemo(() => (page ? outlineOf(page.doc.html) : []), [page]);
 
+  /** "Send it to me" open over the page. */
+  const [sendToMe, setSendToMe] = useState(false);
   /** A block just added by hand: picked once the draft that has it is on screen. */
   const [inserted, setInserted] = useState<string | null>(null);
   useEffect(() => {
@@ -659,6 +662,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   return (
     <div className={`dash${shown ? ' has-inspector' : ''}${studio ? ' is-editing' : ' is-reading'}${dash.doc.look?.width === 'fixed' ? ' is-fixed' : ''}${shown === 'share' ? ' shows-share' : ''}`}>
       {studio && !outlineFolds && outlinePanel}
+      {sendToMe && <SendToMe name={name} title={dash.doc.title} onClose={() => setSendToMe(false)} />}
       <div className="dash-main">
         <DashboardHeader
           dash={dash}
@@ -775,6 +779,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
                   }
             }
             imageBusy={snapshotting}
+            onSubscribe={dash.published && dash.version.kind === 'published' ? () => setSendToMe(true) : undefined}
             views={
               (dash.doc.filters ?? []).length > 0 ? (
                 <ViewsMenu

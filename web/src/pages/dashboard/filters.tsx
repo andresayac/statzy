@@ -437,6 +437,8 @@ export function FilterBar(props: {
   deps?: Record<string, string[]> | undefined;
   /** The page's saved views, beside its filters (the app's dashboard only). */
   views?: ReactNode;
+  /** Opens "Send it to me" (the app's published dashboard only). */
+  onSubscribe?: (() => void) | undefined;
 }) {
   const { data, values, locale, deps } = props;
   // A filter that changes clears the choices that follow it, and those that follow them.
@@ -513,6 +515,7 @@ export function FilterBar(props: {
           pdfBusy={props.pdfBusy}
           onImage={props.onImage}
           imageBusy={props.imageBusy}
+          onSubscribe={props.onSubscribe}
           disabled={!data}
         />
       </div>

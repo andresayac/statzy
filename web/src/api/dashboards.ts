@@ -9,7 +9,7 @@ import { type BlockChanges } from './chat';
 import { enc, request } from './client';
 import { type CommentInput, type CommentPerson, type CommentThread } from './comments';
 import { type DesignChoices, type DesignSystemInfo } from './design';
-import { type AlertCheck, type AlertCondition, type DashboardSchedules, type Schedule, type ScheduleInput } from './schedules';
+import { type AlertCheck, type AlertCondition, type DashboardSchedules, type Frequency, type PersonalDeliveries, type Schedule, type ScheduleInput } from './schedules';
 import { type OutsidePage, type PageSaved } from './sharing';
 
 /** A team's own component in the team's settings: its approved version and any waiting for review. */
@@ -412,6 +412,12 @@ export const api = {
   createSchedule: (name: string, input: ScheduleInput) => request<Schedule>('POST', `/api/dashboards/${encodeURIComponent(name)}/schedules`, input),
   updateSchedule: (id: string, input: Partial<ScheduleInput> & { paused?: boolean }) => request<Schedule>('PUT', `/api/schedules/${encodeURIComponent(id)}`, input),
   deleteSchedule: (id: string) => request<{ ok: true }>('DELETE', `/api/schedules/${encodeURIComponent(id)}`),
+  /** "Send it to me": the person's own deliveries of a dashboard, and making one, read as them. */
+  personalDeliveries: (name: string) => request<PersonalDeliveries>('GET', `/api/dashboards/${encodeURIComponent(name)}/subscriptions`),
+  sendToMe: (name: string, input: { frequency: Frequency; weekday?: number; month_day?: number; hour: number; view?: string; attach_pdf?: boolean }) =>
+    request<Schedule>('POST', `/api/dashboards/${encodeURIComponent(name)}/subscriptions`, input),
+  /** Every delivery the person sends to themselves, of the team's dashboards. */
+  myDeliveries: () => request<{ deliveries: (Schedule & { dashboard: string; title: string })[] }>('GET', '/api/me/subscriptions'),
   /** Sends a delivery now to the person asking only. */
   /** pdf_failed: the test went without the PDF, which could not be made. */
   testSchedule: (id: string) => request<{ sent: true; to: string; pdf_failed?: true; holds?: boolean | null }>('POST', `/api/schedules/${encodeURIComponent(id)}/test`),

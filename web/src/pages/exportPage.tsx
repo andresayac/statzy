@@ -1,4 +1,4 @@
-import { Download, FileImage, FileSpreadsheet, FileText, LoaderCircle } from 'lucide-react';
+import { Download, FileImage, FileSpreadsheet, FileText, LoaderCircle, Mail } from 'lucide-react';
 import { t } from '../i18n';
 import { Icon, Popover } from '../ui';
 
@@ -85,6 +85,8 @@ export function ExportMenu(props: {
   onImage?: (() => void) | undefined;
   imageBusy: boolean;
   disabled?: boolean;
+  /** Opens "Send it to me": the dashboard by email to the person, on a schedule (the app's published dashboard). */
+  onSubscribe?: (() => void) | undefined;
 }) {
   const busy = props.imageBusy || Boolean(props.pdfBusy);
   return (
@@ -131,6 +133,20 @@ export function ExportMenu(props: {
             </button>
           )}
           <p className="menu-note">{t(props.onPdf ? 'dash.export.hintServer' : 'dash.export.hint')}</p>
+          {props.onSubscribe && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                close();
+                props.onSubscribe?.();
+              }}
+            >
+              <Icon icon={Mail} />
+              <span>{t('sendToMe.menu')}</span>
+            </button>
+          )}
           {props.sources.length > 0 && (
             <>
               <hr className="menu-sep" />

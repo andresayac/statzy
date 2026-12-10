@@ -2449,3 +2449,10 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 .views-save { display: flex; flex-direction: column; gap: var(--space-2); border-top: 1px solid var(--line); padding-top: var(--space-3); }
 .views-option { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; }
 .views-save .btn { align-self: flex-start; }
+
+/* "Send it to me": the person's own deliveries of a dashboard, and the form for another. */
+.send-to-me { width: min(560px, 100%); }
+.send-to-me-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.send-to-me-list li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.send-to-me-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.send-to-me-form .btn-primary { align-self: flex-start; }

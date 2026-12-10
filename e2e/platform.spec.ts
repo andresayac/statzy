@@ -1424,6 +1424,44 @@ test('two-step sign-in is turned on in Security, and the next sign-in asks for a
   await expect(page.locator('button.person')).toBeVisible();
 });
 
+test('a reader’s own: a star keeps the dashboard in Favourites, a view opens it with its filters, and it is sent to them by email', async () => {
+  await page.goto(`/d/${DASHBOARD}`);
+  await expect(page.getByRole('heading', { name: 'Sample shop sales', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Add Sample shop sales to favourites' }).click();
+  await expect(page.getByRole('button', { name: 'Remove Sample shop sales from favourites' })).toHaveAttribute('aria-pressed', 'true');
+
+  // The filters on screen, saved as the view the dashboard opens with.
+  await page.getByLabel('Period').selectOption('last_7_days');
+  await page.getByRole('button', { name: 'Views' }).click();
+  await page.getByRole('textbox', { name: 'Save these filters as' }).fill('Last week');
+  await page.getByRole('checkbox', { name: 'Open the dashboard with it' }).check();
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await expect(page.locator('.views-apply', { hasText: 'Last week' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Period').selectOption('last_30_days');
+  await page.goto(`/d/${DASHBOARD}`);
+  await expect(page.getByLabel('Period')).toHaveValue('last_7_days');
+
+  // Sent to them, from the download menu.
+  await page.getByRole('button', { name: 'Download data' }).click();
+  await page.getByRole('menuitem', { name: 'Send it to me by email…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send it to me' });
+  await dialog.getByRole('combobox', { name: 'Filters' }).selectOption({ label: 'Last week' });
+  await dialog.getByRole('button', { name: 'Send it to me' }).click();
+  await expect(dialog.getByText('You will get it by email.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  // Favourites follow the account; the delivery is listed in Security, to stop it there.
+  await page.goto('/');
+  await page.getByRole('tab', { name: /Favourites/ }).click();
+  await expect(page.locator('.lib-row .lib-name', { hasText: 'Sample shop sales' })).toBeVisible();
+  await page.goto('/security');
+  const mine = page.getByRole('region', { name: 'Dashboards sent to me' });
+  await expect(mine.getByRole('link', { name: 'Sample shop sales' })).toBeVisible();
+  await mine.getByRole('button', { name: 'Stop getting Sample shop sales' }).click();
+  await expect(mine).toBeHidden();
+});
+
 test('signing out ends the session and shows the sign-in page', async () => {
   await page.locator('button.person').click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();

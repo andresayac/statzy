@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { CopyButton, ErrorText, formatDate, Icon, Notice } from '../ui';
 import { MyAppsSection } from './MyApps';
 import { PasswordSection } from './PasswordSection';
+import { MyDeliveries } from './MyDeliveries';
 import { SessionsSection } from './SessionsSection';
 
 /**
@@ -347,6 +348,7 @@ export function SecurityPage() {
       </section>
       <SessionsSection />
       <MyAppsSection />
+      <MyDeliveries />
     </div>
   );
 }

@@ -37,6 +37,9 @@ import { nextRun, parseWhen, type Frequency, type When } from './when.js';
  */
 
 export const MAX_SCHEDULES_PER_DASHBOARD = 10;
+/** Deliveries one person sends to themselves of one dashboard, and of all the team's: apart from the dashboard's ten. */
+export const MAX_PERSONAL_PER_DASHBOARD = 3;
+export const MAX_PERSONAL_PER_PERSON = 20;
 export const MAX_RECIPIENTS = 50;
 /** Of them, addresses outside the team. */
 export const MAX_OUTSIDE = 20;
@@ -54,6 +57,8 @@ export type ScheduleError = 'owner_left' | 'no_access' | 'unpublished' | 'no_rec
 
 interface ScheduleRow {
   id: string;
+  /** Sent to the person who made it only ("Send it to me"). */
+  personal: boolean;
   dashboard_id: string;
   slug: string;
   team_id: string;
@@ -162,6 +167,25 @@ function parseFilters(doc: DashboardDoc, input: unknown): FilterValues {
       }
       if (list.length) out[name] = list as string[];
     }
+  }
+  return out;
+}
+
+/**
+ * A saved view's filters (an address's query) as a delivery's: a date filter
+ * keeps a relative period only (a fixed range would never move), a list its
+ * values, a search its text; what the page has no filter for is left out.
+ */
+function viewFilters(doc: DashboardDoc, query: string): Record<string, string | string[]> {
+  const params = new URLSearchParams(query);
+  const out: Record<string, string | string[]> = {};
+  for (const f of doc.filters ?? []) {
+    const values = params.getAll(f.name);
+    if (!values.length) continue;
+    if (f.type === 'date_range') {
+      if ((RELATIVE_PRESETS as readonly string[]).includes(values[0]!)) out[f.name] = values[0]!;
+    } else if (f.type === 'search') out[f.name] = values[0]!;
+    else out[f.name] = values.filter(Boolean);
   }
   return out;
 }
@@ -481,7 +505,8 @@ export class Schedules {
     }
     const region = await teamRegion(this.#s, this.#who.teamId);
     const doc = d.published ? (await this.#dashboards().get(name, 'published')).doc : null;
-    const rows = await this.#rows(d.id);
+    // Someone's own deliveries ("Send it to me") are theirs: they manage them, not the dashboard's editors.
+    const rows = (await this.#rows(d.id)).filter((r) => !r.personal);
     const people = await this.#peopleOf(rows.map((r) => r.id));
     const domains = await deliveryDomains(this.#s.db, this.#who.teamId);
     return {
@@ -506,6 +531,80 @@ export class Schedules {
     };
   }
 
+  /** "Send it to me": the person's own deliveries of a dashboard they read, and what making one needs. */
+  async personalFor(name: string) {
+    const d = await this.#dashboards().forSchedules(name);
+    if (!d.can_read) throw new UserError(`Dashboard "${name}" has not been published yet.`, 'not_found', 'dashboard.not_found', { p1: name });
+    const region = await teamRegion(this.#s, this.#who.teamId);
+    const rows = (await this.#rows(d.id)).filter((r) => r.personal && r.created_by === this.#who.userId);
+    const people = await this.#peopleOf(rows.map((r) => r.id));
+    return {
+      mail: Boolean(this.#mailer),
+      pdf: Boolean(this.#mailer) && (await this.#canPrint()),
+      published: d.published,
+      time_zone: region.timeZone,
+      can_create: d.published && Boolean(this.#mailer) && rows.length < MAX_PERSONAL_PER_DASHBOARD,
+      deliveries: rows.map((r) => this.#view(r, people.get(r.id)!, false, [])),
+    };
+  }
+
+  /** The deliveries the person sends to themselves, of every dashboard of the team: what Security lists to stop. */
+  async personal() {
+    const rows = await this.#s.db.query<ScheduleRow & { title: string }>(
+      `${SELECT} WHERE s.personal AND s.created_by = $1 AND d.team_id = $2 ORDER BY d.title, s.created_at`.replace('SELECT s.*', 'SELECT s.*, d.title'),
+      [this.#who.userId, this.#who.teamId],
+    );
+    const people = await this.#peopleOf(rows.map((r) => r.id));
+    return rows.map((r) => ({ ...this.#view(r, people.get(r.id)!, false, []), dashboard: r.slug, title: r.title }));
+  }
+
+  /**
+   * A delivery of the published dashboard to the person asking only, read as
+   * them: anyone who sees it, readers too. Its filters are the dashboard's
+   * defaults, or those of a view of theirs or shared with them.
+   */
+  async createPersonal(name: string, input: ScheduleInput & { view?: unknown }) {
+    const dashboards = this.#dashboards();
+    const d = await dashboards.forSchedules(name);
+    if (!d.can_read || !d.published) throw new UserError(`Publish "${name}" first: a delivery sends the published version.`, 'invalid', 'schedule.unpublished', { p1: name });
+    if (!this.#mailer) throw new UserError('Email is not set up in this installation (SMTP_URL), so nothing can be sent.', 'invalid', 'schedule.no_mail');
+    const when = parseWhen(input);
+    if (when.frequency === 'hourly') throw new UserError('A delivery to yourself goes at most once a day.', 'invalid', 'schedule.personal_hourly');
+    const doc = (await dashboards.get(name, 'published')).doc;
+    let filters: FilterValues = {};
+    if (typeof input.view === 'string' && input.view) {
+      const view = (await (await dashboards.viewsOf(name)).list()).find((v) => v.id === input.view);
+      if (!view) throw new UserError('There is no such view of this dashboard.', 'not_found', 'view.not_found');
+      filters = parseFilters(doc, viewFilters(doc, view.query));
+    }
+    const attachPdf = await this.#attachPdf(input.attach_pdf, false);
+    const region = await teamRegion(this.#s, this.#who.teamId);
+    const id = randomUUID();
+    await this.#s.db.transaction(async (tx) => {
+      // Counted with the person's row locked, so two at once do not pass the limits.
+      await tx.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [this.#who.userId]);
+      const [{ here, all }] = (await tx.query<{ here: number; all: number }>(
+        `SELECT count(*) FILTER (WHERE s.dashboard_id = $2)::int AS here, count(*)::int AS all
+           FROM dashboard_schedules s JOIN dashboards d ON d.id = s.dashboard_id
+          WHERE s.personal AND s.created_by = $1 AND d.team_id = $3`,
+        [this.#who.userId, d.id, this.#who.teamId],
+      )) as [{ here: number; all: number }];
+      if (here >= MAX_PERSONAL_PER_DASHBOARD) {
+        throw new UserError(`You get "${name}" ${MAX_PERSONAL_PER_DASHBOARD} times already; stop one first.`, 'invalid', 'schedule.too_many_mine', { p1: name, p2: MAX_PERSONAL_PER_DASHBOARD });
+      }
+      if (all >= MAX_PERSONAL_PER_PERSON) {
+        throw new UserError(`You get ${MAX_PERSONAL_PER_PERSON} deliveries of this team's dashboards already; stop one first.`, 'invalid', 'schedule.too_many_personal', { p1: MAX_PERSONAL_PER_PERSON });
+      }
+      await tx.query(
+        `INSERT INTO dashboard_schedules (id, dashboard_id, created_by, frequency, weekday, month_day, hour, filters, attach_csv, attach_pdf, next_run_at, personal)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false, $9, $10, true)`,
+        [id, d.id, this.#who.userId, when.frequency, when.weekday, when.month_day, when.hour, JSON.stringify(filters), attachPdf, nextRun(when, region.timeZone, new Date())],
+      );
+      await saveRecipients(tx, id, { members: [this.#who.userId], outside: [] });
+    });
+    return this.#one(id);
+  }
+
   async create(name: string, input: ScheduleInput) {
     const dashboards = this.#dashboards();
     const d = await dashboards.forSchedules(name);
@@ -523,7 +622,7 @@ export class Schedules {
     await this.#s.db.transaction(async (tx) => {
       // Counted inside the transaction with the dashboard's row locked, so two at once do not pass the limit.
       await tx.query('SELECT 1 FROM dashboards WHERE id = $1 FOR UPDATE', [d.id]);
-      const [{ n }] = (await tx.query<{ n: number }>('SELECT count(*)::int AS n FROM dashboard_schedules WHERE dashboard_id = $1', [d.id])) as [{ n: number }];
+      const [{ n }] = (await tx.query<{ n: number }>('SELECT count(*)::int AS n FROM dashboard_schedules WHERE dashboard_id = $1 AND NOT personal', [d.id])) as [{ n: number }];
       if (n >= MAX_SCHEDULES_PER_DASHBOARD) {
         throw new UserError(`"${name}" already has ${MAX_SCHEDULES_PER_DASHBOARD} deliveries; remove one first.`, 'invalid', 'schedule.too_many', { p1: name, p2: MAX_SCHEDULES_PER_DASHBOARD });
       }
@@ -573,7 +672,8 @@ export class Schedules {
       .catch(() => {
         throw new UserError('There is no such delivery.', 'not_found', 'schedule.not_found');
       });
-    if (!d.can_schedule && !d.can_manage_all) throw new UserError('There is no such delivery.', 'not_found', 'schedule.not_found');
+    const own = r.personal && r.created_by === this.#who.userId && d.can_read;
+    if (!own && (r.personal || (!d.can_schedule && !d.can_manage_all))) throw new UserError('There is no such delivery.', 'not_found', 'schedule.not_found');
     return { r, d };
   }
 
@@ -594,6 +694,9 @@ export class Schedules {
   /** Changes a delivery: its schedule, filters, recipients, attachments, or pauses it. */
   async update(id: string, input: ScheduleInput) {
     const { r } = await this.#changeable(id);
+    if (r.personal && (input.recipients !== undefined || input.condition !== undefined)) {
+      throw new UserError('A delivery to yourself goes to you only, with the whole page.', 'invalid', 'schedule.personal_only');
+    }
     const attachPdf = await this.#attachPdf(input.attach_pdf, r.attach_pdf);
     const timing = ['frequency', 'weekday', 'month_day', 'hour'].some((k) => input[k as keyof ScheduleInput] !== undefined);
     const when = timing ? parseWhen({ ...whenOf(r), ...input }) : whenOf(r);
@@ -755,7 +858,7 @@ export async function runDueSchedules(services: McpServices, mailer: Mailer, now
       }
       const dashboards = new Dashboards(services, who);
       const d = await dashboards.forSchedules(r.slug).catch(() => null);
-      if (!d || !d.can_schedule) {
+      if (!d || (r.personal ? !d.can_read : !d.can_schedule)) {
         await fail('no_access', true);
         continue;
       }
