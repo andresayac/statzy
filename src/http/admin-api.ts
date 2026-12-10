@@ -116,7 +116,8 @@ import { TeamComponents } from '../team-components.js';
 import { approveBundle, pageAddress, pageToken, pendingPages } from '../pages.js';
 import { adminAction, audit, listAudit, redact } from '../audit.js';
 import { chosenLanguages, invitationMail, trySend, type Mailer } from '../mail.js';
-import { body, fail, str, type ApiApp, type Ctx } from './common.js';
+import type { Session } from '../sessions.js';
+import { body, sessionOf, str, type ApiApp, type Ctx } from './kit.js';
 import { canonicalLocale, DEFAULT_CURRENCY, isCurrency, isTimeZone } from '../shared/template.js';
 import { INVITATIONS_PER_HOUR } from '../shared/limits.js';
 import { clearTwoFactor } from '../two-factor.js';
@@ -279,16 +280,8 @@ export function adminRoutes(app: ApiApp, services: McpServices, options: AdminAp
     }
   });
 
-  /** Runs a handler with a session, mapping errors to answers. */
-  const guarded = (handler: (c: Ctx, s: NonNullable<ReturnType<typeof session>>) => Promise<Response>) => async (c: Ctx) => {
-    const s = session(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
-    try {
-      return await handler(c, s);
-    } catch (err) {
-      return fail(c, err);
-    }
-  };
+  /** Runs a handler with the caller's session; what it throws is answered by the app's error handler. */
+  const guarded = (handler: (c: Ctx, s: Session) => Promise<Response>) => (c: Ctx) => handler(c, sessionOf(c));
 
   const managedTeam = async (c: Ctx, userId: string): Promise<TeamRef> => {
     const ref = `${c.req.param('org')}/${c.req.param('team')}`;

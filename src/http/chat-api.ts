@@ -14,8 +14,7 @@ import { TeamShares } from '../dashboards/team-shares.js';
 import { audit } from '../audit.js';
 import { UserError } from '../errors.js';
 import type { McpServices } from '../mcp.js';
-import type { Session } from '../sessions.js';
-import { body, fail, str, type ApiApp, type Ctx } from './common.js';
+import { body, fail, memberOf, str, type ApiApp } from './kit.js';
 import { STARTER_NAMES, STARTS, WIZARD_PHASES, wizardLines, type Starter, type WizardContext } from '../ai/create.js';
 import { MAX_FILES_PER_MESSAGE, readUpload } from '../files.js';
 import { cleanLook, DATE_PRESETS, isIsoDate, todayIn } from '../shared/template.js';
@@ -114,13 +113,6 @@ function filtersFrom(value: unknown): Record<string, string | string[]> | undefi
 export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiOptions = {}) {
   const db = services.db;
 
-  const withTeam = (c: Ctx): { session: Session; who: Principal } | Response => {
-    const s = c.get('session');
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
-    if (!s.principal) return c.json({ error: 'You are not a member of any team yet.' }, 403);
-    return { session: s, who: s.principal };
-  };
-
   /** Checks the context the web app sends against what this person can see. */
   const resolveContext = async (who: Principal, raw: unknown): Promise<ChatContext> => {
     const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -216,77 +208,56 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
    * stays in the team's settings, for its leads.
    */
   app.get('/api/data', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const ws = new Workspace(services, ctx.who);
-      const info = await ws.info();
-      const { datasets } = await ws.listDatasets();
-      return c.json({
-        connections: info.connections.map((x) => ({ name: x.name, kind: x.kind, databases: x.databases })),
-        datasets,
-        can_manage: ctx.who.role === 'lead',
-        team: info.team.id,
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const ws = new Workspace(services, ctx.who);
+    const info = await ws.info();
+    const { datasets } = await ws.listDatasets();
+    return c.json({
+      connections: info.connections.map((x) => ({ name: x.name, kind: x.kind, databases: x.databases })),
+      datasets,
+      can_manage: ctx.who.role === 'lead',
+      team: info.team.id,
+    });
   });
 
   /** What the creation wizard offers this person: the team's connections and the layouts to start from. */
   app.get('/api/create/options', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const info = await new Workspace(services, ctx.who).info();
-      return c.json({
-        connections: info.connections.map((x) => ({ name: x.name, kind: x.kind, databases: x.databases })),
-        datasets: info.datasets.length,
-        certified: info.datasets.filter((d) => d.certified).length,
-        can_save_datasets: info.can_save_datasets,
-        starters: STARTER_NAMES,
-        // Templates other teams of the organization share with this one.
-        shared_templates: (await new TeamShares(services, ctx.who).received()).filter((s) => s.mode === 'template').map(({ id, title, team }) => ({ id, title, team })),
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const info = await new Workspace(services, ctx.who).info();
+    return c.json({
+      connections: info.connections.map((x) => ({ name: x.name, kind: x.kind, databases: x.databases })),
+      datasets: info.datasets.length,
+      certified: info.datasets.filter((d) => d.certified).length,
+      can_save_datasets: info.can_save_datasets,
+      starters: STARTER_NAMES,
+      // Templates other teams of the organization share with this one.
+      shared_templates: (await new TeamShares(services, ctx.who).received()).filter((s) => s.mode === 'template').map(({ id, title, team }) => ({ id, title, team })),
+    });
   });
 
   /** A file for the assistant to read with the next message, such as a report to rebuild. The body is the file itself. */
   app.post('/api/chat/:id/files', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      const conv = await conversations.get(c.req.param('id'));
-      if ((await conversations.files(conv.id)).size >= MAX_FILES_PER_CONVERSATION) {
-        throw new UserError('This conversation has too many files. Start a new one.', 'invalid', 'file.too_many');
-      }
-      const bytes = new Uint8Array(await c.req.arrayBuffer());
-      const file = readUpload(c.req.query('name') ?? 'file', bytes);
-      return c.json(await conversations.addFile(conv.id, file));
-    } catch (err) {
-      return fail(c, err);
+    const ctx = memberOf(c);
+    const conversations = new Conversations(db, ctx.who);
+    const conv = await conversations.get(c.req.param('id'));
+    if ((await conversations.files(conv.id)).size >= MAX_FILES_PER_CONVERSATION) {
+      throw new UserError('This conversation has too many files. Start a new one.', 'invalid', 'file.too_many');
     }
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const file = readUpload(c.req.query('name') ?? 'file', bytes);
+    return c.json(await conversations.addFile(conv.id, file));
   });
 
   app.get('/api/ai/status', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
+    const ctx = memberOf(c);
     const usage = await teamUsage(db, { teamId: ctx.who.teamId, timeZone: services.timeZone });
     return c.json(usage);
   });
 
   /** The models the team's people may choose for a conversation, and the one each task uses otherwise. */
   app.get('/api/ai/models', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      return c.json(await modelChoices(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId }));
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    return c.json(await modelChoices(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId }));
   });
 
   /**
@@ -295,284 +266,209 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
    * null goes back to its task's).
    */
   app.patch('/api/chat/:id', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      const conv = await conversations.get(c.req.param('id'));
-      const b = await body(c);
-      const changed: Record<string, unknown> = {};
-      if ('model_id' in b) {
-        const modelId = b['model_id'] === null ? null : await checkChoice(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, modelId: b['model_id'] });
-        await conversations.update(conv.id, { modelId });
-        changed['model_id'] = modelId;
-      }
-      if ('title' in b) changed['title'] = await conversations.rename(conv.id, b['title']);
-      if ('pinned' in b) {
-        await conversations.pin(conv.id, b['pinned'] === true);
-        changed['pinned'] = b['pinned'] === true;
-      }
-      if (!Object.keys(changed).length) throw new UserError('Say what to change: title, pinned or model_id.', 'invalid', 'chat.nothing_to_change');
-      return c.json({ ok: true, ...changed });
-    } catch (err) {
-      return fail(c, err);
+    const ctx = memberOf(c);
+    const conversations = new Conversations(db, ctx.who);
+    const conv = await conversations.get(c.req.param('id'));
+    const b = await body(c);
+    const changed: Record<string, unknown> = {};
+    if ('model_id' in b) {
+      const modelId = b['model_id'] === null ? null : await checkChoice(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, modelId: b['model_id'] });
+      await conversations.update(conv.id, { modelId });
+      changed['model_id'] = modelId;
     }
+    if ('title' in b) changed['title'] = await conversations.rename(conv.id, b['title']);
+    if ('pinned' in b) {
+      await conversations.pin(conv.id, b['pinned'] === true);
+      changed['pinned'] = b['pinned'] === true;
+    }
+    if (!Object.keys(changed).length) throw new UserError('Say what to change: title, pinned or model_id.', 'invalid', 'chat.nothing_to_change');
+    return c.json({ ok: true, ...changed });
   });
 
   app.get('/api/chat', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const name = c.req.query('dashboard');
-      let dashboardId: string | null | undefined;
-      if (name) {
-        const rows = await db.query<{ id: string }>('SELECT id FROM dashboards WHERE team_id = $1 AND slug = $2', [ctx.who.teamId, name]);
-        dashboardId = rows[0]?.id ?? null;
-        if (!dashboardId) return c.json({ conversations: [], next: null });
-      }
-      const limit = Number(c.req.query('limit'));
-      return c.json(
-        await new Conversations(db, ctx.who).list({
-          dashboardId,
-          q: c.req.query('q'),
-          mode: c.req.query('mode'),
-          before: c.req.query('before'),
-          ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
-        }),
-      );
-    } catch (err) {
-      return fail(c, err);
+    const ctx = memberOf(c);
+    const name = c.req.query('dashboard');
+    let dashboardId: string | null | undefined;
+    if (name) {
+      const rows = await db.query<{ id: string }>('SELECT id FROM dashboards WHERE team_id = $1 AND slug = $2', [ctx.who.teamId, name]);
+      dashboardId = rows[0]?.id ?? null;
+      if (!dashboardId) return c.json({ conversations: [], next: null });
     }
+    const limit = Number(c.req.query('limit'));
+    return c.json(
+      await new Conversations(db, ctx.who).list({
+        dashboardId,
+        q: c.req.query('q'),
+        mode: c.req.query('mode'),
+        before: c.req.query('before'),
+        ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
+      }),
+    );
   });
 
   /** The investigations shared in the team: reference questions first. */
   app.get('/api/chat/shared', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      return c.json({ investigations: await new Conversations(db, ctx.who).shared() });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    return c.json({ investigations: await new Conversations(db, ctx.who).shared() });
   });
 
   app.post('/api/chat', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const b = await body(c);
-      const name = str(b, 'dashboard');
-      const mode = b['mode'] === 'analysis' ? 'analysis' : b['mode'] === 'create' ? 'create' : 'build';
-      // A model the person chose among those offered to the team; otherwise the one of its task.
-      const modelId = b['model_id'] ? await checkChoice(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, modelId: b['model_id'] }) : null;
-      const creds = await resolveModel(db, services.pool.box, {
-        organizationId: ctx.who.organizationId,
-        teamId: ctx.who.teamId,
-        role: roleOf(mode, mode === 'create' ? 'plan' : undefined, false),
-        chosen: modelId,
-      });
-      if (!creds) throw new UserError('The assistant is not set up for this organization.', 'invalid', 'ai.not_configured');
-      let dashboardId: string | null = null;
-      if (name) {
-        // Only a dashboard the person can see; the id is never taken from the browser.
-        const d = await new Dashboards(services, ctx.who).get(name);
-        const rows = await db.query<{ id: string }>('SELECT id FROM dashboards WHERE team_id = $1 AND slug = $2', [ctx.who.teamId, d.name]);
-        dashboardId = rows[0]?.id ?? null;
-      }
-      const conv = await new Conversations(db, ctx.who).create({ model: creds.model, dashboardId, mode, modelId });
-      return c.json({ id: conv.id });
-    } catch (err) {
-      return fail(c, err);
+    const ctx = memberOf(c);
+    const b = await body(c);
+    const name = str(b, 'dashboard');
+    const mode = b['mode'] === 'analysis' ? 'analysis' : b['mode'] === 'create' ? 'create' : 'build';
+    // A model the person chose among those offered to the team; otherwise the one of its task.
+    const modelId = b['model_id'] ? await checkChoice(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, modelId: b['model_id'] }) : null;
+    const creds = await resolveModel(db, services.pool.box, {
+      organizationId: ctx.who.organizationId,
+      teamId: ctx.who.teamId,
+      role: roleOf(mode, mode === 'create' ? 'plan' : undefined, false),
+      chosen: modelId,
+    });
+    if (!creds) throw new UserError('The assistant is not set up for this organization.', 'invalid', 'ai.not_configured');
+    let dashboardId: string | null = null;
+    if (name) {
+      // Only a dashboard the person can see; the id is never taken from the browser.
+      const d = await new Dashboards(services, ctx.who).get(name);
+      const rows = await db.query<{ id: string }>('SELECT id FROM dashboards WHERE team_id = $1 AND slug = $2', [ctx.who.teamId, d.name]);
+      dashboardId = rows[0]?.id ?? null;
     }
+    const conv = await new Conversations(db, ctx.who).create({ model: creds.model, dashboardId, mode, modelId });
+    return c.json({ id: conv.id });
   });
 
   app.get('/api/chat/:id', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      // Their own, or an investigation another member shared with the team (read only).
-      const conv = await conversations.readable(c.req.param('id'));
-      // The dashboard it was about, while the person can still see it.
-      const slug = conv.dashboard_id ? await new Dashboards(services, ctx.who).nameIfVisible(conv.dashboard_id) : null;
-      const ratings = conv.mode === 'analysis' ? await conversations.ratings(conv.id) : new Map();
-      const items = (await conversations.transcript(conv.id)).map((i) =>
-        i.kind === 'analysis' ? { ...i, rating: ratings.get(i.turn) ?? { up: 0, down: 0, mine: null, notes: [] } } : i,
-      );
-      return c.json({
-        id: conv.id,
-        title: conv.title,
-        mode: conv.mode,
-        // The model the person chose; null follows its task's.
-        model_id: conv.mine ? (conv.model_id ?? null) : null,
-        // What it has cost so far, and how full it is: for its owner.
-        ...(conv.mine ? { usage: await conversationUsage(db, conv.id) } : {}),
-        // The conversation it was branched from, while its owner still has it.
-        forked_from: conv.mine && conv.forked_from ? await conversations.titleIfMine(conv.forked_from) : null,
-        dashboard: slug,
-        running: await isTurnRunning(db, conv.id),
-        items,
-        mine: conv.mine,
-        owner: conv.owner_name,
-        shared: conv.shared_at !== null,
-        reference: conv.reference_at !== null,
-        // A lead may offer a shared investigation as a reference question.
-        can_reference: ctx.who.role === 'lead' && conv.shared_at !== null,
-        // The earlier investigations it builds on.
-        crossed: conv.crossed,
-        // It read a sensitive tool of the team's applications: it is not shared.
-        sensitive: Boolean(conv.sensitive_at),
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conversations = new Conversations(db, ctx.who);
+    // Their own, or an investigation another member shared with the team (read only).
+    const conv = await conversations.readable(c.req.param('id'));
+    // The dashboard it was about, while the person can still see it.
+    const slug = conv.dashboard_id ? await new Dashboards(services, ctx.who).nameIfVisible(conv.dashboard_id) : null;
+    const ratings = conv.mode === 'analysis' ? await conversations.ratings(conv.id) : new Map();
+    const items = (await conversations.transcript(conv.id)).map((i) =>
+      i.kind === 'analysis' ? { ...i, rating: ratings.get(i.turn) ?? { up: 0, down: 0, mine: null, notes: [] } } : i,
+    );
+    return c.json({
+      id: conv.id,
+      title: conv.title,
+      mode: conv.mode,
+      // The model the person chose; null follows its task's.
+      model_id: conv.mine ? (conv.model_id ?? null) : null,
+      // What it has cost so far, and how full it is: for its owner.
+      ...(conv.mine ? { usage: await conversationUsage(db, conv.id) } : {}),
+      // The conversation it was branched from, while its owner still has it.
+      forked_from: conv.mine && conv.forked_from ? await conversations.titleIfMine(conv.forked_from) : null,
+      dashboard: slug,
+      running: await isTurnRunning(db, conv.id),
+      items,
+      mine: conv.mine,
+      owner: conv.owner_name,
+      shared: conv.shared_at !== null,
+      reference: conv.reference_at !== null,
+      // A lead may offer a shared investigation as a reference question.
+      can_reference: ctx.who.role === 'lead' && conv.shared_at !== null,
+      // The earlier investigations it builds on.
+      crossed: conv.crossed,
+      // It read a sensitive tool of the team's applications: it is not shared.
+      sensitive: Boolean(conv.sensitive_at),
+    });
   });
 
   /** Pins a table or chart of an analysis answer to a dashboard: a new dataset and a block in the draft. */
   app.post('/api/chat/:id/pin', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
+    const ctx = memberOf(c);
     const parsed = PinSchema.safeParse(await body(c));
     if (!parsed.success) return c.json({ error: 'Send the dashboard and the table or chart to pin.' }, 400);
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      const conv = await conversations.get(c.req.param('id'));
-      return c.json(await pinVisual(services, ctx.who, conversations, conv.id, parsed.data));
-    } catch (err) {
-      return fail(c, err);
-    }
+    const conversations = new Conversations(db, ctx.who);
+    const conv = await conversations.get(c.req.param('id'));
+    return c.json(await pinVisual(services, ctx.who, conversations, conv.id, parsed.data));
   });
 
   /** A picture of a conversation (attached, or taken by the assistant to look at a dashboard), for the person who owns it. */
   /** Branches one of the person's analyses before a turn: a copy up to there, to ask again or ask otherwise. */
   app.post('/api/chat/:id/fork', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      const conv = await conversations.get(c.req.param('id'));
-      if (await isTurnRunning(db, conv.id)) throw new UserError('Wait until the assistant finishes, or stop it first.', 'invalid', 'chat.busy');
-      return c.json({ id: await conversations.fork(conv.id, (await body(c))['before_turn']) });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conversations = new Conversations(db, ctx.who);
+    const conv = await conversations.get(c.req.param('id'));
+    if (await isTurnRunning(db, conv.id)) throw new UserError('Wait until the assistant finishes, or stop it first.', 'invalid', 'chat.busy');
+    return c.json({ id: await conversations.fork(conv.id, (await body(c))['before_turn']) });
   });
 
   /** Takes back a file uploaded to one of the person's conversations that no message has sent yet. */
   app.delete('/api/chat/:id/files/:file', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      const conv = await conversations.get(c.req.param('id'));
-      await conversations.removeFile(conv.id, c.req.param('file') ?? '');
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conversations = new Conversations(db, ctx.who);
+    const conv = await conversations.get(c.req.param('id'));
+    await conversations.removeFile(conv.id, c.req.param('file') ?? '');
+    return c.json({ ok: true });
   });
 
   app.get('/api/chat/:id/files/:file', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      const conv = await conversations.readable(c.req.param('id'));
-      const image = await conversations.image(conv.id, c.req.param('file'));
-      // Only pictures the platform made or checked on upload; never drawn as a page.
-      const type = /^image\/(png|jpeg|gif|webp)$/.test(image.media_type) ? image.media_type : 'application/octet-stream';
-      return new Response(new Uint8Array(image.bytes), {
-        headers: { 'content-type': type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" },
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conversations = new Conversations(db, ctx.who);
+    const conv = await conversations.readable(c.req.param('id'));
+    const image = await conversations.image(conv.id, c.req.param('file'));
+    // Only pictures the platform made or checked on upload; never drawn as a page.
+    const type = /^image\/(png|jpeg|gif|webp)$/.test(image.media_type) ? image.media_type : 'application/octet-stream';
+    return new Response(new Uint8Array(image.bytes), {
+      headers: { 'content-type': type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" },
+    });
   });
 
   /** A query result an analysis cites: what was asked and the rows it returned. */
   app.get('/api/chat/:id/evidence/:evidence', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      const conv = await conversations.readable(c.req.param('id'));
-      return c.json(await conversations.evidence(conv.id, c.req.param('evidence')));
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conversations = new Conversations(db, ctx.who);
+    const conv = await conversations.readable(c.req.param('id'));
+    return c.json(await conversations.evidence(conv.id, c.req.param('evidence')));
   });
 
   /** Shares an investigation of the person's with the team, read only, or stops sharing it. Recorded in the activity log. */
   /** Builds an analysis on earlier investigations: their evidence comes here, and the assistant hears what they found. */
   app.post('/api/chat/:id/cross', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const raw = (await body(c))['investigations'];
-      const ids = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').slice(0, MAX_CROSSED + 1) : [];
-      if (!ids.length) return c.json({ error: 'Send the investigations to build on.', code: 'chat.cross_none' }, 400);
-      return c.json({ crossed: await new Conversations(db, ctx.who).cross(c.req.param('id'), ids) });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const raw = (await body(c))['investigations'];
+    const ids = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').slice(0, MAX_CROSSED + 1) : [];
+    if (!ids.length) return c.json({ error: 'Send the investigations to build on.', code: 'chat.cross_none' }, 400);
+    return c.json({ crossed: await new Conversations(db, ctx.who).cross(c.req.param('id'), ids) });
   });
 
   app.post('/api/chat/:id/share', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const on = (await body(c))['shared'] === true;
-      const conv = await new Conversations(db, ctx.who).share(c.req.param('id'), on);
-      await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: on ? 'analysis.share' : 'analysis.unshare', target: conv.title });
-      return c.json({ shared: on });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const on = (await body(c))['shared'] === true;
+    const conv = await new Conversations(db, ctx.who).share(c.req.param('id'), on);
+    await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: on ? 'analysis.share' : 'analysis.unshare', target: conv.title });
+    return c.json({ shared: on });
   });
 
   /** A team lead offers a shared investigation as a reference question, or takes it off. */
   app.post('/api/chat/:id/reference', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const on = (await body(c))['reference'] === true;
-      const conv = await new Conversations(db, ctx.who).setReference(c.req.param('id'), on);
-      await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: on ? 'analysis.reference' : 'analysis.unreference', target: conv.title });
-      return c.json({ reference: on });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const on = (await body(c))['reference'] === true;
+    const conv = await new Conversations(db, ctx.who).setReference(c.req.param('id'), on);
+    await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: on ? 'analysis.reference' : 'analysis.unreference', target: conv.title });
+    return c.json({ reference: on });
   });
 
   /** Whoever reads an answer says whether it was useful, and why if they want. */
   app.post('/api/chat/:id/rating', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const b = await body(c);
-      const turn = Number(b['turn']);
-      const rating = b['rating'] === 1 || b['rating'] === -1 ? b['rating'] : b['rating'] === null ? null : undefined;
-      const note = typeof b['note'] === 'string' && b['note'].trim() ? b['note'].trim().slice(0, 1_000) : null;
-      if (!Number.isInteger(turn) || rating === undefined) throw new UserError('Send the turn and a rating of 1, -1 or null.', 'invalid', 'chat.bad_rating');
-      return c.json(await new Conversations(db, ctx.who).rate(c.req.param('id'), turn, rating, note));
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const b = await body(c);
+    const turn = Number(b['turn']);
+    const rating = b['rating'] === 1 || b['rating'] === -1 ? b['rating'] : b['rating'] === null ? null : undefined;
+    const note = typeof b['note'] === 'string' && b['note'].trim() ? b['note'].trim().slice(0, 1_000) : null;
+    if (!Number.isInteger(turn) || rating === undefined) throw new UserError('Send the turn and a rating of 1, -1 or null.', 'invalid', 'chat.bad_rating');
+    return c.json(await new Conversations(db, ctx.who).rate(c.req.param('id'), turn, rating, note));
   });
 
   app.delete('/api/chat/:id', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      // Running turns are kept by the conversation's own id, whatever case the address used.
-      const conv = await conversations.get(c.req.param('id'));
-      if (await isTurnRunning(db, conv.id)) throw new UserError('Wait until the assistant finishes, or stop it first.', 'invalid', 'chat.busy');
-      await conversations.remove(conv.id);
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conversations = new Conversations(db, ctx.who);
+    // Running turns are kept by the conversation's own id, whatever case the address used.
+    const conv = await conversations.get(c.req.param('id'));
+    if (await isTurnRunning(db, conv.id)) throw new UserError('Wait until the assistant finishes, or stop it first.', 'invalid', 'chat.busy');
+    await conversations.remove(conv.id);
+    return c.json({ ok: true });
   });
 
   /**
@@ -581,67 +477,56 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
    * the arguments shown.
    */
   app.post('/api/chat/:id/actions/:action', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conv = await new Conversations(db, ctx.who).get(c.req.param('id'));
-      const decision = (await body(c))['decision'];
-      if (decision !== 'confirm' && decision !== 'reject') throw new UserError('decision must be "confirm" or "reject".', 'invalid', 'app.bad_decision');
-      // A schedule the assistant proposed is set up as the person, as the form would, with their permissions.
-      const platform = async (tool: string, args: Record<string, unknown>): Promise<string> => {
-        const when = { frequency: args['frequency'], weekday: args['weekday'], month_day: args['month_day'], hour: args['hour'] };
-        if (tool === PROPOSE_QUESTION) {
-          const recipients = Array.isArray(args['recipients']) && args['recipients'].length ? args['recipients'] : [ctx.who.email];
-          const language = (await chosenLanguages(db, [ctx.who.email])).get(ctx.who.email.toLowerCase()) ?? 'en';
-          await new Investigations(services, ctx.who, options.mailer).create({ question: args['question'], alert_when: args['alert_when'] ?? null, ...when, recipients, language });
-          return `the question is asked ${String(args['frequency'])} at ${String(args['hour'])}:00 and its answer goes to ${(recipients as string[]).join(', ')}. The person can change it in Analysis, under Scheduled.`;
-        }
-        if (tool === PROPOSE_DELIVERY) {
-          const name = String(args['dashboard']);
-          await new Schedules(services, ctx.who, options.mailer, options.pdf).create(name, { ...when, recipients: args['recipients'], attach_pdf: args['attach_pdf'] ?? false, filters: args['filters'] });
-          return `"${name}" is emailed ${String(args['frequency'])} at ${String(args['hour'])}:00 to ${(args['recipients'] as string[]).join(', ')}. The person can change it in the dashboard's Share menu.`;
-        }
-        throw new UserError(`Unknown proposal ${tool}.`);
-      };
-      const action = await decideAction(services, ctx.who, { conversationId: conv.id, actionId: c.req.param('action'), confirm: decision === 'confirm' }, platform);
-      return c.json({ action });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conv = await new Conversations(db, ctx.who).get(c.req.param('id'));
+    const decision = (await body(c))['decision'];
+    if (decision !== 'confirm' && decision !== 'reject') throw new UserError('decision must be "confirm" or "reject".', 'invalid', 'app.bad_decision');
+    // A schedule the assistant proposed is set up as the person, as the form would, with their permissions.
+    const platform = async (tool: string, args: Record<string, unknown>): Promise<string> => {
+      const when = { frequency: args['frequency'], weekday: args['weekday'], month_day: args['month_day'], hour: args['hour'] };
+      if (tool === PROPOSE_QUESTION) {
+        const recipients = Array.isArray(args['recipients']) && args['recipients'].length ? args['recipients'] : [ctx.who.email];
+        const language = (await chosenLanguages(db, [ctx.who.email])).get(ctx.who.email.toLowerCase()) ?? 'en';
+        await new Investigations(services, ctx.who, options.mailer).create({ question: args['question'], alert_when: args['alert_when'] ?? null, ...when, recipients, language });
+        return `the question is asked ${String(args['frequency'])} at ${String(args['hour'])}:00 and its answer goes to ${(recipients as string[]).join(', ')}. The person can change it in Analysis, under Scheduled.`;
+      }
+      if (tool === PROPOSE_DELIVERY) {
+        const name = String(args['dashboard']);
+        await new Schedules(services, ctx.who, options.mailer, options.pdf).create(name, { ...when, recipients: args['recipients'], attach_pdf: args['attach_pdf'] ?? false, filters: args['filters'] });
+        return `"${name}" is emailed ${String(args['frequency'])} at ${String(args['hour'])}:00 to ${(args['recipients'] as string[]).join(', ')}. The person can change it in the dashboard's Share menu.`;
+      }
+      throw new UserError(`Unknown proposal ${tool}.`);
+    };
+    const action = await decideAction(services, ctx.who, { conversationId: conv.id, actionId: c.req.param('action'), confirm: decision === 'confirm' }, platform);
+    return c.json({ action });
   });
 
   /** Puts the dashboard back as it was before the assistant's changes in one turn, as a new draft. */
   app.post('/api/chat/:id/undo', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conversations = new Conversations(db, ctx.who);
-      const conv = await conversations.get(c.req.param('id'));
-      if (await isTurnRunning(db, conv.id)) throw new UserError('Wait until the assistant finishes, or stop it first.', 'invalid', 'chat.busy');
-      const b = await body(c);
-      const turn = Number(b['turn']);
-      const name = str(b, 'dashboard') ?? '';
-      const change = (await conversations.changes(conv.id)).find((x) => x.turn === turn && x.dashboard === name);
-      if (!change) throw new UserError('There is no change to undo there.', 'not_found', 'chat.no_change');
-      if (!change.undoable) throw new UserError('This change can no longer be undone: the dashboard was saved again after it.', 'invalid', 'chat.not_undoable');
-      // Only on top of the assistant's last version: a draft saved since is not overwritten.
-      const saved = await new Dashboards(services, ctx.who).revert(name, change.from, change.to);
-      await conversations.markUndone(conv.id, turn, change.dashboardId);
-      // The assistant learns about it with the person's next message.
-      await conversations.addNote(
-        conv.id,
-        `- The person undid the changes you made to the dashboard "${name}" in turn ${turn}: its draft is back to the content of version ${change.from}, saved as version ${saved.version}. Read the draft again before changing it.`,
-      );
-      return c.json({ dashboard: name, version: saved.version });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conversations = new Conversations(db, ctx.who);
+    const conv = await conversations.get(c.req.param('id'));
+    if (await isTurnRunning(db, conv.id)) throw new UserError('Wait until the assistant finishes, or stop it first.', 'invalid', 'chat.busy');
+    const b = await body(c);
+    const turn = Number(b['turn']);
+    const name = str(b, 'dashboard') ?? '';
+    const change = (await conversations.changes(conv.id)).find((x) => x.turn === turn && x.dashboard === name);
+    if (!change) throw new UserError('There is no change to undo there.', 'not_found', 'chat.no_change');
+    if (!change.undoable) throw new UserError('This change can no longer be undone: the dashboard was saved again after it.', 'invalid', 'chat.not_undoable');
+    // Only on top of the assistant's last version: a draft saved since is not overwritten.
+    const saved = await new Dashboards(services, ctx.who).revert(name, change.from, change.to);
+    await conversations.markUndone(conv.id, turn, change.dashboardId);
+    // The assistant learns about it with the person's next message.
+    await conversations.addNote(
+      conv.id,
+      `- The person undid the changes you made to the dashboard "${name}" in turn ${turn}: its draft is back to the content of version ${change.from}, saved as version ${saved.version}. Read the draft again before changing it.`,
+    );
+    return c.json({ dashboard: name, version: saved.version });
   });
 
   /** Sends a message and streams the assistant's turn. */
   app.post('/api/chat/:id/messages', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
+    const ctx = memberOf(c);
     const conversations = new Conversations(db, ctx.who);
     let conv;
     let model: ModelCall;
@@ -739,30 +624,20 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
 
   /** Follows the answer running in a conversation from the event after `after` (?after=); 404 when it does not run in this process. */
   app.get('/api/chat/:id/stream', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conv = await new Conversations(db, ctx.who).get(c.req.param('id'));
-      if (!runKnown(conv.id)) throw new UserError('No answer of this conversation runs here now.', 'not_found', 'chat.no_run');
-      const after = Number(c.req.query('after') ?? 0);
-      c.header('X-Accel-Buffering', 'no');
-      return streamSSE(c, (stream) => follow(stream, conv.id, Number.isInteger(after) && after > 0 ? after : 0));
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conv = await new Conversations(db, ctx.who).get(c.req.param('id'));
+    if (!runKnown(conv.id)) throw new UserError('No answer of this conversation runs here now.', 'not_found', 'chat.no_run');
+    const after = Number(c.req.query('after') ?? 0);
+    c.header('X-Accel-Buffering', 'no');
+    return streamSSE(c, (stream) => follow(stream, conv.id, Number.isInteger(after) && after > 0 ? after : 0));
   });
 
   /** Stops the answer running in one of the person's conversations, on whichever process runs it. */
   app.post('/api/chat/:id/stop', async (c) => {
-    const ctx = withTeam(c);
-    if (ctx instanceof Response) return ctx;
-    try {
-      const conv = await new Conversations(db, ctx.who).get(c.req.param('id'));
-      const stopped = stopRun(conv.id) || (await requestStop(db, conv.id));
-      return c.json({ ok: true, stopped });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const ctx = memberOf(c);
+    const conv = await new Conversations(db, ctx.who).get(c.req.param('id'));
+    const stopped = stopRun(conv.id) || (await requestStop(db, conv.id));
+    return c.json({ ok: true, stopped });
   });
 
   /** Writes an answer's events to a response, numbered, with keep-alive comments, until it ends or the response closes. */

@@ -49,7 +49,7 @@ import { editDashboardData } from '../data-edits.js';
 import { adminRoutes } from './admin-api.js';
 import { chatRoutes, type ChatApiOptions } from './chat-api.js';
 import { filesRoutes } from './files-api.js';
-import { body, fail, setSessionCookie, str, type ApiApp, type Ctx } from './common.js';
+import { body, fail, memberOf, sessionOf, setSessionCookie, str, type ApiApp, type Ctx } from './kit.js';
 import { dataFileName, toCsv } from './csv.js';
 import { pluginKinds } from '../connectors/kinds.js';
 import { numberNodes } from '../dashboards/nodes.js';
@@ -230,24 +230,20 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     const b = await body(c);
     const email = typeof b['email'] === 'string' ? b['email'] : '';
     const password = typeof b['password'] === 'string' ? b['password'] : '';
-    try {
-      // A right password still does not open a session where the person's organization signs in only with its provider.
-      const onlySso = async (userId: string, address: string) => {
-        if (!(await passwordAllowed(db, userId, address))) {
-          throw new UserError('Your organization signs in with single sign-on: use its button instead of a password.', 'forbidden', 'auth.sso_required');
-        }
-      };
-      const wrong = (userId: string) => auditPerson(db, userId, { action: 'auth.sign_in_failed', details: { address: addressOf(c) ?? null } });
-      const result = email && password ? await signIn(db, email, password, addressOf(c), onlySso, wrong, c.req.header('user-agent')) : null;
-      if (!result) return c.json({ error: 'Wrong email or password.' }, 401);
-      // The password was right; a code (or setting it up) comes next, with this ticket.
-      if ('twoFactor' in result) return c.json({ two_factor: result.twoFactor, ticket: result.ticket });
-      setSessionCookie(c, result, secure);
-      await signedIn(c, result.userId, 'password');
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
-    }
+    // A right password still does not open a session where the person's organization signs in only with its provider.
+    const onlySso = async (userId: string, address: string) => {
+      if (!(await passwordAllowed(db, userId, address))) {
+        throw new UserError('Your organization signs in with single sign-on: use its button instead of a password.', 'forbidden', 'auth.sso_required');
+      }
+    };
+    const wrong = (userId: string) => auditPerson(db, userId, { action: 'auth.sign_in_failed', details: { address: addressOf(c) ?? null } });
+    const result = email && password ? await signIn(db, email, password, addressOf(c), onlySso, wrong, c.req.header('user-agent')) : null;
+    if (!result) return c.json({ error: 'Wrong email or password.' }, 401);
+    // The password was right; a code (or setting it up) comes next, with this ticket.
+    if ('twoFactor' in result) return c.json({ two_factor: result.twoFactor, ticket: result.ticket });
+    setSessionCookie(c, result, secure);
+    await signedIn(c, result.userId, 'password');
+    return c.json({ ok: true });
   });
 
   // ---- two-step sign-in: the code after the password, or setting it up when the organization requires it ----
@@ -257,44 +253,28 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   app.post('/api/auth/two-factor', async (c) => {
     const b = await body(c);
-    try {
-      const done = await finishWithCode(db, services.pool.box, ticketOf(b), codeOf(b), (userId, braked) => codeFailed(c, userId, braked));
-      setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
-      await signedIn(c, done.userId, 'two_factor');
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const done = await finishWithCode(db, services.pool.box, ticketOf(b), codeOf(b), (userId, braked) => codeFailed(c, userId, braked));
+    setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
+    await signedIn(c, done.userId, 'two_factor');
+    return c.json({ ok: true });
   });
 
   app.post('/api/auth/two-factor/setup', async (c) => {
-    try {
-      return c.json(await enrollTicket(db, services.pool.box, ticketOf(await body(c))));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await enrollTicket(db, services.pool.box, ticketOf(await body(c))));
   });
 
   /** The first code turns it on and finishes the sign-in; the recovery codes come in this answer only. */
   app.post('/api/auth/two-factor/setup/confirm', async (c) => {
     const b = await body(c);
-    try {
-      const done = await finishEnrollment(db, services.pool.box, ticketOf(b), codeOf(b));
-      setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
-      await signedIn(c, done.userId, 'two_factor_setup');
-      return c.json({ recovery_codes: done.recovery_codes });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const done = await finishEnrollment(db, services.pool.box, ticketOf(b), codeOf(b));
+    setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
+    await signedIn(c, done.userId, 'two_factor_setup');
+    return c.json({ recovery_codes: done.recovery_codes });
   });
 
   /** Public: whether this installation sends email, so the sign-in page offers recovery, and its single sign-on. */
   app.get('/api/auth/options', async (c) => {
-    try {
-      return c.json({ mail: Boolean(options.mailer), locale: options.locale, sso: await ssoOption(db) });
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json({ mail: Boolean(options.mailer), locale: options.locale, sso: await ssoOption(db) });
   });
 
   /**
@@ -303,18 +283,14 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
    * With an email, the provider of its domain.
    */
   app.post('/api/auth/sso/start', async (c) => {
-    try {
-      const from = addressOf(c);
-      if (!(await SSO_STARTS.take(db, from ? (addressKey(from) ?? 'unknown') : 'unknown'))) {
-        return c.json({ error: 'Too many sign-ins started from here. Wait a few minutes.', code: 'sso.too_many' }, 429);
-      }
-      const email = str(await body(c), 'email');
-      const started = await startSso(db, { email, publicUrl: options.publicUrl });
-      setCookie(c, SSO_BROWSER_COOKIE, started.browser, { httpOnly: true, sameSite: 'Lax', secure, path: '/api/auth/sso', maxAge: SSO_STATE_MINUTES * 60 });
-      return c.json({ url: started.url });
-    } catch (err) {
-      return fail(c, err);
+    const from = addressOf(c);
+    if (!(await SSO_STARTS.take(db, from ? (addressKey(from) ?? 'unknown') : 'unknown'))) {
+      return c.json({ error: 'Too many sign-ins started from here. Wait a few minutes.', code: 'sso.too_many' }, 429);
     }
+    const email = str(await body(c), 'email');
+    const started = await startSso(db, { email, publicUrl: options.publicUrl });
+    setCookie(c, SSO_BROWSER_COOKIE, started.browser, { httpOnly: true, sameSite: 'Lax', secure, path: '/api/auth/sso', maxAge: SSO_STATE_MINUTES * 60 });
+    return c.json({ url: started.url });
   });
 
   /**
@@ -408,13 +384,8 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   app.post('/api/auth/forgot', async (c) => {
     const email = (str(await body(c), 'email') ?? '').trim().toLowerCase();
     if (!options.mailer) return c.json({ ok: true, mail: false });
-    let allowed: boolean;
-    try {
-      // The brakes do not depend on whether the person exists, so waiting for them reveals nothing.
-      allowed = Boolean(email) && (await allowResetRequest(db, email, addressOf(c)));
-    } catch (err) {
-      return fail(c, err);
-    }
+    // The brakes do not depend on whether the person exists, so waiting for them reveals nothing.
+    const allowed = Boolean(email) && (await allowResetRequest(db, email, addressOf(c)));
     if (allowed) {
       // Not awaited: the answer takes the same time whether or not the person exists.
       void (async () => {
@@ -445,12 +416,8 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   app.post('/api/auth/reset', async (c) => {
     const b = await body(c);
-    try {
-      const done = await resetPassword(db, str(b, 'token') ?? '', str(b, 'password') ?? '');
-      return c.json({ ok: true, email: done.email });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const done = await resetPassword(db, str(b, 'token') ?? '', str(b, 'password') ?? '');
+    return c.json({ ok: true, email: done.email });
   });
 
   app.get('/api/invitations/:token', async (c) => {
@@ -474,21 +441,17 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   app.post('/api/invitations/:token/accept', async (c) => {
     const s = c.get('session');
     const b = await body(c);
-    try {
-      if (s) {
-        await acceptInvitation(db, c.req.param('token'), { userId: s.userId, email: s.email });
-        return c.json({ ok: true });
-      }
-      const done = await acceptInvitation(db, c.req.param('token'), { name: str(b, 'name') ?? '', password: str(b, 'password') ?? '' });
-      // Joining an organization that requires two-step sign-in: setting it up comes before the first session.
-      const step = await secondStep(db, done.userId);
-      if (step !== 'none') return c.json({ two_factor: step, ticket: await issueTicket(db, done.userId, step) });
-      setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
-      await signedIn(c, done.userId, 'invitation');
+    if (s) {
+      await acceptInvitation(db, c.req.param('token'), { userId: s.userId, email: s.email });
       return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
     }
+    const done = await acceptInvitation(db, c.req.param('token'), { name: str(b, 'name') ?? '', password: str(b, 'password') ?? '' });
+    // Joining an organization that requires two-step sign-in: setting it up comes before the first session.
+    const step = await secondStep(db, done.userId);
+    if (step !== 'none') return c.json({ two_factor: step, ticket: await issueTicket(db, done.userId, step) });
+    setSessionCookie(c, await openSession(db, done.userId, from(c)), secure);
+    await signedIn(c, done.userId, 'invitation');
+    return c.json({ ok: true });
   });
 
   app.post('/api/auth/logout', async (c) => {
@@ -504,60 +467,49 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
    * starts working in that team.
    */
   app.post('/api/setup', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
-    try {
-      if (!(await isInstallationAdmin(db, s.userId))) {
-        throw new UserError('Only an installation admin sets up the first organization.', 'forbidden', 'setup.not_admin');
-      }
-      if (s.teams.length) throw new UserError('You already work in a team.', 'invalid', 'setup.done');
-      const b = await body(c);
-      // All of it or nothing: a refused team name must not leave an organization behind.
-      const { org, team, organizationId, teamId } = await db.transaction(async (tx) => {
-        const org = await createOrganization(tx, { name: str(b, 'organization') ?? '' });
-        await addOrganizationAdmin(tx, { organization: org.slug, email: s.email });
-        const team = await createTeam(tx, { organization: org.slug, name: str(b, 'team') ?? '' });
-        await tx.query('INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3)', [team.id, s.userId, 'lead']);
-        await tx.query('UPDATE sessions SET active_team_id = $2 WHERE id = $1', [s.sessionId, team.id]);
-        await tx.query('UPDATE users SET last_team_id = $2 WHERE id = $1', [s.userId, team.id]);
-        return { org, team, organizationId: org.id, teamId: team.id };
-      });
-      await audit(db, { organizationId, teamId, actorId: s.userId, action: 'setup', target: `${org.slug}/${team.slug}`, details: { organization: org.name, team: team.name } });
-      return c.json({ organization: org.slug, team: `${org.slug}/${team.slug}` });
-    } catch (err) {
-      return fail(c, err);
+    const s = sessionOf(c);
+    if (!(await isInstallationAdmin(db, s.userId))) {
+      throw new UserError('Only an installation admin sets up the first organization.', 'forbidden', 'setup.not_admin');
     }
+    if (s.teams.length) throw new UserError('You already work in a team.', 'invalid', 'setup.done');
+    const b = await body(c);
+    // All of it or nothing: a refused team name must not leave an organization behind.
+    const { org, team, organizationId, teamId } = await db.transaction(async (tx) => {
+      const org = await createOrganization(tx, { name: str(b, 'organization') ?? '' });
+      await addOrganizationAdmin(tx, { organization: org.slug, email: s.email });
+      const team = await createTeam(tx, { organization: org.slug, name: str(b, 'team') ?? '' });
+      await tx.query('INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3)', [team.id, s.userId, 'lead']);
+      await tx.query('UPDATE sessions SET active_team_id = $2 WHERE id = $1', [s.sessionId, team.id]);
+      await tx.query('UPDATE users SET last_team_id = $2 WHERE id = $1', [s.userId, team.id]);
+      return { org, team, organizationId: org.id, teamId: team.id };
+    });
+    await audit(db, { organizationId, teamId, actorId: s.userId, action: 'setup', target: `${org.slug}/${team.slug}`, details: { organization: org.name, team: team.name } });
+    return c.json({ organization: org.slug, team: `${org.slug}/${team.slug}` });
   });
 
   /** What is left before the active team can make its first dashboard, and who can do each step. */
   app.get('/api/getting-started', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const who = ctx.session.principal!;
-      const [connections, ai, dashboards] = await Promise.all([
-        db.query<{ n: number }>('SELECT count(*)::int AS n FROM connections WHERE team_id = $1', [who.teamId]),
-        db.query<{ n: number }>('SELECT count(*)::int AS n FROM ai_model_roles WHERE organization_id = $1', [who.organizationId]),
-        db.query<{ n: number }>('SELECT count(*)::int AS n FROM dashboards WHERE team_id = $1', [who.teamId]),
-      ]);
-      return c.json({
-        team: `${who.organizationSlug}/${who.teamSlug}`,
-        organization: who.organizationSlug,
-        connection: connections[0]!.n > 0,
-        ai: ai[0]!.n > 0,
-        dashboard: dashboards[0]!.n > 0,
-        can_connect: await canManageTeam(db, who.userId, who.teamId),
-        can_set_ai: await canManageOrganization(db, who.userId, who.organizationId),
-        can_import: Boolean(services.files) && who.role !== 'viewer',
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const who = ctx.session.principal!;
+    const [connections, ai, dashboards] = await Promise.all([
+      db.query<{ n: number }>('SELECT count(*)::int AS n FROM connections WHERE team_id = $1', [who.teamId]),
+      db.query<{ n: number }>('SELECT count(*)::int AS n FROM ai_model_roles WHERE organization_id = $1', [who.organizationId]),
+      db.query<{ n: number }>('SELECT count(*)::int AS n FROM dashboards WHERE team_id = $1', [who.teamId]),
+    ]);
+    return c.json({
+      team: `${who.organizationSlug}/${who.teamSlug}`,
+      organization: who.organizationSlug,
+      connection: connections[0]!.n > 0,
+      ai: ai[0]!.n > 0,
+      dashboard: dashboards[0]!.n > 0,
+      can_connect: await canManageTeam(db, who.userId, who.teamId),
+      can_set_ai: await canManageOrganization(db, who.userId, who.organizationId),
+      can_import: Boolean(services.files) && who.role !== 'viewer',
+    });
   });
 
   app.get('/api/me', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    const s = sessionOf(c);
     const scope = await adminScope(db, s.userId);
     return c.json({
       admin: {
@@ -578,13 +530,8 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   /** The interface language the person chose, kept with them: other browsers and their emails follow it. */
   app.put('/api/me/language', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
-    try {
-      return c.json({ language: await setLanguage(db, s.userId, (await body(c)).language ?? null) });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const s = sessionOf(c);
+    return c.json({ language: await setLanguage(db, s.userId, (await body(c)).language ?? null) });
   });
 
   // ---- the person's own accounts in the team's applications (MCP-10) ----
@@ -594,7 +541,6 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   /** The team's applications that use each person's account, and whether this person connected theirs. */
   app.get('/api/me/apps', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const p = ctx.session.principal!;
     return c.json({ apps: await accountsOf(db, p.teamId, p.userId) });
   });
@@ -602,28 +548,18 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   /** Starts signing in to an application as oneself: where to send the browser. */
   app.post('/api/me/apps/:name/sign-in', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const p = ctx.session.principal!;
-    try {
-      const row = await appNamed(db, p.teamId, c.req.param('name'));
-      return c.json(await startSignIn(accountServices(), row, p.userId));
-    } catch (err) {
-      return fail(c, err);
-    }
+    const row = await appNamed(db, p.teamId, c.req.param('name'));
+    return c.json(await startSignIn(accountServices(), row, p.userId));
   });
 
   app.delete('/api/me/apps/:name', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const p = ctx.session.principal!;
-    try {
-      const row = await appNamed(db, p.teamId, c.req.param('name'));
-      await disconnect(db, row.id, p.userId);
-      await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'app.account_disconnect', target: row.name });
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const row = await appNamed(db, p.teamId, c.req.param('name'));
+    await disconnect(db, row.id, p.userId);
+    await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'app.account_disconnect', target: row.name });
+    return c.json({ ok: true });
   });
 
   /**
@@ -663,42 +599,26 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   };
 
   app.get('/api/me/two-factor', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
-    try {
-      return c.json(await twoFactorStatus(db, s.userId));
-    } catch (err) {
-      return fail(c, err);
-    }
+    const s = sessionOf(c);
+    return c.json(await twoFactorStatus(db, s.userId));
   });
 
   app.post('/api/me/two-factor/setup', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
-    try {
-      return c.json(await startSetup(db, services.pool.box, s.userId, s.email));
-    } catch (err) {
-      return fail(c, err);
-    }
+    const s = sessionOf(c);
+    return c.json(await startSetup(db, services.pool.box, s.userId, s.email));
   });
 
   /** Turns it on with a code; the person's other sessions close, so every browser signs in with a code from now on. */
   app.post('/api/me/two-factor/confirm', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
-    try {
-      const done = await confirmSetup(db, services.pool.box, s.userId, codeOf(await body(c)));
-      await db.query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [s.userId, hashToken(getCookie(c, SESSION_COOKIE) ?? '')]);
-      await twoFactorAudit(s, 'two_factor.on');
-      return c.json(done);
-    } catch (err) {
-      return fail(c, err);
-    }
+    const s = sessionOf(c);
+    const done = await confirmSetup(db, services.pool.box, s.userId, codeOf(await body(c)));
+    await db.query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [s.userId, hashToken(getCookie(c, SESSION_COOKIE) ?? '')]);
+    await twoFactorAudit(s, 'two_factor.on');
+    return c.json(done);
   });
 
   app.post('/api/me/two-factor/recovery', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    const s = sessionOf(c);
     try {
       const done = await newRecovery(db, services.pool.box, s.userId, codeOf(await body(c)));
       await twoFactorAudit(s, 'two_factor.recovery');
@@ -710,8 +630,7 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   });
 
   app.post('/api/me/two-factor/off', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    const s = sessionOf(c);
     try {
       await turnOff(db, services.pool.box, s.userId, codeOf(await body(c)));
       await twoFactorAudit(s, 'two_factor.off');
@@ -726,15 +645,13 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   /** Where the person is signed in: each session's browser, address, start and last use, this one marked. */
   app.get('/api/me/sessions', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    const s = sessionOf(c);
     return c.json({ sessions: await openSessions(db, s.userId, s.sessionId) });
   });
 
   /** Ends one of them, or every other one ('others'): a browser left signed in, or one the person does not know. */
   app.delete('/api/me/sessions/:id', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    const s = sessionOf(c);
     const which = c.req.param('id');
     if (which === s.sessionId) return c.json({ error: 'This is the session you are using: sign out instead.', code: 'session.current' }, 400);
     const ended = await endSessions(db, s.userId, s.sessionId, which);
@@ -746,37 +663,26 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   /** Whether the person can change a password here: they have one, and no organization of theirs signs in only with its provider. */
   app.get('/api/me/password', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
-    try {
-      const has = await hasPassword(db, s.userId);
-      return c.json({ has_password: has, allowed: has && (await passwordAllowed(db, s.userId, s.email)) });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const s = sessionOf(c);
+    const has = await hasPassword(db, s.userId);
+    return c.json({ has_password: has, allowed: has && (await passwordAllowed(db, s.userId, s.email)) });
   });
 
   /** Changes it with the current one. Every session and personal token of the person ends; this browser gets a new session. */
   app.post('/api/me/password', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    const s = sessionOf(c);
     const b = await body(c);
-    try {
-      if (!(await passwordAllowed(db, s.userId, s.email))) {
-        throw new UserError('Your organization signs in with single sign-on: use its button instead of a password.', 'forbidden', 'auth.sso_required');
-      }
-      await changePassword(db, { id: s.userId, email: s.email }, str(b, 'current') ?? '', str(b, 'password') ?? '', addressOf(c));
-      setSessionCookie(c, await openSession(db, s.userId, from(c)), secure);
-      if (s.principal) await audit(db, { organizationId: s.principal.organizationId, teamId: s.principal.teamId, actorId: s.userId, action: 'password.change', target: s.email });
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
+    if (!(await passwordAllowed(db, s.userId, s.email))) {
+      throw new UserError('Your organization signs in with single sign-on: use its button instead of a password.', 'forbidden', 'auth.sso_required');
     }
+    await changePassword(db, { id: s.userId, email: s.email }, str(b, 'current') ?? '', str(b, 'password') ?? '', addressOf(c));
+    setSessionCookie(c, await openSession(db, s.userId, from(c)), secure);
+    if (s.principal) await audit(db, { organizationId: s.principal.organizationId, teamId: s.principal.teamId, actorId: s.userId, action: 'password.change', target: s.email });
+    return c.json({ ok: true });
   });
 
   app.post('/api/me/team', async (c) => {
-    const s = needSession(c);
-    if (!s) return c.json({ error: 'Not signed in.' }, 401);
+    const s = sessionOf(c);
     const team = (await body(c))['team'];
     if (typeof team !== 'string' || !(await switchTeam(db, s, team))) return c.json({ error: 'You are not a member of that team.' }, 400);
     return c.json({ ok: true });
@@ -784,10 +690,8 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   /** Everything below needs a session with an active team. */
   const withTeam = (c: Ctx) => {
-    const s = needSession(c);
-    if (!s) return { error: c.json({ error: 'Not signed in.' }, 401) };
-    if (!s.principal) return { error: c.json({ error: 'You are not a member of any team yet.' }, 403) };
-    return { session: s, dashboards: new Dashboards(services, s.principal) };
+    const { session, who } = memberOf(c);
+    return { session, dashboards: new Dashboards(services, who) };
   };
 
   // ---------------------------------------------------------------- comments
@@ -824,97 +728,61 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   const commentsOf = (c: Ctx) => {
     const ctx = withTeam(c);
-    if (ctx.error) return { error: ctx.error };
     return { who: ctx.session.principal!, comments: new DashboardComments(services, ctx.session.principal!), dashboards: ctx.dashboards };
   };
 
   /** The threads of comments on a dashboard's blocks, and the people a comment may mention. */
   app.get('/api/dashboards/:name/comments', async (c) => {
     const ctx = commentsOf(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const name = c.req.param('name');
-      const list = await ctx.comments.list(name);
-      const people = (await ctx.comments.people(name)).map(({ id, name: n }) => ({ id, name: n, me: id === ctx.who.userId }));
-      return c.json({ ...list, people });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const name = c.req.param('name');
+    const list = await ctx.comments.list(name);
+    const people = (await ctx.comments.people(name)).map(({ id, name: n }) => ({ id, name: n, me: id === ctx.who.userId }));
+    return c.json({ ...list, people });
   });
 
   /** A new thread on a block. */
   app.post('/api/dashboards/:name/comments', async (c) => {
     const ctx = commentsOf(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const name = c.req.param('name');
-      const b = await body(c);
-      const { thread, notices } = await ctx.comments.start(name, { block: b['block'], body: b['body'], mentions: b['mentions'] });
-      const title = (await ctx.dashboards.get(name)).doc.title;
-      // Sent after the answer: a slow mail server does not hold the person's comment.
-      void tellAbout(name, title, ctx.who.userName, thread.block, thread.comments[0]!.body ?? '', thread.id, notices).catch(() => undefined);
-      return c.json({ thread });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const name = c.req.param('name');
+    const b = await body(c);
+    const { thread, notices } = await ctx.comments.start(name, { block: b['block'], body: b['body'], mentions: b['mentions'] });
+    const title = (await ctx.dashboards.get(name)).doc.title;
+    // Sent after the answer: a slow mail server does not hold the person's comment.
+    void tellAbout(name, title, ctx.who.userName, thread.block, thread.comments[0]!.body ?? '', thread.id, notices).catch(() => undefined);
+    return c.json({ thread });
   });
 
   app.post('/api/dashboards/:name/comments/:thread/replies', async (c) => {
     const ctx = commentsOf(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const name = c.req.param('name');
-      const b = await body(c);
-      const { thread, notices } = await ctx.comments.reply(name, c.req.param('thread'), { body: b['body'], mentions: b['mentions'] });
-      const title = (await ctx.dashboards.get(name)).doc.title;
-      void tellAbout(name, title, ctx.who.userName, thread.block, thread.comments.at(-1)!.body ?? '', thread.id, notices).catch(() => undefined);
-      return c.json({ thread });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const name = c.req.param('name');
+    const b = await body(c);
+    const { thread, notices } = await ctx.comments.reply(name, c.req.param('thread'), { body: b['body'], mentions: b['mentions'] });
+    const title = (await ctx.dashboards.get(name)).doc.title;
+    void tellAbout(name, title, ctx.who.userName, thread.block, thread.comments.at(-1)!.body ?? '', thread.id, notices).catch(() => undefined);
+    return c.json({ thread });
   });
 
   app.patch('/api/dashboards/:name/comments/:comment', async (c) => {
     const ctx = commentsOf(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const b = await body(c);
-      return c.json({ thread: await ctx.comments.edit(c.req.param('name'), c.req.param('comment'), { body: b['body'], mentions: b['mentions'] }) });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const b = await body(c);
+    return c.json({ thread: await ctx.comments.edit(c.req.param('name'), c.req.param('comment'), { body: b['body'], mentions: b['mentions'] }) });
   });
 
   app.delete('/api/dashboards/:name/comments/:comment', async (c) => {
     const ctx = commentsOf(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await ctx.comments.remove(c.req.param('name'), c.req.param('comment')));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await ctx.comments.remove(c.req.param('name'), c.req.param('comment')));
   });
 
   app.put('/api/dashboards/:name/comments/:thread/resolved', async (c) => {
     const ctx = commentsOf(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const on = (await body(c))['resolved'] === true;
-      return c.json({ thread: await ctx.comments.resolve(c.req.param('name'), c.req.param('thread'), on) });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const on = (await body(c))['resolved'] === true;
+    return c.json({ thread: await ctx.comments.resolve(c.req.param('name'), c.req.param('thread'), on) });
   });
 
   /** The team's areas, to file a dashboard under. */
   app.get('/api/areas', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json({ areas: await ctx.dashboards.areas() });
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json({ areas: await ctx.dashboards.areas() });
   });
 
   /** Archive, restore, delete for good, duplicate and move: each is recorded in the audit log. */
@@ -927,16 +795,11 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   ) => {
     app[method](path, async (c) => {
       const ctx = withTeam(c);
-      if (ctx.error) return ctx.error;
-      try {
-        const name = c.req.param('name') ?? '';
-        const result = await run(ctx, name, method === 'delete' ? {} : await body(c));
-        const who = ctx.session.principal!;
-        await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action, target: result.name, details: details(result, name) });
-        return c.json(result);
-      } catch (err) {
-        return fail(c, err);
-      }
+      const name = c.req.param('name') ?? '';
+      const result = await run(ctx, name, method === 'delete' ? {} : await body(c));
+      const who = ctx.session.principal!;
+      await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action, target: result.name, details: details(result, name) });
+      return c.json(result);
     });
   };
   housekeeping('/api/dashboards/:name/archive', 'post', 'dashboard.archive', (ctx, name) => ctx.dashboards.archive(name), (r) => ({ title: r['title'] }));
@@ -955,27 +818,22 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   /** The template gallery: the team's own and those other teams share with it, each with the shape of its page. */
   app.get('/api/templates', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const shares = new TeamShares(services, ctx.session.principal!);
-      const shared = [];
-      for (const r of (await shares.received()).filter((s) => s.mode === 'template')) {
-        const tpl = await shares.template(r.id).catch(() => null);
-        if (!tpl) continue;
-        shared.push({
-          id: r.id,
-          title: tpl.title,
-          team: r.team,
-          shared_by: r.shared_by,
-          shared_at: r.shared_at,
-          description: tpl.doc.description ?? null,
-          layout: layoutOf(tpl.doc.html, tpl.doc.tabs),
-        });
-      }
-      return c.json({ team: await ctx.dashboards.templates(), shared });
-    } catch (err) {
-      return fail(c, err);
+    const shares = new TeamShares(services, ctx.session.principal!);
+    const shared = [];
+    for (const r of (await shares.received()).filter((s) => s.mode === 'template')) {
+      const tpl = await shares.template(r.id).catch(() => null);
+      if (!tpl) continue;
+      shared.push({
+        id: r.id,
+        title: tpl.title,
+        team: r.team,
+        shared_by: r.shared_by,
+        shared_at: r.shared_at,
+        description: tpl.doc.description ?? null,
+        layout: layoutOf(tpl.doc.html, tpl.doc.tabs),
+      });
     }
+    return c.json({ team: await ctx.dashboards.templates(), shared });
   });
   housekeeping(
     '/api/dashboards/:name/duplicate',
@@ -994,53 +852,43 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   app.get('/api/dashboards', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const scope = c.req.query('scope');
-    try {
-      return c.json(
-        await ctx.dashboards.list({
-          scope: scope === 'mine' || scope === 'team' || scope === 'shared' || scope === 'archived' ? scope : 'all',
-          ...(c.req.query('q') ? { query: c.req.query('q')! } : {}),
-          ...(c.req.query('area') ? { area: c.req.query('area')! } : {}),
-        }),
-      );
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(
+      await ctx.dashboards.list({
+        scope: scope === 'mine' || scope === 'team' || scope === 'shared' || scope === 'archived' ? scope : 'all',
+        ...(c.req.query('q') ? { query: c.req.query('q')! } : {}),
+        ...(c.req.query('area') ? { area: c.req.query('area')! } : {}),
+      }),
+    );
   });
 
   app.get('/api/dashboards/:name', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const dashboard = await ctx.dashboards.get(c.req.param('name'), versionOf(c.req.query('version')));
-      const region = await ctx.dashboards.regionOf(dashboard.doc);
-      return c.json({
-        ...dashboard,
-        // The page as the frame draws it: every element numbered, so a selection can name it.
-        frame_html: numberNodes(dashboard.doc.html),
-        frame_plugins: await ctx.dashboards.pluginScripts(),
-        // Data the page lets people change (its "edits"): any member but a viewer.
-        can_change_data: ctx.session.principal!.role !== 'viewer',
-        filter_deps: followedFilters(dashboard.doc),
-        // Numbers, dates and money as the team reads them.
-        locale: region.locale,
-        currency: region.currency,
-        // Colors, type and styles: the design system its look names, else the team's; null for the platform's look.
-        design: await ctx.dashboards.designOf(dashboard.doc),
-        // The team's own components, as this version draws them: the frame's script, by its address and hash.
-        frame_components: await ctx.dashboards.ownComponents(dashboard.version.kind, '/api/components/own/{mode}.js'),
-        // Threads of comments on its blocks still open.
-        open_comments: await openComments(ctx.session.principal!.teamId, c.req.param('name')),
-        // A page made outside the platform: where its files are, and for editors what they are.
-        page: await pageView(db, services.pool.box, dashboard.doc, {
-          teamId: ctx.session.principal!.teamId,
-          ...(dashboard.can_edit || ctx.session.principal!.role === 'lead' ? { detail: { lead: ctx.session.principal!.role === 'lead' } } : {}),
-        }),
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const dashboard = await ctx.dashboards.get(c.req.param('name'), versionOf(c.req.query('version')));
+    const region = await ctx.dashboards.regionOf(dashboard.doc);
+    return c.json({
+      ...dashboard,
+      // The page as the frame draws it: every element numbered, so a selection can name it.
+      frame_html: numberNodes(dashboard.doc.html),
+      frame_plugins: await ctx.dashboards.pluginScripts(),
+      // Data the page lets people change (its "edits"): any member but a viewer.
+      can_change_data: ctx.session.principal!.role !== 'viewer',
+      filter_deps: followedFilters(dashboard.doc),
+      // Numbers, dates and money as the team reads them.
+      locale: region.locale,
+      currency: region.currency,
+      // Colors, type and styles: the design system its look names, else the team's; null for the platform's look.
+      design: await ctx.dashboards.designOf(dashboard.doc),
+      // The team's own components, as this version draws them: the frame's script, by its address and hash.
+      frame_components: await ctx.dashboards.ownComponents(dashboard.version.kind, '/api/components/own/{mode}.js'),
+      // Threads of comments on its blocks still open.
+      open_comments: await openComments(ctx.session.principal!.teamId, c.req.param('name')),
+      // A page made outside the platform: where its files are, and for editors what they are.
+      page: await pageView(db, services.pool.box, dashboard.doc, {
+        teamId: ctx.session.principal!.teamId,
+        ...(dashboard.can_edit || ctx.session.principal!.role === 'lead' ? { detail: { lead: ctx.session.principal!.role === 'lead' } } : {}),
+      }),
+    });
   });
 
   /**
@@ -1050,54 +898,44 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
    */
   app.post('/api/pages', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const b = await body(c);
-      const page = readPage(uploadedPage(b));
-      const saved = await savePage(
-        db,
-        ctx.dashboards,
-        ctx.session.principal!,
-        page,
-        {
-          name: str(b, 'name'),
-          title: str(b, 'title'),
-          area: str(b, 'area'),
-          ...(typeof b['base_version'] === 'number' ? { baseVersion: b['base_version'] } : {}),
-        },
-        'web',
-      );
-      return c.json(saved, saved.status === 'created' ? 201 : 200);
-    } catch (err) {
-      return fail(c, err);
-    }
+    const b = await body(c);
+    const page = readPage(uploadedPage(b));
+    const saved = await savePage(
+      db,
+      ctx.dashboards,
+      ctx.session.principal!,
+      page,
+      {
+        name: str(b, 'name'),
+        title: str(b, 'title'),
+        area: str(b, 'area'),
+        ...(typeof b['base_version'] === 'number' ? { baseVersion: b['base_version'] } : {}),
+      },
+      'web',
+    );
+    return c.json(saved, saved.status === 'created' ? 201 : 200);
   });
 
   /** A team lead allows the page a dashboard draws: it may then reach the sites it names and open links. */
   app.post('/api/dashboards/:name/page/allow', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const who = ctx.session.principal!;
     const name = c.req.param('name');
-    try {
-      const bundle = str(await body(c), 'bundle') ?? '';
-      // Only page files this dashboard draws, in a version the lead can see.
-      const drawn = new Set<string>();
-      for (const ref of ['draft', 'published'] as const) {
-        try {
-          const d = await ctx.dashboards.get(name, ref);
-          if (d.doc.page) drawn.add(d.doc.page.bundle);
-        } catch (err) {
-          if (!(err instanceof UserError)) throw err;
-        }
+    const bundle = str(await body(c), 'bundle') ?? '';
+    // Only page files this dashboard draws, in a version the lead can see.
+    const drawn = new Set<string>();
+    for (const ref of ['draft', 'published'] as const) {
+      try {
+        const d = await ctx.dashboards.get(name, ref);
+        if (d.doc.page) drawn.add(d.doc.page.bundle);
+      } catch (err) {
+        if (!(err instanceof UserError)) throw err;
       }
-      if (!drawn.has(bundle)) throw new UserError(`"${name}" does not draw these page files.`, 'not_found', 'page.not_found');
-      const info = await approveBundle(db, who, bundle);
-      await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'page.allow', target: name, details: { sites: info.sites, files: info.files } });
-      return c.json({ allowed: true, sites: info.sites });
-    } catch (err) {
-      return fail(c, err);
     }
+    if (!drawn.has(bundle)) throw new UserError(`"${name}" does not draw these page files.`, 'not_found', 'page.not_found');
+    const info = await approveBundle(db, who, bundle);
+    await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'page.allow', target: name, details: { sites: info.sites, files: info.files } });
+    return c.json({ allowed: true, sites: info.sites });
   });
 
   /**
@@ -1173,28 +1011,18 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   app.get('/api/dashboards/:name/data', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const q = dataQuery(c);
-    try {
-      return c.json(await ctx.dashboards.data(c.req.param('name'), q.kind, q.values, c.req.raw.signal, { fresh: q.fresh, tab: q.tab }));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await ctx.dashboards.data(c.req.param('name'), q.kind, q.values, c.req.raw.signal, { fresh: q.fresh, tab: q.tab }));
   });
 
   /** One data source as CSV, with the current filters. */
   app.get('/api/dashboards/:name/csv/:source', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const q = dataQuery(c);
-    try {
-      const name = c.req.param('name');
-      const r = await ctx.dashboards.sourceRows(name, q.kind, q.values, c.req.param('source'), c.req.raw.signal);
-      const { locale } = await ctx.dashboards.regionOf({});
-      return await dataResponse(c, { name: [name, r.label], title: r.label, columns: r.columns, rows: r.rows, truncated: r.truncated, locale });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const name = c.req.param('name');
+    const r = await ctx.dashboards.sourceRows(name, q.kind, q.values, c.req.param('source'), c.req.raw.signal);
+    const { locale } = await ctx.dashboards.regionOf({});
+    return await dataResponse(c, { name: [name, r.label], title: r.label, columns: r.columns, rows: r.rows, truncated: r.truncated, locale });
   });
 
   /**
@@ -1205,42 +1033,32 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
    */
   app.get('/api/dashboards/:name/pdf', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const q = dataQuery(c);
     const renderer = services.renderer;
     if (!renderer || !(await renderer.available())) return c.json({ error: 'This server has no browser to print with.', code: 'pdf.unavailable' }, 503);
     const who = ctx.session.principal!;
     if (!(await PDF_PRINTS.take(db, who.userId))) return c.json({ error: 'Too many PDFs in a few minutes. Try again in a while.', code: 'pdf.too_many' }, 429);
-    try {
-      const name = c.req.param('name');
-      const file = await printDashboard(services, who, renderer, { name, version: q.kind, values: q.values, tab: q.tab, signal: c.req.raw.signal });
-      const day = new Date().toISOString().slice(0, 10);
-      return c.body(new Uint8Array(file), 200, {
-        'content-type': 'application/pdf',
-        'content-disposition': `attachment; filename="${dataFileName('pdf', name, day)}"`,
-        'cache-control': 'no-store',
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const name = c.req.param('name');
+    const file = await printDashboard(services, who, renderer, { name, version: q.kind, values: q.values, tab: q.tab, signal: c.req.raw.signal });
+    const day = new Date().toISOString().slice(0, 10);
+    return c.body(new Uint8Array(file), 200, {
+      'content-type': 'application/pdf',
+      'content-disposition': `attachment; filename="${dataFileName('pdf', name, day)}"`,
+      'cache-control': 'no-store',
+    });
   });
 
   /** The rows behind a figure (a detail list), as JSON or CSV. */
   app.get('/api/dashboards/:name/drill/:drill', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const q = dataQuery(c);
-    try {
-      const r = await ctx.dashboards.drill(c.req.param('name'), q.kind, q.values, c.req.param('drill'), q.inputs, c.req.raw.signal);
-      return c.json({
-        label: r.label,
-        columns: r.columns.map(({ name, type }) => ({ name, type, title: r.headers[name] ?? name })),
-        rows: r.rows,
-        truncated: r.truncated,
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const r = await ctx.dashboards.drill(c.req.param('name'), q.kind, q.values, c.req.param('drill'), q.inputs, c.req.raw.signal);
+    return c.json({
+      label: r.label,
+      columns: r.columns.map(({ name, type }) => ({ name, type, title: r.headers[name] ?? name })),
+      rows: r.rows,
+      truncated: r.truncated,
+    });
   });
 
   /**
@@ -1249,37 +1067,27 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
    */
   app.post('/api/dashboards/:name/edits/:edit', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const b = await body(c);
-    try {
-      const version = typeof b['version'] === 'number' ? b['version'] : versionOf(typeof b['version'] === 'string' ? b['version'] : undefined);
-      return c.json(
-        await editDashboardData(services, ctx.session.principal!, {
-          dashboard: c.req.param('name'),
-          ...(version !== undefined ? { version } : {}),
-          edit: c.req.param('edit'),
-          key: b['key'],
-          values: b['values'],
-        }),
-      );
-    } catch (err) {
-      return fail(c, err);
-    }
+    const version = typeof b['version'] === 'number' ? b['version'] : versionOf(typeof b['version'] === 'string' ? b['version'] : undefined);
+    return c.json(
+      await editDashboardData(services, ctx.session.principal!, {
+        dashboard: c.req.param('name'),
+        ...(version !== undefined ? { version } : {}),
+        edit: c.req.param('edit'),
+        key: b['key'],
+        values: b['values'],
+      }),
+    );
   });
 
   app.get('/api/dashboards/:name/drill/:drill/csv', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const q = dataQuery(c);
-    try {
-      const name = c.req.param('name');
-      const r = await ctx.dashboards.drill(name, q.kind, q.values, c.req.param('drill'), q.inputs, c.req.raw.signal, { limit: 5_000 });
-      const columns = r.columns.map((col) => ({ name: r.headers[col.name] ?? col.name, type: col.type }));
-      const { locale } = await ctx.dashboards.regionOf({});
-      return await dataResponse(c, { name: [name, r.label], title: r.label, columns, rows: r.rows, truncated: r.truncated, locale });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const name = c.req.param('name');
+    const r = await ctx.dashboards.drill(name, q.kind, q.values, c.req.param('drill'), q.inputs, c.req.raw.signal, { limit: 5_000 });
+    const columns = r.columns.map((col) => ({ name: r.headers[col.name] ?? col.name, type: col.type }));
+    const { locale } = await ctx.dashboards.regionOf({});
+    return await dataResponse(c, { name: [name, r.label], title: r.label, columns, rows: r.rows, truncated: r.truncated, locale });
   });
 
   /** The versions of a dashboard and what each changed. */
@@ -1288,85 +1096,70 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   /** Links of a dashboard, for those who can edit it; whether its organization allows them. */
   app.get('/api/dashboards/:name/links', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const d = await ctx.dashboards.forSharing(c.req.param('name'));
-      const who = ctx.session.principal!;
-      return c.json({
-        enabled: await shareLinksEnabled(db, who.organizationId),
-        links: await listShareLinks(db, d.id),
-        url_base: `${options.publicUrl}/s/`,
-        embed_base: `${options.publicUrl}/embed/`,
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const d = await ctx.dashboards.forSharing(c.req.param('name'));
+    const who = ctx.session.principal!;
+    return c.json({
+      enabled: await shareLinksEnabled(db, who.organizationId),
+      links: await listShareLinks(db, d.id),
+      url_base: `${options.publicUrl}/s/`,
+      embed_base: `${options.publicUrl}/embed/`,
+    });
   });
 
   /** A new link; its full address is only in this answer. */
   app.post('/api/dashboards/:name/links', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const d = await ctx.dashboards.forSharing(c.req.param('name'));
-      const who = ctx.session.principal!;
-      const b = await body(c);
-      // Only a number counts: null, "" or false would read as 0, "until revoked".
-      const days = typeof b['expires_days'] === 'number' ? b['expires_days'] : Number.NaN;
-      // Embedded in other sites: which ones, and whether each view needs a token their server signs.
-      const e = b['embed'];
-      const embed =
-        e && typeof e === 'object' && !Array.isArray(e)
-          ? (() => {
-              const { sites, signed } = e as { sites?: unknown; signed?: unknown };
-              return { sites: Array.isArray(sites) && sites.every((x) => typeof x === 'string') ? (sites as string[]) : [], signed: signed === true };
-            })()
-          : undefined;
-      const link = await createShareLink(
-        db,
-        who,
-        d.id,
-        {
-          expiresDays: Number.isInteger(days) ? days : -1,
-          password: str(b, 'password'),
-          label: str(b, 'label'),
-          embed,
-        },
-        services.pool.box,
-      );
-      await audit(db, {
-        organizationId: who.organizationId,
-        teamId: who.teamId,
-        actorId: who.userId,
-        action: 'share.create',
-        target: d.name,
-        details: {
-          link: link.prefix,
-          expires_days: days,
-          password: Boolean(str(b, 'password')?.trim()),
-          label: str(b, 'label') ?? '',
-          // The sites that may show it, named: the team's data goes to their pages.
-          ...(link.embed_sites.length ? { embed_sites: link.embed_sites, signed: Boolean(link.secret) } : {}),
-        },
-      });
-      return c.json({ ...link, url: `${options.publicUrl}/s/${link.token}`, ...(link.embed_sites.length ? { embed_url: `${options.publicUrl}/embed/${link.token}` } : {}) });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const d = await ctx.dashboards.forSharing(c.req.param('name'));
+    const who = ctx.session.principal!;
+    const b = await body(c);
+    // Only a number counts: null, "" or false would read as 0, "until revoked".
+    const days = typeof b['expires_days'] === 'number' ? b['expires_days'] : Number.NaN;
+    // Embedded in other sites: which ones, and whether each view needs a token their server signs.
+    const e = b['embed'];
+    const embed =
+      e && typeof e === 'object' && !Array.isArray(e)
+        ? (() => {
+            const { sites, signed } = e as { sites?: unknown; signed?: unknown };
+            return { sites: Array.isArray(sites) && sites.every((x) => typeof x === 'string') ? (sites as string[]) : [], signed: signed === true };
+          })()
+        : undefined;
+    const link = await createShareLink(
+      db,
+      who,
+      d.id,
+      {
+        expiresDays: Number.isInteger(days) ? days : -1,
+        password: str(b, 'password'),
+        label: str(b, 'label'),
+        embed,
+      },
+      services.pool.box,
+    );
+    await audit(db, {
+      organizationId: who.organizationId,
+      teamId: who.teamId,
+      actorId: who.userId,
+      action: 'share.create',
+      target: d.name,
+      details: {
+        link: link.prefix,
+        expires_days: days,
+        password: Boolean(str(b, 'password')?.trim()),
+        label: str(b, 'label') ?? '',
+        // The sites that may show it, named: the team's data goes to their pages.
+        ...(link.embed_sites.length ? { embed_sites: link.embed_sites, signed: Boolean(link.secret) } : {}),
+      },
+    });
+    return c.json({ ...link, url: `${options.publicUrl}/s/${link.token}`, ...(link.embed_sites.length ? { embed_url: `${options.publicUrl}/embed/${link.token}` } : {}) });
   });
 
   app.delete('/api/dashboards/:name/links/:prefix', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const d = await ctx.dashboards.forSharing(c.req.param('name'));
-      const who = ctx.session.principal!;
-      await revokeShareLink(db, d.id, c.req.param('prefix'));
-      await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'share.revoke', target: d.name, details: { link: c.req.param('prefix') } });
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const d = await ctx.dashboards.forSharing(c.req.param('name'));
+    const who = ctx.session.principal!;
+    await revokeShareLink(db, d.id, c.req.param('prefix'));
+    await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'share.revoke', target: d.name, details: { link: c.req.param('prefix') } });
+    return c.json({ ok: true });
   });
 
   /**
@@ -1385,37 +1178,33 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   };
 
   const shared = async (c: Ctx): Promise<{ opened: OpenedLink; dashboards: Dashboards; fixed?: FilterValues } | Response> => {
-    try {
-      const opened = await openShareLink(db, c.req.param('token') ?? '');
-      const key = c.req.header('x-share-key') ?? c.req.query('key');
-      let fixed: FilterValues | undefined;
-      if (opened.link.embed_secret) {
-        // A signed link opens only with a token the site's server signed for this view: its address alone shows nothing.
-        const f = await embedFilters(services.pool.box, opened.link, key);
-        if (!f) {
-          return c.json(
-            { error: 'This view opens only inside the site that shows it, with a token that has not expired. Reload that page.', code: 'share.token_needed', needs_token: true },
-            401,
-          );
-        }
-        fixed = f;
-      } else if (!(await isUnlocked(db, opened.link, key))) {
-        return c.json({ error: 'This link has a password.', code: 'share.password_needed', needs_password: true }, 401);
+    const opened = await openShareLink(db, c.req.param('token') ?? '');
+    const key = c.req.header('x-share-key') ?? c.req.query('key');
+    let fixed: FilterValues | undefined;
+    if (opened.link.embed_secret) {
+      // A signed link opens only with a token the site's server signed for this view: its address alone shows nothing.
+      const f = await embedFilters(services.pool.box, opened.link, key);
+      if (!f) {
+        return c.json(
+          { error: 'This view opens only inside the site that shows it, with a token that has not expired. Reload that page.', code: 'share.token_needed', needs_token: true },
+          401,
+        );
       }
-      // What runs queries on the team's databases (data, downloads, detail lists) is braked per link and visitor:
-      // anyone holding the link could otherwise send query after query, each with other filters past the cache.
-      if (QUERYING_SHARE_PATH.test(c.req.path)) {
-        const from = addressOf(c);
-        if (!(await SHARE_QUERIES.take(db, `${opened.link.id}\n${(from && addressKey(from)) ?? 'unknown'}`))) {
-          return c.json({ error: 'Too many requests for these figures from here. Wait a few minutes and try again.', code: 'share.too_many' }, 429);
-        }
-      }
-      c.header('cache-control', 'no-store');
-      c.header('referrer-policy', 'no-referrer');
-      return { opened, dashboards: new Dashboards(services, opened.who), ...(fixed ? { fixed } : {}) };
-    } catch (err) {
-      return fail(c, err);
+      fixed = f;
+    } else if (!(await isUnlocked(db, opened.link, key))) {
+      return c.json({ error: 'This link has a password.', code: 'share.password_needed', needs_password: true }, 401);
     }
+    // What runs queries on the team's databases (data, downloads, detail lists) is braked per link and visitor:
+    // anyone holding the link could otherwise send query after query, each with other filters past the cache.
+    if (QUERYING_SHARE_PATH.test(c.req.path)) {
+      const from = addressOf(c);
+      if (!(await SHARE_QUERIES.take(db, `${opened.link.id}\n${(from && addressKey(from)) ?? 'unknown'}`))) {
+        return c.json({ error: 'Too many requests for these figures from here. Wait a few minutes and try again.', code: 'share.too_many' }, 429);
+      }
+    }
+    c.header('cache-control', 'no-store');
+    c.header('referrer-policy', 'no-referrer');
+    return { opened, dashboards: new Dashboards(services, opened.who), ...(fixed ? { fixed } : {}) };
   };
 
   /**
@@ -1625,146 +1414,86 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   /** What other teams share with the team the person is working in. */
   app.get('/api/team-shares', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json({ shares: await new TeamShares(services, ctx.session.principal!).received() });
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json({ shares: await new TeamShares(services, ctx.session.principal!).received() });
   });
 
   // A dashboard another team shared with its data, for the members of the team it was shared with.
   sharedRoutes('/api/team-shares/:id', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const opened = await new TeamShares(services, ctx.session.principal!).open(c.req.param('id') ?? '');
-      c.header('cache-control', 'no-store');
-      return opened;
-    } catch (err) {
-      return fail(c, err);
-    }
+    const opened = await new TeamShares(services, ctx.session.principal!).open(c.req.param('id') ?? '');
+    c.header('cache-control', 'no-store');
+    return opened;
   });
 
   app.get('/api/dashboards/:name/teams', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await new TeamShares(services, ctx.session.principal!).forDashboard(c.req.param('name')));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await new TeamShares(services, ctx.session.principal!).forDashboard(c.req.param('name')));
   });
 
   app.post('/api/dashboards/:name/teams', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const b = await body(c);
-      return c.json(await new TeamShares(services, ctx.session.principal!).share(c.req.param('name'), { team: b['team'], mode: b['mode'] }));
-    } catch (err) {
-      return fail(c, err);
-    }
+    const b = await body(c);
+    return c.json(await new TeamShares(services, ctx.session.principal!).share(c.req.param('name'), { team: b['team'], mode: b['mode'] }));
   });
 
   app.delete('/api/dashboards/:name/teams/:org/:team', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await new TeamShares(services, ctx.session.principal!).unshare(c.req.param('name'), `${c.req.param('org')}/${c.req.param('team')}`));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await new TeamShares(services, ctx.session.principal!).unshare(c.req.param('name'), `${c.req.param('org')}/${c.req.param('team')}`));
   });
 
   app.get('/api/dashboards/:name/versions', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await ctx.dashboards.history(c.req.param('name')));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await ctx.dashboards.history(c.req.param('name')));
   });
 
   /** Where a data source comes from: its dataset, parameters and query. */
   app.get('/api/dashboards/:name/sources/:source', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await ctx.dashboards.sourceInfo(c.req.param('name'), versionOf(c.req.query('version')), c.req.param('source')));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await ctx.dashboards.sourceInfo(c.req.param('name'), versionOf(c.req.query('version')), c.req.param('source')));
   });
 
   /** The design systems this team's dashboards can be drawn with, and the team's default. */
   app.get('/api/design-systems', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await teamDesignChoices(services.db, ctx.session.principal!.teamId));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await teamDesignChoices(services.db, ctx.session.principal!.teamId));
   });
 
   /** A frame's script with the team's own components: as drafts draw them, or as published pages do. */
   app.get('/api/components/own/:file', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const mode = c.req.param('file') === 'draft.js' ? 'draft' : c.req.param('file') === 'published.js' ? 'published' : null;
     if (!mode) return c.notFound();
-    try {
-      return script(c, await ctx.dashboards.ownComponentsCode(mode));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return script(c, await ctx.dashboards.ownComponentsCode(mode));
   });
 
   /** One version of a component of the team, alone: what its review shows drawn. */
   app.get('/api/components/own/:tag/:file', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const version = /^(\d{1,6})\.js$/.exec(c.req.param('file'))?.[1];
     if (!version) return c.notFound();
-    try {
-      const one = await new TeamComponents(db, ctx.session.principal!.teamId).version(c.req.param('tag'), Number(version));
-      return script(c, bundleOf([one])?.code ?? null);
-    } catch (err) {
-      return fail(c, err);
-    }
+    const one = await new TeamComponents(db, ctx.session.principal!.teamId).version(c.req.param('tag'), Number(version));
+    return script(c, bundleOf([one])?.code ?? null);
   });
 
   /** The components this team's dashboards can use, with their attributes: the controls to set them by hand. */
   app.get('/api/components', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json({
-        components: (await ctx.dashboards.components()).map((spec) => ({ tag: spec.tag, title: spec.title, description: spec.description, attributes: spec.attributes })),
-      });
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json({
+      components: (await ctx.dashboards.components()).map((spec) => ({ tag: spec.tag, title: spec.title, description: spec.description, attributes: spec.attributes })),
+    });
   });
 
   /** A change made by touching the draft: a text, a block's place or width, a copy, a removal, a component's attributes. */
   app.post('/api/dashboards/:name/edit', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const b = await body(c);
     const edit = TouchEditSchema.safeParse(b['edit']);
     const base = b['base_version'];
     if (!edit.success || typeof base !== 'number' || !Number.isInteger(base)) return c.json({ error: 'Send an edit and the draft version it applies to.' }, 400);
     const label = str(b, 'copy_label')?.trim().slice(0, 20) || 'copy';
-    try {
-      // force: made over a change someone else made to the same block meanwhile, once the person chose to keep theirs.
-      const saved = await ctx.dashboards.touch(c.req.param('name'), edit.data, base, label, b['force'] === true);
-      return c.json({ version: saved.version });
-    } catch (err) {
-      return fail(c, err);
-    }
+    // force: made over a change someone else made to the same block meanwhile, once the person chose to keep theirs.
+    const saved = await ctx.dashboards.touch(c.req.param('name'), edit.data, base, label, b['force'] === true);
+    return c.json({ version: saved.version });
   });
 
   /**
@@ -1774,45 +1503,34 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
    */
   app.post('/api/dashboards/:name/presence', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const b = await body(c);
     const client = str(b, 'client');
     if (!client || !/^[\w-]{8,64}$/.test(client)) return c.json({ error: "Send the window's id as client." }, 400);
-    try {
-      return c.json(
-        await ctx.dashboards.presence(c.req.param('name'), {
-          client,
-          editing: b['editing'] === true,
-          block: typeof b['block'] === 'string' ? b['block'] : null,
-          gone: b['gone'] === true,
-        }),
-      );
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(
+      await ctx.dashboards.presence(c.req.param('name'), {
+        client,
+        editing: b['editing'] === true,
+        block: typeof b['block'] === 'string' ? b['block'] : null,
+        gone: b['gone'] === true,
+      }),
+    );
   });
 
   /** Saves an earlier version as the new draft: undo and redo. */
   app.post('/api/dashboards/:name/revert', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const b = await body(c);
     const version = b['version'];
     const base = b['base_version'];
     if (typeof version !== 'number' || !Number.isInteger(version) || (base !== undefined && (typeof base !== 'number' || !Number.isInteger(base)))) {
       return c.json({ error: 'Send the version to go back to.' }, 400);
     }
-    try {
-      const saved = await ctx.dashboards.revert(c.req.param('name'), version, base as number | undefined);
-      return c.json({ version: saved.version });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const saved = await ctx.dashboards.revert(c.req.param('name'), version, base as number | undefined);
+    return c.json({ version: saved.version });
   });
 
   app.post('/api/dashboards/:name/publish', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const b = await body(c);
     const visibility = b['visibility'];
     // The draft version the person reviewed: a newer draft is not published in its place.
@@ -1821,60 +1539,46 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
       return c.json({ error: 'Send the draft version you reviewed.' }, 400);
     }
-    try {
-      const done = await ctx.dashboards.publish(c.req.param('name'), visibility as Visibility, version);
-      const who = ctx.session.principal!;
-      await audit(db, {
-        organizationId: who.organizationId,
-        teamId: who.teamId,
-        actorId: who.userId,
-        action: 'dashboard.publish',
-        target: done.name,
-        details: { visibility: done.visibility, version: done.version },
-      });
-      return c.json(done);
-    } catch (err) {
-      return fail(c, err);
-    }
+    const done = await ctx.dashboards.publish(c.req.param('name'), visibility as Visibility, version);
+    const who = ctx.session.principal!;
+    await audit(db, {
+      organizationId: who.organizationId,
+      teamId: who.teamId,
+      actorId: who.userId,
+      action: 'dashboard.publish',
+      target: done.name,
+      details: { visibility: done.visibility, version: done.version },
+    });
+    return c.json(done);
   });
 
   /** Who sees and edits a dashboard, for its owner and the team's leads. */
   app.get('/api/dashboards/:name/access', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await ctx.dashboards.access(c.req.param('name')));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await ctx.dashboards.access(c.req.param('name')));
   });
 
   /** Changes who edits it and who is granted access; recorded in the activity log. */
   app.put('/api/dashboards/:name/access', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const b = await body(c);
-    try {
-      const done = await ctx.dashboards.setAccess(c.req.param('name'), {
-        ...(b['edit_policy'] !== undefined ? { editPolicy: b['edit_policy'] } : {}),
-        ...(b['grants'] !== undefined ? { grants: b['grants'] } : {}),
-      });
-      const who = ctx.session.principal!;
-      await audit(db, {
-        organizationId: who.organizationId,
-        teamId: who.teamId,
-        actorId: who.userId,
-        action: 'dashboard.access',
-        target: done.name,
-        details: {
-          edit_policy: done.edit_policy,
-          granted: done.members.filter((m) => m.grant).map((m) => `${m.email}:${m.grant}`),
-        },
-      });
-      return c.json(done);
-    } catch (err) {
-      return fail(c, err);
-    }
+    const done = await ctx.dashboards.setAccess(c.req.param('name'), {
+      ...(b['edit_policy'] !== undefined ? { editPolicy: b['edit_policy'] } : {}),
+      ...(b['grants'] !== undefined ? { grants: b['grants'] } : {}),
+    });
+    const who = ctx.session.principal!;
+    await audit(db, {
+      organizationId: who.organizationId,
+      teamId: who.teamId,
+      actorId: who.userId,
+      action: 'dashboard.access',
+      target: done.name,
+      details: {
+        edit_policy: done.edit_policy,
+        granted: done.members.filter((m) => m.grant).map((m) => `${m.email}:${m.grant}`),
+      },
+    });
+    return c.json(done);
   });
 
   // ---- scheduled delivery by email ----------------------------------------
@@ -1914,62 +1618,37 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   app.get('/api/dashboards/:name/schedules', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await schedulesOf(ctx.session.principal!).forDashboard(c.req.param('name')));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await schedulesOf(ctx.session.principal!).forDashboard(c.req.param('name')));
   });
 
   /** While an alert is being set: the columns it may read, and its condition checked against the data now. */
   app.post('/api/dashboards/:name/schedules/check', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await schedulesOf(ctx.session.principal!).check(c.req.param('name'), await body(c)));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await schedulesOf(ctx.session.principal!).check(c.req.param('name'), await body(c)));
   });
 
   app.post('/api/dashboards/:name/schedules', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const who = ctx.session.principal!;
-    try {
-      const created = await schedulesOf(who).create(c.req.param('name'), await body(c));
-      await scheduleAudit(who, 'schedule.create', created.dashboard, scheduleDetails(created));
-      return c.json(created, 201);
-    } catch (err) {
-      return fail(c, err);
-    }
+    const created = await schedulesOf(who).create(c.req.param('name'), await body(c));
+    await scheduleAudit(who, 'schedule.create', created.dashboard, scheduleDetails(created));
+    return c.json(created, 201);
   });
 
   app.put('/api/schedules/:id', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const who = ctx.session.principal!;
-    try {
-      const changed = await schedulesOf(who).update(c.req.param('id'), await body(c));
-      await scheduleAudit(who, 'schedule.update', changed.dashboard, scheduleDetails(changed));
-      return c.json(changed);
-    } catch (err) {
-      return fail(c, err);
-    }
+    const changed = await schedulesOf(who).update(c.req.param('id'), await body(c));
+    await scheduleAudit(who, 'schedule.update', changed.dashboard, scheduleDetails(changed));
+    return c.json(changed);
   });
 
   app.delete('/api/schedules/:id', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const who = ctx.session.principal!;
-    try {
-      const removed = await schedulesOf(who).remove(c.req.param('id'));
-      await scheduleAudit(who, 'schedule.delete', removed.dashboard, {});
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const removed = await schedulesOf(who).remove(c.req.param('id'));
+    await scheduleAudit(who, 'schedule.delete', removed.dashboard, {});
+    return c.json({ ok: true });
   });
 
   // ---- scheduled investigations: a question for the analysis assistant, asked again on a schedule ----
@@ -1989,78 +1668,47 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   app.get('/api/investigations', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await investigationsOf(ctx.session.principal!).list());
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await investigationsOf(ctx.session.principal!).list());
   });
 
   app.post('/api/investigations', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const who = ctx.session.principal!;
-    try {
-      const created = await investigationsOf(who).create(await body(c));
-      await scheduleAudit(who, 'investigation.create', created.question.slice(0, 120), investigationDetails(created));
-      return c.json(created, 201);
-    } catch (err) {
-      return fail(c, err);
-    }
+    const created = await investigationsOf(who).create(await body(c));
+    await scheduleAudit(who, 'investigation.create', created.question.slice(0, 120), investigationDetails(created));
+    return c.json(created, 201);
   });
 
   app.put('/api/investigations/:id', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const who = ctx.session.principal!;
-    try {
-      const changed = await investigationsOf(who).update(c.req.param('id'), await body(c));
-      await scheduleAudit(who, 'investigation.update', changed.question.slice(0, 120), investigationDetails(changed));
-      return c.json(changed);
-    } catch (err) {
-      return fail(c, err);
-    }
+    const changed = await investigationsOf(who).update(c.req.param('id'), await body(c));
+    await scheduleAudit(who, 'investigation.update', changed.question.slice(0, 120), investigationDetails(changed));
+    return c.json(changed);
   });
 
   app.delete('/api/investigations/:id', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const who = ctx.session.principal!;
-    try {
-      const removed = await investigationsOf(who).remove(c.req.param('id'));
-      await scheduleAudit(who, 'investigation.delete', removed.question.slice(0, 120), {});
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const removed = await investigationsOf(who).remove(c.req.param('id'));
+    await scheduleAudit(who, 'investigation.delete', removed.question.slice(0, 120), {});
+    return c.json({ ok: true });
   });
 
   /** Runs it at the next check, within a minute, as at its time. */
   app.post('/api/investigations/:id/run', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await investigationsOf(ctx.session.principal!).runNow(c.req.param('id')));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await investigationsOf(ctx.session.principal!).runNow(c.req.param('id')));
   });
 
   /** Sends a delivery now, to the person asking only. */
   app.post('/api/schedules/:id/test', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      return c.json(await schedulesOf(ctx.session.principal!).test(c.req.param('id')));
-    } catch (err) {
-      return fail(c, err);
-    }
+    return c.json(await schedulesOf(ctx.session.principal!).test(c.req.param('id')));
   });
 
   app.get('/api/tokens', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const p = ctx.session.principal!;
     const tokens = await listTokens(db, { userId: p.userId, teamId: p.teamId });
     return c.json({
@@ -2078,32 +1726,22 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
 
   app.post('/api/tokens', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
     const p = ctx.session.principal!;
     const b = await body(c);
     const name = b['name'];
-    try {
-      // Without expires_days (API clients from before), it lasts until revoked, or as long as the organization allows.
-      const days = b['expires_days'] === undefined ? undefined : typeof b['expires_days'] === 'number' ? b['expires_days'] : Number.NaN;
-      const t = await issueToken(db, { userId: p.userId, teamId: p.teamId, name: typeof name === 'string' ? name : undefined, expiresDays: days });
-      await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'token.create', target: t.prefix, details: { expires_at: t.expires_at } });
-      return c.json({ token: t.token, prefix: t.prefix, expires_at: t.expires_at, mcp_url: `${options.publicUrl}/mcp` });
-    } catch (err) {
-      return fail(c, err);
-    }
+    // Without expires_days (API clients from before), it lasts until revoked, or as long as the organization allows.
+    const days = b['expires_days'] === undefined ? undefined : typeof b['expires_days'] === 'number' ? b['expires_days'] : Number.NaN;
+    const t = await issueToken(db, { userId: p.userId, teamId: p.teamId, name: typeof name === 'string' ? name : undefined, expiresDays: days });
+    await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'token.create', target: t.prefix, details: { expires_at: t.expires_at } });
+    return c.json({ token: t.token, prefix: t.prefix, expires_at: t.expires_at, mcp_url: `${options.publicUrl}/mcp` });
   });
 
   app.delete('/api/tokens/:prefix', async (c) => {
     const ctx = withTeam(c);
-    if (ctx.error) return ctx.error;
-    try {
-      const p = ctx.session.principal!;
-      await revokeToken(db, c.req.param('prefix'), { userId: p.userId });
-      await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'token.revoke', target: c.req.param('prefix') });
-      return c.json({ ok: true });
-    } catch (err) {
-      return fail(c, err);
-    }
+    const p = ctx.session.principal!;
+    await revokeToken(db, c.req.param('prefix'), { userId: p.userId });
+    await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'token.revoke', target: c.req.param('prefix') });
+    return c.json({ ok: true });
   });
 
   adminRoutes(app, services, {

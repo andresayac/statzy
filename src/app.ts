@@ -15,7 +15,7 @@ import { MAX_PAGE_UPLOAD_BYTES } from './pages.js';
 import { pageFileRoutes } from './http/pages.js';
 import { authenticate, type Principal } from './auth.js';
 import { apiRoutes, type ApiOptions } from './http/api.js';
-import { fail, type Ctx } from './http/common.js';
+import { fail, type Ctx } from './http/kit.js';
 import { staticRoutes } from './http/static.js';
 import { embedSitesByPrefix, embedSitesOf } from './shares.js';
 import { unsubscribeRoutes } from './http/unsubscribe.js';

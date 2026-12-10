@@ -53,4 +53,11 @@ describe('a route of the web API that throws', () => {
     expect(await res.json()).toEqual({ error: 'That is not yours.', code: 'test.refused', params: { p1: 'x' } });
   });
 
+  it('refuses a caller without a session the same way everywhere', async () => {
+    for (const path of ['/api/areas', '/api/chat', '/api/files', '/api/admin/orgs/demo/ai', '/api/me/sessions']) {
+      const res = await get(path);
+      expect(res.status, path).toBe(401);
+      expect(await res.json(), path).toEqual({ error: 'Not signed in.' });
+    }
+  });
 });
