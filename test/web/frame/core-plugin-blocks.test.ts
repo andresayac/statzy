@@ -1168,6 +1168,10 @@ describe('pt-pace on working days', () => {
     const el = show(html('target="3800" days="weekdays" holidays="2026-04-13"'), { april });
     expect(figures(el)[1]).toBe('At this pace 2,625 by Apr 30');
     expect(part(el, '.pt-pace-days')).toBe('Counts Monday to Friday. Leaves out 1 holiday.');
+    // A list for the whole year names only the holidays of this period that take a day: not May's, nor one on a Sunday.
+    const year = show(html('target="3800" days="weekdays" holidays="2026-04-13, 2026-04-19, 2026-05-01, 2027-01-01"'), { april });
+    expect(figures(year)[1]).toBe('At this pace 2,625 by Apr 30');
+    expect(part(year, '.pt-pace-days')).toBe('Counts Monday to Friday. Leaves out 1 holiday.');
     expect(text(show(html('target="3800" holidays="Easter"'), { april }))).toContain('holidays: "Easter" is not a day.');
     // Every day counts by default, as before.
     expect(show(html('target="3800"'), { april }).querySelector('.pt-pace-days')).toBeNull();

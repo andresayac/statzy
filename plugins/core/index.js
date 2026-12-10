@@ -4949,11 +4949,11 @@
         if (!d) fail(ctx, 'pace.holiday', { value: h });
         return Math.floor(d.getTime() / DAY_MS);
       }));
-      var counts = function (d) {
-        if (holidays.has(d)) return false;
+      var onCountedWeekday = function (d) {
         var weekday = new Date(d * DAY_MS).getUTCDay();
         return daysMode === 'weekdays' ? weekday >= 1 && weekday <= 5 : daysMode === 'mon-sat' ? weekday >= 1 : true;
       };
+      var counts = function (d) { return !holidays.has(d) && onCountedWeekday(d); };
       var countBetween = function (a, b) {
         var n = 0;
         for (var d = a; d <= b; d++) if (counts(d)) n++;
@@ -5024,8 +5024,12 @@
       var says = make('p', 'pt-pace-says ' + (good ? 'good' : 'bad'), (good ? '✓ ' : '⚠︎ ') + sentence.join(' '));
       ctx.el.appendChild(says);
       // Which days the pace counts, when not all of them.
-      if (working || holidays.size) {
-        var counted = [working ? ctx.t(daysMode === 'weekdays' ? 'pace.weekdays' : 'pace.monSat') : '', holidays.size ? ctx.t('pace.holidaysOut', { n: holidays.size }) : ''];
+      // Only the holidays that take a day from this period: in it, and on a day that would count. A list
+      // for the whole year names only this month's.
+      var holidaysIn = 0;
+      holidays.forEach(function (d) { if (d >= start && d <= end && onCountedWeekday(d)) holidaysIn++; });
+      if (working || holidaysIn) {
+        var counted = [working ? ctx.t(daysMode === 'weekdays' ? 'pace.weekdays' : 'pace.monSat') : '', holidaysIn ? ctx.t('pace.holidaysOut', { n: holidaysIn }) : ''];
         ctx.el.appendChild(make('p', 'pt-pace-days', counted.filter(Boolean).join(' ')));
       }
 
