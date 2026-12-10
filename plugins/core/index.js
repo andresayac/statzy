@@ -1469,6 +1469,20 @@
       // Without columns, the parts are not shown twice: as numbers and in the bar.
       if (!ctx.list('columns').length && split.length) columns = columns.filter(function (col) { return split.indexOf(col) < 0; });
       var splitColors = split.length ? splitPalette(ctx, split.length, splitScale) : [];
+      // split-colors="s6,s1,neutral": a colour of the page for each part, when the parts mean something
+      // (a sale green, a lead nobody reached grey); it takes the place of split-scale.
+      var namedColors = split.length ? ctx.list('split-colors') : [];
+      if (namedColors.length) {
+        if (namedColors.length !== split.length) fail(ctx, 'table.splitColors', { parts: split.length, colors: namedColors.length });
+        splitColors = namedColors.map(function (name) {
+          if (SPLIT_COLORS.indexOf(name) < 0) fail(ctx, 'table.splitColor', { item: name });
+          return 'var(--' + name + ')';
+        });
+      }
+      // split-after="leads": the split's column comes after that one; by default, after the last.
+      var splitAfter = split.length ? ctx.attr('split-after') || '' : '';
+      if (splitAfter && columns.indexOf(splitAfter) < 0) fail(ctx, 'table.splitAfter', { column: splitAfter });
+      var splitAt = !split.length ? -1 : splitAfter ? columns.indexOf(splitAfter) : columns.length - 1;
       /** A row's parts, a missing or negative one as nothing. */
       function splitValues(r) {
         return split.map(function (col) {
@@ -1547,6 +1561,10 @@
       });
       // A format for a column the data does not have formats nothing, and is left alone: pages often give
       // several tables one list of formats. A shown column the data lacks is refused when the page is saved.
+      /** The first cell of a total row: totals-label, or Total (n rows). */
+      function totalLabel(n) {
+        return (ctx.attr('totals-label') || ctx.t('table.total')).replace('{n}', ctx.format(n, 'int'));
+      }
       function totalOf(rows) {
         var t = Object.create(null);
         sumCols.forEach(function (c) {
@@ -1568,7 +1586,7 @@
           var den = ctx.toNumber(t[d.den]);
           t[d.name] = mixed[d.num] || mixed[d.den] ? null : den ? (ctx.toNumber(t[d.num]) || 0) / den * d.factor : null;
         });
-        t[columns[0]] = (ctx.attr('totals-label') || ctx.t('table.total')).replace('{n}', ctx.format(rows.length, 'int'));
+        t[columns[0]] = totalLabel(rows.length);
         return t;
       }
       // compare="spend:spend_prev:none, cpc:cpc_prev:down": change against the previous period.
@@ -1710,9 +1728,9 @@
         th.appendChild(b);
         headerRow.appendChild(th);
         headerCells.push({ th: th, mark: mark, col: col });
+        // The split is not sorted: its parts have no one order.
+        if (i === splitAt) headerRow.appendChild(make('th', 'pt-split-head', splitHeader));
       });
-      // The split is not sorted: its parts have no one order.
-      if (split.length) headerRow.appendChild(make('th', 'pt-split-head', splitHeader));
       thead.appendChild(headerRow);
 
       function header() {
@@ -1756,7 +1774,7 @@
         tfoot.textContent = '';
         shown.forEach(function (r) { tbody.appendChild(rowOf(r)); });
         totals.forEach(function (r) {
-          var tr = rowOf(r);
+          var tr = rowOf(r, false, rows.length);
           tr.classList.add('pt-total');
           tfoot.appendChild(tr);
         });
@@ -1765,7 +1783,8 @@
           sum.classList.add('pt-total');
           tfoot.appendChild(sum);
         }
-        function rowOf(r, computed) {
+        /** A row; a total row of the data (total-row) also says how many rows it adds up (counted). */
+        function rowOf(r, computed, counted) {
           var tr = document.createElement('tr');
           var marked = highlight && ctx.test(highlight, r);
           if (marked) tr.className = 'pt-highlight';
@@ -1775,11 +1794,14 @@
             if (ctx.mark) ctx.mark(td, { column: col, label: headers[ci] || col, row: r });
             if (computed && !(col in r)) {
               tr.appendChild(td);
+              if (ci === splitAt) tr.appendChild(splitCell(r));
               return;
             }
-            // The label of a computed total row stays on one line ("Total (5 rows)").
-            if (ci === 0 && computed) td.className = (td.className ? td.className + ' ' : '') + 'pt-total-label';
-            var text = ci === 0 && computed ? String(r[col]) : ctx.format(r[col], formats[col], r);
+            // A total row of the data whose first cell is empty is named as a computed one is.
+            var unnamed = ci === 0 && counted !== undefined && (r[col] === null || r[col] === undefined || r[col] === '');
+            // The label of a total row stays on one line ("Total (5 rows)").
+            if (ci === 0 && (computed || unnamed)) td.className = (td.className ? td.className + ' ' : '') + 'pt-total-label';
+            var text = ci === 0 && computed ? String(r[col]) : unnamed ? totalLabel(counted) : ctx.format(r[col], formats[col], r);
             if (chips[col] && r[col] !== null && r[col] !== undefined && r[col] !== '') {
               var chip = document.createElement('span');
               chip.className = 'chip';
@@ -1850,8 +1872,8 @@
               td.appendChild(cell);
             }
             tr.appendChild(td);
+            if (ci === splitAt) tr.appendChild(splitCell(r));
           });
-          if (split.length) tr.appendChild(splitCell(r));
           // A highlighted row has a mark at its start (the style sheet's) and says so to screen readers.
           if (marked && tr.firstChild) {
             var flag = document.createElement('span');
@@ -2148,6 +2170,9 @@
     for (var i = 0; i < n; i++) out.push(i === 0 && first ? first : rest[(first ? i - 1 : i) % rest.length]);
     return out;
   }
+
+  /** The colours split-colors may name: the page's palette, grey, its accent and its tones. */
+  var SPLIT_COLORS = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 'neutral', 'accent', 'good', 'bad', 'warn'];
 
   /**
    * Colours of a split bar's parts (n is two or more): the palette's for categories; for parts in an

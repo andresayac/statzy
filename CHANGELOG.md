@@ -61,6 +61,7 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - A file with only its column names imports as an empty table (every column text), to fill in from a page.
 
 ### Components
+- `pt-table`'s split takes a colour of the page for each part when the parts mean something (`split-colors="s6,s1,neutral"`: the palette, neutral, accent, good, bad or warn) and its place among the columns (`split-after`). A row of `total-row` whose first cell is empty is named like a computed total (`totals-label`, or Total (n rows)).
 - Durations: the `hms` format writes seconds as hours, minutes and seconds (5025 → 01:23:45; hours go past 24), in tables, figures and chart axes. A dataset keeps the seconds as a number, and the page still sorts, adds up and draws them; the assistant's guide says so.
 - `pt-table` draws two or more columns as one bar of 100 % in a column of its own (`split`, with `split-labels`, `split-header` and `split-scale`): each part its share of the row's sum, named once in a legend over the table, with its share (and its count, when the parts are counts) in its tooltip and for screen readers. Parts in an order, like bands of time, can be shades of one colour (`split-scale="bad"`).
 - `pt-leaderboard` shows more figures of each row under its bar (`fields`, with `headers` and `formats`), takes words beside the name from several columns (`subtitle="site, shift"`) and opens a detail list from a name, on a podium too (`drill`, `drill-row`).

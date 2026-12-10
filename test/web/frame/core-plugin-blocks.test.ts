@@ -1267,6 +1267,35 @@ describe('durations, changes of rates in points, a split in a table and a rankin
     expect(text(show('<pt-table data="brands" split="won,nope"></pt-table>', { brands }))).toContain('split: "nope" is not a column of the data source.');
   });
 
+  it('takes a colour of the page for each part, and goes after the column it is told', () => {
+    const el = show('<pt-table data="brands" columns="brand,leads" split="won,lost,open" split-colors="s6, s1, neutral" split-after="brand"></pt-table>', { brands });
+    expect(all(el, 'thead th').map(text)).toEqual(['brand', 'Split', 'leads']);
+    expect(all(el, '.pt-split-key').map((k) => k.getAttribute('style'))).toEqual(['background: var(--s6)', 'background: var(--s1)', 'background: var(--neutral)']);
+    const alpha = el.querySelector('tbody tr')!;
+    expect(alpha.children[1]!.className).toBe('pt-split-cell');
+    expect(text(alpha.children[2])).toBe('100');
+    expect(text(show('<pt-table data="brands" split="won,lost,open" split-colors="s6,s1"></pt-table>', { brands }))).toContain('split-colors: give one colour per part (3 parts, 2 colours).');
+    expect(text(show('<pt-table data="brands" split="won,lost,open" split-colors="s6,s1,red"></pt-table>', { brands }))).toContain('split-colors: "red" is not a colour.');
+    expect(text(show('<pt-table data="brands" columns="brand" split="won,lost" split-after="leads"></pt-table>', { brands }))).toContain('split-after: "leads" is not one of the columns shown.');
+  });
+
+  it('names a total row of the data whose first cell is empty, and draws its split', () => {
+    const withTotal = source({ brand: 'String', is_total: 'UInt8', leads: 'Int32', won: 'Int32', lost: 'Int32' }, [
+      ['', 1, 140, 60, 80],
+      ['Alpha', 0, 100, 50, 50],
+      ['Beta', 0, 40, 10, 30],
+    ]);
+    const el = show('<pt-table data="withTotal" columns="brand,leads" split="won,lost" split-after="brand" total-row="is_total == 1" totals-label="Total"></pt-table>', { withTotal });
+    const total = el.querySelector('tfoot tr')!;
+    expect(text(total.children[0])).toBe('Total');
+    expect(total.children[0]!.className).toContain('pt-total-label');
+    expect(text(total.querySelector('.pt-sr-only'))).toBe('won: 60 · 42.9%, lost: 80 · 57.1%');
+    expect(text(total.children[2])).toBe('140');
+    // Without totals-label, it says how many rows it adds up.
+    const plain = show('<pt-table data="withTotal" columns="brand,leads" total-row="is_total == 1"></pt-table>', { withTotal });
+    expect(text(plain.querySelector('tfoot td'))).toBe('Total (2 rows)');
+  });
+
   const team = source({ agent: 'String', site: 'String', shift: 'String', sales: 'Int32', calls: 'Int32', talk: 'Int32', ext: 'String' }, [
     ['Ana', 'Madrid', 'Morning', 50, 120, 5025, '101'],
     ['Luis', 'Lima', '', 100, 300, 7200, '102'],

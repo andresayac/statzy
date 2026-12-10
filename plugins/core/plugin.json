@@ -1,6 +1,6 @@
 {
   "name": "core",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "title": "Core components",
   "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines, forecasts and scenarios, progress toward goals as bars or rings, pace toward a target, tables with bars, split bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms with percentiles and limits, heat maps, calendars, months of events, timelines and Gantt charts, profile cards, rankings and podiums, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group, boards by stage and A/B tests. Built in and available to every team.",
   "entry": "index.js",
@@ -377,6 +377,15 @@
           "default": "categories",
           "description": "Colours of the parts. categories: one colour each, for parts with no order. accent, good, bad or warn: shades of that colour, the lightest first, for parts in an order (e.g. bad for bands of lost time, from short to long)."
         },
+        "split-colors": {
+          "type": "string",
+          "description": "A colour for each part, comma separated in its order, when the parts mean something: s1 to s8 (the palette), neutral (grey, for parts like not reached or unknown), accent, good, bad or warn, e.g. \"s6,s1,neutral\". Takes the place of split-scale."
+        },
+        "split-after": {
+          "type": "column",
+          "of": "data",
+          "description": "Column the split comes after, one of columns. Default: after the last."
+        },
         "lights": {
           "type": "string",
           "description": "Status lights by thresholds, as column:better:good:warn, comma separated. better is up (higher is better: good from the first number, warn from the second) or down (lower is better: good up to the first, warn up to the second); anything else is bad. Each status has a shape and a word, not only a colour. E.g. \"margin:up:0.3:0.15, cpl:down:20:35\"."
@@ -458,7 +467,7 @@
         },
         "totals-label": {
           "type": "string",
-          "description": "Text of the total row's first cell; {n} is the number of rows, e.g. \"Total ({n} campaigns)\"."
+          "description": "Text of the total row's first cell; {n} is the number of rows, e.g. \"Total ({n} campaigns)\". A row of total-row whose first cell is empty is named the same way."
         }
       },
       "example": "<pt-table data=\"by_campaign\" columns=\"brand,source,campaign,leads,sales,rate\" headers=\"Brand,Source,Campaign,Leads,Sales,Conversion\" formats=\"leads:num,sales:num,rate:pct\" details=\"campaign:campaign_id\" chips=\"source\" highlight=\"leads == 0\" search=\"true\"></pt-table>"

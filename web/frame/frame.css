@@ -394,6 +394,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-split-legend > li { display: inline-flex; align-items: center; gap: 6px; }
 .pt-split-key { flex: none; width: 10px; height: 10px; border-radius: var(--radius-mark); }
 .pt-split-cell { min-width: 96px; vertical-align: middle; }
+@media (min-width: 768px) { .pt-split-cell { min-width: 180px; } }
 .pt-split { display: flex; gap: 1px; height: 10px; min-width: 80px; border-radius: var(--radius-mark); overflow: hidden; background: var(--sunken); }
 .pt-split > span { display: block; min-width: 2px; height: 100%; }
 /* Status lights: a shape and a word (its title and label) for each state, not only a colour. */
