@@ -183,6 +183,47 @@ describe('MySQL queries', () => {
     no('SELECT 1 --x', /Write a space after --/);
   });
 
+  it('checks every table of a parenthesised list (MySQL table_factor: ( table_references ))', () => {
+    ok('SELECT * FROM (sales.orders, shop.lines)');
+    ok('SELECT * FROM (sales.orders o JOIN shop.lines l ON l.order_id = o.id)');
+    ok('SELECT * FROM (VALUES ROW(1, 2), ROW(3, 4)) AS t');
+    no('SELECT * FROM (sales.orders, other.secrets)', /"other" is not one of them/);
+    no('SELECT * FROM ((sales.orders), other.secrets)', /"other" is not one of them/);
+    no('SELECT * FROM ((SELECT 1) x, other.secrets)', /"other" is not one of them/);
+    no('SELECT * FROM (sales.orders o JOIN shop.lines l ON l.id = o.id, other.secrets)', /"other" is not one of them/);
+  });
+
+  it('refuses ODBC escapes, which MySQL reads as tables and calls', () => {
+    no('SELECT * FROM {OJ other.secrets LEFT JOIN sales.orders ON 1 = 1}', /ODBC escapes/);
+    no('SELECT * FROM { oj sales.orders LEFT JOIN other.secrets ON 1 = 1 }', /ODBC escapes/);
+    no("SELECT {d '2024-01-01'}", /ODBC escapes/);
+    ok("SELECT '{oj}' AS a, `{x}` FROM sales.orders WHERE day >= {from:Date}");
+  });
+
+  it('cuts names and numbers as MySQL does', () => {
+    // Digits followed by name characters are a name to MySQL: 1AS and 1WHERE are aliases, so FROM and "," are what they look like.
+    no('SELECT 1 1AS FROM other.secrets', /"other" is not one of them/);
+    no('SELECT * FROM sales.orders 1WHERE, other.secrets', /"other" is not one of them/);
+    // A no-break space is part of a name in MySQL: "x\u00a0AS" is one alias.
+    no('SELECT 1 x\u00a0AS FROM other.secrets', /"other" is not one of them/);
+    no('SELECT 1 x\u00b7AS FROM other.secrets', /"other" is not one of them/);
+    no('SELECT 1 \u3000AS FROM other.secrets', /"other" is not one of them/);
+    // Right after "name." the run is a name, digits or not.
+    no('SELECT * FROM other.1secrets', /"other" is not one of them/);
+    no('SELECT * FROM other.1e5', /"other" is not one of them/);
+    no('SELECT * FROM other.123', /"other" is not one of them/);
+    // A number ends where MySQL ends it, and the keyword after it counts.
+    no('SELECT 1e5FROM other.secrets', /"other" is not one of them/);
+    no('SELECT .5FROM other.secrets', /"other" is not one of them/);
+    no('SELECT 1.5FROM other.secrets', /"other" is not one of them/);
+    no('SELECT 0x1F FROM other.secrets', /"other" is not one of them/);
+    no('SELECT 1.5eAS FROM other.secrets', /no digits after its exponent/);
+    // -- with a no-break space is not a comment to MySQL.
+    no('SELECT 1 --\u00a0x', /Write a space after --/);
+    ok('SELECT 1e5, 1.5e-3, .5, 0x1F, 0b01, 1.5 AS x, t.1col, 2024abc FROM sales.orders t');
+    ok('SELECT `x y` AS `1AS`, 1 AS z FROM sales.`2024` WHERE amount > 1e3 -- done');
+  });
+
   it('reads comments that do not nest as MySQL does', () => {
     // MySQL ends the comment at the first */: what follows is code, and here it reads another database.
     no('SELECT 1 /* a /* b */ , (SELECT 1 FROM other.secrets) */', /"other" is not one of them|not closed/);

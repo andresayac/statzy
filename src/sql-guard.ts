@@ -211,6 +211,60 @@ class Heredocs {
   }
 }
 
+/** MySQL's unquoted names: ASCII letters, digits, _ and $, and every character from U+0080 on (its lexer reads them all as part of a name). */
+const MYSQL_NAME_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
+/** The only characters MySQL skips as space: a no-break space, say, is part of a name there. */
+const MYSQL_SPACE = /[ \t\n\v\f\r]/;
+
+/** MySQL: a number that starts at i with digits or ".", as its lexer reads it: 12, 1.5, .5, 1.5e3. */
+function mysqlNumberEnd(sql: string, i: number): number {
+  let j = i;
+  while (/[0-9]/.test(sql[j] ?? '')) j += 1;
+  if (sql[j] === '.') {
+    j += 1;
+    while (/[0-9]/.test(sql[j] ?? '')) j += 1;
+  }
+  if (sql[j] !== 'e' && sql[j] !== 'E') return j;
+  let k = j + 1;
+  if (sql[k] === '+' || sql[k] === '-') k += 1;
+  // MySQL refuses 1.5e with no digits after it; reading it some other way here could hide a keyword.
+  if (!/[0-9]/.test(sql[k] ?? '')) throw refuse(`The number ${sql.slice(i, k + 1)} has no digits after its exponent (e).`);
+  while (/[0-9]/.test(sql[k] ?? '')) k += 1;
+  return k;
+}
+
+/**
+ * MySQL: the token that starts at i with a name character, read as MySQL's
+ * lexer reads it. Digits followed by name characters make a name (1AS,
+ * 1WHERE, 0x1G), unless they make 1e5 (then a new token starts after the
+ * exponent), 0x1F or 0b01 (lower-case x and b only); right after "name." the
+ * whole run is a name, digits or not (db.1e5 is the table 1e5).
+ */
+function mysqlRun(sql: string, i: number, afterDot: boolean): { end: number; number: boolean } {
+  let k = i;
+  while (k < sql.length && MYSQL_NAME_CHAR.test(sql[k]!)) k += 1;
+  if (afterDot || !/[0-9]/.test(sql[i]!)) return { end: k, number: false };
+  let j = i;
+  while (/[0-9]/.test(sql[j] ?? '')) j += 1;
+  if (j === k) return { end: mysqlNumberEnd(sql, i), number: true };
+  const c = sql[j]!;
+  if (c === 'e' || c === 'E') {
+    const sign = sql[j + 1] === '+' || sql[j + 1] === '-' ? 1 : 0;
+    if (/[0-9]/.test(sql[j + 1 + sign] ?? '')) {
+      let e = j + 1 + sign;
+      while (/[0-9]/.test(sql[e] ?? '')) e += 1;
+      return { end: e, number: true };
+    }
+  }
+  if ((c === 'x' || c === 'b') && j === i + 1 && sql[i] === '0') {
+    const digit = c === 'x' ? /[0-9A-Fa-f]/ : /[01]/;
+    let e = j + 1;
+    while (digit.test(sql[e] ?? '')) e += 1;
+    if (e > j + 1 && !MYSQL_NAME_CHAR.test(sql[e] ?? ' ')) return { end: e, number: true };
+  }
+  return { end: k, number: false };
+}
+
 function numberEnd(sql: string, i: number): number {
   let j = i;
   const digits = (re: RegExp) => {
@@ -302,12 +356,12 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
     const c = sql[i]!;
     const d = sql[i + 1];
     if (c === '\0') throw refuse('The SQL contains a NUL character. Remove it and send the query again.');
-    if (/\s/.test(c)) {
+    if (my ? MYSQL_SPACE.test(c) : /\s/.test(c)) {
       i += 1;
       continue;
     }
-    // MySQL reads -- as a comment only before a space or a control character; "--1" is minus minus one.
-    if (my && c === '-' && d === '-' && i + 2 < n && !/[\s\u0000-\u001f]/.test(sql[i + 2]!)) {
+    // MySQL reads -- as a comment only before an ASCII space or control character; "--1" is minus minus one.
+    if (my && c === '-' && d === '-' && i + 2 < n && !/[\u0000-\u0020]/.test(sql[i + 2]!)) {
       throw refuse('Write a space after -- to start a comment, or use /* … */.');
     }
     if ((c === '-' && d === '-') || ((ch || my || bq) && c === '#') || ((ch || sf) && c === '/' && d === '/')) {
@@ -449,6 +503,22 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
       if (c === '“' && /[\u0000-\u001f]/.test(inner)) throw refuse('A quoted name in the SQL contains a control character. Write names without them.');
       push(c === '‘' ? 'string' : 'ident', j + 1, inner);
       continue;
+    }
+    if (my) {
+      // Names and numbers as MySQL cuts them: "x AS" with a no-break space, 1AS, 1WHERE are names; .5FROM is .5 then FROM.
+      const prev = tokens.at(-1);
+      const wordBefore = prev?.kind === 'word' && prev.end === i;
+      if (c === '.' && /[0-9]/.test(d ?? '') && !wordBefore) {
+        push('number', mysqlNumberEnd(sql, i));
+        continue;
+      }
+      if (MYSQL_NAME_CHAR.test(c)) {
+        const name = tokens.at(-2);
+        const afterDot = isSymbol(prev, '.') && prev!.end === i && name?.kind === 'word' && name.end === prev!.start;
+        const run = mysqlRun(sql, i, afterDot);
+        push(run.number ? 'number' : 'word', run.end);
+        continue;
+      }
     }
     if (c === '$') {
       // MySQL, SQL Server and BigQuery have no $tag$ strings: $name is a name there.
@@ -1047,6 +1117,8 @@ class ClickHouseCheck {
   readonly #tablePositions = new Set<number>();
   /** Opening parentheses that belong to a table. */
   readonly #tableParens = new Set<number>();
+  /** Opening parentheses that hold tables, not a subquery: (a JOIN b ON …), MySQL's (a, b). */
+  readonly #tableLists = new Set<number>();
   /** Tokens where a merge() read as a table starts, its databases checked. */
   readonly #merges = new Set<number>();
   /** "IN x.y": a table, unless x names a table of the query in scope (then y is its column). */
@@ -1248,8 +1320,11 @@ class ClickHouseCheck {
     const tok = t[j];
     if (!tok) return j;
     if (isSymbol(tok, '(')) {
-      // (SELECT …) is a subquery; (a JOIN b ON …) starts with a table.
-      if (!isWord(t[j + 1], 'SELECT', 'WITH', 'EXPLAIN')) this.#tablePositions.add(j + 1);
+      // (SELECT …) is a subquery; (a JOIN b ON …) starts with a table, and in MySQL's (a, b) a comma adds another.
+      if (!isWord(t[j + 1], 'SELECT', 'WITH', 'EXPLAIN')) {
+        this.#tablePositions.add(j + 1);
+        if (!isWord(t[j + 1], 'VALUES', 'TABLE')) this.#tableLists.add(j);
+      }
       this.#tableParens.add(j);
       return j;
     }
@@ -1335,7 +1410,7 @@ class ClickHouseCheck {
             fn: isName(prev) && !isSymbol(t[i - 2], '.') ? prev.value.toUpperCase() : '',
             froms: 0,
             select: false,
-            tables: false,
+            tables: this.#tableLists.has(i),
             table: this.#tableParens.has(i),
             aliases: new Set(),
             parent: frame,
@@ -1584,6 +1659,10 @@ export function checkPostgresSql(sql: string, schemas: readonly string[]): strin
 export function checkMysqlSql(sql: string, databases: readonly string[]): string {
   const { text, tokens } = prepare(sql, 'mysql');
   const collapsed = collapseParams(text, tokens, true);
+  // MySQL reads ODBC escapes: { OJ a LEFT JOIN b ON … } is a table, {fn …} a call, {d '…'} a date.
+  if (collapsed.some((t) => isSymbol(t, '{') || isSymbol(t, '}'))) {
+    throw refuse('Braces are only for parameters, written {name:Type}: ODBC escapes ({oj …}, {fn …}, {d …}) are not allowed.');
+  }
   new ClickHouseCheck(collapsed, databases, MYSQL_RULES).run();
   onlyReads(collapsed);
   return text;

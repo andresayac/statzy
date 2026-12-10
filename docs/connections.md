@@ -38,7 +38,7 @@ GRANT SELECT ON sales.* TO 'reader_sales'@'%';
 
 On these connections the platform also:
 
-- reads the SQL with each database's rules (PostgreSQL's `E'…'` and `$$…$$` strings and nested comments; MySQL's `"…"` strings, `#` comments and comments that do not nest), and refuses MySQL's `/*! … */` comments, which MySQL runs as code;
+- reads the SQL with each database's rules (PostgreSQL's `E'…'` and `$$…$$` strings and nested comments; MySQL's `"…"` strings, `#` comments, comments that do not nest, and names as MySQL cuts them: `1AS` or `x AS` with a no-break space is one name, and so is anything right after `db.`), and refuses MySQL's `/*! … */` comments, which MySQL runs as code, and its ODBC escapes (`{oj …}`, `{fn …}`, `{d …}`): in MySQL, braces are only for parameters;
 - accepts one `SELECT`, `WITH` (or, in PostgreSQL, `VALUES`), refuses `SELECT … INTO`, changes inside a query and reads that lock rows, and checks every table against the team's schemas or databases, never the catalogs (`pg_catalog`, `information_schema`, `mysql`, `performance_schema`, `sys`, PostgreSQL's `pg_` views);
 - refuses functions that read files or other servers, change settings or run SQL written in a string (`pg_read_file`, `dblink`, `set_config`, `query_to_xml`, `LOAD_FILE`…) and functions of other schemas;
 - in PostgreSQL, checks the plan the server made for the query (`EXPLAIN (VERBOSE, FORMAT JSON)`), so a view of the team's schema that reads another schema is refused too;
