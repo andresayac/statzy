@@ -6,6 +6,7 @@ import { isUserError, UserError } from '../errors.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createOrganization, createTeam, issueToken, listTokens, revokeToken } from '../admin.js';
 import { tokenMaxDays } from '../session-limits.js';
+import { isReservedQueryName } from '../shared/template.js';
 import {
   acceptInvitation,
   addOrganizationAdmin,
@@ -1116,7 +1117,8 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     const inputs: Record<string, string> = {};
     for (const [key, list] of Object.entries(rest)) {
       if (key.startsWith('in.')) inputs[key.slice(3)] = list[0] ?? '';
-      else values[key] = list;
+      // The request's own options (a download's format, a share key) are never a filter's value.
+      else if (!isReservedQueryName(key)) values[key] = list;
     }
     return {
       kind: versionOf(version?.[0]),

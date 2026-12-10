@@ -118,6 +118,11 @@ describe('ListFilter', () => {
     expect(filterValuesFrom(params)).toEqual({ brand: '', region: ['North', 'South'], period: 'this_month' });
   });
 
+  it('leaves the page’s own options out of the filters: version, tab, an embed’s theme and language…', () => {
+    const params = new URLSearchParams('version=draft&tab=google&chat=c1&comments=t1&theme=dark&lang=es&title=0&filters=0&brand=Acme');
+    expect(filterValuesFrom(params)).toEqual({ brand: 'Acme' });
+  });
+
   it('keeps offering every value after one is picked, though the source then shows only that one', () => {
     const { chips, rerender } = list({}, brands([['Acme', 1], ['Beta', 2]]));
     rerender({ brand: 'Beta' }, brands([['Beta', 2]]));

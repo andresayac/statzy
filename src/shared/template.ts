@@ -41,6 +41,19 @@ export type Aggregate = (typeof AGGREGATES)[number];
 export const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
+ * Names a dashboard's address and its data requests use for themselves:
+ * the version, the tab, a fresh read, a download's format, a share link's key,
+ * the conversation or comment it opens, and an embed's options. Filter values
+ * travel next to them under the filter's name, so no filter may take one.
+ */
+export const RESERVED_QUERY_NAMES = ['version', 'tab', 'fresh', 'format', 'key', 'chat', 'comments', 'title', 'filters', 'theme', 'lang'] as const;
+
+/** Whether an address parameter is the page's own rather than a filter's value. */
+export function isReservedQueryName(name: string): boolean {
+  return (RESERVED_QUERY_NAMES as readonly string[]).includes(name);
+}
+
+/**
  * {{ path | pipe | pipe }}. The expression starts and ends with a character
  * that is not a space, so the spaces around it belong to exactly one part of
  * the pattern: matching stays linear however many spaces follow "{{".

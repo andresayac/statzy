@@ -17,6 +17,8 @@ import {
   EACH,
   FORMATS,
   IDENT,
+  isReservedQueryName,
+  RESERVED_QUERY_NAMES,
   WIDTHS,
   checkStyle,
   parseBinding,
@@ -872,6 +874,8 @@ export function validateDashboard(input: unknown, ctx: ValidationContext): Valid
 
   for (const f of doc.filters ?? []) {
     if (!validName(f.name)) c.error('filters', `"${f.name}" is not a valid filter name (letters, digits, underscore).`);
+    else if (isReservedQueryName(f.name))
+      c.error('filters', `"${f.name}" is a name the page's address uses for itself (${RESERVED_QUERY_NAMES.join(', ')}): call the filter something else, such as ${f.name}_choice.`);
     else if (c.filters.has(f.name)) c.error('filters', `Filter "${f.name}" is declared twice.`);
     else c.filters.set(f.name, f.type);
     for (const tab of f.tabs ?? []) {

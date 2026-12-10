@@ -6,6 +6,7 @@ import { authenticate } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import { dependentFilters, facetGroups, filterDependencies, validateDashboard, type ValidationContext } from '../src/dashboards/validate.js';
 import type { ParamDef } from '../src/params.js';
+import { RESERVED_QUERY_NAMES } from '../src/shared/template.js';
 import { PluginRegistry } from '../src/plugins.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
@@ -62,6 +63,15 @@ describe('declaring them', () => {
   it('accepts a list whose choices read another filter, and a search bound to a text parameter', () => {
     expect(validateDashboard(page, ctx).errors).toEqual([]);
     expect([...filterDependencies(page as never)]).toEqual([['city', ['country']]]);
+  });
+
+  it('refuses a filter named like an option of the page’s address, which would never reach the data', () => {
+    for (const name of RESERVED_QUERY_NAMES) {
+      const named = { ...page, filters: [{ name, type: 'search', label: 'X' }] };
+      expect(validateDashboard(named, ctx).errors.join(' '), name).toMatch(new RegExp(`"${name}" is a name the page's address uses for itself`));
+    }
+    // A name that only starts like one is fine.
+    expect(validateDashboard({ ...page, filters: [...page.filters, { name: 'version_name', type: 'search', label: 'X' }] }, ctx).errors).toEqual([]);
   });
 
   it('refuses a search bound to anything but text, or shown in the page', () => {

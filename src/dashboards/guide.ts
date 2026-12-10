@@ -1,4 +1,4 @@
-import { ACCENT_NAMES, AGGREGATES, COMPARISON_HELP, COMPARISONS, DATE_PRESETS, FORMAT_HELP, WIDTHS } from '../shared/template.js';
+import { ACCENT_NAMES, AGGREGATES, COMPARISON_HELP, COMPARISONS, DATE_PRESETS, FORMAT_HELP, RESERVED_QUERY_NAMES, WIDTHS } from '../shared/template.js';
 import { ALLOWED_TAG_LIST, MAX_BLOCK_DESCRIPTION, MAX_DEPTH, MAX_SOURCES } from './validate.js';
 import { PLATFORM_SYSTEM } from '../shared/design.js';
 
@@ -23,7 +23,7 @@ A dashboard is a JSON document:
   "html": "<section data-block=\\"Summary\\" data-width=\\"full\\">...</section>"
 }
 
-- filters: controls the viewer changes above the page.
+- filters: controls the viewer changes above the page. A filter's name is letters, digits and underscores, and never one the page's address uses for itself: ${RESERVED_QUERY_NAMES.join(', ')}.
   date_range: { "name": "period", "type": "date_range", "label": "Period", "default": "last_30_days" }; bind with "{{filters.period.from}}" / "{{filters.period.to}}".
   To compare with an earlier period, also bind "{{filters.period.previous_from}}" / "{{filters.period.previous_to}}". The filter's optional "compare" says which period: ${comparisons}. Pick the one the person's business reads: weekday for daily operations with a weekly rhythm, month for monthly reporting, year for seasonal businesses. Return both periods from one dataset (spend, spend_prev) and show the change with compare/better (see list_components).
   list: { "name": "brand", "type": "list", "label": "Brand", "options": { "data": "brands", "column": "brand", "count": "leads" } }; the choices are the rows of a data source; bind the selection to a string[] parameter (Array(String) in the SQL) as "{{filters.brand}}". An empty selection means all: in ClickHouse write (empty({brands:Array(String)}) OR brand IN {brands:Array(String)}); in DuckDB (imported files) write (len({brands:Array(String)}) = 0 OR list_contains({brands:Array(String)}, brand)); in PostgreSQL write (cardinality({brands:Array(String)}) = 0 OR brand = ANY({brands:Array(String)})); in MySQL a list goes into the SQL as comma-separated values and an empty one as NULL, so write (COALESCE({brands:Array(String)}) IS NULL OR brand IN ({brands:Array(String)})).

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import type { DashboardData, DashboardFilter, FilterValues } from '../../api';
+import { isReservedQueryName } from '../../../../src/shared/template';
 import { t, type MessageKey } from '../../i18n';
 import { Icon, Popover } from '../../ui';
 import { ExportMenu } from '../exportPage';
@@ -38,11 +39,11 @@ export function followers(changed: string[], deps: Record<string, string[]> | un
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const many = (v: string | string[] | undefined) => (Array.isArray(v) ? v : v ? [v] : []);
 
-/** The filters an address carries: every parameter but the page's own (version, refresh, tab, conversation). */
+/** The filters an address carries: every parameter but the page's own (version, tab, conversation, an embed's options…). */
 export function filterValuesFrom(query: URLSearchParams): FilterValues {
   const out: FilterValues = {};
   for (const [k, v] of query) {
-    if (k === 'version' || k === 'fresh' || k === 'tab' || k === 'chat') continue;
+    if (isReservedQueryName(k)) continue;
     const prev = out[k];
     out[k] = prev === undefined ? v : [...many(prev), v];
   }
