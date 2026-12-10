@@ -27,6 +27,7 @@ import {
   exprRefs,
 } from '../shared/template.js';
 import { ALLOWED_TAGS } from '../shared/blocks.js';
+import { linkHost, MAX_LINK } from '../shared/links.js';
 
 /** Data sources and detail lists a page may declare, each. */
 export const MAX_SOURCES = 30;
@@ -201,7 +202,6 @@ export interface ValidationResult {
 
 export const ALLOWED_TAG_LIST = [...ALLOWED_TAGS];
 const NOT_YET: Record<string, string> = {
-  a: 'Links are not supported yet.',
   img: 'Images are not supported yet.',
   svg: 'Draw charts with components (list_components), not inline SVG.',
   script: 'Pages cannot contain code. Use components for interactive parts.',
@@ -401,6 +401,17 @@ class Checker {
         if (isComponent || el.name !== 'details') break;
         if (value !== '' && value !== 'open') this.error(where, 'open takes no value: write <details open>.');
         return scope;
+      case 'href': {
+        if (isComponent || el.name !== 'a') break;
+        // The site is fixed in the page; bindings may only fill in the rest ({{r.id}} in a path or a query).
+        if (!linkHost(value)) {
+          this.error(where, `href must start with https:// and a site written out, such as href="https://example.com/orders/{{r.id}}"; got "${q(value.slice(0, 80))}".`);
+          return scope;
+        }
+        if (value.length > MAX_LINK) this.error(where, 'The link is too long.');
+        this.checkText(value, scope, where);
+        return scope;
+      }
       case 'colspan':
       case 'rowspan':
         if (isComponent || (el.name !== 'td' && el.name !== 'th')) break;
@@ -466,6 +477,7 @@ class Checker {
           'data-open-tab',
           ...(el.name === 'td' || el.name === 'th' ? ['colspan', 'rowspan'] : []),
           ...(el.name === 'details' ? ['open'] : []),
+          ...(el.name === 'a' ? ['href'] : []),
         ];
     this.error(where, `The attribute "${q(name)}" is not allowed on <${q(el.name)}>. Allowed: ${allowed.join(', ')}.`);
     return scope;
@@ -757,6 +769,12 @@ class Checker {
       if (!ALLOWED_TAGS.has(el.name)) {
         this.error(where, `<${q(el.name)}> is not allowed. ${(Object.hasOwn(NOT_YET, el.name) ? NOT_YET[el.name] : undefined) ?? `Allowed tags: ${ALLOWED_TAG_LIST.join(', ')}.`}`);
         continue;
+      }
+      if (el.name === 'a') {
+        if (el.attribs['href'] === undefined) this.error(where, 'A link needs href="https://…".');
+        if (el.attribs['data-drill'] !== undefined || el.attribs['data-open-tab'] !== undefined || Object.keys(el.attribs).some((n) => n.startsWith('data-filter-'))) {
+          this.error(where, 'A link opens its address; a click that filters or opens a detail list goes on another element.');
+        }
       }
       let inner = scope;
       // data-each first so the loop variable is visible to the element's own attributes.

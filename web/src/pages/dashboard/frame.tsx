@@ -5,6 +5,8 @@ import { answerScriptRequest } from '../../frameScripts';
 import { t } from '../../i18n';
 import type { FramePayload } from './payload';
 import { WIDTH_ORDER } from '../../../../src/shared/blocks';
+import { linkTarget } from '../../../../src/shared/links';
+import { confirmAction } from '../../ui';
 
 /** What the page inside the frame may ask for. Everything else it sends is ignored. */
 /** What a component shows of a data source, to download as it is. */
@@ -31,7 +33,9 @@ export type FrameRequest =
   /** A data source to download: whole, or as a component shows it (view). */
   | { type: 'download'; source: string; view?: DownloadView }
   /** Set the page's filters to these values (by filter name) and, with a tab, open it. */
-  | { type: 'filter'; values: Record<string, string>; tab?: string };
+  | { type: 'filter'; values: Record<string, string>; tab?: string }
+  /** Open a link of the page: an https address, in a new tab, after saying where it leads. */
+  | { type: 'link'; url: string };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
@@ -135,6 +139,10 @@ export function frameRequest(msg: unknown): FrameRequest | null {
     }
     return { type: 'drill', name: m['name'], inputs, ...(typeof m['title'] === 'string' ? { title: m['title'].slice(0, 200) } : {}) };
   }
+  if (m['type'] === 'open-link' && typeof m['url'] === 'string') {
+    const url = linkTarget(m['url']);
+    return url ? { type: 'link', url: url.href } : null;
+  }
   if (m['type'] === 'filter') {
     // Names as filters are named; which of them the page has is for whoever takes the request to check.
     const values: Record<string, string> = {};
@@ -146,6 +154,17 @@ export function frameRequest(msg: unknown): FrameRequest | null {
     return { type: 'filter', values, ...(tab ? { tab } : {}) };
   }
   return null;
+}
+
+/**
+ * Opens a link of a page in a new tab, once the person has seen where it leads: the page's text and its data say
+ * what the link shows, not where it goes, and they may have been written by anyone.
+ */
+export async function openLink(url: string): Promise<void> {
+  const target = linkTarget(url);
+  if (!target) return;
+  const ok = await confirmAction(t('link.leave', { host: target.hostname, url: target.href }), { confirm: t('link.open') });
+  if (ok) window.open(target.href, '_blank', 'noopener,noreferrer');
 }
 
 /** What the drawn page reports while the person selects or edits. */

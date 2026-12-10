@@ -69,6 +69,7 @@ export const FROM_FRAME = [
   'error',
   'drill',
   'filter',
+  'open-link',
   'download',
   'select',
   'select-cleared',

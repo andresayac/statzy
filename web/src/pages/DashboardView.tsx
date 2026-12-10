@@ -24,7 +24,7 @@ import { ViewsMenu } from './dashboard/ViewsMenu';
 import { SendToMe } from './dashboard/SendToMe';
 import { PresentBar, presentOptions, presentParams, usePresentation } from './dashboard/present';
 import { PresentDialog } from './dashboard/PresentDialog';
-import { DashboardFrame, type FrameDataEdit, type FrameRequest } from './dashboard/frame';
+import { DashboardFrame, openLink, type FrameDataEdit, type FrameRequest } from './dashboard/frame';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { PagePanel } from './dashboard/PagePanel';
 import { AssumptionsBody, BlockProperties, Inspector, InspectorEmpty, inspectorPanels, type Panel } from './dashboard/Inspector';
@@ -484,7 +484,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     }
     else if (r.type === 'drill') {
       if (own(dash.doc.drill, r.name)) setDrill(r);
-    } else {
+    } else if (r.type === 'link') void openLink(r.url);
+    else {
       // A click in the page: the filters it names that the page has, and the tab, if it is one.
       const updates = clickedFilters(dash.doc.filters, r.values);
       if (Object.keys(updates).length) address.setValues({ ...values, ...updates });

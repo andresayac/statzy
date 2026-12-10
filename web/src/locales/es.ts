@@ -280,6 +280,8 @@ export const es: Record<MessageKey, string> = {
   'drill.empty': 'No hay filas detrás de esta cifra.',
   'drill.download': 'Descargar {format}',
   'download.as': 'Descargar «{name}» como:',
+  'link.leave': 'Este enlace lleva a otro sitio, {host}:\n{url}\n¿Abrirlo en otra pestaña?',
+  'link.open': 'Abrir',
   'drill.csv': 'Descargar CSV',
   'drill.close': 'Cerrar',
   'dash.loading': 'Cargando datos…',

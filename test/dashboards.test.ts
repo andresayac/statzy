@@ -140,15 +140,29 @@ describe('validateDashboard', () => {
     expect(errorsOf('<section data-block="A" data-width="wide"></section>')[0]).toMatch(/data-width must be one of/);
   });
 
-  it('rejects code, links and unknown attributes', () => {
+  it('rejects code and unknown attributes', () => {
     const block = (inner: string) => `<section data-block="A">${inner}</section>`;
     expect(errorsOf(block('<script>alert(1)</script>'))[0]).toMatch(/cannot contain code/);
-    expect(errorsOf(block('<a href="https://x">x</a>'))[0]).toMatch(/Links are not supported/);
     expect(errorsOf(block('<img src="x" onerror="alert(1)">'))[0]).toMatch(/Images are not supported/);
     expect(errorsOf(block('<div onclick="alert(1)">x</div>'))[0]).toMatch(/Event handlers/);
     expect(errorsOf(block('<div id="x">x</div>'))[0]).toMatch(/attribute "id" is not allowed/);
     expect(errorsOf(block('<div style="position: fixed">x</div>'))[0]).toMatch(/"position" is not allowed/);
     expect(errorsOf(block('<style>body{}</style>'))[0]).toMatch(/<style> elements are not allowed/);
+  });
+
+  it('takes links to a site written out, https only, the data filling in the rest', () => {
+    const block = (inner: string) => `<section data-block="A">${inner}</section>`;
+    expect(errorsOf(block('<a href="https://crm.example.com/leads/{{sales.campaign}}?tab=1">{{sales.campaign}}</a>'))).toEqual([]);
+    expect(errorsOf(block('<p data-each="r in sales"><a href="https://crm.example.com:8443/c?q={{r.campaign}}" title="Open">{{r.campaign}}</a></p>'))).toEqual([]);
+    expect(errorsOf(block('<a href="https://example.com">x</a>'))).toEqual([]);
+    for (const href of ['http://example.com', 'javascript:alert(1)', '//example.com', 'https://{{sales.campaign}}.com/', 'https://example.com{{sales.campaign}}', 'https://localhost/', 'data:text/html,x', '/dashboards']) {
+      expect(errorsOf(block(`<a href="${href}">x</a>`))[0], href).toMatch(/href must start with https:\/\/ and a site written out/);
+    }
+    expect(errorsOf(block('<a href="https://example.com/{{sales.nope}}">x</a>'))[0]).toMatch(/Column "nope" is not in data source "sales"/);
+    expect(errorsOf(block('<a>x</a>'))[0]).toMatch(/A link needs href/);
+    expect(errorsOf(block('<a href="https://example.com" target="_top">x</a>'))[0]).toMatch(/attribute "target" is not allowed on <a>. Allowed: .*href/);
+    expect(errorsOf(block('<a href="https://example.com" data-drill="x">x</a>')).join(' ')).toMatch(/A link opens its address/);
+    expect(errorsOf(block('<p href="https://example.com">x</p>'))[0]).toMatch(/attribute "href" is not allowed on <p>/);
   });
 
   it('checks bindings against data sources and columns', () => {

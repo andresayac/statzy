@@ -267,14 +267,40 @@ describe('templates', () => {
     draw(
       `<section data-block="a" onclick="alert(1)">
         <p onmouseover="steal()" title="{{sales.campaign}}">Text<script>alert(1)</script><img src="x" onerror="alert(1)"><iframe src="/"></iframe></p>
-        <a href="https://example.com">link</a>
+        <a href="javascript:alert(1)" target="_top" rel="opener">link</a>
       </section>`,
       { data: { sales } },
     );
     const p = page()!.querySelector('p')!;
     expect(p.outerHTML).toBe('<p title="Alpha">Text</p>');
     expect(page()!.querySelector('[onclick]')).toBeNull();
-    expect(page()!.querySelector('a')).toBeNull();
+    // A link with an address it may not open is only its text.
+    expect(page()!.querySelector('a')!.outerHTML).toBe('<a>link</a>');
+  });
+
+  it('draws a link without an address to follow: a click asks the page to open it, the data encoded in it', () => {
+    const rows = source({ id: 'String', name: 'String' }, [
+      ['7/../admin?x=1', 'Ana'],
+      ['', 'Luis'],
+    ]);
+    draw(
+      `<section data-block="a"><p data-each="r in rows"><a class="who" href="https://crm.example.com/leads/{{r.id}}?from=board">{{r.name}}</a></p>
+       <a id="hostile" href="https://{{rows.name}}.example.com/">x</a></section>`,
+      { data: { rows } },
+    );
+    const links = Array.from(page()!.querySelectorAll<HTMLElement>('a.who'));
+    expect(links.map((a) => [a.getAttribute('href'), a.getAttribute('role'), a.tabIndex, a.title])).toEqual([
+      [null, 'link', 0, 'Opens crm.example.com in a new tab'],
+      [null, 'link', 0, 'Opens crm.example.com in a new tab'],
+    ]);
+    click(links[0]);
+    links[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(sent('open-link')).toEqual([
+      { type: 'open-link', url: 'https://crm.example.com/leads/7%2F..%2Fadmin%3Fx%3D1?from=board' },
+      { type: 'open-link', url: 'https://crm.example.com/leads/?from=board' },
+    ]);
+    // A site taken from the data is never a link (the server refuses it too).
+    expect(page()!.querySelector('#hostile')!.getAttribute('role')).toBeNull();
   });
 
   it('fills styles with plain numbers and short words only, and applies conditional styles', () => {

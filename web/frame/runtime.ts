@@ -45,6 +45,7 @@ import { cleanDesign, DEFAULT_PALETTE, designVariables, MAX_PALETTE, themeColors
 import { countUp, finishCounting, present, type Presenter } from './present.js';
 import type { ColumnKind, ComponentContext, ComponentImpl, ComponentSize, DownloadView, SelectionPoint, Table, Theme } from '../../src/shared/component-context.js';
 import { ALLOWED_TAGS, TEXT_TAGS, WIDTH_ORDER } from '../../src/shared/blocks.js';
+import { linkHost, linkTarget } from '../../src/shared/links.js';
 export type { ColumnKind, ComponentContext, ComponentImpl, ComponentSize, DownloadView, SelectionPoint, Table, Theme };
 
 type Column = { name: string; type: string };
@@ -155,6 +156,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'pivot.rowsLimited': 'Showing {n} of {total} rows.',
     'drill.hint': 'Show the rows behind this figure',
     'link.hint': 'Filter the page by this',
+    'link.opens': 'Opens {host} in a new tab',
     'edit.cell': 'Change {column}: {value}',
     'edit.saving': 'Saving…',
     'edit.failed': 'It could not be saved. Try again.',
@@ -394,6 +396,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'pivot.rowsLimited': 'Se muestran {n} de {total} filas.',
     'drill.hint': 'Ver las filas que hay detrás de esta cifra',
     'link.hint': 'Filtrar el tablero por esto',
+    'link.opens': 'Abre {host} en otra pestaña',
     'edit.cell': 'Cambiar {column}: {value}',
     'edit.saving': 'Guardando…',
     'edit.failed': 'No se pudo guardar. Inténtalo de nuevo.',
@@ -633,6 +636,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'pivot.rowsLimited': 'Mostrando {n} de {total} linhas.',
     'drill.hint': 'Ver as linhas por trás deste número',
     'link.hint': 'Filtrar a página por isto',
+    'link.opens': 'Abre {host} em outra aba',
     'edit.cell': 'Alterar {column}: {value}',
     'edit.saving': 'Salvando…',
     'edit.failed': 'Não foi possível salvar. Tente de novo.',
@@ -872,6 +876,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
     'pivot.rowsLimited': 'Affichage de {n} lignes sur {total}.',
     'drill.hint': 'Voir les lignes derrière ce chiffre',
     'link.hint': 'Filtrer la page selon ceci',
+    'link.opens': 'Ouvre {host} dans un nouvel onglet',
     'edit.cell': 'Modifier {column} : {value}',
     'edit.saving': 'Enregistrement…',
     'edit.failed': 'L’enregistrement a échoué. Réessayez.',
@@ -1122,6 +1127,26 @@ function makeLink(el: HTMLElement, open: () => void) {
   });
 }
 
+/** Makes a link ask the page to open its address (in a new tab, after saying where it leads), on click or with Enter. */
+function makeExternal(el: HTMLElement, url: URL) {
+  el.classList.add('pt-link');
+  el.tabIndex = 0;
+  el.setAttribute('role', 'link');
+  if (!el.title) el.title = translate('link.opens', { host: url.hostname });
+  const open = () => toParent({ type: 'open-link', url: url.href });
+  el.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    open();
+  });
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      open();
+    }
+  });
+}
+
 const registry = new Map<string, ComponentImpl>();
 window.platform = {
   // The contract components are written for (src/shared/contract.ts).
@@ -1244,7 +1269,7 @@ function styleValue(value: unknown): string {
  * and other values pass only as one short word, else 0. "value" keeps plain
  * values (null becomes empty), for inputs.
  */
-function fill(text: string, scope: Scope, mode: 'text' | 'style' | 'value' = 'text'): string {
+function fill(text: string, scope: Scope, mode: 'text' | 'style' | 'value' | 'url' = 'text'): string {
   BINDING.lastIndex = 0;
   return text.replace(BINDING, (_all, expr: string, pipes: string) => {
     const b = parseBinding(expr, pipes);
@@ -1252,6 +1277,8 @@ function fill(text: string, scope: Scope, mode: 'text' | 'style' | 'value' = 'te
     // A calculation: worked out from its figures, with numbers only.
     const value = b.expr ? evaluate(b.expr, (ref) => lookup(ref.path, scope, ref.aggregate)) : lookup(b.path, scope, b.aggregate);
     if (mode === 'style') return styleValue(value);
+    // In a link's address each value is one piece of it: a / or a ? in the data never changes where it leads.
+    if (mode === 'url') return value === null || value === undefined ? '' : encodeURIComponent(String(value));
     if (mode === 'value' && !b.format) return value === null || value === undefined ? '' : String(value);
     let code = currency;
     if (b.currency && 'code' in b.currency) code = b.currency.code;
@@ -1468,6 +1495,7 @@ function renderElement(src: Element, scope: Scope): Node[] {
   const drill: { name?: string; title?: string; inputs: Record<string, string> } = { inputs: {} };
   // data-filter-NAME="{{r.column}}" and data-open-tab="TAB": a click sets the page's filters and opens a tab.
   const link: { tab?: string; filters: Record<string, string>; any: boolean } = { filters: {}, any: false };
+  let href: URL | null = null;
   for (const attr of Array.from(src.attributes)) {
     const name = attr.name.toLowerCase();
     if (TEMPLATE_ATTRS.has(name) || name.startsWith('on')) continue;
@@ -1484,8 +1512,12 @@ function renderElement(src: Element, scope: Scope): Node[] {
       continue;
     }
     if (name === 'style') style = fill(attr.value, scope, 'style');
+    // A link is never followed here (it could take this frame to another site): the page opens it, after saying where.
+    else if (tag === 'a' && name === 'href') href = linkTarget(fill(attr.value, scope, 'url'), linkHost(attr.value) ?? '');
+    else if (tag === 'a' && (name === 'target' || name === 'rel')) continue;
     else el.setAttribute(name, fill(attr.value, scope));
   }
+  if (href) makeExternal(el, href);
   if (drill.name) {
     const { name: drillName, title, inputs } = drill;
     makeDrillable(el, () => openDrill(drillName, inputs, title));
@@ -2349,7 +2381,7 @@ document.addEventListener(
       return;
     }
     // In selection and edit mode a click on a figure never opens its detail list; nor do Enter and Space.
-    if ((selecting || editing) && (e.key === 'Enter' || e.key === ' ') && e.target instanceof Element && e.target.closest('.pt-drill')) {
+    if ((selecting || editing) && (e.key === 'Enter' || e.key === ' ') && e.target instanceof Element && e.target.closest('.pt-drill, .pt-link, .pt-filter-link')) {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();

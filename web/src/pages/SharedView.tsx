@@ -9,7 +9,7 @@ import { useTabTitle } from '../tabs';
 import { Description } from './dashboard/DashboardHeader';
 import { DrillPanel } from './dashboard/DrillPanel';
 import { clickedFilters, dataValues, FilterBar, filterValuesFrom, parameterValues, toParams, updatedText } from './dashboard/filters';
-import { DashboardFrame, type FrameCommand, type FrameRequest } from './dashboard/frame';
+import { DashboardFrame, openLink, type FrameCommand, type FrameRequest } from './dashboard/frame';
 import { PresentBar, presentOptions, presentParams, usePresentation } from './dashboard/present';
 import { PageFrame, usePageState } from './dashboard/PageFrame';
 import { frameWrapClass, own, useFramePayload, type PageData } from './dashboard/payload';
@@ -277,7 +277,8 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
     }
     else if (r.type === 'drill') {
       if (own(dash.doc.drill, r.name)) setDrill(r);
-    } else {
+    } else if (r.type === 'link') void openLink(r.url);
+    else {
       const updates = clickedFilters(dash.doc.filters, r.values);
       if (Object.keys(updates).length) setValues((now) => ({ ...now, ...updates }));
       if (r.tab && tabs.some((x) => x.id === r.tab)) setTab(r.tab);

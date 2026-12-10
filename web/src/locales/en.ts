@@ -278,6 +278,8 @@ export const en = {
   'drill.empty': 'No rows behind this figure.',
   'drill.download': 'Download {format}',
   'download.as': 'Download “{name}” as:',
+  'link.leave': 'This link leads to another site, {host}:\n{url}\nOpen it in a new tab?',
+  'link.open': 'Open',
   'drill.csv': 'Download CSV',
   'drill.close': 'Close',
   'dash.loading': 'Loading data…',

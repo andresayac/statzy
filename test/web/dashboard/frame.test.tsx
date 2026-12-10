@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
-import { DashboardFrame, type FrameCommand, type SelectionEvents } from '../../../web/src/pages/dashboard/frame';
+import { DashboardFrame, openLink, type FrameCommand, type SelectionEvents } from '../../../web/src/pages/dashboard/frame';
 import type { FramePayload } from '../../../web/src/pages/dashboard/payload';
 
 /*
@@ -305,6 +305,26 @@ describe('DashboardFrame', () => {
       [{ type: 'filter', values: {}, tab: 'person' }],
       [{ type: 'filter', values: { person: '1002' } }],
     ]);
+  });
+
+  it('passes on a link to open only when it is an https address of a site', () => {
+    const f = setup();
+    for (const url of ['https://crm.example.com/leads/7?from=board', 'http://example.com/', 'javascript:alert(1)', 'https://user:pass@example.com/', `https://example.com/${'x'.repeat(2100)}`, 42]) {
+      f.fromFrame({ type: 'open-link', url });
+    }
+    expect(f.onRequest.mock.calls).toEqual([[{ type: 'link', url: 'https://crm.example.com/leads/7?from=board' }]]);
+  });
+
+  it('opens a link in a new tab, without a referrer, once the person agrees', async () => {
+    const opened = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const asked = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await openLink('https://crm.example.com/leads/7');
+    expect(opened).not.toHaveBeenCalled();
+    await openLink('https://crm.example.com/leads/7');
+    expect(asked.mock.calls[1]![0]).toContain('crm.example.com');
+    expect(opened).toHaveBeenCalledWith('https://crm.example.com/leads/7', '_blank', 'noopener,noreferrer');
+    await openLink('javascript:alert(1)');
+    expect(asked).toHaveBeenCalledTimes(2);
   });
 
   it('answers the frame asking for its scripts, and passes that on to nobody', async () => {
