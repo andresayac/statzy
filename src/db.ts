@@ -23,11 +23,19 @@ export interface DbOptions {
   dataDir?: string;
   /** The migrations to apply; every one by default. Tests of a migration stop before it. */
   migrations?: LoadedMigration[];
+  /** false opens the database as it is, without migrating it: a restore looks at it before it writes. */
+  migrate?: boolean;
 }
 
 export async function openDb(options: DbOptions): Promise<Db> {
   const db = options.url ? await openPg(options.url) : await openPglite(options.dataDir ?? 'memory');
-  await migrate(db, options.migrations);
+  if (options.migrate === false) return db;
+  try {
+    await migrate(db, options.migrations);
+  } catch (e) {
+    await db.close();
+    throw e;
+  }
   return db;
 }
 

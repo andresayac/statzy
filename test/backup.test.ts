@@ -1,12 +1,14 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { backup, keyFingerprint, restore, verifyBackup } from '../src/backup.js';
+import { backup, keyFingerprint, MANIFEST, restore, verifyBackup } from '../src/backup.js';
 import { createOrganization } from '../src/admin.js';
 import { loadConfig } from '../src/config.js';
 import { openDb } from '../src/db.js';
+import { SCHEMA_VERSION } from '../src/migrations.js';
+import { freshDatabase, TEST_DATABASE } from './support/pg.js';
 
 /** A copy of an installation on the embedded database, checked, and put back only with its key. */
 
@@ -79,6 +81,43 @@ describe('a backup of an installation on the embedded database', () => {
 });
 
 describe('a backup of an installation on PostgreSQL', () => {
+  it.skipIf(!TEST_DATABASE)('is put back over an empty database, or over a full one with --force, which keeps the old one aside', async () => {
+    // A backup folder whose dump pg_restore cannot read: what is tested is everything before it.
+    const folder = temp();
+    const dump = Buffer.from('not a real dump');
+    writeFileSync(join(folder, 'database.dump'), dump);
+    writeFileSync(
+      join(folder, MANIFEST),
+      JSON.stringify({
+        version: 'test',
+        schema: SCHEMA_VERSION,
+        created_at: new Date().toISOString(),
+        database: 'postgres',
+        key_fingerprint: keyFingerprint(Buffer.from(key, 'base64')),
+        files: [{ name: 'database.dump', bytes: dump.length, sha256: createHash('sha256').update(dump).digest('hex') }],
+      }),
+    );
+    const target = await freshDatabase();
+    try {
+      const cfg = loadConfig({ SECRET_KEY: key, DATA_DIR: temp(), DATABASE_URL: target.url });
+      // A migrated database (the template's copy) holds tables: not without --force.
+      await expect(restore(cfg, folder)).rejects.toThrow(/not empty.*--force/);
+      // With it, what was there moves to a schema of its own, and only then pg_restore runs (and fails on this dump).
+      await expect(restore(cfg, folder, { force: true })).rejects.toThrow(/pg_restore/);
+      const db = await openDb({ url: target.url, migrate: false });
+      const schemas = await db.query<{ schema_name: string }>("SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE 'public%' ORDER BY 1");
+      expect(schemas.map((s) => s.schema_name)).toEqual([expect.stringMatching(/^public$/), expect.stringMatching(/^public_before_restore_/)]);
+      const aside = schemas[1]!.schema_name;
+      expect((await db.query(`SELECT 1 FROM information_schema.tables WHERE table_schema = '${aside}' AND table_name = 'organizations'`)).length).toBe(1);
+      expect(await db.query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public'")).toEqual([]);
+      await db.close();
+      // Over the now empty database it goes straight to pg_restore: never "upgraded by a newer version".
+      await expect(restore(cfg, folder)).rejects.toThrow(/pg_restore/);
+    } finally {
+      await target.drop();
+    }
+  });
+
   it('uses pg_dump, and says the command to run when it is not installed', async () => {
     const out = join(temp(), 'copy');
     const cfg = loadConfig({ SECRET_KEY: key, DATA_DIR: temp(), DATABASE_URL: 'postgres://platform:secret@127.0.0.1:9/platform' });

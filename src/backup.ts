@@ -150,10 +150,20 @@ export async function restore(config: Config, from: string, options: { force?: b
       unlock();
     }
   } else {
-    const db = await openDb({ url: config.databaseUrl!, migrations: [] });
-    const tables = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'schema_migrations'");
-    await db.close();
-    if (tables[0]!.n > 0 && !options.force) throw new UserError('The PostgreSQL database is not empty. Restore with --force to replace what it holds.');
+    // Looked at as it is: migrating it first would write to it, and refuse a database newer than this code.
+    const db = await openDb({ url: config.databaseUrl!, migrate: false });
+    try {
+      const tables = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'schema_migrations'");
+      if (tables[0]!.n > 0) {
+        if (!options.force) throw new UserError('The PostgreSQL database is not empty. Restore with --force to replace what it holds (it is kept aside in another schema, not deleted).');
+        // Kept aside whole, as the embedded database's folder is: pg_restore --clean drops only what the backup holds,
+        // so tables a later version added would stop it halfway, their parents still referenced.
+        const aside = `public_before_restore_${stamp.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+        await db.exec(`ALTER SCHEMA public RENAME TO ${aside}; CREATE SCHEMA public;`);
+      }
+    } finally {
+      await db.close();
+    }
     const file = join(from, 'database.dump');
     await tool(
       'pg_restore',

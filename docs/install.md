@@ -44,7 +44,7 @@ Imported files are kept in the `app-data` volume (`/app/data/files`, one DuckDB 
 - On PostgreSQL it runs `pg_dump --format=custom` (install the PostgreSQL client tools); without it, it says the command to run yourself. Imported files are copied as they are: back up while nobody imports a file, or with the server stopped.
 - Keep `SECRET_KEY` apart from the backups: a backup without it cannot open the keys and passwords it holds, and the key without the backup is useless to whoever finds it.
 
-`backup verify <folder>` checks every file against the manifest. `restore --from <folder>` puts a backup back: it is refused when the key it needs is neither `SECRET_KEY` nor `SECRET_KEY_PREVIOUS`, when the backup comes from a newer version, when a file does not match, or when there is a database already (`--force` replaces it; the embedded database, the files and the plugins that were there are kept aside, renamed `*.before-restore-<time>`). The database is then brought to this version.
+`backup verify <folder>` checks every file against the manifest. `restore --from <folder>` puts a backup back: it is refused when the key it needs is neither `SECRET_KEY` nor `SECRET_KEY_PREVIOUS`, when the backup comes from a newer version, when a file does not match, or when there is a database already (`--force` replaces it; the embedded database, the files and the plugins that were there are kept aside, renamed `*.before-restore-<time>`, and on PostgreSQL the `public` schema is renamed `public_before_restore_<time>` before `pg_restore` runs: drop it once the restored installation works). The database is then brought to this version.
 
 A nightly copy with cron, and a drill worth doing once: restore the latest copy into a spare installation and sign in.
 
