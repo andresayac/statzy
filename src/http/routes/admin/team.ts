@@ -15,7 +15,7 @@ import { NOT_FOUND, type AdminContext } from './context.js';
 
 /** Administration of a team: its view, region, design, activity log, invitations, members, areas, datasets and plugins. */
 export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
-  const { services, options, db, pool, guarded, managedTeam, managedOrganization, teamRef, inviting, deliver } = k;
+  const { services, options, db, pool, guarded, managedTeam, managedOrganization, teamRef, inviting, deliver, audited } = k;
 
   const roleOf = (value: unknown): Role => {
     if (typeof value !== 'string' || !ROLES.includes(value as Role)) throw new UserError(`The role must be one of: ${ROLES.join(', ')}.`, 'invalid', 'role.invalid', { p1: ROLES.join(', ') });
@@ -70,6 +70,8 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/pages/:bundle/allow',
+    // The log names the dashboard whose page was allowed, and what it may reach.
+    audited('page.allow', (r) => ({ target: typeof r['dashboard'] === 'string' ? r['dashboard'] : '', details: { sites: Array.isArray(r['sites']) ? r['sites'] : [], files: r['files'] } })),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const bundle = c.req.param('bundle') ?? '';
@@ -99,6 +101,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/components/:tag/:version/review',
+    audited('component.review'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -113,6 +116,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/components/:tag',
+    audited('component.delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await new TeamComponents(db, team.id).remove({ role: 'lead' }, c.req.param('tag') ?? '');
@@ -123,6 +127,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
   // The design system the team's dashboards are drawn with, unless one picks another; null: the platform's look.
   app.put(
     '/api/admin/teams/:org/:team/design-system',
+    audited('team.design_system'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const value = (await body(c))['design'];
@@ -135,6 +140,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
   // Each field left empty takes the installation's.
   app.put(
     '/api/admin/teams/:org/:team/region',
+    audited('team.region'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -202,6 +208,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.put(
     '/api/admin/teams/:org/:team/datasets/:name/certified',
+    audited('dataset.certify'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await setCertified(db, team.id, c.req.param('name') ?? '', s.userId);
@@ -211,6 +218,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/datasets/:name/certified',
+    audited('dataset.uncertify'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await setCertified(db, team.id, c.req.param('name') ?? '', null);
@@ -221,6 +229,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
   // How long dashboards are served a dataset's results before its query runs again.
   app.put(
     '/api/admin/teams/:org/:team/datasets/:name/cache',
+    audited('dataset.cache'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const seconds = (await body(c))['seconds'];
@@ -232,6 +241,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
   // A dataset no dashboard reads can be deleted or renamed.
   app.delete(
     '/api/admin/teams/:org/:team/datasets/:name',
+    audited('dataset.delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await deleteDataset(db, team.id, c.req.param('name') ?? '');
@@ -241,6 +251,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.patch(
     '/api/admin/teams/:org/:team/datasets/:name',
+    audited('dataset.rename'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const next = str(await body(c), 'name')?.trim() ?? '';
@@ -260,6 +271,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/guides',
+    audited('guide.create'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -271,6 +283,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
   /** Changes the guide named in the path; a different name in the body renames it. */
   app.put(
     '/api/admin/teams/:org/:team/guides/:name',
+    audited('guide.update'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -282,6 +295,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/guides/:name',
+    audited('guide.delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await deleteGuide(db, team.id, c.req.param('name') ?? '');
@@ -296,6 +310,11 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
    */
   app.post(
     '/api/admin/teams/:org/:team/guides/import',
+    // The files are kept with the guide: the log says which guide, and how many files came and stayed out.
+    audited('guide.import', (r, b) => ({
+      target: typeof r['name'] === 'string' ? r['name'] : '',
+      details: { status: r['status'], replace: b['replace'] === true, files: r['files'], characters: r['characters'], skipped: Array.isArray(r['skipped']) ? r['skipped'].length : 0 },
+    })),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -320,6 +339,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
   /** Lets the files removed from a guide come back with its next import. */
   app.delete(
     '/api/admin/teams/:org/:team/guides/:name/removed',
+    audited('guide.files_allowed'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       return c.json(await allowRemovedFiles(db, { teamId: team.id, name: c.req.param('name') ?? '' }));
@@ -366,6 +386,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/guides/:name/files/:path{.+}',
+    audited('guide.file_delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await deleteGuideFile(db, { teamId: team.id, userId: s.userId, name: c.req.param('name') ?? '', path: c.req.param('path') ?? '' });
@@ -375,6 +396,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/invitations',
+    audited('invitation.create'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -387,6 +409,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/invitations/:id/renew',
+    audited('invitation.renew'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await inviting(s.userId);
@@ -398,6 +421,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/invitations/:id',
+    audited('invitation.revoke'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await revokeInvitation(db, c.req.param('id') ?? '', { teamId: team.id });
@@ -407,6 +431,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.patch(
     '/api/admin/teams/:org/:team/members/:email',
+    audited('member.role'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const email = c.req.param('email') ?? '';
@@ -423,6 +448,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/members/:email',
+    audited('member.remove'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await removeMember(db, { team: teamRef(team), email: c.req.param('email') ?? '' });
@@ -432,6 +458,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/areas',
+    audited('area.create'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -442,6 +469,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.patch(
     '/api/admin/teams/:org/:team/areas/:area',
+    audited('area.rename'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await renameArea(db, { team: teamRef(team), area: c.req.param('area') ?? '', name: str(await body(c), 'name') ?? '' });
@@ -451,6 +479,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/areas/:area',
+    audited('area.delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await deleteArea(db, { team: teamRef(team), area: c.req.param('area') ?? '' });
@@ -460,6 +489,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.put(
     '/api/admin/teams/:org/:team/areas/:area/members/:email',
+    audited('area.member_add'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await addAreaMember(db, { team: teamRef(team), area: c.req.param('area') ?? '', email: c.req.param('email') ?? '' });
@@ -469,6 +499,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/areas/:area/members/:email',
+    audited('area.member_remove'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await removeAreaMember(db, { team: teamRef(team), area: c.req.param('area') ?? '', email: c.req.param('email') ?? '' });
@@ -484,6 +515,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
   ] as const) {
     app[method](
       '/api/admin/teams/:org/:team/plugins/:plugin',
+      audited(enabled ? 'plugin.enable' : 'plugin.disable'),
       guarded(async (c, s) => {
         const team = await managedTeam(c, s.userId);
         await setPluginEnabled(db, services.plugins, { team: teamRef(team), plugin: c.req.param('plugin') ?? '', enabled });

@@ -42,7 +42,7 @@ export function connectionProblem(err: unknown): { code: string; text: string } 
 
 /** Administration of a team's data: connections, agents, access by area and scheduled extracts. */
 export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
-  const { services, db, pool, guarded, managedTeam, teamRef } = k;
+  const { services, db, pool, guarded, managedTeam, teamRef, audited } = k;
 
   /** Lists the databases a credential reaches, directly or through an agent, without saving anything. */
   const reachable = async (settings: { url: string; username: string }, password: string, agentId?: string | null): Promise<string[]> => {
@@ -136,6 +136,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/connections/check',
+    audited('connection.check'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const cred = await credential(team, await body(c));
@@ -145,6 +146,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/connections',
+    audited('connection.create'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -179,6 +181,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.patch(
     '/api/admin/teams/:org/:team/connections/:name',
+    audited('connection.update'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const name = c.req.param('name') ?? '';
@@ -210,6 +213,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/connections/:name/test',
+    audited('connection.test'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const conn = await getConnection(db, teamRef(team), c.req.param('name') ?? '');
@@ -225,6 +229,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/connections/:name',
+    audited('connection.delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await deleteConnection(db, { team: teamRef(team), name: c.req.param('name') ?? '' });
@@ -235,6 +240,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
   // Database agents: programs the team runs in a network the platform cannot reach. The token is shown once.
   app.post(
     '/api/admin/teams/:org/:team/agents',
+    audited('agent.create'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       return c.json(await createAgent(db, { teamId: team.id, name: str(await body(c), 'name') ?? '', by: s.userId }));
@@ -243,6 +249,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/agents/:name/token',
+    audited('agent.token'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const agent = await findAgent(db, team.id, c.req.param('name') ?? '');
@@ -255,6 +262,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/agents/:name',
+    audited('agent.delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const agent = await findAgent(db, team.id, c.req.param('name') ?? '');
@@ -268,6 +276,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
   // row policies the database enforces, or no access. The user is tried before it is saved.
   app.put(
     '/api/admin/teams/:org/:team/connections/:name/access/:area',
+    audited('connection.access'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const conn = await getConnection(db, teamRef(team), c.req.param('name') ?? '');
@@ -295,6 +304,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/connections/:name/access/:area',
+    audited('connection.access_clear'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const conn = await getConnection(db, teamRef(team), c.req.param('name') ?? '');
@@ -318,6 +328,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/extracts',
+    audited('extract.create'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       filesOf();
@@ -330,6 +341,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.patch(
     '/api/admin/teams/:org/:team/extracts/:id',
+    audited('extract.update'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -339,6 +351,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/extracts/:id',
+    audited('extract.delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await deleteExtract(db, filesOf(), team.id, c.req.param('id') ?? '', c.req.query('table') === 'drop');
@@ -348,6 +361,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/extracts/:id/run',
+    audited('extract.run'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const id = c.req.param('id') ?? '';

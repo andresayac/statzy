@@ -18,7 +18,7 @@ import { NOT_FOUND, list, int, type AdminContext } from './context.js';
 
 /** Administration of what the assistant works with in a team: pages, components, guides and applications. */
 export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
-  const { services, options, db, pool, guarded, managedTeam, managedOrganization } = k;
+  const { services, options, db, pool, guarded, managedTeam, managedOrganization, audited } = k;
 
   /** The organization's assistant settings (never the key) and what each team spent this month. */
   app.get(
@@ -35,6 +35,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
   /** A new key is checked with the API before it is stored, sealed. */
   app.put(
     '/api/admin/orgs/:org/ai',
+    audited('ai.settings'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const b = await body(c);
@@ -74,6 +75,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/orgs/:org/ai',
+    audited('ai.key_removed'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await removeAiKey(db, org.id);
@@ -105,6 +107,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
   /** Another provider, with its own key: Anthropic's API, or an OpenAI-compatible one at an address. */
   app.post(
     '/api/admin/orgs/:org/ai/providers',
+    audited('ai.provider_add'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const b = await body(c);
@@ -121,6 +124,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.patch(
     '/api/admin/orgs/:org/ai/providers/:id',
+    audited('ai.provider_change'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const b = await body(c);
@@ -139,6 +143,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/orgs/:org/ai/providers/:id',
+    audited('ai.provider_remove'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await removeProvider(db, { organizationId: org.id, id: c.req.param('id') });
@@ -148,6 +153,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/orgs/:org/ai/providers/:id/models',
+    audited('ai.model_add'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const b = await body(c);
@@ -167,6 +173,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.patch(
     '/api/admin/orgs/:org/ai/models/:id',
+    audited('ai.model_change'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const b = await body(c);
@@ -185,6 +192,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/orgs/:org/ai/models/:id',
+    audited('ai.model_remove'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await removeModel(db, { organizationId: org.id, id: c.req.param('id') });
@@ -199,6 +207,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
    */
   app.post(
     '/api/admin/orgs/:org/ai/models/:id/test',
+    audited('ai.model_test'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const creds = await modelToProbe(db, pool.box, { organizationId: org.id, id: c.req.param('id') });
@@ -245,6 +254,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
   /** Asks the team's reference questions again with a model, in the background, as the lead who starts it. */
   app.post(
     '/api/admin/teams/:org/:team/evals',
+    audited('eval.start'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const who = await principalFor(db, s.userId, team.id);
@@ -258,6 +268,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
   /** Which model does each task: { build, plan, analysis, scheduled, vision }; those left out keep theirs. */
   app.put(
     '/api/admin/orgs/:org/ai/roles',
+    audited('ai.roles'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await setRoles(db, { organizationId: org.id, roles: (await body(c))['roles'] });
@@ -268,6 +279,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
   /** The offered models a team may choose; an empty list lets it choose every one. */
   app.put(
     '/api/admin/orgs/:org/teams/:team/ai/models',
+    audited('ai.team_models'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       let team: TeamRef;
@@ -284,6 +296,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
   /** A team's own monthly limit (null: the organization's). Set by whoever pays: organization admins. */
   app.put(
     '/api/admin/orgs/:org/teams/:team/ai',
+    audited('ai.team_limit'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       let team: TeamRef;
@@ -299,6 +312,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/orgs/:org/admins/:email',
+    audited('org_admin.remove'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await removeOrganizationAdmin(db, { organization: org.slug, email: c.req.param('email') ?? '' });
@@ -318,6 +332,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/apps',
+    audited('app.create'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -338,6 +353,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.patch(
     '/api/admin/teams/:org/:team/apps/:name',
+    audited('app.update'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -357,6 +373,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/teams/:org/:team/apps/:name',
+    audited('app.delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       await deleteApp(db, team.id, c.req.param('name') ?? '');
@@ -366,6 +383,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/teams/:org/:team/apps/:name/refresh',
+    audited('app.refresh'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       // Without a key of the team's, the lead's own account reads them.
@@ -377,6 +395,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
   // The same decision about several tools at once.
   app.put(
     '/api/admin/teams/:org/:team/apps/:name/tools',
+    audited('app.tools_class'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
@@ -393,6 +412,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.put(
     '/api/admin/teams/:org/:team/apps/:name/tools/:tool',
+    audited('app.tool_class'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);

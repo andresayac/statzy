@@ -9,6 +9,7 @@ import { chosenLanguages, invitationMail, trySend, type Mailer } from '../../../
 import type { Session } from '../../../sessions.js';
 import { sessionOf, type Ctx } from '../../kit.js';
 import { INVITATIONS_PER_HOUR } from '../../../shared/limits.js';
+import { auditing } from './audit.js';
 
 export interface AdminApiOptions {
   publicUrl: string;
@@ -44,6 +45,7 @@ export function int(value: unknown, name: string, min: number, max: number): num
 export function adminContext(services: McpServices, options: AdminApiOptions) {
   const db = services.db;
   const pool = services.pool;
+  const { audited, unaudited } = auditing(db);
   /** Runs a handler with the caller's session; what it throws is answered by the app's error handler. */
   const guarded = (handler: (c: Ctx, s: Session) => Promise<Response>) => (c: Ctx) => handler(c, sessionOf(c));
 
@@ -112,7 +114,7 @@ export function adminContext(services: McpServices, options: AdminApiOptions) {
     return { email: inv.email, sent, ...(sent ? {} : { url }), expires_at: inv.expiresAt.toISOString() };
   };
 
-  return { services, options, db, pool, guarded, managedTeam, managedOrganization, needInstallationAdmin, teamRef, inviting, deliver };
+  return { services, options, db, pool, guarded, audited, unaudited, managedTeam, managedOrganization, needInstallationAdmin, teamRef, inviting, deliver };
 }
 
 export type AdminContext = ReturnType<typeof adminContext>;

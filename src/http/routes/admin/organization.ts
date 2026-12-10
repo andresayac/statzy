@@ -18,7 +18,7 @@ import type { AdminContext } from './context.js';
 
 /** Administration of an organization: its teams, administrators, invitations, sign-in rules, the assistant's providers and models, spending and the activity log. */
 export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
-  const { services, options, db, pool, guarded, managedTeam, managedOrganization, inviting, deliver } = k;
+  const { services, options, db, pool, guarded, managedTeam, managedOrganization, inviting, deliver, audited, unaudited } = k;
 
   app.get(
     '/api/admin/orgs/:org',
@@ -91,6 +91,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // its addresses getting them (they stay listed, and get them again if it comes back).
   app.put(
     '/api/admin/orgs/:org/delivery-domains',
+    audited('org.delivery_domains'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const domains = parseDomains((await body(c))['domains']);
@@ -102,6 +103,8 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // Email domains: added with the TXT record that shows they are the organization's, then verified.
   app.post(
     '/api/admin/orgs/:org/domains',
+    // As the organization keeps it: lower case, without spaces or @.
+    audited('domain.add', (r) => (typeof r['domain'] === 'string' ? { target: r['domain'] } : {})),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       return c.json(await addDomain(db, org.id, s.userId, (await body(c))['domain']));
@@ -111,6 +114,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // By its TXT record; or, for an installation admin, by hand (a domain with no public DNS).
   app.post(
     '/api/admin/orgs/:org/domains/:domain/verify',
+    audited('domain.verify'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const byHand = (await body(c))['by_hand'] === true;
@@ -123,6 +127,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/orgs/:org/domains/:domain',
+    audited('domain.remove'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await removeDomain(db, org.id, c.req.param('domain') ?? '');
@@ -133,6 +138,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // Single sign-on: the organization's identity provider for its email domains. Saving checks that the provider answers.
   app.put(
     '/api/admin/orgs/:org/sso',
+    audited('org.sso'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       return c.json(await saveSso(db, pool.box, { organizationId: org.id, userId: s.userId, input: await body(c), publicUrl: options.publicUrl }));
@@ -141,6 +147,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/orgs/:org/sso',
+    audited('org.sso_removed'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await removeSso(db, org.id);
@@ -151,6 +158,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // The directory's token (SCIM): a new one replaces the one it had, and is shown once.
   app.post(
     '/api/admin/orgs/:org/scim-token',
+    audited('org.scim_token'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       return c.json(await createScimToken(db, org.id, s.userId));
@@ -160,6 +168,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // Without a token the directory reaches nothing; the people it created stay as they are.
   app.delete(
     '/api/admin/orgs/:org/scim-token',
+    audited('org.scim_token_removed'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await removeScimToken(db, org.id);
@@ -170,6 +179,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // Design systems: the organization's colors, type and styles. Its admins define them; each team picks its default.
   app.post(
     '/api/admin/orgs/:org/design-systems',
+    audited('design.create'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const b = await body(c);
@@ -180,6 +190,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // A design system from a picture of a report or page: the assistant reads its style, an admin reviews it (nothing is saved).
   app.post(
     '/api/admin/orgs/:org/design-systems/from-image',
+    unaudited('only proposes a design from a picture; saving it is design.create'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const image = new Uint8Array(await c.req.arrayBuffer());
@@ -191,6 +202,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.put(
     '/api/admin/orgs/:org/design-systems/:id',
+    audited('design.update'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const b = await body(c);
@@ -200,6 +212,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/orgs/:org/design-systems/:id',
+    audited('design.delete'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await deleteDesignSystem(db, org.id, c.req.param('id') ?? '');
@@ -210,6 +223,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // Share links: an organization admin turns them off for every team; the links stop working while they are off.
   app.put(
     '/api/admin/orgs/:org/share-links',
+    audited('org.share_links'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const enabled = (await body(c))['enabled'] === true;
@@ -221,6 +235,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // Two-step sign-in: an organization admin requires it of the members who sign in with a password.
   app.put(
     '/api/admin/orgs/:org/two-factor',
+    audited('org.two_factor'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const required = (await body(c))['required'] === true;
@@ -232,6 +247,14 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // How long a session of the organization's people may go unused, and how long their personal tokens may last.
   app.put(
     '/api/admin/orgs/:org/sessions',
+    // Limits are no secret, though one is named after tokens: the log has what was set, and how many tokens it shortened.
+    audited('org.sessions', (r, b) => ({
+      details: {
+        ...('idle_hours' in b ? { idle_hours: r['idle_hours'] } : {}),
+        ...('token_max_days' in b ? { token_max_days: r['token_max_days'] } : {}),
+        ...(r['tokens_shortened'] ? { tokens_shortened: r['tokens_shortened'] } : {}),
+      },
+    })),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       return c.json(await setSessionLimits(db, org.id, await body(c)));
@@ -241,6 +264,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // How long the organization keeps what its people asked and did.
   app.put(
     '/api/admin/orgs/:org/retention',
+    audited('org.retention'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       return c.json(await setRetention(db, org.id, await body(c)));
@@ -250,6 +274,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
   // Someone who lost their phone and their recovery codes: an organization admin takes two-step sign-in off them.
   app.delete(
     '/api/admin/teams/:org/:team/members/:email/two-factor',
+    audited('member.two_factor_reset'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       if (!(await canManageOrganization(db, s.userId, team.organizationId))) {
@@ -277,6 +302,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/orgs/:org/teams',
+    audited('team.create'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const b = await body(c);
@@ -287,6 +313,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.patch(
     '/api/admin/orgs/:org/teams/:team',
+    audited('team.rename'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       const b = await body(c);
@@ -301,6 +328,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/orgs/:org/invitations',
+    audited('invitation.create'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await inviting(s.userId);
@@ -315,6 +343,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/orgs/:org/invitations/:id/renew',
+    audited('invitation.renew'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await inviting(s.userId);
@@ -325,6 +354,7 @@ export function organizationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/orgs/:org/invitations/:id',
+    audited('invitation.revoke'),
     guarded(async (c, s) => {
       const org = await managedOrganization(c, s.userId);
       await revokeInvitation(db, c.req.param('id') ?? '', { organizationId: org.id });

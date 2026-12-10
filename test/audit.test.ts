@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { addOrganizationAdmin } from '../src/access.js';
-import { adminAction, redact } from '../src/audit.js';
+import { redact } from '../src/audit.js';
+import { auditTag } from '../src/http/routes/admin/audit.js';
 import { authenticate } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import { Workspace } from '../src/workspace.js';
@@ -10,25 +11,7 @@ import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './he
 
 /** The audit log: who changed what, and what was asked of the AI. */
 
-describe('reading administration requests', () => {
-  it('names the action, the organization, the team and the target', () => {
-    expect(adminAction('PATCH', '/api/admin/teams/demo/spain/members/luis%40demo.com')).toEqual({
-      action: 'member.role',
-      org: 'demo',
-      team: 'spain',
-      target: 'luis@demo.com',
-    });
-    expect(adminAction('PUT', '/api/admin/teams/demo/spain/areas/sales/members/ana@demo.com')).toMatchObject({
-      action: 'area.member_add',
-      target: 'sales / ana@demo.com',
-    });
-    expect(adminAction('PUT', '/api/admin/orgs/demo/ai')).toEqual({ action: 'ai.settings', org: 'demo', team: null, target: '' });
-    // A check can use a connection's stored password, so who tried which address is recorded.
-    expect(adminAction('POST', '/api/admin/teams/demo/spain/connections/check')).toEqual({ action: 'connection.check', org: 'demo', team: 'spain', target: '' });
-    expect(adminAction('POST', '/api/admin/teams/demo/spain/connections/replica/test')).toEqual({ action: 'connection.test', org: 'demo', team: 'spain', target: 'replica' });
-    expect(adminAction('GET', '/api/admin/teams/demo/spain')).toBeNull();
-  });
-
+describe('what the audit log keeps', () => {
   it('keeps no secrets and no long texts', () => {
     expect(redact({ name: 'replica', password: 'hunter2', api_key: 'sk-ant-x', databases: ['a'], body: 'x'.repeat(50), sql: 'SELECT 1' })).toEqual({
       name: 'replica',
@@ -135,5 +118,26 @@ describe('the audit log', () => {
     expect(older.json.entries[0].id).toBe(first.json.entries[2].id);
     expect(older.json.entries.at(-1).id).toBe(last);
     expect(older.json.more).toBe(false);
+  });
+
+  it('names what a change acts on from its path, decoded, and its parts in order', async () => {
+    const north = (await req('POST', '/api/admin/teams/demo/spain/areas', { name: 'North' }, ana)).json as { id: string };
+    expect((await req('PUT', `/api/admin/teams/demo/spain/areas/${north.id}/members/luis%40demo.com`, undefined, ana)).status).toBe(200);
+    const log = await req('GET', '/api/admin/teams/demo/spain/audit', undefined, ana);
+    expect(log.json.entries[0]).toMatchObject({ action: 'area.member_add', target: `${north.id} / luis@demo.com` });
+  });
+
+  it('is declared on every administration route that changes something, or the route says why it records nothing', () => {
+    const declared = new Map<string, string>();
+    for (const r of app.routes) {
+      const tag = auditTag(r.handler);
+      if (tag) declared.set(`${r.method} ${r.path}`, 'action' in tag ? tag.action : `(${tag.why})`);
+    }
+    const changing = [...new Set(app.routes.filter((r) => r.path.startsWith('/api/admin/') && !['GET', 'HEAD', 'ALL'].includes(r.method)).map((r) => `${r.method} ${r.path}`))];
+    expect(changing.length).toBeGreaterThan(80);
+    expect(changing.filter((route) => !declared.has(route))).toEqual([]);
+    // Testing a saved connection opens its stored password: it is recorded, as checking one is.
+    expect(declared.get('POST /api/admin/teams/:org/:team/connections/:name/test')).toBe('connection.test');
+    expect(declared.get('POST /api/admin/teams/:org/:team/connections/check')).toBe('connection.check');
   });
 });

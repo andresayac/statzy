@@ -1,3 +1,4 @@
+import { findOrganization } from '../../../access.js';
 import { createOrganization, listPeople } from '../../../admin.js';
 import { serverCodeRuns } from '../../../connectors/kinds.js';
 import { pluginTexts } from '../../../plugins.js';
@@ -10,7 +11,7 @@ import type { AdminContext } from './context.js';
 
 /** Administration of the installation: its administrators, organizations, mail, plugins from the gallery and settings that apply to everyone. */
 export function installationAdminRoutes(app: ApiApp, k: AdminContext) {
-  const { services, options, db, guarded, needInstallationAdmin } = k;
+  const { services, options, db, guarded, needInstallationAdmin, audited, unaudited } = k;
 
   /** An entry in every organization's activity: what the installation admin did affects them all. */
   const auditEverywhere = async (actorId: string, action: string, target: string, details: Record<string, unknown>) => {
@@ -82,6 +83,7 @@ export function installationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/plugins/install',
+    unaudited('recorded in every organization by the handler: a plugin of the installation affects them all'),
     guarded(async (c, s) => {
       await needInstallationAdmin(s.userId);
       const setup = pluginSetup();
@@ -102,6 +104,7 @@ export function installationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.delete(
     '/api/admin/plugins/:name',
+    unaudited('recorded in every organization by the handler: a plugin of the installation affects them all'),
     guarded(async (c, s) => {
       await needInstallationAdmin(s.userId);
       const setup = pluginSetup();
@@ -133,6 +136,11 @@ export function installationAdminRoutes(app: ApiApp, k: AdminContext) {
 
   app.post(
     '/api/admin/organizations',
+    // A new organization: its entry goes to its own log.
+    audited('organization.create', async (r) => {
+      const org = typeof r['id'] === 'string' ? await findOrganization(db, r['id']).catch(() => null) : null;
+      return org ? { organizations: [org.id] } : {};
+    }),
     guarded(async (c, s) => {
       await needInstallationAdmin(s.userId);
       const b = await body(c);
@@ -144,6 +152,23 @@ export function installationAdminRoutes(app: ApiApp, k: AdminContext) {
   /** A one-time link to set a new password, for installations without email. */
   app.post(
     '/api/admin/people/reset-link',
+    // A reset link is installation-wide; it is recorded in every organization the person belongs to.
+    audited('person.reset_link', async (_r, b) =>
+      typeof b['email'] === 'string'
+        ? {
+            organizations: (
+              await db.query<{ id: string }>(
+                `SELECT DISTINCT o.id FROM users u
+                   JOIN organizations o ON o.id IN (
+                     SELECT t.organization_id FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = u.id
+                     UNION SELECT a.organization_id FROM organization_admins a WHERE a.user_id = u.id)
+                  WHERE u.email = $1`,
+                [b['email'].trim().toLowerCase()],
+              )
+            ).map((o) => o.id),
+          }
+        : {},
+    ),
     guarded(async (c, s) => {
       await needInstallationAdmin(s.userId);
       const email = str(await body(c), 'email') ?? '';

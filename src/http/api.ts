@@ -3,7 +3,12 @@ import { getCookie } from 'hono/cookie';
 import { readSession, SESSION_COOKIE } from '../sessions.js';
 import { SAML_ACS_PATH } from '../saml.js';
 import type { McpServices } from '../mcp.js';
-import { adminRoutes } from './admin-api.js';
+import { adminContext } from './routes/admin/context.js';
+import { installationAdminRoutes } from './routes/admin/installation.js';
+import { organizationAdminRoutes } from './routes/admin/organization.js';
+import { assistantAdminRoutes } from './routes/admin/assistant.js';
+import { teamAdminRoutes } from './routes/admin/team.js';
+import { dataAdminRoutes } from './routes/admin/data.js';
 import { chatRoutes } from './routes/chat.js';
 import { filesRoutes } from './routes/files.js';
 import type { ApiApp } from './kit.js';
@@ -83,7 +88,9 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   sharingRoutes(app, k);
   scheduleRoutes(app, k);
 
-  adminRoutes(app, services, {
+  // Administration: installation admins manage organizations and people, organization admins their teams,
+  // team leads their team. Anything a person cannot manage answers 404, so it does not reveal what exists.
+  const admin = adminContext(services, {
     publicUrl: options.publicUrl,
     locale: options.locale,
     mailer: options.mailer,
@@ -91,6 +98,11 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     checkOpenAiKey: options.ai?.checkOpenAiKey,
     model: options.ai?.model,
   });
+  installationAdminRoutes(app, admin);
+  organizationAdminRoutes(app, admin);
+  assistantAdminRoutes(app, admin);
+  teamAdminRoutes(app, admin);
+  dataAdminRoutes(app, admin);
   chatRoutes(app, services, { ...options.ai, mailer: options.mailer, pdf: options.pdf });
   filesRoutes(app, services);
 }
