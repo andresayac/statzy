@@ -1,5 +1,6 @@
-import type { BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/messages';
-import type { ModelCall } from './ai/agent.js';
+import Anthropic from '@anthropic-ai/sdk';
+import type { BetaMessage, BetaMessageParam, BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import { replayable, type ModelCall } from './ai/agent.js';
 import { modelFor } from './ai/models.js';
 import { aiCredentials, costOf, recordUsage, teamUsage } from './ai/settings.js';
 import type { SecretBox } from './crypto.js';
@@ -114,6 +115,27 @@ export function tokensFrom(raw: Record<string, unknown>): { tokens: DesignTokens
   };
 }
 
+/** Output tokens for one answer: room for the model's thinking as well as the tool call. */
+export const MAX_OUTPUT = 8_000;
+
+/**
+ * Why a call failed, for the admin: a request the model's API refused is a
+ * problem with the model or the platform, not with the picture, and says so.
+ */
+function readFailure(err: unknown): UserError {
+  const status = err instanceof Anthropic.APIError ? err.status : undefined;
+  if (status === 400 || status === 404) {
+    console.error('[design] the model API refused the request', err instanceof Error ? err.message : err);
+    return new UserError(
+      "The assistant's model refused the request, so the picture was not read. An admin can check the model in the organization's settings.",
+      'invalid',
+      'design.model_refused',
+    );
+  }
+  console.error('[design] the model could not read the picture', err instanceof Error ? err.message : err);
+  return new UserError('The assistant could not read the picture. Try another one, or a model that reads images.', 'invalid', 'design.image_failed');
+}
+
 /** The team a call made from the organization's settings is counted in: the person's, or else the organization's first. */
 async function teamToCount(db: Db, organizationId: string, userId: string): Promise<string | null> {
   const rows = await db.query<{ id: string }>(
@@ -151,38 +173,50 @@ export async function designFromImage(
   if (usage.used_usd >= usage.limit_usd) throw new UserError("This team has used this month's assistant budget.", 'invalid', 'ai.limit');
 
   const model = modelFor(creds, override);
+  const messages: BetaMessageParam[] = [
+    {
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: type as 'image/png', data: Buffer.from(input.image).toString('base64') } },
+        { type: 'text', text: `Describe the style of this picture with ${SUBMIT}. Write the name and the notes in this language: ${input.language}.` },
+      ],
+    },
+  ];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120_000);
-  let message;
+  let call: { input?: unknown } | undefined;
   try {
-    message = await model(
-      {
-        model: creds.model,
-        max_tokens: 2_000,
-        system: SYSTEM,
-        tools: [TOOL],
-        tool_choice: { type: 'tool', name: SUBMIT },
-        messages: [
+    // One more request when the first answer did not call the tool: the model is asked again, with what it said kept.
+    for (let attempt = 0; attempt < 2 && !call; attempt++) {
+      let message: BetaMessage;
+      try {
+        message = await model(
           {
-            role: 'user',
-            content: [
-              { type: 'image', source: { type: 'base64', media_type: type as 'image/png', data: Buffer.from(input.image).toString('base64') } },
-              { type: 'text', text: `Describe the style of this picture with ${SUBMIT}. Write the name and the notes in this language: ${input.language}.` },
-            ],
+            model: creds.model,
+            // Current Claude models think before they answer, and thinking counts in this limit.
+            max_tokens: MAX_OUTPUT,
+            system: SYSTEM,
+            tools: [TOOL],
+            // Current Claude models refuse a forced tool (400): they are asked in words. Other providers take it.
+            ...(creds.provider === 'openai' ? { tool_choice: { type: 'tool', name: SUBMIT } } : {}),
+            messages,
           },
-        ],
-      },
-      { onBlock: () => undefined, onText: () => undefined, onThinking: () => undefined },
-      controller.signal,
-    );
-  } catch (err) {
-    console.error('[design] the model could not read the picture', err instanceof Error ? err.message : err);
-    throw new UserError('The assistant could not read the picture. Try another one, or a model that reads images.', 'invalid', 'design.image_failed');
+          { onBlock: () => undefined, onText: () => undefined, onThinking: () => undefined },
+          controller.signal,
+        );
+      } catch (err) {
+        throw readFailure(err);
+      }
+      await recordUsage(db, { organizationId: input.organizationId, teamId, userId: input.userId, conversationId: null, model: creds.model, cost: costOf(message.usage, creds.model, creds.price) });
+      call = message.content.find((b) => b.type === 'tool_use' && b.name === SUBMIT) as { input?: unknown } | undefined;
+      if (!call) {
+        messages.push({ role: 'assistant', content: replayable(message.content) });
+        messages.push({ role: 'user', content: `Answer only by calling ${SUBMIT}, once.` });
+      }
+    }
   } finally {
     clearTimeout(timer);
   }
-  await recordUsage(db, { organizationId: input.organizationId, teamId, userId: input.userId, conversationId: null, model: creds.model, cost: costOf(message.usage, creds.model, creds.price) });
-  const call = message.content.find((b) => b.type === 'tool_use' && b.name === SUBMIT) as { input?: unknown } | undefined;
   if (!call || !call.input || typeof call.input !== 'object') {
     throw new UserError('The assistant did not describe the picture. Try another one.', 'invalid', 'design.image_failed');
   }

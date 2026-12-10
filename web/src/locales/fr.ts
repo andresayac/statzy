@@ -2671,6 +2671,7 @@ export const errorsFr: Record<string, string> = {
   'design.image_missing': 'Joignez une image du rapport ou de la page que vous voulez imiter.',
   'design.image_type': 'Joignez une image : PNG, JPEG, GIF ou WebP.',
   'design.image_failed': 'L’assistant n’a pas pu lire l’image. Essayez avec une autre, ou avec un modèle qui lit les images.',
+  'design.model_refused': 'Le modèle de l’assistant a refusé la demande, l’image n’a donc pas été lue. Un administrateur peut vérifier le modèle dans les paramètres de l’organisation.',
   'design.no_team': 'L’organisation a d’abord besoin d’une équipe : les dépenses de l’assistant sont comptées dans l’une d’elles.',
   'ai.no_key': 'L’organisation n’a pas de clé pour l’assistant : un administrateur l’ajoute dans ses paramètres.',
   'extract.bad_mode': 'Choisissez historique (append) ou copie (replace).',

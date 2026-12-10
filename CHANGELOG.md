@@ -84,6 +84,9 @@ Statzy's versions, newest first. [docs/features.md](docs/features.md) describes 
 - The check of each query as ClickHouse parsed it is asked once per query instead of on every run. Another period, another number or another choice in a list filter reuses the answer for a day, because ClickHouse wraps those values in a conversion that is never read as a name; a text parameter can name a database, so each of its values is still checked, and a refused query is checked every time. Opening a dashboard again, or moving its dates, saves one round trip per source.
 - A connection's limits can be changed after it is added (**Change limits** in **Administration › Team › Connections**, or `connection limits` on the command line), and one more is there: how many of its queries run at once (4 unless set, up to 32). A page with many sources on a distant database loads sooner with more: a report of 11 sources waited in turns of 4.
 
+### Fixes
+- **Style from a picture** works with the Claude models the platform offers. It forced the model to answer with its tool, which current Claude models refuse, so every picture failed with a message that blamed the picture. The model is now asked in words, with room for its thinking, and asked once more if it answers without the tool. When the model’s API refuses the request, the message says so and points to the organization’s settings.
+
 ## 0.2.1 — 2026-12-07
 
 A security fix: update if team leads or organization admins you do not fully trust can set addresses, above all on a server in a cloud.

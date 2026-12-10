@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import type { BetaMessage, BetaMessageStreamParams } from '@anthropic-ai/sdk/resources/beta/messages/messages';
@@ -25,15 +26,19 @@ let app: Hono;
 let cookie = '';
 const sent: BetaMessageStreamParams[] = [];
 let answer: Record<string, unknown> = {};
+/** What the next calls do before the usual answer: say something without the tool, or fail as the API would. */
+const before: ('words' | 'refused')[] = [];
 const model = (): ModelCall => async (params) => {
   sent.push(params);
+  const next = before.shift();
+  if (next === 'refused') throw Anthropic.APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message: 'not supported' } }, 'not supported', new Headers());
   return {
     id: 'msg_design',
     type: 'message',
     role: 'assistant',
     model: params.model,
-    content: [{ type: 'tool_use', id: 'toolu_design', name: 'submit_design', input: answer }],
-    stop_reason: 'tool_use',
+    content: next === 'words' ? [{ type: 'text', text: 'A red and navy report.' }] : [{ type: 'tool_use', id: 'toolu_design', name: 'submit_design', input: answer }],
+    stop_reason: next === 'words' ? 'end_turn' : 'tool_use',
     stop_sequence: null,
     usage: { input_tokens: 1800, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   } as unknown as BetaMessage;
@@ -98,13 +103,43 @@ describe('a design system from a picture', () => {
       fixed: [],
     });
     const call = sent.at(-1)!;
-    expect(call.tool_choice).toEqual({ type: 'tool', name: 'submit_design' });
+    // Current Claude models refuse a forced tool: it is asked for in words, with room for their thinking.
+    expect(call.tool_choice).toBeUndefined();
+    expect(call.max_tokens).toBeGreaterThanOrEqual(8_000);
     const content = call.messages[0]!.content as { type: string; source?: { media_type: string; data: string }; text?: string }[];
     expect(content[0]).toMatchObject({ type: 'image', source: { media_type: 'image/png', data: PNG.toString('base64') } });
     expect(content[1]!.text).toContain('language: es');
     // What it cost is counted in Ana's team; no design system was made.
     expect((await world.db.query<{ n: number }>('SELECT count(*)::int AS n FROM ai_usage')).at(0)!.n).toBe(1);
     expect((await world.db.query('SELECT 1 FROM design_systems')).length).toBe(0);
+  });
+
+  it('asks once more when the model answers without the tool, and counts both calls', async () => {
+    answer = { name: 'Navy', accent: '#1f2a44', palette: ['#1f2a44', '#c8102e', '#f2a900'], font: 'serif', display: 'serif', radius: 4, cards: 'flat', tables: 'lines', notes: '' };
+    const calls = sent.length;
+    const spent = (await world.db.query<{ n: number }>('SELECT count(*)::int AS n FROM ai_usage')).at(0)!.n;
+    before.push('words');
+    const res = await post(PNG);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { name: string }).name).toBe('Navy');
+    expect(sent.length).toBe(calls + 2);
+    // The second request keeps what the model said and asks for the tool.
+    const again = sent.at(-1)!.messages;
+    expect(again.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(again[2]!.content).toContain('submit_design');
+    expect((await world.db.query<{ n: number }>('SELECT count(*)::int AS n FROM ai_usage')).at(0)!.n).toBe(spent + 2);
+  });
+
+  it('gives up after a second answer without the tool', async () => {
+    before.push('words', 'words');
+    expect(((await (await post(PNG)).json()) as { code: string }).code).toBe('design.image_failed');
+  });
+
+  it('says when the model refused the request, instead of blaming the picture', async () => {
+    before.push('refused');
+    const res = await post(PNG);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe('design.model_refused');
   });
 
   it('takes only pictures, up to 5 MB', async () => {
