@@ -861,16 +861,17 @@ test('an organization admin connects its directory: SCIM adds a person whose gro
   issuer = `http://127.0.0.1:${(idp.address() as AddressInfo).port}`;
   try {
     await page.goto(`/admin/o/${org}?tab=security`);
-    const directory = page.locator('.panel').filter({ has: page.getByRole('heading', { name: 'Directory sync (SCIM)' }) });
+    const directory = page.locator('.set-row').filter({ hasText: 'Directory (SCIM)' });
     await expect(directory.getByText(/Set up single sign-on first/)).toBeVisible();
-    await expect(directory.getByRole('button', { name: 'Create token' })).toBeDisabled();
+    // Nothing to do there until single sign-on is set up: no token to make yet.
+    await expect(directory.getByRole('button', { name: 'Create token' })).toHaveCount(0);
     // Single sign-on names only domains the organization has shown are its own: the installation admin accepts this one.
     await page.getByLabel('Domain', { exact: true }).fill('example.org');
     await page.getByRole('button', { name: 'Add domain' }).click();
     await page.getByRole('button', { name: 'Accept without DNS' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Accept without DNS' }).click();
     await expect(page.getByText(/Accepted by an installation admin/)).toBeVisible();
-    await page.getByRole('button', { name: 'Set up single sign-on' }).click();
+    await page.getByRole('button', { name: 'Set up', exact: true }).click();
     await page.getByLabel('Name on the button').fill('Company login');
     await page.getByLabel('Issuer').fill(issuer);
     await page.getByLabel('Client ID', { exact: true }).fill('platform');
@@ -974,7 +975,7 @@ test('an organization admin sets up SAML with the provider’s metadata, and a p
   const another = await newContext(browser);
   try {
     await page.goto(`/admin/o/${org}?tab=security`);
-    await page.getByRole('button', { name: 'Set up single sign-on' }).click();
+    await page.getByRole('button', { name: 'Set up', exact: true }).click();
     await page.getByRole('radio', { name: /SAML 2\.0/ }).check();
     await page.getByRole('radio', { name: 'Paste its metadata' }).check();
     await page.getByLabel('Metadata (XML)').fill(saml.metadata());
@@ -987,7 +988,7 @@ test('an organization admin sets up SAML with the provider’s metadata, and a p
     await page.getByRole('form', { name: 'Single sign-on' }).getByRole('button', { name: 'Save' }).click();
 
     // Saved: what the metadata said, and what to give the provider.
-    const panel = page.locator('.panel').filter({ has: page.getByRole('heading', { name: 'Single sign-on' }) });
+    const panel = page.locator('.set-row').filter({ hasText: 'Identity provider' });
     await expect(panel.getByText('Company SAML', { exact: true })).toBeVisible();
     await expect(panel).toContainText(saml.entityId);
     await expect(panel).toContainText(saml.ssoUrl);

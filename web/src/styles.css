@@ -1409,7 +1409,8 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 .person-card { display: flex; flex-direction: column; min-width: 0; max-width: 260px; padding: 6px 10px 2px; line-height: 18px; }
 /* The page, and the only thing that scrolls. Positioned, so text hidden for screen readers (.sr-only, absolute) far
    down a page is placed inside it, and never makes the whole document scroll under the frame. */
-.content { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); }
+/* Its scrollbar's room is kept whether a page scrolls or not, so going from a short page to a long one does not move it sideways. */
+.content { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; background: var(--bg); }
 .content:focus { outline: none; }
 /* The thumb stops short of the card's rounded corner. */
 .content::-webkit-scrollbar-track { margin: 2px 0 8px; }
@@ -1877,6 +1878,60 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
   .settings-nav .nav-group { flex-direction: row; }
   .settings-nav .nav-label { display: none; }
 }
+/* A team's or an organization's settings start beside the app's menu, not as a column centred in a wide window:
+   their own menu next to it, the sections after it, as wide as rows read well. */
+.page.settings-page { max-width: calc(220px + 32px + 880px + 2 * var(--space-8)); margin: 0; }
+/* Rows read across: a name on the left, its control on the right, close enough to go together. */
+.settings-page .settings-body { max-width: 880px; }
+
+/* A settings section (SettingsSection): title and one line, its settings in rows in one box (SettingRow). */
+.set-section { display: flex; flex-direction: column; gap: var(--space-3); }
+.set-section + .set-section { margin-top: var(--space-4); }
+.set-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
+.set-title { display: flex; align-items: center; gap: 4px; }
+.set-head h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+.set-head p { margin: 2px 0 0; max-width: 65ch; color: var(--muted); font-size: 13px; line-height: 18px; }
+.set-box { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3) var(--space-6); padding: var(--space-4); }
+.set-row + .set-row { border-top: 1px solid var(--line); }
+.set-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 60ch; }
+.set-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ink); }
+.set-name label { cursor: default; }
+.set-label p { margin: 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.set-control { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
+.set-control select, .set-control .set-input { min-height: 32px; font-size: 13px; }
+.set-control .set-input { width: min(260px, 100%); }
+.set-control > form.row { flex-wrap: nowrap; gap: var(--space-2); }
+.set-extra { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.set-extra:empty { display: none; }
+@container settings (max-width: 680px) {
+  .set-row { grid-template-columns: minmax(0, 1fr); }
+  .set-control { justify-content: flex-start; }
+  /* A switch is small: it stays on the right of its name, as phones' settings have it. */
+  .set-row:has(> .set-control > .switch-btn:only-child) { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+/* A switch (Switch): on is emerald with the knob on the right. Corners as everywhere, not a pill. */
+.switch-btn { position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-md); background: var(--line-strong); cursor: pointer; transition: background-color 0.15s ease; }
+.switch-btn::after { content: ''; position: absolute; top: 1px; left: 1px; width: 16px; height: 16px; border-radius: var(--radius-sm); background: #fff; box-shadow: var(--shadow-sm); transition: transform 0.15s ease; }
+.switch-btn[aria-checked='true'] { background: var(--accent); }
+.switch-btn[aria-checked='true']::after { transform: translateX(16px); }
+.switch-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.switch-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .switch-btn, .switch-btn::after { transition: none; } }
+@media (forced-colors: active) {
+  .switch-btn { border-color: ButtonText; }
+  .switch-btn::after { background: ButtonText; }
+  .switch-btn[aria-checked='true']::after { background: Highlight; }
+}
+
+/* An ⓘ beside a name (InfoTip), and the longer text it opens. */
+.info-tip { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); cursor: pointer; }
+.info-tip:hover, .info-tip[aria-expanded='true'] { color: var(--ink); background: var(--sunken); }
+.info-tip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.info-tip svg.lucide { width: 14px; height: 14px; }
+.pop-panel.info-panel { width: min(360px, calc(100vw - 32px)); padding: 12px 14px; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
+.info-panel p { margin: 0; color: var(--ink); font-size: 13px; line-height: 19px; font-weight: 400; white-space: normal; }
 
 /* Archiving, sharing and exporting a dashboard */
 .menu-label svg.lucide { width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }

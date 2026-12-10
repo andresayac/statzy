@@ -245,10 +245,12 @@ describe('the organization’s email domains', () => {
 describe('the organization’s directory sync', () => {
   const status: ScimStatus = { url: 'https://dash.acme.com/scim/v2', token: null, people: { active: 0, inactive: 0 }, groups: 0, ready: true };
 
-  it('asks for single sign-on first', () => {
+  it('asks for single sign-on first, in one line and nothing else', () => {
     render(<ScimSetting org="acme" scim={{ ...status, ready: false }} reload={vi.fn()} />);
     expect(screen.getByText(t('scim.needsSso'))).toBeTruthy();
-    expect((screen.getByRole('button', { name: t('scim.create') }) as HTMLButtonElement).disabled).toBe(true);
+    // Nothing to do yet: no token to make, no address to copy.
+    expect(screen.queryByRole('button', { name: t('scim.create') })).toBeNull();
+    expect(screen.queryByText('https://dash.acme.com/scim/v2')).toBeNull();
   });
 
   it('creates a token and shows it once, with the address to paste in the directory', async () => {

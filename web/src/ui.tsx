@@ -424,6 +424,78 @@ export function SectionIntro({ text }: { text: string }) {
 }
 
 /**
+ * A settings section: a title, one line at most under it, an action on its right, and its settings below in one
+ * box, a row each (SettingRow). What takes longer to say goes behind an ⓘ (info), not in the page.
+ */
+export function SettingsSection(props: { title: string; description?: string; info?: string; action?: ReactNode; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className="set-section" aria-labelledby={id}>
+      <div className="set-head">
+        <div>
+          {/* The ⓘ beside the title, not in it: the section is named by its title alone. */}
+          <div className="set-title">
+            <h2 id={id}>{props.title}</h2>
+            {props.info && <InfoTip text={props.info} about={props.title} />}
+          </div>
+          {props.description && <p>{props.description}</p>}
+        </div>
+        {props.action}
+      </div>
+      <div className="set-box">{props.children}</div>
+    </section>
+  );
+}
+
+/**
+ * One setting: its name and a line on the left, its control on the right, anything longer (a list, a form, what
+ * to copy) below across the row. id names the control, so the name labels it and the line describes it:
+ * the control takes id and aria-describedby={`${id}-desc`}. A row whose control is a few buttons, not one
+ * field, is plain: its name is text, and the buttons say what they do.
+ */
+export function SettingRow(props: { id: string; label: ReactNode; description?: ReactNode; info?: string; control?: ReactNode; children?: ReactNode; plain?: boolean }) {
+  return (
+    <div className="set-row">
+      <div className="set-label">
+        <span className="set-name">
+          {props.plain ? <span id={`${props.id}-name`}>{props.label}</span> : <label htmlFor={props.id}>{props.label}</label>}
+          {props.info && <InfoTip text={props.info} about={typeof props.label === 'string' ? props.label : ''} />}
+        </span>
+        {props.description && <p id={`${props.id}-desc`}>{props.description}</p>}
+      </div>
+      {props.control && <div className="set-control">{props.control}</div>}
+      {props.children && <div className="set-extra">{props.children}</div>}
+    </div>
+  );
+}
+
+/** On or off, saved when it changes: a switch, named by the label that points at its id. */
+export function Switch(props: { id?: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean; describedBy?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      id={props.id}
+      className="switch-btn"
+      aria-checked={props.checked}
+      aria-describedby={props.describedBy}
+      disabled={props.disabled}
+      onClick={() => props.onChange(!props.checked)}
+    />
+  );
+}
+
+/** What a setting does at more length than its line, behind an ⓘ beside its name: read when wanted, out of the way otherwise. */
+export function InfoTip({ text, about }: { text: string; about: string }) {
+  const label = about ? t('common.moreAbout', { name: about }) : t('common.howItWorks');
+  return (
+    <Popover className="info-tip" title={label} role="dialog" align="start" panelClass="info-panel" label={<Icon icon={Info} />}>
+      {() => <p>{text}</p>}
+    </Popover>
+  );
+}
+
+/**
  * Choosing a file, in the app's words and language: the browser's own control says "Choose File" in the
  * browser's language whatever the app's. The real input stays in the page, out of sight but focusable,
  * so keys, screen readers and tests reach it as before; the button and the chosen name are what show.

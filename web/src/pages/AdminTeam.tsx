@@ -243,7 +243,7 @@ export function AdminTeam({ team, me, onChanged }: { team: string; me: Me; onCha
   };
 
   return (
-    <section className="page">
+    <section className="page settings-page">
       <Breadcrumbs
         items={[
           { label: t('admin.title'), href: '/admin' },

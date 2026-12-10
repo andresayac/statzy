@@ -3,7 +3,7 @@ import { admin, RETENTION_CHOICES, SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES, type
 import { plural, t, type MessageKey } from '../i18n';
 import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
-import { Breadcrumbs, DeliveryNote, ErrorText, Icon, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SectionIntro } from '../ui';
+import { Breadcrumbs, DeliveryNote, ErrorText, Icon, SavedMark, useAction, useLoad, useSavedMark, confirmAction, PageLoading, SectionIntro, SettingRow, SettingsSection, Switch } from '../ui';
 import { Archive, History, Palette, ShieldCheck, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { PendingInvitations } from './AdminTeam';
 import { AssistantSettings } from './AdminAssistant';
@@ -13,8 +13,8 @@ import { SsoSetting } from './AdminSso';
 import { DomainsSetting } from './AdminDomains';
 import { ScimSetting } from './AdminScim';
 
-/** Share links on or off for every team of the organization; while off, the links that exist stop working. */
-function ShareLinksSetting({ org, enabled, active, reload }: { org: string; enabled: boolean; active: number; reload: () => Promise<void> | void }) {
+/** Share links on or off for every team of the organization; while off, the links that exist stop working (asked first). */
+function ShareLinksRow({ org, enabled, active, reload }: { org: string; enabled: boolean; active: number; reload: () => Promise<void> | void }) {
   const action = useAction();
   const toggle = async () => {
     if (enabled && !(await confirmAction(t('org.share.confirmOff', { n: active }), { danger: true, confirm: t('org.share.turnOff') }))) return;
@@ -24,23 +24,20 @@ function ShareLinksSetting({ org, enabled, active, reload }: { org: string; enab
     });
   };
   return (
-    <div className="panel">
-      <h2>{t('org.share.title')}</h2>
-      <p className="muted">{t('org.share.intro')}</p>
-      <div className="row">
-        <span className={`tag${enabled ? ' good' : ''}`}>{enabled ? t('org.share.on') : t('org.share.off')}</span>
-        <span className="muted small">{plural(active, 'org.share.active.one', 'org.share.active.other')}</span>
-        <button type="button" className="btn btn-small" disabled={action.busy} onClick={toggle}>
-          {enabled ? t('org.share.turnOff') : t('org.share.turnOn')}
-        </button>
-      </div>
+    <SettingRow
+      id="share-links"
+      label={t('org.share.title')}
+      description={`${t('sec.share.desc')} ${plural(active, 'org.share.active.one', 'org.share.active.other')}.`}
+      info={t('org.share.intro')}
+      control={<Switch id="share-links" checked={enabled} disabled={action.busy} describedBy="share-links-desc" onChange={() => void toggle()} />}
+    >
       <ErrorText>{action.error}</ErrorText>
-    </div>
+    </SettingRow>
   );
 }
 
 /** Two-step sign-in required of the organization's members who sign in with a password: they set it up at their next sign-in. */
-function TwoFactorSetting({ org, required, reload }: { org: string; required: boolean; reload: () => Promise<void> | void }) {
+function TwoFactorRow({ org, required, reload }: { org: string; required: boolean; reload: () => Promise<void> | void }) {
   const action = useAction();
   const toggle = async () => {
     if (!required && !(await confirmAction(t('org.tf.confirmOn'), { confirm: t('org.tf.turnOn') }))) return;
@@ -50,17 +47,15 @@ function TwoFactorSetting({ org, required, reload }: { org: string; required: bo
     });
   };
   return (
-    <div className="panel">
-      <h2>{t('org.tf.title')}</h2>
-      <p className="muted">{t('org.tf.intro')}</p>
-      <div className="row">
-        <span className={`tag${required ? ' good' : ''}`}>{required ? t('org.tf.on') : t('org.tf.off')}</span>
-        <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => void toggle()}>
-          {required ? t('org.tf.turnOff') : t('org.tf.turnOn')}
-        </button>
-      </div>
+    <SettingRow
+      id="two-factor"
+      label={t('org.tf.title')}
+      description={t('sec.tf.desc')}
+      info={t('org.tf.intro')}
+      control={<Switch id="two-factor" checked={required} disabled={action.busy} describedBy="two-factor-desc" onChange={() => void toggle()} />}
+    >
       <ErrorText>{action.error}</ErrorText>
-    </div>
+    </SettingRow>
   );
 }
 
@@ -69,7 +64,7 @@ function TwoFactorSetting({ org, required, reload }: { org: string; required: bo
  * long ends, and a personal token lasts at most so many days. Limiting tokens
  * shortens the ones that last longer, which is said before.
  */
-function SessionLimitsSetting({ org, limits, reload }: { org: string; limits: SessionLimits; reload: () => Promise<void> | void }) {
+function SessionLimitRows({ org, limits, reload }: { org: string; limits: SessionLimits; reload: () => Promise<void> | void }) {
   const action = useAction();
   const saved = useSavedMark();
   const [notice, setNotice] = useState('');
@@ -86,41 +81,58 @@ function SessionLimitsSetting({ org, limits, reload }: { org: string; limits: Se
     });
   };
   return (
-    <div className="panel">
-      <h2>{t('org.sess.title')}</h2>
-      <p className="muted">{t('org.sess.intro')}</p>
-      <div className="stack-tight keep-fields">
-        <label className="field inline">
-          <span>{t('org.sess.idle')}</span>
-          <select value={String(limits.idle_hours)} disabled={action.busy} onChange={(e) => void choose({ idle_hours: Number(e.target.value) }, 'idle')}>
-            {SESSION_IDLE_CHOICES.map((h) => (
-              <option key={h} value={h}>
-                {h < 24 ? plural(h, 'org.sess.hours.one', 'org.sess.hours.other') : plural(h / 24, 'org.keep.days.one', 'org.keep.days.other')}
-              </option>
-            ))}
-          </select>
-          <SavedMark show={saved.saved === 'idle'} />
-        </label>
-        <label className="field inline">
-          <span>{t('org.sess.tokens')}</span>
-          <select
-            value={limits.token_max_days === null ? '' : String(limits.token_max_days)}
-            disabled={action.busy}
-            onChange={(e) => void choose({ token_max_days: e.target.value === '' ? null : Number(e.target.value) }, 'tokens')}
-          >
-            {TOKEN_MAX_CHOICES.map((d) => (
-              <option key={String(d)} value={d === null ? '' : String(d)}>
-                {d === null ? t('org.sess.noLimit') : tokenFor(d)}
-              </option>
-            ))}
-          </select>
-          <SavedMark show={saved.saved === 'tokens'} />
-        </label>
-      </div>
-      <p className="muted small">{t('org.sess.hint')}</p>
-      {notice && <p className="muted small">{notice}</p>}
-      <ErrorText>{action.error}</ErrorText>
-    </div>
+    <>
+      <SettingRow
+        id="session-idle"
+        label={t('sec.idle.label')}
+        description={t('sec.idle.desc')}
+        info={t('org.sess.intro')}
+        control={
+          <>
+            <SavedMark show={saved.saved === 'idle'} />
+            <select
+              id="session-idle"
+              aria-describedby="session-idle-desc"
+              value={String(limits.idle_hours)}
+              disabled={action.busy}
+              onChange={(e) => void choose({ idle_hours: Number(e.target.value) }, 'idle')}
+            >
+              {SESSION_IDLE_CHOICES.map((h) => (
+                <option key={h} value={h}>
+                  {h < 24 ? plural(h, 'org.sess.hours.one', 'org.sess.hours.other') : plural(h / 24, 'org.keep.days.one', 'org.keep.days.other')}
+                </option>
+              ))}
+            </select>
+          </>
+        }
+      />
+      <SettingRow
+        id="token-max"
+        label={t('sec.tokens.label')}
+        description={t('sec.tokens.desc')}
+        control={
+          <>
+            <SavedMark show={saved.saved === 'tokens'} />
+            <select
+              id="token-max"
+              aria-describedby="token-max-desc"
+              value={limits.token_max_days === null ? '' : String(limits.token_max_days)}
+              disabled={action.busy}
+              onChange={(e) => void choose({ token_max_days: e.target.value === '' ? null : Number(e.target.value) }, 'tokens')}
+            >
+              {TOKEN_MAX_CHOICES.map((d) => (
+                <option key={String(d)} value={d === null ? '' : String(d)}>
+                  {d === null ? t('org.sess.noLimit') : tokenFor(d)}
+                </option>
+              ))}
+            </select>
+          </>
+        }
+      >
+        {notice && <p className="muted small">{notice}</p>}
+        <ErrorText>{action.error}</ErrorText>
+      </SettingRow>
+    </>
   );
 }
 
@@ -294,12 +306,12 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
   };
 
   return (
-    <section className="page">
-      <Breadcrumbs items={[{ label: t('admin.title'), href: '/admin' }, { label: data.name }]} />
+    <section className="page settings-page">
+      <Breadcrumbs items={[{ label: t('admin.title'), href: '/admin' }, { label: data.name, href: `/admin/o/${org}` }, { label: t(`org.tab.${tab}` as MessageKey) }]} />
+      {/* The section is the title; the organization is in the trail above. */}
       <div className="page-head">
         <div>
-          <h1>{data.name}</h1>
-          <p className="muted">{t('org.subtitle')}</p>
+          <h1>{t(`org.tab.${tab}` as MessageKey)}</h1>
         </div>
       </div>
       <ErrorText>{action.error}</ErrorText>
@@ -437,12 +449,18 @@ export function AdminOrganization({ org, onChanged }: { org: string; onChanged: 
       {tab === 'assistant' && <AssistantSettings org={org} />}
       {tab === 'security' && (
         <>
-          <TwoFactorSetting org={org} required={data.require_two_factor ?? false} reload={reload} />
-          {data.sessions && <SessionLimitsSetting org={org} limits={data.sessions} reload={reload} />}
+          <SettingsSection title={t('sec.access.title')}>
+            <TwoFactorRow org={org} required={data.require_two_factor ?? false} reload={reload} />
+            {data.sessions && <SessionLimitRows org={org} limits={data.sessions} reload={reload} />}
+          </SettingsSection>
           <DomainsSetting org={org} domains={data.domains ?? []} canByHand={data.can_verify_by_hand ?? false} reload={reload} />
-          <SsoSetting org={org} sso={data.sso} redirectUri={data.sso_redirect_uri} serviceProvider={data.sso_service_provider} teams={data.teams.map((x) => ({ id: x.id, name: x.name }))} reload={reload} />
-          {data.scim && <ScimSetting org={org} scim={data.scim} reload={reload} />}
-          <ShareLinksSetting org={org} enabled={data.share_links} active={data.active_share_links} reload={reload} />
+          <SettingsSection title={t('sec.sso.title')}>
+            <SsoSetting org={org} sso={data.sso} redirectUri={data.sso_redirect_uri} serviceProvider={data.sso_service_provider} teams={data.teams.map((x) => ({ id: x.id, name: x.name }))} reload={reload} />
+            {data.scim && <ScimSetting org={org} scim={data.scim} reload={reload} />}
+          </SettingsSection>
+          <SettingsSection title={t('sec.share.title')}>
+            <ShareLinksRow org={org} enabled={data.share_links} active={data.active_share_links} reload={reload} />
+          </SettingsSection>
         </>
       )}
       {tab === 'privacy' && (

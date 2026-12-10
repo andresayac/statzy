@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Pencil, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import { admin, type Role, type ServiceProvider, type SsoInput, type SsoProtocol, type SsoRule, type SsoSettings } from '../api';
 import { t, type MessageKey } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, formatDay, Icon, useAction, SectionIntro } from '../ui';
+import { confirmAction, CopyButton, ErrorText, formatDay, Icon, SettingRow, useAction } from '../ui';
 
 const ROLES: Role[] = ['lead', 'editor', 'viewer'];
 /** A certificate this close to its end is said to be ending, so the provider's new one is added in time. */
@@ -36,17 +36,36 @@ export function SsoSetting(props: {
   };
 
   return (
-    <div className="panel">
-      <h2>{t('sso.title')}</h2>
-      <SectionIntro text={t('sso.intro')} />
-      {sso && !editing && (
-        <div className="sso-summary">
-          <div className="row">
+    <SettingRow
+      id="sso"
+      plain
+      label={t('sec.sso.label')}
+      description={sso ? sso.label : t('sec.sso.desc')}
+      info={t('sso.intro')}
+      control={
+        editing ? undefined : sso ? (
+          <>
             <span className={`tag${sso.enabled ? ' good' : ''}`}>{sso.enabled ? t('sso.on') : t('sso.off')}</span>
             {sso.required && <span className="tag">{t('sso.requiredTag')}</span>}
             <span className="tag">{t(sso.protocol === 'saml' ? 'sso.protocol.saml' : 'sso.protocol.oidc')}</span>
-            <strong>{sso.label}</strong>
-          </div>
+            <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => setEditing(true)}>
+              <Icon icon={Pencil} />
+              {t('sso.edit')}
+            </button>
+            <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove()}>
+              <Icon icon={Trash2} />
+              {t('sso.remove')}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-small" onClick={() => setEditing(true)}>
+            {t('sso.setUp')}
+          </button>
+        )
+      }
+    >
+      {sso && !editing && (
+        <div className="sso-summary">
           <dl className="sso-facts">
             {sso.protocol === 'saml' && sso.saml ? (
               <>
@@ -89,22 +108,7 @@ export function SsoSetting(props: {
             </dd>
           </dl>
           {sso.protocol === 'saml' && <ServiceProviderFacts sp={props.serviceProvider} />}
-          <div className="row">
-            <button type="button" className="btn btn-small" disabled={action.busy} onClick={() => setEditing(true)}>
-              <Icon icon={Pencil} />
-              {t('sso.edit')}
-            </button>
-            <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove()}>
-              <Icon icon={Trash2} />
-              {t('sso.remove')}
-            </button>
-          </div>
         </div>
-      )}
-      {!sso && !editing && (
-        <button type="button" className="btn btn-small" onClick={() => setEditing(true)}>
-          {t('sso.setUp')}
-        </button>
       )}
       {editing && (
         <SsoForm
@@ -121,7 +125,7 @@ export function SsoSetting(props: {
         />
       )}
       <ErrorText>{action.error}</ErrorText>
-    </div>
+    </SettingRow>
   );
 }
 

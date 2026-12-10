@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, type ScimStatus } from '../api';
 import { plural, t } from '../i18n';
-import { confirmAction, CopyButton, ErrorText, formatDate, Icon, Notice, useAction, SectionIntro } from '../ui';
+import { confirmAction, CopyButton, ErrorText, formatDate, Icon, SettingRow, useAction } from '../ui';
 
 /** How many people and groups the directory keeps here: "12 active people · 2 deactivated · 3 groups". */
 export function keptText(scim: Pick<ScimStatus, 'people' | 'groups'>): string {
@@ -41,15 +41,31 @@ export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () =
     });
   };
 
+  // Until single sign-on is set up there is nothing to do here: one line says so, and nothing else shows.
+  if (!scim.ready) return <SettingRow id="scim" plain label={t('sec.scim.label')} description={t('scim.needsSso')} info={t('scim.intro')} />;
+
   return (
-    <div className="panel stack">
-      <h2>{t('scim.title')}</h2>
-      <SectionIntro text={t('scim.intro')} />
-      {!scim.ready && (
-        <Notice tone="warn" live={false}>
-          <p>{t('scim.needsSso')}</p>
-        </Notice>
-      )}
+    <SettingRow
+      id="scim"
+      plain
+      label={t('sec.scim.label')}
+      description={t('sec.scim.desc')}
+      info={t('scim.intro')}
+      control={
+        <>
+          <button type="button" className={`btn btn-small${scim.token ? '' : ' btn-primary'}`} disabled={action.busy} onClick={() => void create()}>
+            <Icon icon={scim.token ? RefreshCw : KeyRound} />
+            {scim.token ? t('scim.rotate') : t('scim.create')}
+          </button>
+          {scim.token && (
+            <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove()}>
+              <Icon icon={Trash2} />
+              {t('scim.remove')}
+            </button>
+          )}
+        </>
+      }
+    >
       <dl className="sso-facts">
         <dt>{t('scim.url')}</dt>
         <dd className="row">
@@ -86,19 +102,7 @@ export function ScimSetting(props: { org: string; scim: ScimStatus; reload: () =
           </span>
         </div>
       )}
-      <div className="row">
-        <button type="button" className={`btn btn-small${scim.token ? '' : ' btn-primary'}`} disabled={action.busy || !scim.ready} onClick={() => void create()}>
-          <Icon icon={scim.token ? RefreshCw : KeyRound} />
-          {scim.token ? t('scim.rotate') : t('scim.create')}
-        </button>
-        {scim.token && (
-          <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} onClick={() => void remove()}>
-            <Icon icon={Trash2} />
-            {t('scim.remove')}
-          </button>
-        )}
-      </div>
       <ErrorText>{action.error}</ErrorText>
-    </div>
+    </SettingRow>
   );
 }
