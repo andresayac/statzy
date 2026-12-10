@@ -115,7 +115,7 @@
     'pt-calendar': ['date', 'value'],
     'pt-timeline': ['person', 'start', 'end', 'label', 'status', 'progress'],
     'pt-profile': ['name', 'subtitle', 'fields'],
-    'pt-leaderboard': ['name', 'value', 'subtitle', 'compare'],
+    'pt-leaderboard': ['name', 'value', 'subtitle', 'compare', 'fields'],
     'pt-breakdown': ['group', 'value'],
     'pt-dumbbell': ['name', 'from', 'to'],
     'pt-waterfall': ['x', 'value'],
@@ -399,16 +399,22 @@
    * apart; changes under 5 %, or with better="none", stay grey. Screen readers
    * hear it in words: "Up 12.0 % vs previous period, worse".
    */
-  function delta(ctx, current, previous, better, format, rows, versus) {
+  function delta(ctx, current, previous, better, format, rows, versus, mode) {
     var cur = ctx.toNumber(current);
     var prev = ctx.toNumber(previous);
-    if (cur === null || prev === null || prev === 0) return null;
+    // change="points": a rate's change in percentage points (8.5 % → 9.8 % is +1.3 points, not +15.3 %).
+    // Only for rates: points of an amount mean nothing.
+    var points = mode === 'points' && /^(pct|ratio)$/.test(format || '');
+    if (cur === null || prev === null || (prev === 0 && !points)) return null;
     // What the change is against: the previous period, or (a trend) its first point.
     var against = versus || ctx.t('kpi.previous');
-    var change = (cur - prev) / Math.abs(prev);
+    var diff = (cur - prev) * (format === 'ratio' ? 100 : 1);
+    var change = points ? diff : (cur - prev) / Math.abs(prev);
+    // Whether it is a change worth a colour: 5 % of what it was, also when written in points.
+    var notable = prev === 0 ? cur !== 0 : Math.abs((cur - prev) / prev) >= 0.05;
     var tone = 'flat';
-    if ((better === 'up' || better === 'down') && Math.abs(change) >= 0.05) tone = (change > 0) === (better === 'up') ? 'good' : 'bad';
-    var pct = ctx.format(Math.abs(change), 'ratio');
+    if ((better === 'up' || better === 'down') && notable) tone = (change > 0) === (better === 'up') ? 'good' : 'bad';
+    var pct = points ? ctx.t('delta.points', { value: ctx.format(Math.abs(diff), 'dec1') }) : ctx.format(Math.abs(change), 'ratio');
     var span = document.createElement('span');
     span.className = 'pt-delta ' + tone;
     span.textContent = (change > 0 ? '▲ ' : change < 0 ? '▼ ' : '') + pct + (tone === 'good' ? ' ✓' : tone === 'bad' ? ' ⚠︎' : '');
@@ -493,7 +499,8 @@
    * room; percentages as the chosen format.
    */
   function axisFormat(ctx, format) {
-    if (/^(pct|ratio)(:|$)/.test(format || '')) return function (v) { return ctx.format(v, format); };
+    // Percentages and durations as the chosen format: a duration's axis reads 01:30:00, not 5.4K.
+    if (/^(pct|ratio|hms)(:|$)/.test(format || '')) return function (v) { return ctx.format(v, format); };
     var money = /^(money0?|eur0?|usd)(:|$)/.test(format || '');
     if (money && ctx.compact) return function (v) { return ctx.compact(v, format); };
     var axis = money ? (format || '').replace(/^money(?=:|$)/, 'money0').replace(/^eur$/, 'eur0') : 'compact';
@@ -796,7 +803,7 @@
         var previous = ctx.aggregate(table.rows.map(function (r) { return r[compareCol]; }), agg);
         var cmpCol = ctx.attr('compare-value');
         var current = cmpCol ? ctx.aggregate(table.rows.map(function (r) { return r[cmpCol]; }), agg) : value;
-        var d = delta(ctx, current, previous, ctx.attr('better') || 'none', compareFormat, covered);
+        var d = delta(ctx, current, previous, ctx.attr('better') || 'none', compareFormat, covered, undefined, ctx.attr('change'));
         if (d) {
           var line = document.createElement('span');
           line.className = 'kpi-compare';
@@ -1451,6 +1458,27 @@
       // bars: a bar in each cell, as long as its value against the largest shown.
       var bars = Object.create(null);
       ctx.list('bars').forEach(function (col) { bars[col] = true; });
+      // split="won,lost,open": those columns as one bar of 100 % in a column of its own, after the others,
+      // each part its share of the row's sum of them; a legend over the table names the parts.
+      var split = ctx.list('split');
+      split.forEach(function (col) { checkColumn(ctx, known, 'split', col); });
+      if (split.length === 1) fail(ctx, 'table.splitOne');
+      var splitLabels = ctx.list('split-labels');
+      var splitHeader = ctx.attr('split-header') || ctx.t('table.split');
+      var splitScale = ctx.attr('split-scale') || 'categories';
+      // Without columns, the parts are not shown twice: as numbers and in the bar.
+      if (!ctx.list('columns').length && split.length) columns = columns.filter(function (col) { return split.indexOf(col) < 0; });
+      var splitColors = split.length ? splitPalette(ctx, split.length, splitScale) : [];
+      /** A row's parts, a missing or negative one as nothing. */
+      function splitValues(r) {
+        return split.map(function (col) {
+          var v = ctx.toNumber(r[col]);
+          return v !== null && v > 0 ? v : 0;
+        });
+      }
+      function sumOf(values) {
+        return values.reduce(function (acc, v) { return acc + v; }, 0);
+      }
       // lights="margin:up:0.3:0.15": a status by thresholds, with a word and a shape, not only a colour.
       var lights = Object.create(null);
       ctx.list('lights').forEach(function (item) {
@@ -1501,6 +1529,12 @@
       var visible = where ? table.rows.filter(function (r) { return ctx.test(where, r); }) : table.rows;
       var totals = totalRow ? visible.filter(function (r) { return ctx.test(totalRow, r); }) : [];
       var bodyRows = totalRow ? visible.filter(function (r) { return !ctx.test(totalRow, r); }) : visible;
+      // The split's parts are shares when every row's add up to one or to a hundred; otherwise they are
+      // counts, and each part says its count as well as its share.
+      var splitCounts = split.length > 0 && !visible.every(function (r) {
+        var sum = sumOf(splitValues(r));
+        return !(sum > 0) || Math.abs(sum - 1) <= 0.02 || Math.abs(sum - 100) <= 2;
+      });
       // totals: columns added up in a total row over the rows shown (after search); ratios: derived from those sums.
       var sumCols = ctx.list('totals');
       // A ratio divides sums from totals (or ratios before it): anything else would stay blank.
@@ -1588,6 +1622,20 @@
         }
         wrap.appendChild(tools);
       }
+      // The names of the split's parts, once over the table rather than in every row.
+      if (split.length) {
+        var splitLegend = make('ul', 'pt-split-legend');
+        splitLegend.setAttribute('aria-label', splitHeader);
+        split.forEach(function (col, i) {
+          var key = make('span', 'pt-split-key');
+          key.setAttribute('aria-hidden', 'true');
+          key.setAttribute('style', 'background: ' + splitColors[i]);
+          var li = make('li');
+          join(li, [key, make('span', null, splitLabels[i] || col)]);
+          splitLegend.appendChild(li);
+        });
+        wrap.appendChild(splitLegend);
+      }
       var el = document.createElement('table');
       if (titleEl) el.setAttribute('aria-labelledby', titleEl.id);
       var thead = document.createElement('thead');
@@ -1663,6 +1711,8 @@
         headerRow.appendChild(th);
         headerCells.push({ th: th, mark: mark, col: col });
       });
+      // The split is not sorted: its parts have no one order.
+      if (split.length) headerRow.appendChild(make('th', 'pt-split-head', splitHeader));
       thead.appendChild(headerRow);
 
       function header() {
@@ -1755,7 +1805,7 @@
             if (editDef && !computed && editCols[col]) editableCell(ctx, td, editName, col, headers[ci] || col, r, keyOf(r), ctx.kind(col));
             var cmp = compares[col];
             if (cmp) {
-              var d = delta(ctx, r[col], r[cmp.previous], cmp.better, formats[col], r);
+              var d = delta(ctx, r[col], r[cmp.previous], cmp.better, formats[col], r, undefined, ctx.attr('change'));
               if (d) {
                 td.appendChild(document.createElement('br'));
                 td.appendChild(d);
@@ -1801,6 +1851,7 @@
             }
             tr.appendChild(td);
           });
+          if (split.length) tr.appendChild(splitCell(r));
           // A highlighted row has a mark at its start (the style sheet's) and says so to screen readers.
           if (marked && tr.firstChild) {
             var flag = document.createElement('span');
@@ -1810,10 +1861,33 @@
           }
           return tr;
         }
+        /** The row's parts as one bar of 100 %; a row whose parts add up to nothing has an empty cell. */
+        function splitCell(r) {
+          var td = make('td', 'pt-split-cell');
+          var values = splitValues(r);
+          var sum = sumOf(values);
+          if (!(sum > 0)) return td;
+          if (ctx.mark) ctx.mark(td, { column: split[0], label: splitHeader, row: r });
+          var bar = make('span', 'pt-split');
+          bar.setAttribute('aria-hidden', 'true');
+          var said = [];
+          split.forEach(function (col, i) {
+            if (!values[i]) return;
+            var text = (splitLabels[i] || col) + ': ' + (splitCounts ? ctx.format(values[i], formats[col] || 'num', r) + ' · ' : '') + ctx.format(values[i] / sum, 'ratio');
+            var part = make('span');
+            part.setAttribute('style', 'flex: ' + (values[i] / sum).toFixed(5) + ' 1 0%; background: ' + splitColors[i]);
+            part.title = text;
+            bar.appendChild(part);
+            said.push(text);
+          });
+          td.appendChild(bar);
+          td.appendChild(spoken(said.join(', ')));
+          return td;
+        }
         if (!shown.length) {
           var tr = document.createElement('tr');
           var td = document.createElement('td');
-          td.colSpan = columns.length;
+          td.colSpan = columns.length + (split.length ? 1 : 0);
           td.className = 'pt-empty';
           td.textContent = state.query ? ctx.t('table.noMatch') : ctx.t('data.empty');
           tr.appendChild(td);
@@ -2075,6 +2149,19 @@
     return out;
   }
 
+  /**
+   * Colours of a split bar's parts (n is two or more): the palette's for categories; for parts in an
+   * order (bands of time, steps of a scale) shades of one colour, the lightest first.
+   */
+  function splitPalette(ctx, n, scale) {
+    if (['accent', 'good', 'bad', 'warn'].indexOf(scale) < 0) return seriesColors(ctx, n, false);
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      out.push('color-mix(in srgb, var(--' + scale + ') ' + Math.round(25 + (75 * i) / (n - 1)) + '%, var(--surface))');
+    }
+    return out;
+  }
+
   /** Rows in the order of their x column when it holds dates or numbers; otherwise as they come. */
   function inOrder(ctx, x, rows) {
     var kind = ctx.kind(x);
@@ -2281,7 +2368,7 @@
         var dateLabel = dateLabels(ctx, x, rows.map(function (r) { return r[x]; }));
         var from = first.row[x] === null || first.row[x] === undefined ? '–' : dateLabel ? dateLabel(first.row[x]) : String(first.row[x]);
         var since = ctx.t('spark.since', { from: from });
-        var d = delta(ctx, last.v, first.v, ctx.attr('better') || 'none', format, [last.row], since);
+        var d = delta(ctx, last.v, first.v, ctx.attr('better') || 'none', format, [last.row], since, ctx.attr('change'));
         if (d) {
           var compare = document.createElement('span');
           compare.className = 'kpi-compare';
@@ -3917,11 +4004,49 @@
       var table = ctx.data();
       var nameCol = ctx.attr('name');
       var valueCol = ctx.attr('value');
-      var subCol = ctx.attr('subtitle');
+      // subtitle="instance, site, verdict": a few words beside the name, from one or more columns.
+      var subCols = ctx.list('subtitle');
       var compareCol = ctx.attr('compare');
       var better = ctx.attr('better') || 'none';
       var sort = ctx.attr('sort') || 'desc';
-      var open = clickOf(ctx, columnSet(table));
+      var known = columnSet(table);
+      // fields: more figures of each row, under its bar, with their labels and formats.
+      var fields = ctx.list('fields');
+      var fieldHeaders = ctx.list('headers');
+      var fieldFormats = Object.create(null);
+      pairs(ctx.list('formats')).forEach(function (p) {
+        checkFormat(ctx, known, 'formats', p[1]);
+        fieldFormats[p[0]] = p[1];
+      });
+      // drill: a click on a name opens the page's detail list, its inputs taken from the row (drill-row).
+      var drillName = ctx.attr('drill');
+      var drillRow = pairs(ctx.list('drill-row'));
+      drillRow.forEach(function (p) { checkColumn(ctx, known, 'drill-row', p[1]); });
+      var open = clickOf(ctx, known);
+      /** The name as a way in: to its detail list, or to the filters it sets. */
+      var wayIn = function (el, it) {
+        if (drillName) {
+          drillable(ctx, el, function () {
+            var inputs = {};
+            drillRow.forEach(function (p) { inputs[p[0]] = it.row[p[1]]; });
+            ctx.drill(drillName, inputs, it.name);
+          });
+        } else if (open) {
+          linkable(ctx, el, function () { open(it.row); });
+        }
+      };
+      var subtitleOf = function (r) {
+        var words = subCols.map(function (c) { return nameOf(r[c]); }).filter(function (w) { return w !== '–'; });
+        return words.length ? make('span', 'pt-leader-sub', words.join(' · ')) : null;
+      };
+      var factsOf = function (r) {
+        if (!fields.length) return null;
+        var facts = make('div', 'pt-leader-facts');
+        fields.forEach(function (col, k) {
+          join(facts, [join(make('span', 'pt-leader-fact'), [make('span', 'pt-leader-fact-label', fieldHeaders[k] || col), make('span', 'pt-leader-fact-value', ctx.format(r[col], fieldFormats[col], r))])]);
+        });
+        return facts;
+      };
       addTitle(ctx);
       var items = [];
       table.rows.forEach(function (r) {
@@ -3978,11 +4103,11 @@
         var line = make('div', 'pt-leader-line');
         var who = make('span', 'pt-leader-who');
         var name = make('span', 'pt-leader-name', it.name);
-        join(who, [name, subCol && nameOf(it.row[subCol]) !== '–' ? make('span', 'pt-leader-sub', String(it.row[subCol])) : null]);
-        if (open) linkable(ctx, name, function () { open(it.row); });
+        join(who, [name, subtitleOf(it.row)]);
+        wayIn(name, it);
         var figures = make('span', 'pt-leader-figures');
         join(figures, [
-          places ? moved(it, i + 1) : compareCol ? delta(ctx, it.value, it.previous, better, format, [it.row]) : null,
+          places ? moved(it, i + 1) : compareCol ? delta(ctx, it.value, it.previous, better, format, [it.row], undefined, ctx.attr('change')) : null,
           make('span', 'pt-leader-value', ctx.format(it.value, format, it.row)),
           shares ? make('span', 'pt-leader-share', ctx.format(it.value / total, 'ratio')) : null,
         ]);
@@ -3995,6 +4120,8 @@
         track.appendChild(bar);
         main.appendChild(line);
         main.appendChild(track);
+        var facts = factsOf(it.row);
+        if (facts) main.appendChild(facts);
         join(li, [rank, main]);
         if (ctx.mark) ctx.mark(li, { label: it.name, column: valueCol, row: it.row });
         return li;
@@ -4012,10 +4139,10 @@
           // The steps keep a floor, so the third is a step even when it is far behind.
           block.style.height = Math.round(36 + (Math.abs(it.value) / top) * 64) + 'px';
           var name = make('span', 'pt-podium-name', it.name);
-          if (open) linkable(ctx, name, function () { open(it.row); });
+          wayIn(name, it);
           join(step, [
             name,
-            subCol && nameOf(it.row[subCol]) !== '–' ? make('span', 'pt-leader-sub', String(it.row[subCol])) : null,
+            subtitleOf(it.row),
             make('span', 'pt-podium-value', ctx.format(it.value, format, it.row)),
             shares ? make('span', 'pt-leader-share', ctx.format(it.value / total, 'ratio')) : null,
             block,
@@ -4292,7 +4419,7 @@
         var li = make('li', 'pt-dumbbell-row');
         li.appendChild(make('span', 'pt-dumbbell-name', it.name));
         var both = it.from !== null && it.to !== null;
-        var change = both ? delta(ctx, it.to, it.from, better, format, [it.row], fromLabel) : null;
+        var change = both ? delta(ctx, it.to, it.from, better, format, [it.row], fromLabel, ctx.attr('change')) : null;
         // A row that got worse is drawn in grey, and its change carries the warning sign.
         if (change && change.classList.contains('bad')) li.classList.add('is-worse');
         var track = make('span', 'pt-dumbbell-track');
@@ -5287,12 +5414,12 @@
         if (format !== null) {
           var better = betters.get(m.name) || 'none';
           if (prevCol) {
-            change = delta(ctx, value, ctx.aggregate(rows.map(function (r) { return r[prevCol]; }), agg), better, format, covered);
+            change = delta(ctx, value, ctx.aggregate(rows.map(function (r) { return r[prevCol]; }), agg), better, format, covered, undefined, ctx.attr('change'));
           } else if (points.length >= 2) {
             var first = points[0];
             var dateLabel = dateLabels(ctx, xCol, rows.map(function (r) { return r[xCol]; }));
             var since = ctx.t('spark.since', { from: dateLabel ? dateLabel(first.row[xCol]) : nameOf(first.row[xCol]) });
-            change = delta(ctx, points[points.length - 1].v, first.v, better, format, [points[points.length - 1].row], since);
+            change = delta(ctx, points[points.length - 1].v, first.v, better, format, [points[points.length - 1].row], since, ctx.attr('change'));
           }
         }
         var li = join(make('li', 'pt-metric'), [make('span', 'pt-metric-name', m.name), spark, figure, change || make('span', 'pt-delta flat')]);

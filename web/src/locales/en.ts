@@ -2574,6 +2574,7 @@ export const en = {
   'fmt.eur0': 'Whole euros',
   'fmt.usd': 'US dollars',
   'fmt.compact': 'Short (12.3K)',
+  'fmt.hms': 'Duration (01:23:45)',
   'fmt.date': 'Date',
   'fmt.datetime': 'Date and time',
   'fmt.month': 'Month',

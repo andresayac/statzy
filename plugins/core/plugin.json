@@ -1,8 +1,8 @@
 {
   "name": "core",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "title": "Core components",
-  "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines, forecasts and scenarios, progress toward goals as bars or rings, pace toward a target, tables with bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms with percentiles and limits, heat maps, calendars, months of events, timelines and Gantt charts, profile cards, rankings and podiums, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group, boards by stage and A/B tests. Built in and available to every team.",
+  "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines, forecasts and scenarios, progress toward goals as bars or rings, pace toward a target, tables with bars, split bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms with percentiles and limits, heat maps, calendars, months of events, timelines and Gantt charts, profile cards, rankings and podiums, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group, boards by stage and A/B tests. Built in and available to every team.",
   "entry": "index.js",
   "components": [
     {
@@ -82,6 +82,15 @@
           ],
           "default": "none",
           "description": "Which direction is good, to color the change: up (sales), down (cost per lead) or none (spend). Changes under 5 % stay grey."
+        },
+        "change": {
+          "type": "enum",
+          "values": [
+            "percent",
+            "points"
+          ],
+          "default": "percent",
+          "description": "How a change is written. percent: against the previous value (+12 %). points: for a rate (format pct or ratio), the difference in percentage points (from 30 % to 33 % is +3 pts, not +10 %). Other formats always use percent."
         },
         "drill": {
           "type": "drill",
@@ -343,6 +352,31 @@
           "of": "data",
           "description": "Numeric columns that get a bar next to each value, as long as the value against the largest shown: to compare rows at a glance."
         },
+        "split": {
+          "type": "columns",
+          "of": "data",
+          "description": "Two or more columns drawn together as one bar of 100 % in a column of its own, after the others: each part is its share of the row's sum of them (outcomes of the leads, bands of time). A legend over the table names the parts. Without columns, these are not shown again as numbers."
+        },
+        "split-labels": {
+          "type": "string",
+          "description": "Names of the split's parts, comma separated, in its order. Default: the column names."
+        },
+        "split-header": {
+          "type": "string",
+          "description": "Header of the split column. Default: Split."
+        },
+        "split-scale": {
+          "type": "enum",
+          "values": [
+            "categories",
+            "accent",
+            "good",
+            "bad",
+            "warn"
+          ],
+          "default": "categories",
+          "description": "Colours of the parts. categories: one colour each, for parts with no order. accent, good, bad or warn: shades of that colour, the lightest first, for parts in an order (e.g. bad for bands of lost time, from short to long)."
+        },
         "lights": {
           "type": "string",
           "description": "Status lights by thresholds, as column:better:good:warn, comma separated. better is up (higher is better: good from the first number, warn from the second) or down (lower is better: good up to the first, warn up to the second); anything else is bad. Each status has a shape and a word, not only a colour. E.g. \"margin:up:0.3:0.15, cpl:down:20:35\"."
@@ -355,6 +389,15 @@
         "compare": {
           "type": "string",
           "description": "Changes against the previous period under some cells: column:previous_column:better pairs, e.g. \"spend:spend_prev:none, cpc:cpc_prev:down\". better is up, down or none."
+        },
+        "change": {
+          "type": "enum",
+          "values": [
+            "percent",
+            "points"
+          ],
+          "default": "percent",
+          "description": "How a change is written. percent: against the previous value (+12 %). points: for a rate (format pct or ratio), the difference in percentage points (from 30 % to 33 % is +3 pts, not +10 %). Other formats always use percent."
         },
         "download": {
           "type": "boolean",
@@ -589,6 +632,15 @@
           ],
           "default": "none",
           "description": "Whether a rise is good (up) or bad (down), to colour the change; none keeps it grey."
+        },
+        "change": {
+          "type": "enum",
+          "values": [
+            "percent",
+            "points"
+          ],
+          "default": "percent",
+          "description": "How a change is written. percent: against the previous value (+12 %). points: for a rate (format pct or ratio), the difference in percentage points (from 30 % to 33 % is +3 pts, not +10 %). Other formats always use percent."
         },
         "area": {
           "type": "boolean",
@@ -1304,9 +1356,9 @@
           "description": "Column with the value the list is ranked by."
         },
         "subtitle": {
-          "type": "column",
+          "type": "columns",
           "of": "data",
-          "description": "Column with a few words beside the name (team, category)."
+          "description": "Columns with a few words beside the name (team, category), comma separated; several are joined with a dot."
         },
         "format": {
           "type": "format",
@@ -1334,6 +1386,19 @@
           "default": false,
           "description": "Show each row's share of the total of every row."
         },
+        "fields": {
+          "type": "columns",
+          "of": "data",
+          "description": "More figures of each row, small, under its bar (calls, hours, conversion), comma separated."
+        },
+        "headers": {
+          "type": "string",
+          "description": "Labels of the fields, comma separated, in their order. Default: the column names."
+        },
+        "formats": {
+          "type": "string",
+          "description": "Formats of the fields, e.g. hours:hms,conversion:pct."
+        },
         "compare": {
           "type": "column",
           "of": "data",
@@ -1354,6 +1419,15 @@
           "default": "none",
           "description": "Whether a higher value is good (up) or bad (down), to colour the change; none keeps it grey."
         },
+        "change": {
+          "type": "enum",
+          "values": [
+            "percent",
+            "points"
+          ],
+          "default": "percent",
+          "description": "How a change is written. percent: against the previous value (+12 %). points: for a rate (format pct or ratio), the difference in percentage points (from 30 % to 33 % is +3 pts, not +10 %). Other formats always use percent."
+        },
         "click-filters": {
           "type": "filters",
           "description": "Filters a click on a name sets, from its row: filter:column pairs, e.g. \"person:agent\". With click-tab, a view of the item clicked."
@@ -1361,6 +1435,14 @@
         "click-tab": {
           "type": "tab",
           "description": "Tab a click on a name opens, with click-filters set."
+        },
+        "drill": {
+          "type": "drill",
+          "description": "Detail list (declared in \"drill\") that opens when someone clicks a name. Takes the place of click-filters."
+        },
+        "drill-row": {
+          "type": "string",
+          "description": "Inputs of the detail list taken from the clicked row: input:column pairs, or a column name when both are the same, e.g. \"agent, site\"."
         },
         "title": {
           "type": "string",
@@ -1490,6 +1572,15 @@
           ],
           "default": "none",
           "description": "Whether a rise is good (up) or bad (down), to mark the rows that got worse; none marks none."
+        },
+        "change": {
+          "type": "enum",
+          "values": [
+            "percent",
+            "points"
+          ],
+          "default": "percent",
+          "description": "How a change is written. percent: against the previous value (+12 %). points: for a rate (format pct or ratio), the difference in percentage points (from 30 % to 33 % is +3 pts, not +10 %). Other formats always use percent."
         },
         "sort": {
           "type": "enum",
@@ -2056,6 +2147,15 @@
           "type": "string",
           "description": "Whether a rise is good or bad, by metric name, e.g. \"Revenue:up, Refunds:down\"; the rest stay grey."
         },
+        "change": {
+          "type": "enum",
+          "values": [
+            "percent",
+            "points"
+          ],
+          "default": "percent",
+          "description": "How a change is written. percent: against the previous value (+12 %). points: for a rate (format pct or ratio), the difference in percentage points (from 30 % to 33 % is +3 pts, not +10 %). Other formats always use percent."
+        },
         "title": {
           "type": "string",
           "description": "Title above the list."
@@ -2261,15 +2361,15 @@
   "translations": {
     "es": {
       "title": "Componentes básicos",
-      "description": "Cifras clave y tendencias, listas de métricas, gráficos de barras, de líneas y combinados con líneas de objetivo, previsiones y escenarios, avance hacia objetivos en barras o anillos, ritmo hacia un objetivo, tablas con barras y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas con percentiles y límites, mapas de calor, calendarios, meses de eventos, líneas de tiempo y diagramas de Gantt, fichas de perfil, rankings y podios, partes de un todo, comparaciones de antes y después, cambios a ambos lados de cero, puentes entre totales, listas de eventos, estado por día, tablas de cohortes, dispersión por grupo, tableros por etapas y tests A/B. Vienen con la plataforma y los tiene cada equipo."
+      "description": "Cifras clave y tendencias, listas de métricas, gráficos de barras, de líneas y combinados con líneas de objetivo, previsiones y escenarios, avance hacia objetivos en barras o anillos, ritmo hacia un objetivo, tablas con barras, barras de reparto y semáforos, tablas dinámicas con subtotales, desgloses jerárquicos, treemaps, flujos entre etapas, gráficos de dispersión, histogramas con percentiles y límites, mapas de calor, calendarios, meses de eventos, líneas de tiempo y diagramas de Gantt, fichas de perfil, rankings y podios, partes de un todo, comparaciones de antes y después, cambios a ambos lados de cero, puentes entre totales, listas de eventos, estado por día, tablas de cohortes, dispersión por grupo, tableros por etapas y tests A/B. Vienen con la plataforma y los tiene cada equipo."
     },
     "pt": {
       "title": "Componentes básicos",
-      "description": "Números-chave e tendências, listas de métricas, gráficos de barras, de linhas e combinados com linhas de meta, previsões e cenários, progresso em relação a metas em barras ou anéis, ritmo em direção à meta, tabelas com barras e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas com percentis e limites, mapas de calor, calendários, meses de eventos, linhas do tempo e gráficos de Gantt, fichas de perfil, rankings e pódios, partes de um todo, comparações de antes e depois, variações dos dois lados do zero, pontes entre totais, listas de eventos, status por dia, tabelas de coortes, dispersão por grupo, quadros por etapas e testes A/B. Vêm com a plataforma e todas as equipes os têm."
+      "description": "Números-chave e tendências, listas de métricas, gráficos de barras, de linhas e combinados com linhas de meta, previsões e cenários, progresso em relação a metas em barras ou anéis, ritmo em direção à meta, tabelas com barras, barras de distribuição e semáforos, tabelas dinâmicas com subtotais, detalhamentos hierárquicos, treemaps, fluxos entre etapas, gráficos de dispersão, histogramas com percentis e limites, mapas de calor, calendários, meses de eventos, linhas do tempo e gráficos de Gantt, fichas de perfil, rankings e pódios, partes de um todo, comparações de antes e depois, variações dos dois lados do zero, pontes entre totais, listas de eventos, status por dia, tabelas de coortes, dispersão por grupo, quadros por etapas e testes A/B. Vêm com a plataforma e todas as equipes os têm."
     },
     "fr": {
       "title": "Composants de base",
-      "description": "Chiffres clés et tendances, listes d’indicateurs, graphiques à barres, en courbes et combinés avec lignes d’objectif, prévisions et scénarios, progression vers des objectifs en barres ou en anneaux, rythme vers un objectif, tableaux avec barres et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes avec centiles et limites, cartes de chaleur, calendriers, mois d’événements, frises chronologiques et diagrammes de Gantt, fiches de profil, classements et podiums, parties d’un tout, comparaisons avant-après, variations de part et d’autre de zéro, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes, dispersion par groupe, tableaux par étape et tests A/B. Ils sont fournis avec la plateforme et chaque équipe les a."
+      "description": "Chiffres clés et tendances, listes d’indicateurs, graphiques à barres, en courbes et combinés avec lignes d’objectif, prévisions et scénarios, progression vers des objectifs en barres ou en anneaux, rythme vers un objectif, tableaux avec barres, barres de répartition et voyants, tableaux croisés avec sous-totaux, ventilations hiérarchiques, treemaps, flux entre étapes, nuages de points, histogrammes avec centiles et limites, cartes de chaleur, calendriers, mois d’événements, frises chronologiques et diagrammes de Gantt, fiches de profil, classements et podiums, parties d’un tout, comparaisons avant-après, variations de part et d’autre de zéro, ponts entre totaux, listes d’événements, statut par jour, tableaux de cohortes, dispersion par groupe, tableaux par étape et tests A/B. Ils sont fournis avec la plateforme et chaque équipe les a."
     }
   }
 }

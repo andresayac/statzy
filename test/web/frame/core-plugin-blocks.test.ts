@@ -1200,3 +1200,94 @@ describe('pt-line-chart with a forecast by weekday', () => {
     expect(text(show('<pt-line-chart data="months" x="month" y="n" forecast="2" forecast-by="weekday"></pt-line-chart>', { months }))).toContain('forecast-by="weekday" needs one point a day');
   });
 });
+
+describe('durations, changes of rates in points, a split in a table and a ranking with more', () => {
+  it('writes a duration from seconds as hours, minutes and seconds, past a day too', () => {
+    const calls = source({ agent: 'String', talk: 'Int32' }, [['Ana', 5025], ['Luis', 13462488]]);
+    const el = show('<pt-table data="calls" formats="talk:hms"></pt-table>', { calls });
+    expect(all(el, 'tbody td.num').map(text)).toEqual(['01:23:45', '3739:34:48']);
+    const kpi = show('<pt-kpi label="Talk time" data="calls" value="talk" format="hms"></pt-kpi>', { calls });
+    expect(text(kpi.querySelector('.kpi-value'))).toBe('01:23:45');
+    show('<pt-bar-chart data="calls" x="agent" y="talk" format="hms"></pt-bar-chart>', { calls });
+    expect(lastChart().option.yAxis.axisLabel.formatter(3600)).toBe('01:00:00');
+  });
+
+  it('writes the change of a rate in percentage points with change="points"', () => {
+    const rates = source({ rate: 'Float64', rate_prev: 'Float64', share: 'Float64', share_prev: 'Float64', n: 'Int32', n_prev: 'Int32' }, [[33, 30, 0.02, 0, 110, 100]]);
+    const change = (html: string) => show(html, { rates }).querySelector('.pt-delta')!;
+    const points = change('<pt-kpi label="Conversion" data="rates" value="rate" compare="rate_prev" format="pct" better="up" change="points"></pt-kpi>');
+    expect(text(points)).toBe('▲ 3.0 pts ✓');
+    expect(points.getAttribute('aria-label')).toBe('Up 3.0 pts vs previous period (30.0%), better');
+    // Without it, the same change is a share of the rate before.
+    expect(text(change('<pt-kpi label="Conversion" data="rates" value="rate" compare="rate_prev" format="pct" better="up"></pt-kpi>'))).toBe('▲ 10.0% ✓');
+    // A ratio from nothing still has a change in points; an amount keeps its percentage.
+    expect(text(change('<pt-kpi label="Share" data="rates" value="share" compare="share_prev" format="ratio" change="points"></pt-kpi>'))).toBe('▲ 2.0 pts');
+    expect(text(change('<pt-kpi label="Sales" data="rates" value="n" compare="n_prev" format="int" change="points"></pt-kpi>'))).toBe('▲ 10.0%');
+    const table = show('<pt-table data="rates" columns="rate" formats="rate:pct" compare="rate:rate_prev:up" change="points"></pt-table>', { rates });
+    expect(text(table.querySelector('tbody .pt-delta'))).toBe('▲ 3.0 pts ✓');
+  });
+
+  const brands = source({ brand: 'String', leads: 'Int32', won: 'Int32', lost: 'Int32', open: 'Int32' }, [
+    ['Alpha', 100, 50, 30, 20],
+    ['Beta', 40, 10, 30, 0],
+    ['Gamma', 0, 0, 0, 0],
+  ]);
+
+  it('draws several columns as one bar of 100 % in a cell of its own, named once in a legend', () => {
+    const el = show('<pt-table data="brands" columns="brand,leads" split="won,lost,open" split-labels="Won,Lost,Open" split-header="Outcome"></pt-table>', { brands });
+    expect(all(el, 'thead th').map(text)).toEqual(['brand', 'leads', 'Outcome']);
+    expect(all(el, '.pt-split-legend li').map(text)).toEqual(['Won', 'Lost', 'Open']);
+    expect(el.querySelector('.pt-split-legend')!.getAttribute('aria-label')).toBe('Outcome');
+    const [alpha, beta, gamma] = all(el, 'tbody tr');
+    expect(all(alpha!, '.pt-split > span').map((s) => s.getAttribute('style')!.split(';')[0])).toEqual(['flex: 0.50000 1 0%', 'flex: 0.30000 1 0%', 'flex: 0.20000 1 0%']);
+    // An empty part draws nothing; the bar is a picture, and its parts are said in words.
+    expect(all(beta!, '.pt-split > span')).toHaveLength(2);
+    expect(beta!.querySelector('.pt-split')!.getAttribute('aria-hidden')).toBe('true');
+    // Counts say their count as well as their share, even in a row whose parts add up to a hundred.
+    expect(text(alpha!.querySelector('.pt-sr-only'))).toBe('Won: 50 · 50.0%, Lost: 30 · 30.0%, Open: 20 · 20.0%');
+    expect(all(beta!, '.pt-split > span').map((s) => s.title)).toEqual(['Won: 10 · 25.0%', 'Lost: 30 · 75.0%']);
+    expect(text(gamma!.lastElementChild)).toBe('');
+  });
+
+  it('says only the shares of parts that are shares, and leaves them out of the columns when none are given', () => {
+    const mix = source({ brand: 'String', ai: 'Float64', sale: 'Float64' }, [['Alpha', 0.25, 0.75], ['Beta', 0.6, 0.4]]);
+    const el = show('<pt-table data="mix" split="ai,sale"></pt-table>', { mix });
+    expect(all(el, 'thead th').map(text)).toEqual(['brand', 'Split']);
+    expect(all(el, 'tbody .pt-sr-only').map(text)).toEqual(['ai: 25.0%, sale: 75.0%', 'ai: 60.0%, sale: 40.0%']);
+  });
+
+  it('shades parts in an order from one colour, and needs two of them', () => {
+    const el = show('<pt-table data="brands" columns="brand" split="won,lost,open" split-scale="bad"></pt-table>', { brands });
+    expect(all(el, '.pt-split-key').map((k) => k.getAttribute('style'))).toEqual([
+      'background: color-mix(in srgb, var(--bad) 25%, var(--surface))',
+      'background: color-mix(in srgb, var(--bad) 63%, var(--surface))',
+      'background: color-mix(in srgb, var(--bad) 100%, var(--surface))',
+    ]);
+    expect(text(show('<pt-table data="brands" split="won"></pt-table>', { brands }))).toContain(FAILED + 'split: name two columns or more. One column alone is a bar: use bars.');
+    expect(text(show('<pt-table data="brands" split="won,nope"></pt-table>', { brands }))).toContain('split: "nope" is not a column of the data source.');
+  });
+
+  const team = source({ agent: 'String', site: 'String', shift: 'String', sales: 'Int32', calls: 'Int32', talk: 'Int32', ext: 'String' }, [
+    ['Ana', 'Madrid', 'Morning', 50, 120, 5025, '101'],
+    ['Luis', 'Lima', '', 100, 300, 7200, '102'],
+  ]);
+
+  it('ranks with more figures of each row, words from several columns, and a detail list behind each name', () => {
+    const el = show(
+      '<pt-leaderboard data="team" name="agent" value="sales" subtitle="site, shift" fields="calls,talk" headers="Calls,Talk time" formats="talk:hms" drill="calls" drill-row="extension:ext, site"></pt-leaderboard>',
+      { team },
+    );
+    expect(all(el, '.pt-leader-sub').map(text)).toEqual(['Lima', 'Madrid · Morning']);
+    expect(all(el, '.pt-leader-facts').map(text)).toEqual(['Calls 300 Talk time 02:00:00', 'Calls 120 Talk time 01:23:45']);
+    const luis = el.querySelector<HTMLElement>('.pt-leader-name')!;
+    expect(luis.getAttribute('role')).toBe('button');
+    click(luis);
+    expect(sent('drill')).toEqual([{ type: 'drill', name: 'calls', inputs: { extension: '102', site: 'Lima' }, title: 'Luis' }]);
+    // On a podium too.
+    const three = source({ agent: 'String', sales: 'Int32', ext: 'String' }, [['Ana', 50, '101'], ['Luis', 100, '102'], ['Marta', 30, '103']]);
+    const podium = show('<pt-leaderboard data="three" name="agent" value="sales" shape="podium" drill="calls" drill-row="ext"></pt-leaderboard>', { three });
+    click(podium.querySelector('.pt-podium-name'));
+    expect(sent('drill').at(-1)).toEqual({ type: 'drill', name: 'calls', inputs: { ext: '102' }, title: 'Luis' });
+    expect(text(show('<pt-leaderboard data="team" name="agent" value="sales" fields="calls,nope"></pt-leaderboard>', { team }))).toContain('fields: "nope" is not a column of the data source.');
+  });
+});

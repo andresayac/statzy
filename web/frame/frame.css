@@ -381,6 +381,13 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-cell-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
 .pt-cell-bar.neg > span { background: var(--bad); }
 .pt-bar-value { white-space: nowrap; }
+/* split: several columns as one bar of 100 % in a cell; the legend over the table names the parts. */
+.pt-split-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.pt-split-legend > li { display: inline-flex; align-items: center; gap: 6px; }
+.pt-split-key { flex: none; width: 10px; height: 10px; border-radius: var(--radius-mark); }
+.pt-split-cell { min-width: 96px; vertical-align: middle; }
+.pt-split { display: flex; gap: 1px; height: 10px; min-width: 80px; border-radius: var(--radius-mark); overflow: hidden; background: var(--sunken); }
+.pt-split > span { display: block; min-width: 2px; height: 100%; }
 /* Status lights: a shape and a word (its title and label) for each state, not only a colour. */
 .pt-light { display: inline-block; width: 1.1em; margin-right: 4px; font-size: 11px; text-align: center; cursor: help; }
 .pt-light.good { color: var(--good); }
@@ -432,6 +439,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .pt-leader-track { height: 6px; margin-top: 5px; border-radius: var(--radius-mark); background: var(--sunken); overflow: hidden; }
 .pt-leader-track > span { display: block; height: 100%; border-radius: var(--radius-mark); background: var(--accent); }
 .pt-leader-track.neg > span { background: var(--bad); }
+/* fields: a few more figures of each row, small, under its bar. */
+.pt-leader-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pt-leader-fact-label { color: var(--muted); }
 .pt-leader-more { margin-top: 10px; }
 /* The podium: first in the middle and tallest, second to its left, third to its right. */
 .pt-podium { list-style: none; margin: 0 0 14px; padding: 0; display: flex; align-items: flex-end; justify-content: center; gap: 8px; }

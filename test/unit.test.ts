@@ -10,6 +10,7 @@ import {
   checkStyle,
   compare,
   evaluate,
+  compactValue,
   formatValue,
   parseBinding,
   rowMatches,
@@ -267,6 +268,13 @@ describe('template language', () => {
     expect(formatValue(1284, 'num', 'es-ES')).toBe('1.284');
     expect(formatValue(8.4, 'pct', 'en-US')).toBe('8.4%');
     expect(formatValue(0.084, 'ratio', 'en-US')).toBe('8.4%');
+    // A duration from seconds: hours go past a day, a part of a second rounds, and a negative keeps its sign.
+    expect(formatValue(5025, 'hms', 'en-US')).toBe('01:23:45');
+    expect(formatValue('13462488', 'hms', 'es-ES')).toBe('3739:34:48');
+    expect(formatValue(59.6, 'hms', 'en-US')).toBe('00:01:00');
+    expect(formatValue(-90, 'hms', 'en-US')).toBe('-00:01:30');
+    expect(formatValue(-0.2, 'hms', 'en-US')).toBe('00:00:00');
+    expect(compactValue(13462488, 'hms', 'en-US')).toBe('3739:34:48');
     expect(formatValue('2026-11-05', 'date', 'en-US')).toBe('Nov 5, 2026');
     expect(formatValue(null, 'num', 'en-US')).toBe('–');
     expect(formatValue('12', 'int', 'en-US')).toBe('12');

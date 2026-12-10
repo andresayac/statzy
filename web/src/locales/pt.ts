@@ -2528,6 +2528,7 @@ export const pt: Record<MessageKey, string> = {
   'fmt.eur0': 'Euros inteiros',
   'fmt.usd': 'Dólares americanos',
   'fmt.compact': 'Curto (12,3 mil)',
+  'fmt.hms': 'Duração (01:23:45)',
   'fmt.date': 'Data',
   'fmt.datetime': 'Data e hora',
   'fmt.month': 'Mês',

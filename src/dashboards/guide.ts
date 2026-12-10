@@ -74,6 +74,7 @@ style accepts layout, spacing, color and typography properties (no positioning, 
 Formats: ${formats}.
 Bindings work in text, in title and style attributes (style="width: {{r.share}}%") and in text attributes of components.
 Columns must have plain names (letters, digits, underscore): alias them in the dataset SQL.
+A duration comes from the dataset in seconds, as a number, and the page writes it with hms (01:23:45): a duration built as text in the SQL cannot be sorted, added up, compared or drawn.
 
 ## Money and currencies
 

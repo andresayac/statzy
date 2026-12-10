@@ -12,7 +12,7 @@
 export const WIDTHS = { full: 12, 'two-thirds': 8, half: 6, third: 4, quarter: 3 } as const;
 export type Width = keyof typeof WIDTHS;
 
-export const FORMATS = ['num', 'int', 'dec1', 'dec2', 'pct', 'ratio', 'money', 'money0', 'eur', 'eur0', 'usd', 'compact', 'date', 'datetime', 'month', 'text'] as const;
+export const FORMATS = ['num', 'int', 'dec1', 'dec2', 'pct', 'ratio', 'money', 'money0', 'eur', 'eur0', 'usd', 'compact', 'hms', 'date', 'datetime', 'month', 'text'] as const;
 export type Format = (typeof FORMATS)[number];
 
 export const FORMAT_HELP: Record<Format, string> = {
@@ -28,6 +28,7 @@ export const FORMAT_HELP: Record<Format, string> = {
   eur0: 'whole euros, no cents',
   usd: 'US dollars',
   compact: 'short form (12.3K)',
+  hms: 'a duration from seconds, as hours, minutes and seconds (5025 → 01:23:45; hours go past 24: 3739:34:48)',
   date: 'date from YYYY-MM-DD',
   datetime: 'date and time from YYYY-MM-DD HH:MM:SS',
   month: 'month and year',
@@ -607,7 +608,7 @@ export function isCurrency(value: unknown): value is string {
  */
 export function compactValue(value: unknown, format: Format | undefined, locale: string, currency: string = DEFAULT_CURRENCY): string {
   const n = toNumber(value);
-  if (n === null || format === 'pct' || format === 'ratio' || format === 'text' || format === 'date' || format === 'datetime' || format === 'month') {
+  if (n === null || format === 'pct' || format === 'ratio' || format === 'hms' || format === 'text' || format === 'date' || format === 'datetime' || format === 'month') {
     return formatValue(value, format, locale, currency);
   }
   const code = format === 'money' || format === 'money0' ? currency : format === 'eur' || format === 'eur0' ? 'EUR' : format === 'usd' ? 'USD' : null;
@@ -659,7 +660,16 @@ export function formatValue(value: unknown, format: Format | undefined, locale: 
       return numberFormat(locale, 'usd', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(n);
     case 'compact':
       return numberFormat(locale, 'compact', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+    case 'hms':
+      return hms(n);
   }
+}
+
+/** Seconds as HH:MM:SS, the way call centres count time: hours past 24 stay hours (3739:34:48), never days. */
+export function hms(seconds: number): string {
+  const whole = Math.round(Math.abs(seconds));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${seconds < 0 && whole > 0 ? '-' : ''}${pad(Math.floor(whole / 3600))}:${pad(Math.floor((whole % 3600) / 60))}:${pad(whole % 60)}`;
 }
 
 // ---- Look -------------------------------------------------------------------
