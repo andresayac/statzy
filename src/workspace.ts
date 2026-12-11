@@ -419,6 +419,12 @@ export class Workspace {
     this.#lane = options.lane === 'background' ? { lane: 'background' } : {};
   }
 
+  /** The connection a query is saved on: the one named, else as saveDataset chooses it (from its datasets' and applications' references). */
+  async connectionFor(sql: string, name?: string): Promise<{ name: string; kind: string }> {
+    const conn = await this.#connection(name ?? (await this.#baseConnection(sql)));
+    return { name: conn.name, kind: conn.kind };
+  }
+
   async #connections(): Promise<ConnectionRow[]> {
     return this.#s.db.query<ConnectionRow>('SELECT * FROM connections WHERE team_id = $1 ORDER BY name', [this.who.teamId]);
   }

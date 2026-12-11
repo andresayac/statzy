@@ -109,6 +109,16 @@ describe('how long data is kept', () => {
     expect(metrics.housekeeping.value({ table: 'conversations' })).toBeGreaterThanOrEqual(1);
   });
 
+  it('keeps a reference question of the team, however old: a lead takes it off the list first', async () => {
+    const reference = await conversation(40);
+    await world.db.query("UPDATE conversations SET mode = 'analysis', shared_at = now(), reference_at = now(), reference_by = $2 WHERE id = $1", [reference, ana.userId]);
+    await sweep(world.db);
+    expect(await exists('conversations', 'id = $1', [reference])).toBe(true);
+    await world.db.query('UPDATE conversations SET reference_at = NULL, reference_by = NULL WHERE id = $1', [reference]);
+    await sweep(world.db);
+    expect(await exists('conversations', 'id = $1', [reference])).toBe(false);
+  });
+
   it('deletes a long backlog a batch at a time, and counts it without reading each row back', async () => {
     await world.db.query(
       `INSERT INTO rate_limits (key_hash, window_start, window_end, count)

@@ -95,6 +95,18 @@ describe('budget warnings', () => {
     expect(await alert()).toEqual([]);
   });
 
+  it('try again at the next check when no mail could be sent', async () => {
+    // Spain has spent $10.50: 88 % of a new limit of $12.
+    await setTeamAiLimit(world.db, ana.teamId, 12);
+    const failing = { send: async () => Promise.reject(new Error('The mail server is down')) };
+    await sendBudgetAlerts(services(), failing);
+    const mails = await alert();
+    expect(mails).toHaveLength(2);
+    expect(mails.every((m) => m.subject.includes('80 %'))).toBe(true);
+    expect(await alert()).toEqual([]);
+    await setTeamAiLimit(world.db, ana.teamId, 10);
+  });
+
   it('warn again after the limit is raised and the new one is nearly spent', async () => {
     await setTeamAiLimit(world.db, ana.teamId, 20);
     expect(await alert()).toEqual([]);

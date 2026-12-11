@@ -375,8 +375,14 @@ export async function saveAiSettings(
   const switched = Boolean(main) && main!.kind !== provider;
   const fresh = !main || switched;
   const key = input.apiKey?.trim() ? checkKeyShape(input.apiKey, provider) : undefined;
-  // A key belongs to its provider: changing provider needs the new one's (a local server may need none).
-  if (fresh && !key && provider === 'anthropic') throw new UserError('Enter the API key.', 'invalid', 'ai.key_required');
+  // A key belongs to its provider: changing provider needs the new one's (a local server may need none), unless
+  // the organization still has that provider, whose key is kept.
+  if (fresh && !key && provider === 'anthropic') {
+    const kept = main
+      ? await db.query("SELECT 1 FROM ai_providers WHERE organization_id = $1 AND kind = 'anthropic' AND base_url IS NULL AND key_hint <> ''", [input.organizationId])
+      : [];
+    if (!kept.length) throw new UserError('Enter the API key.', 'invalid', 'ai.key_required');
+  }
   let model: string;
   let baseUrl: string | null = null;
   let price: ModelPrice | null = null;
@@ -415,7 +421,8 @@ export async function saveAiSettings(
       }
       providerId ??= await insertProvider(tx, { organizationId: org, kind: provider, baseUrl, sealed: box.seal(key ?? ''), hint: key ? keyHint(key) : '' });
       const had = await tx.query<{ id: string }>('SELECT id FROM ai_models WHERE provider_id = $1 AND model = $2', [providerId, model]);
-      if (had[0]) await tx.query('UPDATE ai_models SET price_input = $2, price_output = $3 WHERE id = $1', [had[0].id, price?.input ?? null, price?.output ?? null]);
+      // Prices given with it are its prices; Claude's come from the platform.
+      if (had[0] && price) await tx.query('UPDATE ai_models SET price_input = $2, price_output = $3 WHERE id = $1', [had[0].id, price.input, price.output]);
       const modelId = had[0]?.id ?? (await insertModel(tx, { providerId, model, price }));
       if (!main) {
         for (const role of AI_ROLES) await tx.query('INSERT INTO ai_model_roles (organization_id, role, model_id) VALUES ($1, $2, $3)', [org, role, modelId]);
@@ -434,18 +441,24 @@ export async function saveAiSettings(
       ]);
     }
     let target = main!.id;
+    /** The tasks went to a model the provider already had, with prices of its own. */
+    let moved = false;
     if (model !== main!.model) {
       const same = await tx.query<{ id: string }>('SELECT id FROM ai_models WHERE provider_id = $1 AND model = $2', [main!.provider_id, model]);
       if (same[0] || main!.offered) {
         // The provider already has that model, or people may choose the old one: the tasks move to the new one.
         target = same[0]?.id ?? (await insertModel(tx, { providerId: main!.provider_id, model, price }));
+        moved = Boolean(same[0]);
         await tx.query('UPDATE ai_model_roles SET model_id = $3 WHERE organization_id = $1 AND model_id = $2', [org, main!.id, target]);
         await dropIfUnused(tx, main!.id, main!.provider_id);
       } else {
-        await tx.query("UPDATE ai_models SET model = $2, label = '' WHERE id = $1", [target, model]);
+        // Renamed in place: what its test found and the output limit were the previous model's.
+        await tx.query("UPDATE ai_models SET model = $2, label = '', probe = NULL, probed_at = NULL, max_output_tokens = NULL WHERE id = $1", [target, model]);
       }
     }
-    await tx.query('UPDATE ai_models SET price_input = $2, price_output = $3 WHERE id = $1', [target, price?.input ?? null, price?.output ?? null]);
+    // The form sends back the prices it showed, the previous model's: the one moved to keeps its own unless they were changed.
+    const changed = (price?.input ?? null) !== main!.price_input || (price?.output ?? null) !== main!.price_output;
+    if (!moved || changed) await tx.query('UPDATE ai_models SET price_input = $2, price_output = $3 WHERE id = $1', [target, price?.input ?? null, price?.output ?? null]);
   });
   return readAiSettings(db, org);
 }

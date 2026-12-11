@@ -21,8 +21,23 @@ export interface RunListener {
   end(): void;
 }
 
+/**
+ * An event as kept for replay. Text and progress deltas of one block are kept
+ * as one, with the length of each part, so a page that saw some of them gets
+ * the rest of the text; seq is the number of its last part.
+ */
+interface Kept {
+  e: ChatEvent;
+  seq: number;
+  parts?: number[];
+}
+
+const isDelta = (e: ChatEvent): e is Extract<ChatEvent, { type: 'text' | 'progress' }> => e.type === 'text' || e.type === 'progress';
+
 interface Run {
-  events: ChatEvent[];
+  events: Kept[];
+  /** Events so far: the seq of the last one. */
+  count: number;
   listeners: Set<RunListener>;
   controller: AbortController;
   finished: boolean;
@@ -41,6 +56,7 @@ export function startRun(
 ): void {
   const run: Run = {
     events: [],
+    count: 0,
     listeners: new Set(),
     controller: new AbortController(),
     finished: false,
@@ -53,8 +69,16 @@ export function startRun(
   };
   runs.set(conversationId, run);
   const emit = (e: ChatEvent) => {
-    run.events.push(e);
-    for (const l of run.listeners) l.event(run.events.length, e);
+    run.count += 1;
+    const last = run.events.at(-1);
+    if (isDelta(e) && last && last.e.type === e.type && isDelta(last.e)) {
+      last.e = { type: e.type, delta: last.e.delta + e.delta };
+      last.parts!.push(e.delta.length);
+      last.seq = run.count;
+    } else {
+      run.events.push({ e, seq: run.count, ...(isDelta(e) ? { parts: [e.delta.length] } : {}) });
+    }
+    for (const l of run.listeners) l.event(run.count, e);
   };
   void work(emit, run.controller.signal)
     .catch((err: unknown) => log.error('chat', 'an answer failed', err))
@@ -79,7 +103,17 @@ export function startRun(
 export function attachRun(conversationId: string, after: number, listener: RunListener): (() => void) | null {
   const run = runs.get(conversationId);
   if (!run) return null;
-  for (let i = Math.max(0, after); i < run.events.length; i++) listener.event(i + 1, run.events[i]!);
+  for (const k of run.events) {
+    if (k.seq <= after) continue;
+    const first = k.seq - (k.parts?.length ?? 1) + 1;
+    if (k.parts && isDelta(k.e) && first <= after) {
+      // Some of its parts were seen: the rest of the text.
+      const seen = k.parts.slice(0, after - first + 1).reduce((a, b) => a + b, 0);
+      listener.event(k.seq, { type: k.e.type, delta: k.e.delta.slice(seen) });
+    } else {
+      listener.event(k.seq, k.e);
+    }
+  }
   if (run.finished) {
     listener.end();
     return () => undefined;

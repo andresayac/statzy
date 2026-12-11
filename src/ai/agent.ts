@@ -1141,7 +1141,8 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
     if (shownVisuals >= MAX_VISUALS_PER_TURN) return { text: `At most ${MAX_VISUALS_PER_TURN} visuals per answer: say the rest in words.`, isError: true };
     // Its place is taken before the check: visuals asked for together run side by side.
     shownVisuals += 1;
-    const problems = visualProblems(parsed.data, await conversations.evidenceColumns(conv.id), 'The visual');
+    const index = await conversations.evidenceIndex(conv.id);
+    const problems = visualProblems(parsed.data, index.columns, 'The visual', index.cut);
     if (problems.length) {
       shownVisuals -= 1;
       return { text: problems.join('\n'), isError: true };
@@ -1154,7 +1155,8 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
     if (!analysis) return { text: 'submit_analysis is only for analyses.', isError: true };
     const parsed = AnalysisAnswerSchema.safeParse(raw);
     if (!parsed.success) return { text: `The answer does not have the expected shape: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, isError: true };
-    const problems = answerProblems(parsed.data, await conversations.evidenceColumns(conv.id));
+    const index = await conversations.evidenceIndex(conv.id);
+    const problems = answerProblems(parsed.data, index.columns, index.cut);
     if (input.requireAlert && !parsed.data.alert) {
       problems.push('This question runs on a schedule and says when the person wants an email: add alert, with holds (whether the data shows it now) and why.');
     }

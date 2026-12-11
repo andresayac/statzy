@@ -54,6 +54,8 @@ export interface Crossed {
   id: string;
   title: string;
   owner: string;
+  /** The turn whose note brought it in (left out by those built before it was kept). */
+  turn?: number;
 }
 
 /** What readers thought of one answer: how many found it useful or not, this person's own word, and the notes. */

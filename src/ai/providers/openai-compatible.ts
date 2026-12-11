@@ -45,6 +45,20 @@ function keyHeaders(target: OpenAiTarget): Record<string, string> {
 
 type ChatContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 
+/** About what a picture costs as input, whatever the size of its data. */
+export const PICTURE_TOKENS = 1_600;
+
+/** The input tokens of a request, estimated from its characters, each picture at PICTURE_TOKENS instead of its data. */
+export function estimateInputTokens(body: string): number {
+  let chars = body.length;
+  let pictures = 0;
+  for (const m of body.matchAll(/data:[\w.+-]+\/[\w.+-]+;base64,[A-Za-z0-9+/=]*/g)) {
+    chars -= m[0].length;
+    pictures += 1;
+  }
+  return Math.ceil(chars / 4) + pictures * PICTURE_TOKENS;
+}
+
 export type ChatMessage =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string | ChatContentPart[] }
@@ -329,7 +343,7 @@ export function openAiCompatibleModel(target: OpenAiTarget, fetcher: typeof fetc
       }
     } catch (err) {
       // Stopped or broken off: what streamed is counted, since the final count never came.
-      const estimate = { input_tokens: usage?.input_tokens ?? Math.ceil(body.length / 4), output_tokens: Math.max(usage?.output_tokens ?? 0, Math.ceil(streamed / 3)) } as BetaUsage;
+      const estimate = { input_tokens: usage?.input_tokens ?? estimateInputTokens(body), output_tokens: Math.max(usage?.output_tokens ?? 0, Math.ceil(streamed / 3)) } as BetaUsage;
       on.onUsage?.(estimate);
       if (signal.aborted) throw new Anthropic.APIUserAbortError();
       if (err instanceof Anthropic.APIError) throw err;
@@ -337,7 +351,7 @@ export function openAiCompatibleModel(target: OpenAiTarget, fetcher: typeof fetc
     }
     // A server that reports no usage is counted from the characters sent and received, so budgets still hold.
     if (!usage) {
-      usage = { input_tokens: Math.ceil(body.length / 4), output_tokens: Math.ceil(streamed / 3), cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } as BetaUsage;
+      usage = { input_tokens: estimateInputTokens(body), output_tokens: Math.ceil(streamed / 3), cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } as BetaUsage;
       on.onUsage?.(usage);
     }
     const content: BetaContentBlock[] = [];

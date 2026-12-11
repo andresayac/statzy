@@ -8,7 +8,7 @@ import { createApp } from '../src/app.js';
 import { addOrganizationAdmin } from '../src/access.js';
 import { authenticate } from '../src/auth.js';
 import { Workspace } from '../src/workspace.js';
-import { checkOpenAiKey, openAiCompatibleModel, toChatRequest } from '../src/ai/providers/openai-compatible.js';
+import { checkOpenAiKey, estimateInputTokens, openAiCompatibleModel, PICTURE_TOKENS, toChatRequest } from '../src/ai/providers/openai-compatible.js';
 import { aiCredentials, readAiSettings, saveAiSettings } from '../src/ai/registry.js';
 import { buildWorld, DATASET, PASSWORD, type World } from './helpers.js';
 
@@ -169,6 +169,15 @@ describe('the streamed answer as a message', () => {
     // Cached input is counted apart, as Claude's cache reads are.
     expect(done.usage).toMatchObject({ input_tokens: 1000, output_tokens: 40, cache_read_input_tokens: 200 });
     expect(requests.at(-1)).toMatchObject({ model: 'test-model', stream: true });
+  });
+
+  it('counts a picture it sent as a picture, not as the characters of its data, when the server says no usage', () => {
+    const text = JSON.stringify({ messages: [{ role: 'user', content: 'x'.repeat(4_000) }] });
+    expect(estimateInputTokens(text)).toBe(Math.ceil(text.length / 4));
+    const picture = JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${'A'.repeat(400_000)}` } }] }] });
+    const estimate = estimateInputTokens(picture);
+    expect(estimate).toBeGreaterThanOrEqual(PICTURE_TOKENS);
+    expect(estimate).toBeLessThan(PICTURE_TOKENS + 100);
   });
 
   it('turns errors into the SDK’s classes, retrying the ones worth retrying', async () => {

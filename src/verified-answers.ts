@@ -3,6 +3,7 @@ import type { Principal } from './auth.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
 import { AnalysisAnswerSchema, SUBMIT_ANALYSIS, type AnalysisAnswer } from './ai/analysis.js';
+import { SELECTION_HEADER } from './ai/prompt.js';
 import type { ComparedFigure, ExpectedFigure, FigureCandidate, Verdict } from './shared/api/evals.js';
 
 export type { ComparedFigure, ExpectedFigure, FigureCandidate, Verdict } from './shared/api/evals.js';
@@ -29,19 +30,29 @@ const ROWS_READ = 100;
 const LABEL_MAX = 80;
 
 /** The question a conversation asked first and the answer it gave last (submit_analysis), as stored. */
-export async function questionAndAnswer(db: Db, conversationId: string): Promise<{ question: string; answer: AnalysisAnswer | null }> {
+export async function questionAndAnswer(
+  db: Db,
+  conversationId: string,
+): Promise<{ question: string; answer: AnalysisAnswer | null; files: string[]; selection: string | null }> {
   const rows = await db.query<{ role: string; content: string }>("SELECT role, content FROM conversation_messages WHERE conversation_id = $1 AND role <> 'system' ORDER BY seq", [
     conversationId,
   ]);
   let question = '';
   let answer: AnalysisAnswer | null = null;
+  let files: string[] = [];
+  let selection: string | null = null;
+  let first = true;
   for (const r of rows) {
     const content = JSON.parse(r.content) as string | BetaContentBlockParam[];
     const blocks = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content;
-    if (r.role === 'user' && !question) {
+    if (r.role === 'user' && first) {
+      first = false;
       // The person's words: the last text block of the first message (a selection or files come before).
       const texts = blocks.filter((b): b is Extract<BetaContentBlockParam, { type: 'text' }> => b.type === 'text');
       question = texts.at(-1)?.text.trim() ?? '';
+      // And what went with them, to ask it again the same way.
+      files = (blocks as { type: string; id?: string }[]).flatMap((b) => (b.type === 'platform_file' && typeof b.id === 'string' ? [b.id] : []));
+      selection = texts.find((b) => b.text.startsWith(SELECTION_HEADER))?.text ?? null;
     }
     for (const b of blocks) {
       if (b.type === 'tool_use' && b.name === SUBMIT_ANALYSIS) {
@@ -50,7 +61,7 @@ export async function questionAndAnswer(db: Db, conversationId: string): Promise
       }
     }
   }
-  return { question, answer };
+  return { question, answer, files, selection };
 }
 
 /** The evidence an answer cites (its findings and its visuals), in order. */

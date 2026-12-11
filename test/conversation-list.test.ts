@@ -5,6 +5,7 @@ import { authenticate, type Principal } from '../src/auth.js';
 import { Conversations } from '../src/ai/conversations.js';
 import { claimTurn, type RunningTurn } from '../src/turns.js';
 import { readUpload } from '../src/files.js';
+import { SELECTION_HEADER } from '../src/ai/prompt.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 import { TestClient } from './support/http.js';
 
@@ -94,6 +95,62 @@ describe('the list of conversations', () => {
     expect(analysis.conversations.every((c) => c.mode === 'analysis')).toBe(true);
   });
 
+  it('finds the person’s words only: not the selection that went with them, nor what tools returned', async () => {
+    const conv = await mine.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'analysis' });
+    await mine.update(conv.id, { title: 'Animals' });
+    await mine.append(conv.id, 1, [
+      { role: 'user', content: [{ type: 'text', text: `${SELECTION_HEADER}\nzebra 12` }, { type: 'text', text: 'Where are the giraffes?' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'run_query', input: { sql: 'SELECT 1' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'okapi 3' }] },
+    ]);
+    expect((await mine.list({ q: 'giraffes' })).conversations.map((c) => c.title)).toEqual(['Animals']);
+    expect((await mine.list({ q: 'zebra' })).conversations).toEqual([]);
+    expect((await mine.list({ q: 'okapi' })).conversations).toEqual([]);
+    await mine.remove(conv.id);
+  });
+
+  it('pages over conversations changed in the same millisecond', async () => {
+    const made: string[] = [];
+    for (const [title, at] of [
+      ['Micro a', '2020-01-01T00:00:00.123456Z'],
+      ['Micro b', '2020-01-01T00:00:00.123400Z'],
+      ['Micro c', '2020-01-01T00:00:00.123300Z'],
+    ] as const) {
+      const conv = await mine.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'build' });
+      await mine.update(conv.id, { title });
+      await world.db.query('UPDATE conversations SET updated_at = $2::timestamptz WHERE id = $1', [conv.id, at]);
+      made.push(conv.id);
+    }
+    const seen: string[] = [];
+    let before: string | undefined;
+    for (let page = 0; page < 4; page++) {
+      const r = await mine.list({ q: 'Micro', limit: 1, ...(before ? { before } : {}) });
+      seen.push(...r.conversations.map((c) => c.title));
+      if (!r.next) break;
+      before = r.next;
+    }
+    expect(seen).toEqual(['Micro a', 'Micro b', 'Micro c']);
+    for (const id of made) await mine.remove(id);
+  });
+
+  it('shows every pinned one, however many', async () => {
+    const extra: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const conv = await mine.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'build' });
+      await mine.update(conv.id, { title: `Pinned ${i}` });
+      extra.push(conv.id);
+    }
+    await world.db.query('UPDATE conversations SET pinned_at = now() WHERE user_id = $1', [ana.userId]);
+    try {
+      const all = (await world.db.query<{ n: number }>('SELECT count(*)::int AS n FROM conversations WHERE user_id = $1 AND team_id = $2 AND title <> \'\'', [ana.userId, ana.teamId]))[0]!.n;
+      expect(all).toBeGreaterThan(50);
+      expect((await mine.list()).conversations).toHaveLength(all);
+    } finally {
+      await world.db.query('UPDATE conversations SET pinned_at = NULL WHERE user_id = $1', [ana.userId]);
+      for (const id of extra) await mine.remove(id);
+    }
+  });
+
   it('says which conversation the assistant is answering in now', async () => {
     const turn = (await claimTurn(world.db, { conversationId: ids[34]!, userId: ana.userId, teamId: ana.teamId })) as RunningTurn;
     expect((await mine.list()).conversations[0]).toMatchObject({ title: 'Conversation 34', running: true });
@@ -120,6 +177,36 @@ describe('a conversation of the list', () => {
     expect((await luis.req('PATCH', `/api/chat/${id}`, { title: 'Mine now' })).status).toBe(404);
     expect((await browser.req('DELETE', `/api/chat/${id}`)).json).toEqual({ ok: true });
     expect((await browser.req('GET', `/api/chat/${id}`)).status).toBe(404);
+  });
+
+  it('is not shared while the assistant is answering in it', async () => {
+    const id = ids[15]!;
+    const turn = (await claimTurn(world.db, { conversationId: id, userId: ana.userId, teamId: ana.teamId })) as RunningTurn;
+    try {
+      await expect(mine.share(id, true)).rejects.toMatchObject({ code: 'chat.share_running' });
+    } finally {
+      await turn.release();
+    }
+    await mine.share(id, true);
+    // Already shared, it stays shared while it answers.
+    const again = (await claimTurn(world.db, { conversationId: id, userId: ana.userId, teamId: ana.teamId })) as RunningTurn;
+    try {
+      expect((await mine.share(id, true)).shared_at).not.toBeNull();
+    } finally {
+      await again.release();
+    }
+    await mine.share(id, false);
+  });
+
+  it('sends a note for the assistant once, and keeps what was added to it meanwhile', async () => {
+    const id = ids[8]!;
+    await mine.addNote(id, 'First note.');
+    const sent = (await mine.note(id))!;
+    await mine.addNote(id, 'Second note.');
+    await mine.clearNote(id, sent);
+    expect(await mine.note(id)).toBe('Second note.');
+    await mine.clearNote(id, 'Second note.');
+    expect(await mine.note(id)).toBeNull();
   });
 
   it('is not deleted while it is a reference question of the team', async () => {
@@ -190,5 +277,33 @@ describe('branching an analysis', () => {
     expect((await browser.req('POST', `/api/chat/${build.id}/fork`, { before_turn: 1 })).json.code).toBe('chat.fork_mode');
     const luis = await signIn('luis@demo.com');
     expect((await luis.req('POST', `/api/chat/${conv.id}/fork`, { before_turn: 1 })).status).toBe(404);
+  });
+
+  it('keeps the investigations it builds on only when the copy has the turn that brought them in', async () => {
+    const conv = await mine.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'analysis' });
+    const data = { columns: [{ name: 'n', type: 'UInt64' }], rows: [[1]], truncated: false };
+    for (const turn of [1, 2, 3]) {
+      await mine.append(conv.id, turn, [
+        { role: 'user', content: [{ type: 'text', text: `Question ${turn}` }] },
+        { role: 'assistant', content: [{ type: 'text', text: `Answer ${turn}` }] },
+      ]);
+    }
+    const early = '00000000-0000-4000-8000-000000000001';
+    const late = '00000000-0000-4000-8000-000000000002';
+    const older = '00000000-0000-4000-8000-000000000003';
+    // One brought in with turn 2, one with turn 3, and one recorded before turns were kept (its evidence says when: turn 2).
+    await mine.addEvidence(conv.id, 2, 'run_query', { sql: 'SELECT 1' }, data, { conversation: older, title: 'Older', owner: 'Luis', evidence: 'E1', at: new Date().toISOString() });
+    await world.db.query('UPDATE conversations SET crossed = $2 WHERE id = $1', [
+      conv.id,
+      JSON.stringify([
+        { id: early, title: 'Early', owner: 'Luis', turn: 2 },
+        { id: late, title: 'Late', owner: 'Luis', turn: 3 },
+        { id: older, title: 'Older', owner: 'Luis' },
+      ]),
+    ]);
+    const before3 = await mine.fork(conv.id, 3);
+    expect((await mine.get(before3)).crossed.map((c) => c.title)).toEqual(['Early', 'Older']);
+    const before2 = await mine.fork(conv.id, 2);
+    expect((await mine.get(before2)).crossed).toEqual([]);
   });
 });

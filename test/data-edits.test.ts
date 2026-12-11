@@ -89,7 +89,9 @@ describe('changing data from a dashboard', () => {
     const add = (starts: string) => editDashboardData(world.services, ana, { dashboard: 'schedules', version: 'draft', edit: 'schedules', key: { ext: '1004' }, values: { starts } });
     const both = await Promise.all([add('06:00'), add('06:30')]);
     expect(both.map((r) => r.inserted).sort()).toEqual([false, true]);
-    expect((await read()).filter((r) => r.startsWith('1004 '))).toEqual(['1004 06:30 null null']);
+    // Whichever came second changed the row the first added.
+    const last = both[0]!.inserted ? '06:30' : '06:00';
+    expect((await read()).filter((r) => r.startsWith('1004 '))).toEqual([`1004 ${last} null null`]);
   });
 
   it('refuses what the page does not let change, a key that is not one, and a value of another type', async () => {

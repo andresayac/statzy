@@ -9,6 +9,7 @@ import { Conversations } from './ai/conversations.js';
 import { modelFor } from './ai/models.js';
 import { contextMessage } from './ai/prompt.js';
 import { modelToProbe, type ResolvedModel } from './ai/registry.js';
+import { teamUsage } from './ai/settings.js';
 import { claimTurn } from './turns.js';
 import { listGuides } from './guides.js';
 import { todayIn } from './shared/template.js';
@@ -35,6 +36,9 @@ export interface EvalCase {
   reference: AnalysisAnswer | null;
   /** The figures a lead verified its answer must give again, or null. */
   expected: ExpectedFigure[] | null;
+  /** The files its first message came with, and the selection: they go with the question again. */
+  files: string[];
+  selection: string | null;
 }
 
 export interface EvalChecks {
@@ -52,10 +56,20 @@ export async function referenceCases(db: Db, teamId: string): Promise<EvalCase[]
   );
   const cases: EvalCase[] = [];
   for (const c of convs) {
-    const { question, answer } = await questionAndAnswer(db, c.id);
-    if (question) cases.push({ id: c.id, question, reference: answer, expected: c.expected_figures?.length ? c.expected_figures : null });
+    const { question, answer, files, selection } = await questionAndAnswer(db, c.id);
+    if (question) cases.push({ id: c.id, question, reference: answer, expected: c.expected_figures?.length ? c.expected_figures : null, files, selection });
   }
   return cases;
+}
+
+/** How many reference questions the team has (as many as an evaluation asks), and how many a lead verified: without reading them. */
+export async function referenceCounts(db: Db, teamId: string): Promise<{ cases: number; verified: number }> {
+  const [row] = await db.query<{ cases: number; verified: number }>(
+    `SELECT count(*)::int AS cases, count(*) FILTER (WHERE jsonb_array_length(COALESCE(expected_figures, '[]'::jsonb)) > 0)::int AS verified
+       FROM (SELECT expected_figures FROM conversations WHERE team_id = $1 AND mode = 'analysis' AND reference_at IS NOT NULL ORDER BY reference_at LIMIT ${MAX_EVAL_CASES}) x`,
+    [teamId],
+  );
+  return { cases: row?.cases ?? 0, verified: row?.verified ?? 0 };
 }
 
 /** Numbers written in a text, as numbers: 1,234.5, 1.234,5, 12,5 %, 0.3 and 1,234 all count. */
@@ -98,7 +112,8 @@ export function checksOf(input: { answer: AnalysisAnswer | null; error: boolean;
   const a = input.answer;
   return {
     answered: Boolean(a),
-    cited: Boolean(a) && a!.findings.every((f) => f.evidence.length > 0),
+    // At least one finding, each citing evidence: a bare conclusion cites nothing.
+    cited: Boolean(a) && a!.findings.length > 0 && a!.findings.every((f) => f.evidence.length > 0),
     no_error: !input.error,
     within_budget: input.usd <= ANALYSIS_BUDGET.usd,
   };
@@ -139,6 +154,10 @@ export async function startEval(
   const repeats = typeof input.repeats === 'number' && Number.isInteger(input.repeats) && input.repeats >= 1 && input.repeats <= MAX_EVAL_REPEATS ? input.repeats : null;
   if (!repeats) throw new UserError(`Ask each question 1 to ${MAX_EVAL_REPEATS} times.`, 'invalid', 'eval.bad_repeats', { max: MAX_EVAL_REPEATS });
   const creds = await modelToProbe(services.db, services.pool.box, { organizationId: who.organizationId, id: input.modelId });
+  const usage = await teamUsage(services.db, { teamId: who.teamId, timeZone: services.timeZone });
+  if (usage.enabled && usage.used_usd >= usage.limit_usd) {
+    throw new UserError("The team has used this month's assistant budget, so no question could be answered. An organization admin can raise it.", 'invalid', 'eval.no_budget');
+  }
   await closeStale(services.db, who.teamId);
   const cases = await referenceCases(services.db, who.teamId);
   if (!cases.length) throw new UserError('The team has no reference questions yet. A lead marks shared investigations as reference questions in Analysis.', 'invalid', 'eval.no_cases');
@@ -163,8 +182,7 @@ export async function startEval(
 async function runEval(services: McpServices, who: Principal, runId: string, cases: EvalCase[], creds: ResolvedModel, repeats: number, ai: EvalAi): Promise<void> {
   let complete = false;
   try {
-    await askAll(services, who, runId, cases, creds, repeats, ai);
-    complete = true;
+    complete = await askAll(services, who, runId, cases, creds, repeats, ai);
   } finally {
     // Whatever happened, it ends: stopped when not every question was asked.
     await services.db
@@ -173,7 +191,8 @@ async function runEval(services: McpServices, who: Principal, runId: string, cas
   }
 }
 
-async function askAll(services: McpServices, who: Principal, runId: string, cases: EvalCase[], creds: ResolvedModel, repeats: number, ai: EvalAi): Promise<void> {
+/** Asks every question; false when it stopped first, the team's budget spent. */
+async function askAll(services: McpServices, who: Principal, runId: string, cases: EvalCase[], creds: ResolvedModel, repeats: number, ai: EvalAi): Promise<boolean> {
   const { db } = services;
   const conversations = new Conversations(db, who);
   // What the platform says, as for a scheduled question: the team's place and guides.
@@ -192,6 +211,14 @@ async function askAll(services: McpServices, who: Principal, runId: string, case
     for (let attempt = 1; attempt <= repeats; attempt++) {
       const conv = await conversations.create({ model: creds.model, dashboardId: null, mode: 'analysis' });
       await db.query('UPDATE conversations SET eval_run = $2 WHERE id = $1', [conv.id, runId]);
+      // The files the question came with, as the reference had them.
+      if (c.files.length) {
+        await db.query(
+          `INSERT INTO conversation_files (conversation_id, id, name, media_type, kind, size, data, created_at)
+           SELECT $2, id, name, media_type, kind, size, data, created_at FROM conversation_files WHERE conversation_id = $1 AND id = ANY($3::uuid[])`,
+          [c.id, conv.id, c.files],
+        );
+      }
       await db.query('UPDATE eval_runs SET beat_at = now() WHERE id = $1', [runId]);
       // The person's own answers may be running: wait for a free place, a little.
       let turn = await claimTurn(db, { conversationId: conv.id, userId: who.userId, teamId: who.teamId });
@@ -203,6 +230,7 @@ async function askAll(services: McpServices, who: Principal, runId: string, case
       let answer: AnalysisAnswer | null = null;
       let error = typeof turn === 'string';
       let steps = 0;
+      let spentOut = false;
       if (typeof turn !== 'string') {
         try {
           await runTurn(
@@ -224,11 +252,14 @@ async function askAll(services: McpServices, who: Principal, runId: string, case
               text: c.question,
               context,
               unattended: true,
+              ...(c.files.length ? { files: c.files } : {}),
+              ...(c.selection ? { selection: c.selection } : {}),
             },
             (e) => {
               if (e.type === 'analysis') answer = e.answer;
               else if (e.type === 'error') error = true;
               else if (e.type === 'tool_done') steps += 1;
+              else if (e.type === 'notice' && e.code === 'limit') spentOut = true;
             },
             AbortSignal.timeout(6 * 60_000),
           );
@@ -268,8 +299,11 @@ async function askAll(services: McpServices, who: Principal, runId: string, case
         ],
       );
       await db.query('UPDATE eval_runs SET passed = $2, usd = $3, beat_at = now() WHERE id = $1', [runId, passed, total]);
+      // The rest would fail the same way: it stops, shown as stopped.
+      if (spentOut) return false;
     }
   }
+  return true;
 }
 
 /** A team's evaluations, the latest first, with each answer's checks. */

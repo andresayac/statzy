@@ -160,19 +160,23 @@ export function evidenceFrom(resultText: string): EvidenceData | null {
  * must exist, and charts must name columns their evidence has. Returns the
  * problems, empty when it is fine.
  */
-export function answerProblems(answer: AnalysisAnswer, evidence: Map<string, string[]>): string[] {
+export function answerProblems(answer: AnalysisAnswer, evidence: Map<string, string[]>, cut: ReadonlySet<string> = new Set()): string[] {
   const problems: string[] = [];
   const cite = (ids: string[], where: string) => {
     for (const id of ids) if (!evidence.has(id)) problems.push(`${where} cites ${id}, which does not exist. Evidence so far: ${[...evidence.keys()].join(', ') || 'none'}.`);
   };
   answer.findings.forEach((f, i) => cite(f.evidence, `Finding ${i + 1}`));
   answer.ruled_out.forEach((r, i) => cite(r.evidence, `Ruled-out explanation ${i + 1}`));
-  answer.visuals.forEach((v, i) => problems.push(...visualProblems(v, evidence, `Visual ${i + 1}`)));
+  answer.visuals.forEach((v, i) => problems.push(...visualProblems(v, evidence, `Visual ${i + 1}`, cut)));
   return problems;
 }
 
-/** What is wrong with a visual: evidence it does not have, columns its evidence lacks, a condition that is not one. */
-export function visualProblems(v: Visual, evidence: Map<string, string[]>, label: string): string[] {
+/**
+ * What is wrong with a visual: evidence it does not have, columns its evidence
+ * lacks, a condition that is not one, an order over a result that was cut
+ * (cut: the evidence that kept only its first rows).
+ */
+export function visualProblems(v: Visual, evidence: Map<string, string[]>, label: string, cut: ReadonlySet<string> = new Set()): string[] {
   const problems: string[] = [];
   const columns = evidence.get(v.evidence);
   if (!columns) return [`${label} cites ${v.evidence}, which does not exist. Evidence so far: ${[...evidence.keys()].join(', ') || 'none'}.`];
@@ -185,6 +189,12 @@ export function visualProblems(v: Visual, evidence: Map<string, string[]>, label
     if (!v.y.length) problems.push(`${label} is a ${v.kind} chart: name at least one number column in y.`);
   }
   if (v.sort_by) need(v.sort_by);
+  // Sorted here, only the rows kept would be: a top 10 of the first 500 rows is not the result's.
+  if (v.sort_by && cut.has(v.evidence)) {
+    problems.push(
+      `${label} sorts ${v.evidence}, which kept only its first ${EVIDENCE_ROWS} rows, so the order would not be the whole result's: sort (and limit) in the query, and show that result.`,
+    );
+  }
   for (const w of v.where) {
     const c = parseCondition(w);
     if (!c) {

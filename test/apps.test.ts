@@ -195,6 +195,8 @@ describe('what the assistant may use', () => {
 
   it('a sensitive tool: no evidence, no arguments logged, and the conversation is not shared', async () => {
     const conv = await newConversation();
+    // Shared, and even a reference question of the team, before the tool read what is the person's alone.
+    await world.db.query('UPDATE conversations SET shared_at = now(), reference_at = now(), reference_by = $2 WHERE id = $1', [conv, anaWho.userId]);
     const box = await openAppTools(world.services, anaWho, { conversationId: conv, sensitive: true });
     const out = await box.call('app_crm__customer_contacts', { id: 'C-1' });
     await box.close();
@@ -205,6 +207,8 @@ describe('what the assistant may use', () => {
     expect(call!.args).toBeNull();
     expect((await ana.req('POST', `/api/chat/${conv}/share`, { shared: true })).json.code).toBe('chat.share_sensitive');
     expect((await ana.req('GET', `/api/chat/${conv}`)).json.sensitive).toBe(true);
+    const [row] = await world.db.query<{ shared_at: unknown; reference_at: unknown }>('SELECT shared_at, reference_at FROM conversations WHERE id = $1', [conv]);
+    expect(row).toEqual({ shared_at: null, reference_at: null });
   });
 
   it('a sensitive tool’s error may hold personal data too: the conversation stays private and the log keeps none of it', async () => {

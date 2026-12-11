@@ -23,7 +23,7 @@ import {
   setTeamModels,
   updateModel,
 } from '../src/ai/registry.js';
-import { costOf } from '../src/ai/settings.js';
+import { checkBaseUrl, costOf, keyHint } from '../src/ai/settings.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 import { TestClient } from './support/http.js';
 
@@ -323,7 +323,7 @@ describe('several providers and models', () => {
     const model = await browser.req('POST', `/api/admin/orgs/demo/ai/providers/${ok.json.id}/models`, { model: 'gpt-x', price_input: 1, price_output: 4, offered: true });
     expect(model.status).toBe(200);
     expect((await browser.req('PUT', '/api/admin/orgs/demo/ai/roles', { roles: { plan: model.json.id } })).json.roles.plan).toBe(model.json.id);
-    expect((await browser.req('PATCH', `/api/admin/orgs/demo/ai/providers/${ok.json.id}`, { api_key: 'sk-y' })).json.providers.find((p: { id: string }) => p.id === ok.json.id).key_hint).toBe('…sk-y');
+    expect((await browser.req('PATCH', `/api/admin/orgs/demo/ai/providers/${ok.json.id}`, { api_key: 'sk-y' })).json.providers.find((p: { id: string }) => p.id === ok.json.id).key_hint).toBe('…');
     expect((await browser.req('DELETE', `/api/admin/orgs/demo/ai/providers/${ok.json.id}`)).json.code).toBe('ai.model_in_use');
     expect((await browser.req('PUT', '/api/admin/orgs/demo/teams/colombia/ai/models', { models: [model.json.id] })).json.team_models).toEqual({ colombia: [model.json.id] });
     // Only the organization's admins.
@@ -364,6 +364,38 @@ describe('several providers and models', () => {
     expect(probed).toEqual([{ baseUrl: 'https://main.example.com/v1', apiKey: 'sk-main-2', server: 'azure' }]);
     // Back to Claude, for the tests after.
     await saveAiSettings(world.db, box(), { organizationId: orgId(), userId: ana.userId, provider: 'anthropic', apiKey: KEY, model: 'claude-opus-5-5' });
+  });
+
+  it('the main form keeps the prices of a model its provider has, forgets what was found about one it renames, and goes back to Claude with the key it kept', async () => {
+    await saveAiSettings(world.db, box(), { organizationId: orgId(), userId: ana.userId, provider: 'openai', baseUrl: LOCAL, model: 'qwen3', priceInput: 1, priceOutput: 2 });
+    const local = (await readAiSettings(world.db, orgId())).providers.find((p) => p.base_url === LOCAL)!;
+    await addModel(world.db, { organizationId: orgId(), providerId: local.id, model: 'llama3.3', priceInput: 0, priceOutput: 0 });
+    // The form sends back the prices it showed, those of the model it had.
+    await saveAiSettings(world.db, box(), { organizationId: orgId(), userId: ana.userId, provider: 'openai', baseUrl: LOCAL, model: 'llama3.3', priceInput: 1, priceOutput: 2 });
+    expect(await readAiSettings(world.db, orgId())).toMatchObject({ model: 'llama3.3', price_input: 0, price_output: 0 });
+    // Prices changed with it are its new ones.
+    await saveAiSettings(world.db, box(), { organizationId: orgId(), userId: ana.userId, provider: 'openai', baseUrl: LOCAL, model: 'llama3.3', priceInput: 0.5, priceOutput: 1 });
+    expect(await readAiSettings(world.db, orgId())).toMatchObject({ model: 'llama3.3', price_input: 0.5, price_output: 1 });
+    // A model renamed where it is: what its test found and its output limit were the previous model's.
+    await world.db.query(`UPDATE ai_models SET probe = '{"tools": true}', probed_at = now(), max_output_tokens = 4096 WHERE provider_id = $1 AND model = 'llama3.3'`, [local.id]);
+    await saveAiSettings(world.db, box(), { organizationId: orgId(), userId: ana.userId, provider: 'openai', baseUrl: LOCAL, model: 'llama4', priceInput: 0.5, priceOutput: 1 });
+    const [renamed] = await world.db.query<{ probe: unknown; probed_at: unknown; max_output_tokens: unknown }>(
+      "SELECT probe, probed_at, max_output_tokens FROM ai_models WHERE provider_id = $1 AND model = 'llama4'",
+      [local.id],
+    );
+    expect(renamed).toEqual({ probe: null, probed_at: null, max_output_tokens: null });
+    // Claude's provider still has its key (Opus is offered): back to it without typing the key again.
+    await saveAiSettings(world.db, box(), { organizationId: orgId(), userId: ana.userId, provider: 'anthropic', model: 'claude-opus-5-5' });
+    expect(await readAiSettings(world.db, orgId())).toMatchObject({ provider: 'anthropic', model: 'claude-opus-5-5' });
+  });
+
+  it('counts a model it does not know at the highest price it knows, and keeps short keys and odd addresses out', () => {
+    // Fable is the dearest: $8 in and $40 out a million tokens.
+    expect(costOf({ input_tokens: 1_000_000, output_tokens: 1_000_000 } as never, 'claude-made-up').usd).toBeCloseTo(48, 9);
+    expect(keyHint('sk-local')).toBe('…');
+    expect(keyHint(KEY)).toBe('…cdef');
+    expect(() => checkBaseUrl('https://api.example.com/v1?api-version=1')).toThrow(expect.objectContaining({ code: 'ai.bad_base_url' }));
+    expect(() => checkBaseUrl('https://api.example.com/v1#top')).toThrow(expect.objectContaining({ code: 'ai.bad_base_url' }));
   });
 
   it("counts Haiku's dearer tier once a request's prompt passes 100K tokens", () => {

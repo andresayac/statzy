@@ -6,8 +6,9 @@ import { splitBlocks, validateDashboard } from '../dashboards/validate.js';
 import { UserError } from '../errors.js';
 import { PARAM_TYPES, type ParamDef, type ParamType } from '../params.js';
 import { parseCondition } from '../shared/template.js';
-import { asSubquery, type SqlDialect } from '../sql-guard.js';
+import { asSubquery, findDatasetRefs, findNameParameters, findPlaceholders, type SqlDialect } from '../sql-guard.js';
 import { dialectOf, Workspace } from '../workspace.js';
+import { visualProblems, VisualSchema } from './analysis.js';
 import type { Conversations } from './conversations.js';
 
 /**
@@ -16,20 +17,19 @@ import type { Conversations } from './conversations.js';
  * limit), and a block that draws it is added to the dashboard's draft.
  */
 
+const V = VisualSchema.shape;
 export const PinSchema = z.object({
   dashboard: z.string().min(1).max(60),
   tab: z.string().max(60).optional(),
-  visual: z.object({
-    evidence: z.string().regex(/^E\d{1,4}$/),
-    kind: z.enum(['table', 'bar', 'line']),
-    title: z.string().min(1).max(200),
-    x: z.string().max(120).default(''),
-    y: z.array(z.string().max(120)).max(6).default([]),
-    columns: z.array(z.string().max(120)).max(8).default([]),
-    where: z.array(z.string().max(160)).max(3).default([]),
-    sort_by: z.string().max(120).default(''),
-    order: z.enum(['desc', 'asc']).default('desc'),
-    limit: z.number().int().min(0).max(200).default(0),
+  // A visual of the chat, whose parts a pin may leave out.
+  visual: VisualSchema.extend({
+    x: V.x.default(''),
+    y: V.y.default([]),
+    columns: V.columns.default([]),
+    where: V.where.default([]),
+    sort_by: V.sort_by.default(''),
+    order: V.order.default('desc'),
+    limit: V.limit.default(0),
   }),
 });
 export type PinInput = z.infer<typeof PinSchema>;
@@ -145,6 +145,9 @@ export async function pinVisual(services: PlatformServices, who: Principal, conv
     if (!known.has(col)) throw new UserError(`${v.evidence} has no column "${col}".`, 'invalid', 'pin.no_column', { p1: v.evidence, p2: col });
   }
   if (v.kind !== 'table' && (!v.x || !v.y.length)) throw new UserError('A chart needs its x and y columns.', 'invalid', 'pin.chart_columns');
+  // What a visual in the chat is checked for as well: its conditions, and an order over a result that was cut.
+  const problems = visualProblems(v, new Map([[v.evidence, evidence.columns.map((c) => c.name)]]), 'The chart', evidence.truncated ? new Set([v.evidence]) : new Set());
+  if (problems.length) throw new UserError(problems.join(' '), 'invalid', 'pin.visual', { p1: problems.join(' ') });
 
   const ws = new Workspace(services, who);
   const boards = new Dashboards(services, who);
@@ -167,29 +170,30 @@ export async function pinVisual(services: PlatformServices, who: Principal, conv
     sql = String(evidence.input['sql'] ?? '');
     connection = typeof evidence.input['connection'] === 'string' ? evidence.input['connection'] : undefined;
     parameters = [];
-    for (const m of sql.matchAll(/\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^}]+?)\s*\}/g)) {
-      const name = m[1]!;
-      if (parameters.some((p) => p.name === name)) continue;
-      const t = paramTypeOf(m[2]!);
-      if (!t) {
-        throw new UserError(`The query has a parameter of a type that cannot be kept ({${name}:${m[2]}}). Ask the assistant to save it as a dataset.`, 'invalid', 'pin.param_type', {
-          p1: name,
-        });
-      }
+  }
+  // The connection the dataset is saved on, chosen as saving it does (a query on a dataset reads on that dataset's):
+  // its dialect quotes the column names and texts, and reads the placeholders.
+  const conn = await ws.connectionFor(sql, connection);
+  connection = conn.name;
+  const dialect: Dialect = dialectOf(conn.kind);
+  if (evidence.tool !== 'run_dataset') {
+    const unkept = (name: string, type: string) =>
+      new UserError(`The query has a parameter of a type that cannot be kept ({${name}:${type}}). Ask the assistant to save it as a dataset.`, 'invalid', 'pin.param_type', {
+        p1: name,
+      });
+    // The query's own placeholders: a {{dataset:…}} it reads brings its parameters with it.
+    const own = findDatasetRefs(sql, dialect).reduceRight((s, r) => s.slice(0, r.start) + ' '.repeat(r.end - r.start) + s.slice(r.end), sql);
+    for (const p of findNameParameters(own, dialect)) throw unkept(p.name, p.type);
+    for (const [name, type] of findPlaceholders(own, dialect)) {
+      const t = paramTypeOf(type);
+      if (!t) throw unkept(name, type);
       parameters.push({ name, type: t.type, default: ((Object.hasOwn(used, name) ? used[name] : null) ?? null) as ParamDef['default'], ...(t.nullable ? { required: false } : {}) });
     }
   }
 
-  // The dialect of the connection the query runs on: column names and texts are quoted its way.
-  const conns = await services.db.query<{ name: string; kind: string }>('SELECT name, kind FROM connections WHERE team_id = $1', [who.teamId]);
-  const conn = connection ? conns.find((c) => c.name === connection) : conns.length === 1 ? conns[0] : undefined;
-  const dialect: Dialect = dialectOf(conn?.kind ?? 'clickhouse');
-
   // A new dataset for this pin: the same query, shaped like the visual.
   const base = `pin_${slug(v.title)}`;
   const taken = new Set((await ws.listDatasets()).datasets.map((d) => d.name));
-  let datasetName = base;
-  for (let i = 2; taken.has(datasetName); i++) datasetName = `${base}_${i}`;
 
   // A block that draws it, at the end of the tab (or of the page).
   const doc = draft.doc;
@@ -200,43 +204,59 @@ export async function pinVisual(services: PlatformServices, who: Principal, conv
   let block = v.title.slice(0, 60);
   for (let i = 2; names.has(block); i++) block = `${v.title.slice(0, 55)} (${i})`;
   const sources = Object.keys(doc.data ?? {});
-  let source = datasetName.slice(0, 40);
-  for (let i = 2; sources.includes(source); i++) source = `${datasetName.slice(0, 36)}_${i}`;
-  const component =
-    v.kind === 'table'
-      ? `<pt-table data="${attr(source)}" title="${attr(v.title)}" dense></pt-table>`
-      : v.kind === 'bar'
-        ? `<pt-bar-chart data="${attr(source)}" title="${attr(v.title)}" x="${attr(v.x)}" y="${attr(v.y.join(','))}" orientation="horizontal"></pt-bar-chart>`
-        : `<pt-line-chart data="${attr(source)}" title="${attr(v.title)}" x="${attr(v.x)}" y="${attr(v.y.join(','))}"></pt-line-chart>`;
-  const html = `<section data-block="${attr(block)}" data-width="full"${tab ? ` data-tab="${attr(tab)}"` : ''}>\n  ${component}\n</section>`;
+  // Its query keeps the values the analysis used, whatever the page's filters are: its title says them.
+  const kept = parameters.flatMap((p) => (p.default === null || p.default === undefined ? [] : [`${p.name} ${Array.isArray(p.default) ? p.default.join(', ') : String(p.default)}`]));
+  const title = (kept.length ? `${v.title} (${kept.join('; ')})` : v.title).slice(0, 200);
   const params = Object.fromEntries(parameters.map((p) => [p.name, p.default ?? null]));
   const after = [...blocks].reverse().find((b) => !tab || doc.html.slice(b.start, b.end).includes(`data-tab="${tab}"`)) ?? blocks.at(-1);
   if (!after) throw new UserError('The dashboard has no blocks to add to.');
-  const entry = { dataset: datasetName, label: v.title, params };
-
-  // The draft with the block is checked before anything is saved, with the dataset as it will be.
   const chosen = pinnedColumns(v);
   const columns = chosen.length ? evidence.columns.filter((c) => chosen.includes(c.name)) : evidence.columns;
   const ctx = await boards.context();
-  ctx.datasets.set(datasetName, { columns, parameters });
-  const check = validateDashboard(
-    { ...doc, html: `${doc.html.slice(0, after.end)}\n${html}\n${doc.html.slice(after.end)}`, data: { ...(doc.data ?? {}), [source]: entry } },
-    ctx,
-  );
-  if (!check.ok) {
-    throw new UserError(`This cannot be pinned to "${input.dashboard}": ${check.errors.join(' ')}`, 'invalid', 'pin.invalid', {
-      p1: input.dashboard,
-      p2: check.errors.join(' '),
-    });
-  }
 
-  await ws.saveDataset({
-    name: datasetName,
-    description: `Pinned from an analysis: ${v.title}.`,
-    ...(connection ? { connection } : {}),
-    sql: wrapQuery(sql, v, dialect),
-    parameters,
-  });
+  // Made as a new dataset only: a name taken meanwhile (another pin, a person) is left as it is, and the next one tried.
+  let datasetName: string;
+  let source: string;
+  let html: string;
+  let entry: { dataset: string; label: string; params: Record<string, unknown> };
+  for (let attempt = 0; ; attempt++) {
+    datasetName = base;
+    for (let i = 2; taken.has(datasetName); i++) datasetName = `${base}_${i}`;
+    source = datasetName.slice(0, 40);
+    for (let i = 2; sources.includes(source); i++) source = `${datasetName.slice(0, 36)}_${i}`;
+    const component =
+      v.kind === 'table'
+        ? `<pt-table data="${attr(source)}" title="${attr(title)}" dense></pt-table>`
+        : v.kind === 'bar'
+          ? `<pt-bar-chart data="${attr(source)}" title="${attr(title)}" x="${attr(v.x)}" y="${attr(v.y.join(','))}" orientation="horizontal"></pt-bar-chart>`
+          : `<pt-line-chart data="${attr(source)}" title="${attr(title)}" x="${attr(v.x)}" y="${attr(v.y.join(','))}"></pt-line-chart>`;
+    html = `<section data-block="${attr(block)}" data-width="full"${tab ? ` data-tab="${attr(tab)}"` : ''}>\n  ${component}\n</section>`;
+    entry = { dataset: datasetName, label: v.title, params };
+
+    // The draft with the block is checked before anything is saved, with the dataset as it will be.
+    const check = validateDashboard(
+      { ...doc, html: `${doc.html.slice(0, after.end)}\n${html}\n${doc.html.slice(after.end)}`, data: { ...(doc.data ?? {}), [source]: entry } },
+      { ...ctx, datasets: new Map([...ctx.datasets, [datasetName, { columns, parameters }]]) },
+    );
+    if (!check.ok) {
+      throw new UserError(`This cannot be pinned to "${input.dashboard}": ${check.errors.join(' ')}`, 'invalid', 'pin.invalid', {
+        p1: input.dashboard,
+        p2: check.errors.join(' '),
+      });
+    }
+    try {
+      await ws.saveDataset(
+        { name: datasetName, description: `Pinned from an analysis: ${v.title}.`, connection, sql: wrapQuery(sql, v, dialect), parameters, create: true },
+        undefined,
+        'web',
+      );
+      break;
+    } catch (err) {
+      if (!(err instanceof UserError && err.code === 'dataset.exists') || attempt >= 4) throw err;
+      taken.add(datasetName);
+    }
+  }
+  const [made] = await services.db.query<{ id: string }>('SELECT id FROM datasets WHERE team_id = $1 AND name = $2', [who.teamId, datasetName]);
   try {
     const saved = await boards.editBlock({
       name: input.dashboard,
@@ -251,7 +271,7 @@ export async function pinVisual(services: PlatformServices, who: Principal, conv
   } catch (err) {
     // The block was not added (for example, someone saved the draft meanwhile): its dataset goes too.
     await services.db
-      .query('DELETE FROM datasets WHERE team_id = $1 AND name = $2 AND NOT EXISTS (SELECT 1 FROM query_log WHERE dataset_id = datasets.id)', [who.teamId, datasetName])
+      .query('DELETE FROM datasets WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM query_log WHERE dataset_id = datasets.id)', [made?.id ?? null])
       .catch((e: unknown) => log.error('pin', 'Could not remove the dataset of a pin that failed', e));
     throw err;
   }

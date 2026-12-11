@@ -46,6 +46,39 @@ describe('an answer apart from its request', () => {
     expect(replay).toEqual([1, 2, 3]);
   });
 
+  it('keeps the deltas of a text as one, and gives a page that saw part of it the rest', async () => {
+    let go: () => void = () => undefined;
+    startRun('r-text', async (emit) => {
+      emit({ type: 'block', kind: 'text' });
+      emit({ type: 'text', delta: 'Hel' });
+      emit({ type: 'text', delta: 'lo' });
+      emit({ type: 'text', delta: ' world' });
+      emit(notice('x'));
+      await new Promise<void>((r) => (go = r));
+    });
+    const from = (after: number) => {
+      const got: [number, ChatEvent][] = [];
+      attachRun('r-text', after, { event: (seq, e) => got.push([seq, e]), end: () => undefined })?.();
+      return got;
+    };
+    expect(from(0)).toEqual([
+      [1, { type: 'block', kind: 'text' }],
+      [4, { type: 'text', delta: 'Hello world' }],
+      [5, notice('x')],
+    ]);
+    expect(from(2)).toEqual([
+      [4, { type: 'text', delta: 'lo world' }],
+      [5, notice('x')],
+    ]);
+    expect(from(3)).toEqual([
+      [4, { type: 'text', delta: ' world' }],
+      [5, notice('x')],
+    ]);
+    expect(from(4)).toEqual([[5, notice('x')]]);
+    go();
+    await wait(10);
+  });
+
   it('stops an answer nobody follows for a while, and not one somebody came back to', async () => {
     const signals: AbortSignal[] = [];
     const work = async (_emit: unknown, signal: AbortSignal) => {

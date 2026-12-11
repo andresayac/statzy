@@ -131,7 +131,8 @@ export async function sendBudgetAlerts(services: { db: Db; timeZone: string; pub
         ])
       ).length > 0;
     if (!(await claim(level))) continue;
-    if (level === 100) await claim(80);
+    const claimed: number[] = [level];
+    if (level === 100 && (await claim(80))) claimed.push(80);
     const people = await db.query<{ email: string; admin: boolean }>(
       `SELECT u.email, bool_or(w.admin) AS admin FROM users u JOIN (
          SELECT user_id, true AS admin FROM organization_admins WHERE organization_id = $1
@@ -142,6 +143,7 @@ export async function sendBudgetAlerts(services: { db: Db; timeZone: string; pub
     );
     const languages = await chosenLanguages(db, people.map((p) => p.email));
     const base = services.publicUrl.replace(/\/+$/, '');
+    let delivered = 0;
     for (const p of people) {
       const locale: MailLocale = {
         locale: team.locale ?? services.locale ?? 'en-US',
@@ -153,7 +155,14 @@ export async function sendBudgetAlerts(services: { db: Db; timeZone: string; pub
         mailer,
         budgetMail({ to: p.email, team: team.name, organization: team.organization_name, usedUsd: used, limitUsd: limit, level, url }, locale),
       );
-      if (ok) sent += 1;
+      if (ok) {
+        sent += 1;
+        delivered += 1;
+      }
+    }
+    // Nobody got it (the mail server refused them all): the next check tries again.
+    if (people.length && !delivered) {
+      await db.query('DELETE FROM ai_budget_alerts WHERE team_id = $1 AND month = $2 AND limit_usd = $3 AND level = ANY($4::int[])', [team.id, team.month, limit, claimed]);
     }
   }
   return sent;

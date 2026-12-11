@@ -423,7 +423,6 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     return c.json(await conversations.evidence(conv.id, c.req.param('evidence')));
   });
 
-  /** Shares an investigation of the person's with the team, read only, or stops sharing it. Recorded in the activity log. */
   /** Builds an analysis on earlier investigations: their evidence comes here, and the assistant hears what they found. */
   app.post('/api/chat/:id/cross', async (c) => {
     const ctx = memberOf(c);
@@ -433,6 +432,7 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     return c.json({ crossed: await new Conversations(db, ctx.who).cross(c.req.param('id'), ids) });
   });
 
+  /** Shares an investigation of the person's with the team, read only, or stops sharing it. Recorded in the activity log. */
   app.post('/api/chat/:id/share', async (c) => {
     const ctx = memberOf(c);
     const on = (await body(c))['shared'] === true;

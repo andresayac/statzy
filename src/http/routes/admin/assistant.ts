@@ -8,7 +8,7 @@ import { modelFor } from '../../../ai/models.js';
 import { isServerKind, type ServerKind } from '../../../shared/ai.js';
 import { probeModel } from '../../../ai/probe.js';
 import { ANALYSIS_BUDGET } from '../../../ai/analysis.js';
-import { MAX_EVAL_REPEATS, referenceCases, startEval, teamEvals } from '../../../evals.js';
+import { MAX_EVAL_REPEATS, referenceCounts, startEval, teamEvals } from '../../../evals.js';
 import { addModel, addProvider, aiCredentials, modelChoices, modelsOf, modelToProbe, providerFor, saveProbe, readAiSettings, removeAiKey, removeModel, removeProvider, saveAiSettings, setRoles, setTeamModels, updateModel, updateProvider } from '../../../ai/registry.js';
 import { UserError } from '../../../errors.js';
 import { body, str, type ApiApp } from '../../kit.js';
@@ -255,13 +255,14 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
     '/api/admin/teams/:org/:team/evals',
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
-      const cases = await referenceCases(db, team.id);
+      // Counted, not read: the page asks again every few seconds while one runs.
+      const counts = await referenceCounts(db, team.id);
       const { defaults } = await modelChoices(db, { organizationId: team.organizationId, teamId: team.id });
       return c.json({
         runs: await teamEvals(db, team.id),
-        cases: cases.length,
+        cases: counts.cases,
         // Of them, the ones a lead verified: their answers are compared figure by figure.
-        verified: cases.filter((x) => x.expected).length,
+        verified: counts.verified,
         // The model the team's analyses use: what checks after a guide change run with.
         analysis_model: defaults.analysis?.id ?? null,
         models: await modelsOf(db, team.organizationId),

@@ -272,7 +272,15 @@ export async function openAppTools(services: { db: Db; pool: { box: SecretBox };
         const sensitive = t.class === 'sensitive';
         const wrapped = asData(t.app, t.name, text, { sensitive });
         // What a sensitive tool sent back, even an error, may hold personal data: the conversation stays its owner's.
-        if (sensitive) await db.query('UPDATE conversations SET sensitive_at = COALESCE(sensitive_at, now()) WHERE id = $1', [ctx.conversationId]);
+        // Shared meanwhile (the turn chose its tools before), it stops being shared, and is no reference question either.
+        if (sensitive) {
+          await db.query(
+            `UPDATE conversations SET sensitive_at = COALESCE(sensitive_at, now()), shared_at = NULL, reference_at = NULL, reference_by = NULL,
+                    expected_figures = NULL, expected_by = NULL, expected_at = NULL
+              WHERE id = $1`,
+            [ctx.conversationId],
+          );
+        }
         if (result.isError) {
           await log(t, 'error', { ms, error: sensitive ? 'The tool answered with an error.' : text, bytes, args });
           return { text: `The application "${t.app}" answered with an error.\n${wrapped}`, isError: true };

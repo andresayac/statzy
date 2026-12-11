@@ -222,8 +222,8 @@ export async function planProblems(db: Db, teamId: string, plan: Plan, canSaveDa
 }
 
 /** The plan with what the catalog says about saved datasets: certified or not, and their query. */
-export async function planView(db: Db, teamId: string, plan: Plan): Promise<PlanView> {
-  const saved = await savedDatasets(db, teamId);
+export async function planView(db: Db, teamId: string, plan: Plan, datasets?: Promise<SavedDatasets>): Promise<PlanView> {
+  const saved = await (datasets ?? savedDatasets(db, teamId));
   return {
     ...plan,
     sources: plan.sources.map((s) => {
@@ -233,7 +233,10 @@ export async function planView(db: Db, teamId: string, plan: Plan): Promise<Plan
   };
 }
 
-async function savedDatasets(db: Db, teamId: string): Promise<Map<string, { sql: string; certified: boolean }>> {
+/** The team's datasets by name, with their query and whether a lead certified it. */
+export type SavedDatasets = Map<string, { sql: string; certified: boolean }>;
+
+export async function savedDatasets(db: Db, teamId: string): Promise<SavedDatasets> {
   const rows = await db.query<{ name: string; sql: string; certified: boolean }>(
     'SELECT name, sql, certified_at IS NOT NULL AS certified FROM datasets WHERE team_id = $1',
     [teamId],

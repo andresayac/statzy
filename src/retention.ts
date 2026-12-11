@@ -53,7 +53,8 @@ export async function setRetention(db: Db, organizationId: string, input: Record
 
 /**
  * Deletes what each organization keeps no longer: conversations idle for
- * longer than it keeps them (never one the assistant is answering), queries
+ * longer than it keeps them (never one the assistant is answering, nor a
+ * reference question of its team: a lead takes it off first), queries
  * logged and activity recorded before then.
  */
 export async function sweepRetention(db: Db): Promise<Record<RetentionStep, number>> {
@@ -74,6 +75,7 @@ export function retentionSteps(db: Db): Record<RetentionStep, () => Promise<numb
       `SELECT c.ctid FROM conversations c JOIN teams t ON t.id = c.team_id JOIN organizations o ON o.id = t.organization_id
         WHERE o.keep_conversations_days IS NOT NULL
           AND c.updated_at < now() - make_interval(days => o.keep_conversations_days)
+          AND c.reference_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM running_turns r WHERE r.conversation_id = c.id)`,
     ),
     query_log: () => deleteInBatches(

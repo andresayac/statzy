@@ -9,7 +9,11 @@ import type { ModelCall } from '../src/ai/agent.js';
 import { Conversations } from '../src/ai/conversations.js';
 import { readAiSettings, saveAiSettings } from '../src/ai/registry.js';
 import { Workspace } from '../src/workspace.js';
-import { figuresFound, figuresOf, referenceCases } from '../src/evals.js';
+import { checksOf, figuresFound, figuresOf, referenceCases } from '../src/evals.js';
+import { questionAndAnswer } from '../src/verified-answers.js';
+import { recordUsage } from '../src/ai/settings.js';
+import { SELECTION_HEADER } from '../src/ai/prompt.js';
+import { readUpload } from '../src/files.js';
 import { buildWorld, DATASET, PASSWORD, type World } from './helpers.js';
 import { TestClient } from './support/http.js';
 
@@ -29,6 +33,11 @@ describe('figures in an answer', () => {
     expect(figuresFound(answer('No figures here.'), answer('60'))).toBeNull();
     expect(figuresFound(null, answer('60'))).toBeNull();
   });
+
+  it('counts an answer without findings as citing nothing', () => {
+    const bare = { conclusion: 'campaign_6.', findings: [], ruled_out: [], unverified: [], next_step: '', visuals: [] };
+    expect(checksOf({ answer: bare, error: false, usd: 0 }).cited).toBe(false);
+  });
 });
 
 let world: World;
@@ -39,8 +48,18 @@ const reply = (content: unknown[], stop: string) =>
   ({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason: stop, stop_sequence: null, stop_details: null, usage: { input_tokens: 100, output_tokens: 20 } }) as unknown as BetaMessage;
 const answer = { conclusion: 'campaign_6 sells the most, 60 sales.', findings: [{ text: 'campaign_6 has 60 sales.', confidence: 'confirmed', evidence: ['E1'] }], ruled_out: [], unverified: [], next_step: '', visuals: [] };
 
+/** The first message of each request, and something to do on the next call. */
+const firstMessages: string[] = [];
+let onNextCall: (() => Promise<void>) | null = null;
+
 /** Reads the data, then answers citing it. */
 const model: ModelCall = async (params) => {
+  firstMessages.push(JSON.stringify(params.messages[0]));
+  if (onNextCall) {
+    const run = onNextCall;
+    onNextCall = null;
+    await run();
+  }
   const asked = JSON.stringify(params.messages.at(-1));
   if (!asked.includes('Evidence E1')) return reply([{ type: 'tool_use', id: `toolu_${Math.random()}`, name: 'run_query', input: { sql: QUERY } }], 'tool_use');
   return reply([{ type: 'tool_use', id: `toolu_${Math.random()}`, name: 'submit_analysis', input: answer }], 'tool_use');
@@ -136,6 +155,53 @@ describe('evaluating a model', () => {
     // Heard of a minute ago: still running.
     expect(runs.find((r) => r.id === going)).toMatchObject({ finished_at: null, stopped: false });
     await world.db.query('DELETE FROM eval_runs WHERE id = ANY($1::uuid[])', [[gone, going]]);
+  });
+
+  it('asks a question again with the files and the selection it came with', async () => {
+    const mine = new Conversations(world.db, ana);
+    const ref = await mine.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'analysis' });
+    await mine.update(ref.id, { title: 'Which region sells the most?' });
+    const file = await mine.addFile(ref.id, readUpload('regions.csv', new TextEncoder().encode('region,sales\nnorth_region,60\n')));
+    const selection = `${SELECTION_HEADER}\n- Selected: block "Sales by region".`;
+    await mine.append(ref.id, 1, [
+      { role: 'user', content: [{ type: 'platform_file', id: file.id } as never, { type: 'text', text: selection }, { type: 'text', text: 'Which region sells the most?' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_reg', name: 'submit_analysis', input: answer }] },
+    ]);
+    expect(await questionAndAnswer(world.db, ref.id)).toMatchObject({ question: 'Which region sells the most?', files: [file.id], selection });
+    await mine.share(ref.id, true);
+    await mine.setReference(ref.id, true);
+    const browser = await signIn('ana@demo.com');
+    const modelId = (await browser.req('GET', '/api/admin/teams/demo/spain/evals')).json.models[0].id as string;
+    firstMessages.length = 0;
+    expect((await browser.req('POST', '/api/admin/teams/demo/spain/evals', { model_id: modelId, repeats: 1 })).json).toMatchObject({ cases: 2 });
+    await vi.waitFor(async () => expect((await browser.req('GET', '/api/admin/teams/demo/spain/evals')).json.runs[0].finished_at).toBeTruthy(), { timeout: 10_000, interval: 50 });
+    const asked = firstMessages.find((m) => m.includes('Which region sells the most?'))!;
+    expect(asked).toContain('north_region');
+    expect(asked).toContain('Selected: block');
+  });
+
+  it('is not started once the team has spent its budget, and stops when the budget runs out while it runs', async () => {
+    const browser = await signIn('ana@demo.com');
+    const modelId = (await browser.req('GET', '/api/admin/teams/demo/spain/evals')).json.models[0].id as string;
+    const spend = () =>
+      recordUsage(world.db, { organizationId: ana.organizationId, teamId: ana.teamId, userId: ana.userId, conversationId: null, model: 'claude-opus-5-5', cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, usd: 10_000 } });
+    await spend();
+    expect((await browser.req('POST', '/api/admin/teams/demo/spain/evals', { model_id: modelId, repeats: 1 })).json.code).toBe('eval.no_budget');
+    await world.db.query('DELETE FROM ai_usage WHERE cost_usd >= 10000');
+    // Spent during the first answer: every one after would fail the same way, so the run stops there.
+    onNextCall = spend;
+    expect((await browser.req('POST', '/api/admin/teams/demo/spain/evals', { model_id: modelId, repeats: 3 })).status).toBe(200);
+    const run = await vi.waitFor(
+      async () => {
+        const r = (await browser.req('GET', '/api/admin/teams/demo/spain/evals')).json.runs[0];
+        expect(r.finished_at).toBeTruthy();
+        return r;
+      },
+      { timeout: 10_000, interval: 50 },
+    );
+    expect(run).toMatchObject({ stopped: true });
+    expect(run.results).toHaveLength(1);
+    await world.db.query('DELETE FROM ai_usage WHERE cost_usd >= 10000');
   });
 
   it('runs only as a member of the team, with that member’s access', async () => {

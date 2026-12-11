@@ -76,8 +76,12 @@ const PRICES: Record<string, Price> = {
   'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 },
   'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite5m: 2.5, cacheWrite1h: 4 },
 };
-/** Unknown models are counted at the highest known price, so the limit errs on the safe side. */
-const FALLBACK_PRICE: Price = { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 };
+/** Unknown models are counted at the highest known price, each part of it, so the limit errs on the safe side. */
+const FALLBACK_PRICE: Price = (() => {
+  const all = Object.values(PRICES);
+  const top = (k: 'input' | 'output' | 'cacheRead' | 'cacheWrite5m' | 'cacheWrite1h') => Math.max(...all.map((p) => p[k]));
+  return { input: top('input'), output: top('output'), cacheRead: top('cacheRead'), cacheWrite5m: top('cacheWrite5m'), cacheWrite1h: top('cacheWrite1h') };
+})();
 
 export interface UsageCost {
   input: number;
@@ -188,7 +192,9 @@ export function checkLimit(value: unknown): number {
 }
 
 export function keyHint(key: string): string {
-  return key ? `…${key.slice(-4)}` : '';
+  if (!key) return '';
+  // Its last four characters would be most of a short key (a local server's): only that there is one.
+  return key.length > 12 ? `…${key.slice(-4)}` : '…';
 }
 
 /** Checks the shape of a key before it is stored. Whether it works is checked with the API. */
@@ -215,6 +221,9 @@ export function checkBaseUrl(value: string): string {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new UserError('The address must start with http:// or https://.', 'invalid', 'ai.bad_base_url', { p1: value });
   if (url.username || url.password) throw new UserError('Do not put a user or password inside the address.', 'invalid', 'ai.bad_base_url', { p1: value });
+  if (url.search || url.hash) {
+    throw new UserError('Leave out the query (?…) and the fragment (#…): the paths of the API are added to the address.', 'invalid', 'ai.bad_base_url', { p1: value });
+  }
   if (reservedHost(url.hostname)) {
     throw new UserError('That address is reserved for the machine itself, not for a model API.', 'invalid', 'ai.bad_base_url', { p1: value });
   }
