@@ -170,6 +170,11 @@ describe('a Snowflake address and credential', () => {
     expect(plugin.valueOf('1793524500.123000000', { type: 'timestamp_ntz' })).toBe('2026-11-01 09:15:00.123');
     expect(plugin.valueOf('1793524500.000000000 1500', { type: 'timestamp_tz' })).toBe('2026-11-01 10:15:00+01:00');
     expect(plugin.valueOf('3600.500000000', { type: 'time' })).toBe('01:00:00.5');
+    // Before 1970 the seconds count back: -1.5 s is 23:59:58.5 of the day before.
+    expect(plugin.valueOf('-1.500000000', { type: 'timestamp_ntz' })).toBe('1969-12-31 23:59:58.5');
+    expect(plugin.valueOf('-0.250000000', { type: 'timestamp_ntz' })).toBe('1969-12-31 23:59:59.75');
+    expect(plugin.valueOf('-86400.000000000', { type: 'timestamp_ntz' })).toBe('1969-12-31 00:00:00');
+    expect(plugin.valueOf('-1.500000000 1500', { type: 'timestamp_tz' })).toBe('1970-01-01 00:59:58.5+01:00');
     expect(plugin.valueOf('9007199254740993', { type: 'fixed', scale: 0 })).toBe('9007199254740993');
     expect(plugin.valueOf('120.50', { type: 'fixed', scale: 2 })).toBe(120.5);
     expect(plugin.bindingOf('Date', '2026-11-01')).toEqual({ type: 'TEXT', value: '2026-11-01' });

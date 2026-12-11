@@ -80,7 +80,7 @@ export function AuditLog(props: { load: (before?: number, filters?: AuditFilters
       info={t('audit.intro')}
       action={
         csv && (
-          <button type="button" className="btn btn-small" onClick={() => void downloadFile(csv(applied), 'activity.csv')}>
+          <button type="button" className="btn btn-small" onClick={() => void downloadFile(csv(applied), 'activity.csv').catch((err: unknown) => setError(errorText(err)))}>
             <Icon icon={Download} />
             {t('audit.download')}
           </button>

@@ -78,6 +78,13 @@ describe('pt-map', () => {
     expect(lastChart().getDom().getAttribute('aria-label')).toBe('Mapa por países: Revenue. 3 países, de 30 a 150; el más alto España (150).');
   });
 
+  it('finds countries named in any script, as the page’s language writes them', () => {
+    show('<pt-map data="sales" region="country" value="revenue" format="int"></pt-map>', { sales: source({ country: 'String', revenue: 'Int32' }, [['Россия', 10], ['Германия', 5]]) }, 'ru-RU');
+    expect(lastChart().option.series[0].data.map((d: { name: string }) => d.name).sort()).toEqual(['DE', 'RU']);
+    show('<pt-map data="sales" region="country" value="revenue" format="int"></pt-map>', { sales: source({ country: 'String', revenue: 'Int32' }, [['日本', 7]]) }, 'ja-JP');
+    expect(lastChart().option.series[0].data.map((d: { name: string }) => d.name)).toEqual(['JP']);
+  });
+
   it('draws the whole world when asked, and says so when no country is on the map', () => {
     show('<pt-map data="sales" region="country" value="revenue" focus="world"></pt-map>', { sales });
     expect(lastChart().option.series[0].boundingCoords).toBeUndefined();

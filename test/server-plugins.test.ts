@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
@@ -310,6 +311,64 @@ describe('the plugins that ship with the platform, at work', () => {
       columns: [{ name: 'big', type: 'INTEGER' }, { name: 'small', type: 'INTEGER' }],
       rows: [['9007199254740993', 7]],
     });
+  });
+
+  it('a SQLite file stays inside its folder; a reader ends when stopped, cut short or idle, and a missing table is said', async () => {
+    type Reader = {
+      query(sql: string, values: unknown[], options: { maxRows: number; maxBytes?: number; timeoutMs: number; signal?: AbortSignal }): Promise<{ rows: unknown[][] }>;
+      columns(database: string, table: string): Promise<unknown[]>;
+      readers(): { idle: number; busy: number };
+      close(): Promise<void>;
+    };
+    const sqlite = (await import(pathToFileURL(resolve('plugins/sqlite/server/index.js')).href)) as {
+      fileOf(address: string): string;
+      IDLE_MS: number;
+      connectors: { sqlite: { connect(settings: { url: string; timeoutMs: number }): Reader } };
+    };
+    const dir = process.env['SQLITE_DIR']!;
+    expect(() => sqlite.fileOf('sqlite:../shop.db')).toThrow(/inside the SQLite folder/);
+    expect(() => sqlite.fileOf('sqlite:nothing.db')).toThrow(/there is no file nothing.db/);
+    // A link that leads out of the folder (where the system lets this test make one).
+    const outside = tempDir('outside-');
+    writeFileSync(join(outside, 'secret.db'), readFileSync(join(dir, 'shop.db')));
+    let linked = true;
+    try {
+      symlinkSync(join(outside, 'secret.db'), join(dir, 'link.db'));
+    } catch {
+      linked = false;
+    }
+    if (linked) expect(() => sqlite.fileOf('sqlite:link.db')).toThrow(/inside the SQLite folder/);
+
+    const c = sqlite.connectors.sqlite.connect({ url: 'sqlite:shop.db', timeoutMs: 5_000 });
+    const endless = 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n';
+    try {
+      await expect(c.query(endless, [], { maxRows: 10, timeoutMs: 500 })).rejects.toThrow(/took longer than 1 s/);
+      expect(c.readers()).toEqual({ idle: 0, busy: 0 });
+      const stop = new AbortController();
+      const stopped = c.query(endless, [], { maxRows: 10, timeoutMs: 5_000, signal: stop.signal });
+      setTimeout(() => stop.abort(), 100);
+      await expect(stopped).rejects.toThrow(/cancelled/);
+      expect(c.readers()).toEqual({ idle: 0, busy: 0 });
+      // The next question gets its answer from a new reader, which then waits for another.
+      expect((await c.query('SELECT count(*) AS n FROM sales', [], { maxRows: 10, timeoutMs: 5_000 })).rows).toEqual([[3n]]);
+      expect(c.readers()).toEqual({ idle: 1, busy: 0 });
+      // No row is read past what the platform keeps.
+      const wide = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000) SELECT i, printf('%0100d', i) AS pad FROM n";
+      expect((await c.query(wide, [], { maxRows: 10_000, maxBytes: 5_000, timeoutMs: 5_000 })).rows.length).toBeLessThan(100);
+      await expect(c.columns('main', 'nowhere')).rejects.toThrow(/there is no table main.nowhere/);
+      // A reader left waiting ends after a while.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        await c.query('SELECT 1', [], { maxRows: 1, timeoutMs: 5_000 });
+        expect(c.readers().idle).toBe(1);
+        vi.advanceTimersByTime(sqlite.IDLE_MS + 1);
+        expect(c.readers().idle).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    } finally {
+      await c.close();
+    }
   });
 
   it('a SQLite connection moves to another file without a password to type', async () => {

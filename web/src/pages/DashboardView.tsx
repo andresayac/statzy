@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useChatStatus } from '../queries';
-import { api, ApiError, bundles, downloadFile, errorText, fetchFile, installationExtras, type AiUsage, type ChatChange, type ChatContext, type CreatedLink, type Me } from '../api';
+import { api, ApiError, bundles, dashboardBase, dataPaths, downloadFile, errorText, fetchFile, installationExtras, streamFile, type AiUsage, type ChatChange, type ChatContext, type CreatedLink, type Me } from '../api';
 import { SharePanel } from './SharePanel';
 import { AccessPanel } from './dashboard/AccessPanel';
+import { ReadsPanel } from './dashboard/ReadsPanel';
 import { ComponentControls, contextOf, useComponentSpecs } from './dashboard/ComponentControls';
 import { SchedulePanel } from './dashboard/SchedulePanel';
 import { TeamSharePanel } from './dashboard/TeamSharePanel';
@@ -457,7 +458,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
     try {
       const params = dataParams();
       if (activeTab) params.set('tab', activeTab);
-      await fetchFile(`/api/dashboards/${encodeURIComponent(name)}/pdf?${params.toString()}`, exportName(name, 'pdf'));
+      await fetchFile(dataPaths(dashboardBase(name)).pdf(params), exportName(name, 'pdf'));
     } catch (err) {
       if (err instanceof ApiError && (err.code === 'pdf.unavailable' || err.code === 'render.busy' || err.code === 'render.timeout')) await printPage();
       else setError(errorText(err, t('dash.export.pdf')));
@@ -474,7 +475,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
       if (!format) return;
       const params = dataParams();
       if (format.id !== 'csv') params.set('format', format.id);
-      await downloadFile(`/api/dashboards/${encodeURIComponent(name)}/csv/${encodeURIComponent(source)}?${params.toString()}`, exportName(source, format.extension));
+      await downloadFile(dataPaths(dashboardBase(name)).csv(source, params), exportName(source, format.extension));
     })().catch((err: unknown) => setError(errorText(err)));
   };
 
@@ -589,6 +590,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
           onDismiss={() => setSharedLink(null)}
         />
         {dash.can_share && <AccessPanel name={name} onChanged={reloadDoc} />}
+        {dash.can_edit && <ReadsPanel name={name} />}
         <SchedulePanel name={name} published={dash.published} me={props.me.user.email} />
         {dash.can_share && <TeamSharePanel name={name} published={dash.published} visibility={dash.visibility} />}
         {dash.can_share && <TemplatePanel dash={dash} onChanged={reloadDoc} />}
@@ -822,7 +824,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
               // Every row, written as the server reads it: the browser saves it as it comes.
               const params = dataParams();
               params.set('all', '1');
-              void downloadFile(`/api/dashboards/${encodeURIComponent(name)}/csv/${encodeURIComponent(source)}?${params.toString()}`, exportName(source, 'csv'));
+              streamFile(dataPaths(dashboardBase(name)).csv(source, params));
             }}
             onPdf={() => void pdf()}
             pdfBusy={printing}
@@ -918,7 +920,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
           </div>
           {drill && (
             <DrillPanel
-              base={`/api/dashboards/${encodeURIComponent(name)}`}
+              base={dashboardBase(name)}
               formats={installationExtras().formats}
               request={drill}
               label={own(dash.doc.drill, drill.name)?.label ?? drill.name}

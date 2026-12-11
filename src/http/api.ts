@@ -82,8 +82,10 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
     }
     // The active team lives on the session, shared by every window of the browser.
     // A window that still shows another team says which one it means; it is told
-    // instead of acting on a team it is not showing.
-    const shown = c.req.header('x-team');
+    // instead of acting on a team it is not showing. A file the browser downloads
+    // from a link (every row of a source, saved as it comes) cannot carry a header:
+    // its address says the team instead (in_team), on a read only.
+    const shown = c.req.header('x-team') ?? (c.req.method === 'GET' ? c.req.query('in_team') : undefined);
     if (shown && session && !TEAM_FREE_PATH.test(c.req.path)) {
       const active = session.principal ? `${session.principal.organizationSlug}/${session.principal.teamSlug}` : '';
       if (shown !== active) {

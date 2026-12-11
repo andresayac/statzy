@@ -4,6 +4,7 @@ import type { DashboardData, DashboardFilter, FilterValues } from '../../api';
 import { DATE_PRESETS, isReservedQueryName } from '../../../../src/shared/template';
 import { numberRange, parameterValue, stepDecimals } from '../../../../src/shared/parameter';
 import { t, type MessageKey } from '../../i18n';
+import { matches } from '../../lib/text';
 import { Icon, Popover } from '../../ui';
 import { ExportMenu } from '../exportPage';
 import { own } from './payload';
@@ -283,10 +284,8 @@ function ListMenu(props: {
 }) {
   const { choices, selected } = props;
   const [find, setFind] = useState('');
-  const shown = useMemo(() => {
-    const q = find.trim().toLocaleLowerCase();
-    return q ? choices.filter((o) => o.value.toLocaleLowerCase().includes(q)) : choices;
-  }, [choices, find]);
+  // Accents and case aside, as every search of the app: "bogota" finds Bogotá.
+  const shown = useMemo(() => (find.trim() ? choices.filter((o) => matches(o.value, find)) : choices), [choices, find]);
   const summary = selected.length === 0 ? t('filter.all') : selected.length === 1 ? selected[0]! : t('filter.picked', { n: selected.length });
   return (
     <Popover

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { ApiError, downloadFile, errorText, getJson, isApiError, sharing, teamSharing, type DashboardData, type FilterValues, type SharedDashboard } from '../api';
+import { ApiError, dataPaths, downloadFile, errorText, getJson, isApiError, linkBase, sharing, teamSharing, teamShareBase, type DashboardData, type FilterValues, type SharedDashboard } from '../api';
 import { StatzyMark } from '../brand';
 import { relativeTime, t } from '../i18n';
 import { chooseDataFormat, ErrorText, Icon, LanguageSelect } from '../ui';
@@ -103,7 +103,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
   const [snapshotting, setSnapshotting] = useState(false);
   const [command, setCommand] = useState<FrameCommand | null>(null);
   const [frameError, setFrameError] = useState<string | null>(null);
-  const base = source.kind === 'link' ? `/api/shared/${encodeURIComponent(token)}` : `/api/team-shares/${encodeURIComponent(source.id)}`;
+  const base = source.kind === 'link' ? linkBase(token) : teamShareBase(source.id);
   const sourceKey = source.kind === 'link' ? `link:${source.token}` : `team:${source.id}`;
 
   /** The unlock key stopped working (it lasts 12 hours, and not past a restart of the server): the password again. A signed view's token expired: the site's page must be loaded again. */
@@ -173,7 +173,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
     const forTab = activeTab;
     const timer = setTimeout(
       () => {
-        getJson<DashboardData>(`${base}/data?${params.toString()}`, key, controller.signal)
+        getJson<DashboardData>(dataPaths(base).data(params), key, controller.signal)
           .then((d) => {
             if (!controller.signal.aborted) setData({ ...d, tab: forTab, version: shown });
           })
@@ -295,7 +295,7 @@ export function SharedView({ source, theme, embed }: { source: SharedSource; the
       if (!format) return;
       const params = toParams(values);
       if (format.id !== 'csv') params.set('format', format.id);
-      await downloadFile(`${base}/csv/${encodeURIComponent(source)}?${params.toString()}`, `${source}.${format.extension}`, key);
+      await downloadFile(dataPaths(base).csv(source, params), `${source}.${format.extension}`, key);
     })().catch((err: unknown) => {
       if (isApiError(err, 401)) locked(err);
       else setError(errorText(err));

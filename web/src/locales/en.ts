@@ -5,6 +5,7 @@ export const en = {
   'app.loadFailed': 'Could not load this.',
   'app.reloadFailed': 'This could not be read again, so it may be out of date:',
   'app.error': 'Something went wrong. Try again.',
+  'app.badAnswer': 'The server’s answer could not be read. Try again; if it keeps happening, tell your administrator.',
 
   'login.title': 'Sign in',
   'login.subtitle': 'Use the email and password your administrator gave you.',
@@ -2492,6 +2493,10 @@ export const en = {
   'alert.nextCheck': 'Next check: {when}',
   'alert.lastSent': 'Last alert sent {when}',
   'alert.deleteConfirm': 'Delete the alert "{what}"? Nobody will get it any more.',
+  'reads.title': 'How often it is read',
+  'reads.links': 'Opens through links',
+  'reads.none': 'Nobody opened it in the period.',
+  'reads.hint': 'Counts only, never names. A visit counts once in half an hour.',
   'access.title': 'Who sees and edits it',
   'access.audience.private': 'Only you see the published version.',
   'access.audience.area': 'Published for the area {area}.',

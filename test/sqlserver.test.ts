@@ -61,10 +61,18 @@ describe('values to and from SQL Server', () => {
   it('sends each value with the type of its parameter', () => {
     const { TYPES } = tedious;
     expect(paramOf('Int64', 5)).toMatchObject({ type: TYPES.BigInt, value: 5 });
-    expect(paramOf('UInt64', '18446744073709551615')).toMatchObject({ type: TYPES.Decimal, options: { precision: 38, scale: 0 } });
+    // Past what a number holds exactly, the text as written: SQL Server reads it as the column's type.
+    expect(paramOf('UInt64', '18446744073709551615')).toEqual({ type: TYPES.VarChar, value: '18446744073709551615' });
+    expect(paramOf('Int64', '9007199254740993')).toEqual({ type: TYPES.VarChar, value: '9007199254740993' });
+    expect(paramOf('Decimal(38,2)', '12345678901234567.89')).toEqual({ type: TYPES.VarChar, value: '12345678901234567.89' });
+    expect(paramOf('Decimal(18,2)', '12.5')).toMatchObject({ type: TYPES.Float, value: 12.5 });
     expect(paramOf('Float64', '2.5')).toMatchObject({ type: TYPES.Float, value: 2.5 });
     expect(paramOf('Decimal(18,2)', 3)).toMatchObject({ type: TYPES.Float, value: 3 });
     expect(paramOf('Bool', 1)).toMatchObject({ type: TYPES.Bit, value: true });
+    expect(paramOf('Bool', 'false')).toMatchObject({ type: TYPES.Bit, value: false });
+    expect(paramOf('Bool', '0')).toMatchObject({ type: TYPES.Bit, value: false });
+    expect(paramOf('Bool', 'TRUE')).toMatchObject({ type: TYPES.Bit, value: true });
+    expect(paramOf('Bool', 'maybe')).toMatchObject({ type: TYPES.VarChar, value: 'maybe' });
     expect(paramOf('UUID', 'a0b1')).toMatchObject({ type: TYPES.UniqueIdentifier });
     // Texts in ASCII as VARCHAR, so an index on a VARCHAR column is used; others as NVARCHAR.
     expect(paramOf('String', 'web')).toMatchObject({ type: TYPES.VarChar, value: 'web' });
@@ -111,6 +119,11 @@ describe('values to and from SQL Server', () => {
     expect(cellValue(at, 'TIMESTAMP')).toBe('2026-11-02 21:05:00.120');
     expect(cellValue(new Date(Date.UTC(2026, 10, 2, 21, 5)), 'TIMESTAMP')).toBe('2026-11-02 21:05:00');
     expect(cellValue(at, 'TIMESTAMPTZ')).toBe('2026-11-02T21:05:00.120Z');
+    // datetime2 and time keep seven digits of a second: the driver gives those past the millisecond apart.
+    const fine = Object.defineProperty(new Date(Date.UTC(2026, 10, 2, 21, 5, 0, 120)), 'nanosecondsDelta', { value: 0.0004567 });
+    expect(cellValue(fine, 'TIMESTAMP')).toBe('2026-11-02 21:05:00.1204567');
+    expect(cellValue(fine, 'TIMESTAMPTZ')).toBe('2026-11-02T21:05:00.1204567Z');
+    expect(cellValue(Object.defineProperty(new Date(Date.UTC(1970, 0, 1, 8, 30)), 'nanosecondsDelta', { value: 0.00005 }), 'TIME')).toBe('08:30:00.00005');
     expect(cellValue(new Date(Date.UTC(1970, 0, 1, 8, 30)), 'TIME')).toBe('08:30:00');
     expect(cellValue('9007199254740993', 'BIGINT')).toBe('9007199254740993');
     expect(cellValue('42', 'BIGINT')).toBe(42);

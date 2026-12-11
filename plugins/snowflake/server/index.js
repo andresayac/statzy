@@ -113,10 +113,19 @@ const pad = (n, w = 2) => String(n).padStart(w, '0');
 
 /** Seconds since 1970 as Snowflake writes them ("1616173619.123000000") as a date and time, read in UTC. */
 function epochText(seconds, offsetMinutes = 0) {
-  const m = /^(-?\d+)(?:\.(\d+))?$/.exec(seconds);
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(seconds);
   if (!m) return seconds;
-  const whole = Number(m[1]) + offsetMinutes * 60;
-  const fraction = (m[2] ?? '').replace(/0+$/, '');
+  let whole = Number(m[2]);
+  let fraction = (m[3] ?? '').replace(/0+$/, '');
+  // Before 1970 the seconds count back: -1.5 is the second 2 before, with half of it gone by.
+  if (m[1] === '-') {
+    whole = -whole;
+    if (fraction) {
+      whole -= 1;
+      fraction = (10n ** BigInt(fraction.length) - BigInt(fraction)).toString().padStart(fraction.length, '0').replace(/0+$/, '');
+    }
+  }
+  whole += offsetMinutes * 60;
   const d = new Date(whole * 1000);
   if (Number.isNaN(d.getTime())) return seconds;
   const day = `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;

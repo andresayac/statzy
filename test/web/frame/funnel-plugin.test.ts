@@ -20,6 +20,11 @@ const stages = source({ stage: 'String', n: 'Int32' }, [
 ]);
 
 describe('pt-funnel', () => {
+  it('scales the bars to the largest stage, also when every stage is below 1', () => {
+    const el = funnel('', source({ stage: 'String', n: 'Float64' }, [['Reached', 0.8], ['Answered', 0.4]]));
+    expect(Array.from(el.querySelectorAll<HTMLElement>('.pt-funnel-bar')).map((b) => b.style.width)).toEqual(['100%', '50%']);
+  });
+
   it('draws each stage with its volume, a bar to scale and the rates between stages', () => {
     const el = funnel('title="Lead funnel" format="int"', stages);
     expect(text(el.querySelector('.pt-component-title'))).toBe('Lead funnel');

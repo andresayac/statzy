@@ -7,6 +7,7 @@ export const es: Record<MessageKey, string> = {
   'app.loadFailed': 'No se pudo cargar.',
   'app.reloadFailed': 'No se pudo volver a leer, así que puede estar desactualizado:',
   'app.error': 'Algo ha fallado. Vuelve a intentarlo.',
+  'app.badAnswer': 'No se pudo leer la respuesta del servidor. Vuelve a intentarlo; si sigue pasando, avisa a tu administrador.',
 
   'login.title': 'Iniciar sesión',
   'login.subtitle': 'Usa el correo y la contraseña que te dio tu administrador.',
@@ -2494,6 +2495,10 @@ export const es: Record<MessageKey, string> = {
   'alert.nextCheck': 'Próxima comprobación: {when}',
   'alert.lastSent': 'Última alerta enviada {when}',
   'alert.deleteConfirm': '¿Borrar la alerta «{what}»? Nadie la recibirá más.',
+  'reads.title': 'Cuánto se lee',
+  'reads.links': 'Aperturas por enlaces',
+  'reads.none': 'Nadie lo abrió en el periodo.',
+  'reads.hint': 'Solo cifras, nunca nombres. Una visita cuenta una vez cada media hora.',
   'access.title': 'Quién lo ve y lo edita',
   'access.audience.private': 'Solo tú ves la versión publicada.',
   'access.audience.area': 'Publicado para el área {area}.',

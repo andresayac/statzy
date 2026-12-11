@@ -23,7 +23,7 @@ Options after `?`:
 |---|---|
 | `location` | Where the datasets are kept, when not in the US multi-region: `EU`, `europe-west1`… |
 | `maxBytesBilled` | The most one query may bill: `10GB` unless given (`500MB`, `50GB`, `1TB`). BigQuery refuses a query that would read more, before it runs |
-| `endpoint` | Another address for the API: the emulator on this machine (`http://127.0.0.1:9050`), which needs no key |
+| `endpoint` | Another address for the API: the emulator on this machine (`http://127.0.0.1:9050`), which needs no key. It is refused unless the server runs with `BIGQUERY_EMULATOR=on`, which only a test installation sets |
 
 ## A service account for the team
 
@@ -81,11 +81,11 @@ the test data in `test/fixtures`:
 ```sh
 docker run -d --name bq-test -p 127.0.0.1:9050:9050 -v "$PWD/test/fixtures:/work:ro" \
   ghcr.io/goccy/bigquery-emulator --project=test-project --data-from-yaml=/work/bigquery-emulator.yaml
-TEST_BIGQUERY=http://127.0.0.1:9050 npm test
+BIGQUERY_EMULATOR=on TEST_BIGQUERY=http://127.0.0.1:9050 npm test
 ```
 
 A connection to it is `bigquery://test-project?endpoint=http://127.0.0.1:9050`,
-with any user and password. The emulator is not BigQuery: it does not bill,
+with any user and password, on a server started with `BIGQUERY_EMULATOR=on`. The emulator is not BigQuery: it does not bill,
 and stores repeated fields as JSON text.
 
 ## When it does not work

@@ -84,7 +84,9 @@
       format = fixed;
       // A stage below zero is drawn as an empty bar; its rates are not worked out.
       var values = table.rows.map(function (r) { return ctx.toNumber(r[valueCol]) || 0; });
-      var max = Math.max.apply(null, values.concat([1]));
+      // The largest stage is the full bar, also below 1 (rates, shares); with nothing above zero, bars are empty.
+      var largest = Math.max.apply(null, values);
+      var max = largest > 0 ? largest : 1;
       var first = values[0] || 0;
       var list = document.createElement('div');
       list.className = 'pt-funnel';

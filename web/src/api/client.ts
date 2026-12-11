@@ -123,9 +123,20 @@ export async function call(method: string, path: string, options: CallOptions = 
   return res;
 }
 
+/**
+ * A call whose answer is JSON. An empty answer (204, or no body) is {}; anything else that is not JSON (a proxy's page
+ * in front of the server, a cut-off answer) is an error, so the page says it could not read instead of waiting on
+ * fields that never come.
+ */
 export async function request<T>(method: string, path: string, body?: unknown, options: Omit<CallOptions, 'body'> = {}): Promise<T> {
   const res = await call(method, path, { ...options, ...(body === undefined ? {} : { body }) });
-  return (await res.json().catch(() => ({}))) as T;
+  const text = await res.text();
+  if (!text.trim()) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ApiError(res.status, t('app.badAnswer'));
+  }
 }
 
 /** A GET that may carry the key of an unlocked share link. */
@@ -148,21 +159,28 @@ function fileName(res: Response, fallback: string): string {
 }
 
 /**
- * Downloads a file the API makes (a CSV). With a share key it is fetched with the
- * key in a header and saved from memory, so the key never goes in an address;
- * otherwise the browser downloads it from a link, as it comes.
+ * Downloads a file the API makes (a CSV, an archive): fetched like any call, so it is
+ * the team the window shows (and a share link's key goes in a header, never in an
+ * address), then saved from memory. A refusal comes back as an ApiError for the page
+ * to show, instead of being saved as the file.
  */
 export async function downloadFile(path: string, fallbackName: string, shareKey?: string): Promise<void> {
-  if (!shareKey) {
-    const a = document.createElement('a');
-    a.href = path;
-    a.download = '';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    return;
-  }
   await saveResponse(await call('GET', path, { shareKey }), fallbackName);
+}
+
+/**
+ * Downloads a file too large to hold in memory (every row of a source) from a link:
+ * the browser saves it as it comes. A link carries no header, so its address names
+ * the team the window shows (in_team), and the server refuses it if that is no
+ * longer the active team.
+ */
+export function streamFile(path: string): void {
+  const a = document.createElement('a');
+  a.href = activeTeam ? `${path}${path.includes('?') ? '&' : '?'}in_team=${encodeURIComponent(activeTeam)}` : path;
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 /**

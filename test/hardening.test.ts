@@ -403,6 +403,10 @@ describe('the web API', () => {
       expect((await req('GET', path, { cookie, headers: { 'x-team': active } })).status).toBe(200);
     }
     expect((await req('DELETE', '/api/me/apps/crm', { cookie, headers: { 'x-team': other } })).status).toBe(409);
+    // A file the browser downloads from a link names the team in its address instead, on a read only.
+    expect(await req('GET', `/api/dashboards?in_team=${encodeURIComponent(other)}`, { cookie })).toMatchObject({ status: 409, json: { code: 'team.changed' } });
+    expect((await req('GET', `/api/dashboards?in_team=${encodeURIComponent(active)}`, { cookie })).status).toBe(200);
+    expect((await req('POST', `/api/dashboards/nothing/duplicate?in_team=${encodeURIComponent(other)}`, { cookie })).status).not.toBe(409);
   });
 
   it('does not send a stored password to a new address', async () => {

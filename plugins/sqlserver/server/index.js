@@ -121,7 +121,15 @@ export function columnType(meta) {
 }
 
 const two = (n) => String(n).padStart(2, '0');
-const millis = (d) => (d.getUTCMilliseconds() ? `.${String(d.getUTCMilliseconds()).padStart(3, '0')}` : '');
+/** Digits past the millisecond, in hundreds of nanoseconds (datetime2 and time keep seven), as the driver gives them. */
+const subMillis = (d) => {
+  const ticks = Math.round((d.nanosecondsDelta ?? 0) * 1e7);
+  return ticks ? String(ticks).padStart(4, '0').replace(/0+$/, '') : '';
+};
+const millis = (d) => {
+  const sub = subMillis(d);
+  return d.getUTCMilliseconds() || sub ? `.${String(d.getUTCMilliseconds()).padStart(3, '0')}${sub}` : '';
+};
 const dayOf = (d) => `${String(d.getUTCFullYear()).padStart(4, '0')}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}`;
 const timeOf = (d) => `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}${millis(d)}`;
 
@@ -137,7 +145,7 @@ export function cellValue(value, type) {
     if (Number.isNaN(value.getTime())) return null;
     if (type === 'DATE') return dayOf(value);
     if (type === 'TIME') return timeOf(value);
-    if (type === 'TIMESTAMPTZ') return value.toISOString();
+    if (type === 'TIMESTAMPTZ') return value.toISOString().replace(/Z$/, `${subMillis(value)}Z`);
     return `${dayOf(value)} ${timeOf(value)}`;
   }
   if (type === 'BIGINT' && typeof value === 'string' && /^-?\d+$/.test(value)) {
@@ -164,6 +172,19 @@ function instantOf(text) {
 /** A text as VARCHAR when it is plain ASCII (an index on a VARCHAR column is used), else NVARCHAR. */
 const textParam = (value) => ({ type: /^[\x00-\x7f]*$/.test(value) ? TYPES.VarChar : TYPES.NVarChar, value });
 
+/** Significant digits of a number written as text: past 15, a JavaScript number (and the driver's decimal) loses some. */
+const digitsOf = (text) => text.replace(/^[-+]/, '').replace(/e.*$/i, '').replace('.', '').replace(/^0+/, '').replace(/0+$/, '').length;
+
+/** A true or false as a text says it; null when it says neither. */
+function truthOf(value) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value !== 0;
+  const t = String(value).trim().toLowerCase();
+  if (t === 'true' || t === '1') return true;
+  if (t === 'false' || t === '0') return false;
+  return null;
+}
+
 /**
  * A value with the SQL Server type for the type its {name:Type} placeholder
  * says (String, Int64, Float64, Decimal(18,2), Date, DateTime, Bool, UUID).
@@ -174,10 +195,26 @@ export function paramOf(type, value) {
   const empty = value === null || value === undefined;
   if (/^(u?int(8|16|32|64|128|256)?|integer|bigint|smallint|tinyint)$/.test(t)) {
     if (empty) return { type: TYPES.BigInt, value: null };
-    return Number.isSafeInteger(Number(value)) ? { type: TYPES.BigInt, value: Number(value) } : { type: TYPES.Decimal, value: Number(value), options: { precision: 38, scale: 0 } };
+    if (Number.isSafeInteger(Number(value))) return { type: TYPES.BigInt, value: Number(value) };
+    // Past 2^53 a number loses digits: the text goes as it is written, and SQL Server reads it as the column's type.
+    const text = String(value).trim();
+    if (/^[-+]?\d+$/.test(text)) return { type: TYPES.VarChar, value: text };
+    return { type: TYPES.Decimal, value: Number(value), options: { precision: 38, scale: 0 } };
   }
-  if (/^(float(32|64)?|double|real|decimal(32|64|128|256)?|numeric)$/.test(t)) return { type: TYPES.Float, value: empty ? null : Number(value) };
-  if (/^(bool|boolean)$/.test(t)) return { type: TYPES.Bit, value: empty ? null : Boolean(value) };
+  if (/^(decimal(32|64|128|256)?|numeric)$/.test(t)) {
+    if (empty) return { type: TYPES.Float, value: null };
+    // A decimal with more digits than a number holds goes as its text, for SQL Server to read exactly.
+    const text = String(value).trim();
+    if (typeof value === 'string' && /^[-+]?\d*\.?\d+$/.test(text) && digitsOf(text) > 15) return { type: TYPES.VarChar, value: text };
+    return { type: TYPES.Float, value: Number(value) };
+  }
+  if (/^(float(32|64)?|double|real)$/.test(t)) return { type: TYPES.Float, value: empty ? null : Number(value) };
+  if (/^(bool|boolean)$/.test(t)) {
+    if (empty) return { type: TYPES.Bit, value: null };
+    // 'false' is false; a text that is neither goes as it is, and SQL Server says it is not a bit.
+    const truth = truthOf(value);
+    return truth === null ? textParam(String(value)) : { type: TYPES.Bit, value: truth };
+  }
   if (t === 'uuid') return { type: TYPES.UniqueIdentifier, value: empty ? null : String(value) };
   if (/^(date|date32)$/.test(t)) {
     if (empty) return { type: TYPES.Date, value: null };

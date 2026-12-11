@@ -20,6 +20,8 @@ export type { AssetInfo, SourceData, LayoutBlock, TouchEdit } from '../../../src
 import type { NotificationItem, NotificationKind, NotificationPref } from '../../../src/shared/api/notifications';
 export type { NotificationItem, NotificationKind, NotificationPref } from '../../../src/shared/api/notifications';
 export type { Visibility } from '../../../src/shared/api/access';
+import type { DashboardVisits } from '../../../src/shared/api/readership';
+export type { DashboardVisits } from '../../../src/shared/api/readership';
 
 /** A team's own component in the team's settings: its approved version and any waiting for review. */
 export interface OwnComponentSummary {
@@ -320,6 +322,27 @@ export interface DraftPresence {
   people: { id: string; name: string; editing: boolean; block: string | null }[];
 }
 
+/**
+ * Where a dashboard is read from: in the app, through a share link, or shared with another team. Its data, its files
+ * and the rows behind a figure hang from there (dataPaths): the pages ask for the addresses instead of writing them.
+ */
+export const dashboardBase = (name: string) => `/api/dashboards/${enc(name)}`;
+export const linkBase = (token: string) => `/api/shared/${enc(token)}`;
+export const teamShareBase = (id: string) => `/api/team-shares/${enc(id)}`;
+
+/** The addresses under one of those bases, with the filters (and version, tab…) the page reads with. */
+export function dataPaths(base: string) {
+  return {
+    data: (params: URLSearchParams) => `${base}/data?${params.toString()}`,
+    pdf: (params: URLSearchParams) => `${base}/pdf?${params.toString()}`,
+    /** A source's rows as CSV, or in a format a plugin adds (params format=…). */
+    csv: (source: string, params: URLSearchParams) => `${base}/csv/${enc(source)}?${params.toString()}`,
+    /** The rows behind a figure: a page of them, or all of them as a file. */
+    drill: (name: string, query: string, page: { offset: number; limit: number }) => `${base}/drill/${enc(name)}?${query}&page.offset=${page.offset}&page.limit=${page.limit}`,
+    drillFile: (name: string, query: string, format?: string) => `${base}/drill/${enc(name)}/csv?${query}${format ? `&format=${enc(format)}` : ''}`,
+  };
+}
+
 export const api = {
   /** The person's own accounts in the team's applications. */
   myApps: () => request<{ apps: MyAppAccount[] }>('GET', '/api/me/apps'),
@@ -424,6 +447,8 @@ export const api = {
   /** Publishes the draft the person reviewed: version is its number, so a draft that moved since is refused (dashboard.stale). */
   publish: (name: string, visibility: Visibility, version: number) =>
     request<{ ok: true }>('POST', `/api/dashboards/${encodeURIComponent(name)}/publish`, { visibility, version }),
+  /** How often it was opened in the last 30 or 90 days, and by how many: for those who may change it. */
+  usage: (name: string, days: 30 | 90) => request<DashboardVisits>('GET', `/api/dashboards/${encodeURIComponent(name)}/usage?days=${days}`),
   access: (name: string) => request<DashboardAccess>('GET', `/api/dashboards/${encodeURIComponent(name)}/access`),
   setAccess: (name: string, input: { edit_policy?: 'role' | 'listed'; grants?: { email: string; can_edit: boolean }[] }) =>
     request<DashboardAccess>('PUT', `/api/dashboards/${encodeURIComponent(name)}/access`, input),

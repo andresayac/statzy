@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createConnection } from '../src/admin.js';
@@ -30,6 +32,7 @@ const plugin = (await import(pathToFileURL(resolve('plugins/bigquery/server/inde
   columnType: (field: Record<string, unknown>) => string;
   typeName: (field: Record<string, unknown>) => string;
   parameterOf: (name: string, type: string | undefined, value: unknown) => Record<string, unknown>;
+  connectors: { bigquery: { connect: (settings: Record<string, unknown>, password: string) => { databases(): Promise<string[]>; query(sql: string, values: unknown, options: Record<string, unknown>): Promise<unknown> } } };
 };
 
 afterAll(() => setPluginKinds([]));
@@ -38,7 +41,14 @@ describe('a BigQuery address and key', () => {
   it('names one project, with its location, the most a query bills, and where the API is', () => {
     expect(plugin.addressOf('bigquery://my-project')).toEqual({ project: 'my-project', location: '', maxBytes: 10 * 1024 ** 3, endpoint: 'https://bigquery.googleapis.com', emulator: false });
     expect(plugin.addressOf('bigquery://my-project?location=EU&maxBytesBilled=50GB')).toMatchObject({ location: 'EU', maxBytes: 50 * 1024 ** 3 });
-    expect(plugin.addressOf('bigquery://test-project?endpoint=http://127.0.0.1:9050')).toMatchObject({ endpoint: 'http://127.0.0.1:9050', emulator: true });
+    // The emulator answers without a key: only where the server's runner turned it on.
+    expect(() => plugin.addressOf('bigquery://test-project?endpoint=http://127.0.0.1:9050')).toThrow(/BIGQUERY_EMULATOR=on/);
+    process.env['BIGQUERY_EMULATOR'] = 'on';
+    try {
+      expect(plugin.addressOf('bigquery://test-project?endpoint=http://127.0.0.1:9050')).toMatchObject({ endpoint: 'http://127.0.0.1:9050', emulator: true });
+    } finally {
+      delete process.env['BIGQUERY_EMULATOR'];
+    }
     expect(plugin.bytesOf('500 MB')).toBe(500 * 1024 ** 2);
     expect(() => plugin.bytesOf('1MB')).toThrow(/at least 10MB/);
     expect(() => plugin.addressOf('bigquery://x')).toThrow(/name the Google Cloud project/);
@@ -68,6 +78,10 @@ describe('values to and from BigQuery', () => {
     // Microseconds since 1970 (useInt64Timestamp), or seconds as a float: the moment in UTC, as text.
     expect(plugin.valueOf('1793524500123456', f('TIMESTAMP'))).toBe('2026-11-01 09:15:00.123456');
     expect(plugin.valueOf('1.7935245E9', f('TIMESTAMP'))).toBe('2026-11-01 09:15:00');
+    // Before 1970: 1.5 ms before is 23:59:59.9985 of the day before.
+    expect(plugin.valueOf('-1500', f('TIMESTAMP'))).toBe('1969-12-31 23:59:59.9985');
+    expect(plugin.valueOf('-1000000', f('TIMESTAMP'))).toBe('1969-12-31 23:59:59');
+    expect(plugin.valueOf('-1', f('TIMESTAMP'))).toBe('1969-12-31 23:59:59.999999');
     expect(plugin.valueOf('2026-11-01T09:15:00', f('DATETIME'))).toBe('2026-11-01 09:15:00');
     expect(plugin.valueOf([{ v: 'a' }, { v: 'b' }], f('STRING', { mode: 'REPEATED' }))).toEqual(['a', 'b']);
     const struct = f('RECORD', { fields: [{ name: 'city', type: 'STRING' }, { name: 'n', type: 'INTEGER' }] });
@@ -93,6 +107,42 @@ describe('values to and from BigQuery', () => {
   it('pins an answer with backticks and BigQuery’s escapes', () => {
     const visual = { evidence: 'E1', kind: 'table' as const, title: 'T', x: '', y: [], columns: ['odd`name'], where: ["channel == 'web'"], sort_by: '', order: 'desc' as const, limit: 5 };
     expect(wrapQuery('SELECT * FROM sales.orders', visual, 'bigquery')).toBe("SELECT `odd\\`name`\nFROM (\nSELECT * FROM sales.orders\n) AS pinned\nWHERE `channel` = 'web'\nLIMIT 5");
+  });
+});
+
+describe('BigQuery that does not answer', () => {
+  let server: ReturnType<typeof createServer>;
+  let base = '';
+  const bodies: Record<string, unknown>[] = [];
+  beforeAll(async () => {
+    process.env['BIGQUERY_EMULATOR'] = 'on';
+    server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      // The list of datasets never answers; a query answers at once, done.
+      if (req.url?.includes('/datasets')) return;
+      let text = '';
+      req.on('data', (c) => (text += c));
+      req.on('end', () => {
+        bodies.push(JSON.parse(text || '{}'));
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ jobComplete: true, jobReference: { jobId: 'j1' }, schema: { fields: [{ name: 'n', type: 'INTEGER' }] }, rows: [{ f: [{ v: '1' }] }] }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(() => {
+    delete process.env['BIGQUERY_EMULATOR'];
+    server.closeAllConnections();
+    server.close();
+  });
+
+  it('is waited for only up to the time limit, and a job is told to stop by itself at it', async () => {
+    const c = plugin.connectors.bigquery.connect({ url: `bigquery://test-project?endpoint=${base}`, username: 'x', timeoutMs: 300 }, 'none');
+    const started = Date.now();
+    await expect(c.databases()).rejects.toThrow(/did not answer within 0 s|did not answer within 1 s/);
+    expect(Date.now() - started).toBeLessThan(3_000);
+    await c.query('SELECT 1 AS n', {}, { maxRows: 10, maxBytes: 0, timeoutMs: 5_000 });
+    expect(bodies.at(-1)).toMatchObject({ jobTimeoutMs: '5000' });
   });
 });
 
@@ -131,6 +181,8 @@ describe.skipIf(!EMULATOR)('BigQuery connector, on the emulator', () => {
   const ask = (sql: string, params: Record<string, unknown> = {}, maxRows = 1000) => conn.query(checkBigQuerySql(sql, ['sales']), { params, maxRows, timeoutMs: 10_000 });
 
   beforeAll(async () => {
+    // The emulator answers without a key: a test installation turns it on.
+    process.env['BIGQUERY_EMULATOR'] = 'on';
     const registry = PluginRegistry.load(resolve('plugins'), () => undefined);
     const server = (await ServerPlugins.load(registry, ['bigquery'], () => undefined)).register();
     conn = server.factories()['bigquery']!({ url, username: 'emulator', timeoutMs: 10_000, maxRows: 1000, maxConcurrent: 2, databases: ['sales'] }, 'none');
@@ -141,6 +193,7 @@ describe.skipIf(!EMULATOR)('BigQuery connector, on the emulator', () => {
   });
 
   afterAll(async () => {
+    delete process.env['BIGQUERY_EMULATOR'];
     await conn?.close();
     await world?.services.pool.closeAll();
     await world?.db.close();

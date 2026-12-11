@@ -1,5 +1,5 @@
 import { useEffect, useState, useId } from 'react';
-import { downloadFile, errorText, getJson, type DataFormat, type DrillRows } from '../../api';
+import { dataPaths, downloadFile, errorText, getJson, type DataFormat, type DrillRows } from '../../api';
 import { plural, t } from '../../i18n';
 import { useTabActive } from '../../tabs';
 import { Dialog, ErrorText } from '../../ui';
@@ -42,7 +42,7 @@ export function DrillPanel(props: {
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    getJson<DrillRows>(`${base}/drill/${encodeURIComponent(request.name)}?${qs}&page.offset=${offset}&page.limit=${PAGE}`, shareKey, controller.signal).then(
+    getJson<DrillRows>(dataPaths(base).drill(request.name, qs, { offset, limit: PAGE }), shareKey, controller.signal).then(
       (r) => !controller.signal.aborted && setRows(r),
       (err: unknown) => !controller.signal.aborted && setError(errorText(err)),
     );
@@ -58,7 +58,7 @@ export function DrillPanel(props: {
   // Columns empty in every row (e.g. order fields in a list of leads) are left out.
   const shown = rows ? rows.columns.map((_c, j) => j).filter((j) => rows.rows.some((r) => cell(r[j]) !== '')) : [];
   // The key of a shared page with a password goes in a header, never in the file's address.
-  const csv = `${base}/drill/${encodeURIComponent(request.name)}/csv?${qs}`;
+  const file = (format?: string) => dataPaths(base).drillFile(request.name, qs, format);
 
   return (
     <Dialog onClose={onClose} labelledBy={`${uid}-drill-title`} active={active}>
@@ -79,7 +79,7 @@ export function DrillPanel(props: {
                 <button
                   type="button"
                   className="btn btn-small"
-                  onClick={() => void downloadFile(csv, exportName(request.name, 'csv'), shareKey).catch((err: unknown) => setError(errorText(err)))}
+                  onClick={() => void downloadFile(file(), exportName(request.name, 'csv'), shareKey).catch((err: unknown) => setError(errorText(err)))}
                 >
                   {t('drill.csv')}
                 </button>
@@ -92,7 +92,7 @@ export function DrillPanel(props: {
                     type="button"
                     className="btn btn-small"
                     onClick={() =>
-                      void downloadFile(`${csv}&format=${encodeURIComponent(f.id)}`, exportName(request.name, f.extension), shareKey).catch((err: unknown) => setError(errorText(err)))
+                      void downloadFile(file(f.id), exportName(request.name, f.extension), shareKey).catch((err: unknown) => setError(errorText(err)))
                     }
                   >
                     {t('drill.download', { format: f.title })}

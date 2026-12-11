@@ -74,13 +74,13 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  /** A name as it is compared: no accents, no case, words apart by single spaces. */
+  /** A name as it is compared: no accents, no case, words apart by single spaces, in any script (Россия, 日本). */
   function norm(s) {
     return String(s)
       .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
+      .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
       .trim();
   }
 

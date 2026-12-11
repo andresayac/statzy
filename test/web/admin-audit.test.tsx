@@ -24,9 +24,14 @@ describe('the activity log', () => {
       return { entries: filters?.actor ? [] : [entry], more: false };
     });
     const csv = vi.fn((filters: AuditFilters) => `/api/admin/orgs/demo/audit.csv?actor=${filters.actor ?? ''}`);
-    const clicked: string[] = [];
+    // The file is fetched (as the team the window shows) and saved from memory, under the name the server gives.
+    let answer = () => new Response('at,action', { headers: { 'content-disposition': 'attachment; filename="activity-2026-12.csv"' } });
+    const fetched = vi.fn(async (_url: string) => answer());
+    vi.stubGlobal('fetch', fetched);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:audit', revokeObjectURL: () => undefined }));
+    const saved: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      clicked.push(this.getAttribute('href') ?? '');
+      saved.push(this.download);
     });
     const user = userEvent.setup();
     render(<AuditLog load={load} csv={csv} showTeam />);
@@ -39,7 +44,13 @@ describe('the activity log', () => {
     expect(asked.at(-1)).toEqual({ action: expect.stringContaining('member.'), actor: 'luis@demo.com', from: '2026-12-01' });
     await user.click(screen.getByRole('button', { name: t('audit.download') }));
     expect(csv).toHaveBeenLastCalledWith(asked.at(-1));
-    expect(clicked).toEqual(['/api/admin/orgs/demo/audit.csv?actor=luis@demo.com']);
+    await waitFor(() => expect(saved).toEqual(['activity-2026-12.csv']));
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(['/api/admin/orgs/demo/audit.csv?actor=luis@demo.com']);
+    // A refusal is said, not saved as the file.
+    answer = () => Response.json({ error: 'Only the organization’s administrators read its activity.' }, { status: 403 });
+    await user.click(screen.getByRole('button', { name: t('audit.download') }));
+    expect(await screen.findByText('Only the organization’s administrators read its activity.')).toBeTruthy();
+    expect(saved).toEqual(['activity-2026-12.csv']);
     // Cleared: everything again.
     await user.click(screen.getByRole('button', { name: t('audit.filter.clear') }));
     expect(await screen.findByText('marta@demo.com')).toBeTruthy();

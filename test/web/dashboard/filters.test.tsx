@@ -102,6 +102,18 @@ describe('ListFilter', () => {
     expect(screen.getByRole('button', { name: `Brand: ${t('filter.picked', { n: 2 })}` })).toBeTruthy();
   });
 
+  it('finds a choice whatever its accents or case', () => {
+    const cities = brands([...Array.from({ length: 17 }, (_, i) => [`Town ${i + 1}`, 1]), ['Bogotá', 9], ['Medellín', 8]]);
+    list({}, cities);
+    fireEvent.click(screen.getByRole('button', { name: `Brand: ${t('filter.all')}` }));
+    const panel = screen.getByRole('dialog');
+    const shown = () => Array.from(panel.querySelectorAll('.list-menu-value')).map((e) => e.textContent);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'bogota' } });
+    expect(shown()).toEqual([t('filter.all'), 'Bogotá']);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'MEDELLIN' } });
+    expect(shown()).toEqual([t('filter.all'), 'Medellín']);
+  });
+
   it('offers each value of its source once, with how many it counts', () => {
     const { chips } = list({}, brands([['Acme', 1200], ['Beta', 3], ['Acme', 34], [null, 5], ['', 1], ['Gamma', 'n/a']]));
     expect(chips()).toEqual([

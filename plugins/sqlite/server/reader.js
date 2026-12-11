@@ -27,6 +27,9 @@ function typeOfValues(rows, i) {
   return 'TEXT';
 }
 
+/** How much a row weighs as the platform keeps it (JSON), about. */
+const weightOf = (value) => JSON.stringify(value, (_key, v) => (typeof v === 'bigint' ? String(v) : v instanceof Uint8Array ? 'x'.repeat(v.length * 2) : v)).length;
+
 function answer(message) {
   if (message.op === 'tables') {
     return db
@@ -35,10 +38,10 @@ function answer(message) {
       .map((t) => ({ database: 'main', name: t.name, engine: t.type === 'view' ? 'view' : 'table' }));
   }
   if (message.op === 'columns') {
-    return db
-      .prepare('SELECT name, type FROM pragma_table_info(?)')
-      .all(message.table)
-      .map((c) => ({ name: c.name, type: typeName(c.type) ?? 'TEXT' }));
+    const columns = db.prepare('SELECT name, type FROM pragma_table_info(?)').all(message.table);
+    // A table always has a column: none is a table that is not there.
+    if (!columns.length) throw new Error(`there is no table main.${message.table}: list the tables to see them`);
+    return columns.map((c) => ({ name: c.name, type: typeName(c.type) ?? 'TEXT' }));
   }
   const statement = db.prepare(message.sql);
   statement.setReturnArrays(true);
@@ -46,9 +49,15 @@ function answer(message) {
   // into numbers, or text when a number cannot hold them exactly.
   statement.setReadBigInts(true);
   const rows = [];
+  // What the platform keeps of the answer, about: no row is read past it (it marks the answer cut).
+  let bytes = 0;
   for (const row of statement.iterate(...message.values)) {
     rows.push(row);
     if (rows.length >= message.maxRows) break;
+    if (message.maxBytes) {
+      bytes += weightOf(row);
+      if (bytes > message.maxBytes) break;
+    }
   }
   const columns = statement.columns().map((c, i) => ({ name: c.name, type: typeName(c.type) ?? typeOfValues(rows, i) }));
   return { columns, rows };

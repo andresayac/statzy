@@ -32,6 +32,8 @@ const DEFAULT_MAX_BYTES = 10 * 1024 ** 3;
 const WAIT_MS = 10_000;
 const PAGE_ROWS = 10_000;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+/** The emulator answers on this machine without a key: only where the installation turns it on (for its tests). */
+const emulatorOn = () => process.env.BIGQUERY_EMULATOR === 'on';
 const OPTIONS = new Set(['location', 'maxbytesbilled', 'endpoint']);
 
 const UNITS = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4 };
@@ -75,6 +77,7 @@ export function addressOf(url) {
     if ((e.protocol !== 'https:' && !emulator) || e.username || e.password || e.search || e.hash) {
       throw new Error('endpoint is an https address (or http on this machine, for the emulator)');
     }
+    if (emulator && !emulatorOn()) throw new Error('endpoint http on this machine is the emulator, which this server does not allow (its runner sets BIGQUERY_EMULATOR=on)');
     endpoint = e.origin + e.pathname.replace(/\/+$/, '');
   }
   return { project, location, maxBytes: options.has('maxbytesbilled') ? bytesOf(options.get('maxbytesbilled')) : DEFAULT_MAX_BYTES, endpoint, emulator };
@@ -148,9 +151,10 @@ function timestampText(v) {
   if (/^-?\d+$/.test(v)) micros = BigInt(v);
   else if (Number.isFinite(Number(v))) micros = BigInt(Math.round(Number(v) * 1e6));
   else return v;
-  const ms = Number(micros / 1000n);
-  const extra = Number(((micros % 1000n) + 1000n) % 1000n);
-  const d = new Date(ms);
+  // Rounded down, before 1970 too: 1.5 ms before is the millisecond 2 before, plus 500 µs.
+  const ms = micros >= 0n ? micros / 1000n : -((-micros + 999n) / 1000n);
+  const extra = Number(micros - ms * 1000n);
+  const d = new Date(Number(ms));
   if (Number.isNaN(d.getTime())) return v;
   const fraction = d.getUTCMilliseconds() * 1000 + extra;
   const day = `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
@@ -294,24 +298,35 @@ function connect(settings, password) {
     return token.value;
   }
 
-  /** One call to the API, as JSON. */
-  async function api(method, path, { query = {}, body, signal } = {}) {
+  /**
+   * One call to the API, as JSON. Each has its own bound, the connection's time limit (plus what BigQuery was asked to
+   * wait), so a call that never answers ends, a list of tables too.
+   */
+  async function api(method, path, { query = {}, body, signal, waitMs = 0 } = {}) {
     const url = new URL(`${base}${path}`);
     for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
     const auth = await bearer();
+    const boundMs = (settings.timeoutMs || 60_000) + waitMs;
+    const bound = AbortSignal.timeout(boundMs);
+    const stop = signal ? AbortSignal.any([signal, bound]) : bound;
     let res;
+    let json;
     try {
       res = await fetch(url, {
         method,
         headers: { ...(auth ? { authorization: `Bearer ${auth}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
-        ...(signal ? { signal } : {}),
+        signal: stop,
+      });
+      json = await res.json().catch((err) => {
+        if (stop.aborted) throw err;
+        return {};
       });
     } catch (err) {
       if (signal?.aborted) throw new Error('the query was cancelled', { cause: err });
+      if (bound.aborted) throw new Error(`BigQuery did not answer within ${Math.round(boundMs / 1000)} s. Try again in a moment.`, { cause: err });
       throw new Error(`cannot reach BigQuery (${err instanceof Error ? err.message : String(err)}). Check the network.`, { cause: err });
     }
-    const json = await res.json().catch(() => ({}));
     if (!res.ok) throw failure(res.status, json, where.maxBytes);
     return json;
   }
@@ -343,6 +358,8 @@ function connect(settings, password) {
         queryParameters: parameters,
         maxResults: Math.min(maxRows, PAGE_ROWS),
         timeoutMs: Math.min(WAIT_MS, timeoutMs),
+        // BigQuery stops the job by itself past the time limit, even if the platform never heard which job it was.
+        jobTimeoutMs: String(timeoutMs),
         maximumBytesBilled: String(where.maxBytes),
         useQueryCache: true,
         requestId: randomUUID(),
@@ -351,6 +368,7 @@ function connect(settings, password) {
         ...(where.location ? { location: where.location } : {}),
       },
       signal,
+      waitMs: Math.min(WAIT_MS, timeoutMs),
     });
     job = res.jobReference ?? null;
     while (!res.jobComplete) {
@@ -363,6 +381,7 @@ function connect(settings, password) {
       res = await api('GET', `/queries/${encodeURIComponent(job.jobId)}`, {
         query: { location: job.location ?? where.location, timeoutMs: Math.min(WAIT_MS, left), maxResults: Math.min(maxRows, PAGE_ROWS), ...format },
         signal,
+        waitMs: Math.min(WAIT_MS, left),
       });
     }
     const fields = res.schema?.fields ?? [];

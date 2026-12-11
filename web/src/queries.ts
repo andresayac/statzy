@@ -13,11 +13,11 @@ import { invalidate, invalidateOn, setQueryData, useQuery, type Query } from './
 // An organization's or a team's assistant settings change it (turning it on, its models, a budget).
 invalidateOn(/^\/api\/admin\/orgs\/[^/]+(\/teams\/[^/]+)?\/ai(\/|$)/, ['chatStatus']);
 
-// What adds, removes, renames, moves or publishes a dashboard: the lists read again. Editing a draft does not, nor do
-// comments, views or deliveries; a star changes the lists in place (markFavourite). The assistant's edits come from
-// its answers (api/chat.ts).
+// What adds, removes, renames, moves or publishes a dashboard (the sample data makes one too): the lists read again.
+// Editing a draft does not, nor do comments, views or deliveries; a star changes the lists in place (markFavourite).
+// The assistant's edits come from its answers (api/chat.ts).
 invalidateOn(
-  /^\/api\/pages$|^\/api\/dashboards\/[^/]+(\/(duplicate|area|archive|restore|template|publish|revert|access))?$|^\/api\/chat\/[^/]+\/(pin|undo|actions\/[^/]+)$/,
+  /^\/api\/pages$|^\/api\/files\/sample$|^\/api\/dashboards\/[^/]+(\/(duplicate|area|archive|restore|template|publish|revert|access))?$|^\/api\/chat\/[^/]+\/(pin|undo|actions\/[^/]+)$/,
   ['dashboards'],
 );
 

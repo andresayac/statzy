@@ -83,8 +83,13 @@ Then each query:
 
 Values come back as the dashboards read them: dates and times as the text
 they are stored as (never moved to another time zone), a date and time with
-an offset as its instant in UTC, big integers as numbers when exact,
-`decimal` and `money` as numbers.
+an offset as its instant in UTC, with the seven digits of a second
+`datetime2` keeps, big integers as numbers when exact, `decimal` and `money`
+as numbers. A number keeps 15 significant digits: a `decimal` with more loses
+the last ones, so cast it as text in the query (`CAST(amount AS varchar(40))`)
+where they matter. Values given to a query keep theirs: an integer past what a
+number holds, or a `{x:Decimal(38,10)}` with more digits, goes as its text,
+and SQL Server reads it as the column's type.
 
 A query read from inside another (a dataset built on a dataset, an answer
 pinned to a dashboard) gets `OFFSET 0 ROWS` when it ends in `ORDER BY`

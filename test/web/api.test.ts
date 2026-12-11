@@ -13,9 +13,10 @@ import {
   setActiveTeam,
   sharing,
   StreamInterrupted,
+  streamFile,
   type ChatEvent,
 } from '../../web/src/api';
-import { loadLanguage, setLanguage } from '../../web/src/i18n';
+import { loadLanguage, setLanguage, t } from '../../web/src/i18n';
 
 /*
  * The API client: what each call sends, how a failure becomes an error in the
@@ -58,11 +59,6 @@ describe('calls', () => {
     });
     await api.me();
     expect(call()).toEqual({ url: '/api/me', method: 'GET', credentials: 'same-origin', headers: {} });
-  });
-
-  it('take an answer that is not JSON as empty', async () => {
-    reply = () => new Response('<html>proxy page</html>');
-    await expect(api.areas()).resolves.toEqual({});
   });
 
   it('name the team the window works in, except where the call says nothing about it', async () => {
@@ -164,6 +160,19 @@ describe('failures', () => {
     expect(errorText(new Error('Said'), 'Fallback')).toBe('Said');
   });
 
+  it('that are not JSON on a success (a page in front of the server) are an error, while an empty answer is {}', async () => {
+    reply = () => new Response('<html>Signed in to the proxy</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+    const err = await api.areas().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 200, message: t('app.badAnswer') });
+    reply = () => new Response('{"areas": [', { status: 200 });
+    await expect(api.areas()).rejects.toThrow(t('app.badAnswer'));
+    reply = () => new Response(null, { status: 204 });
+    await expect(api.areas()).resolves.toEqual({});
+    reply = () => new Response('', { status: 200 });
+    await expect(api.areas()).resolves.toEqual({});
+  });
+
   it('tell the app when the session ended, except for calls outside the session', async () => {
     const ended = vi.fn();
     const stop = onSessionEnded(ended);
@@ -190,14 +199,30 @@ describe('failures', () => {
 });
 
 describe('downloadFile', () => {
-  it('lets the browser download from a link when no key is needed', async () => {
-    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      expect(this.getAttribute('href')).toBe('/api/dashboards/s/csv/sales?version=draft');
+  it('fetches as the team the window shows, and says why it failed instead of saving the error as the file', async () => {
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:1', revokeObjectURL: () => undefined }));
+    setActiveTeam('demo/spain');
+    reply = () => new Response('a,b');
+    await downloadFile('/api/dashboards/s/csv/sales?version=draft', 'sales.csv');
+    expect(call()).toMatchObject({ url: '/api/dashboards/s/csv/sales?version=draft', method: 'GET', headers: { 'x-team': 'demo/spain' } });
+    expect(clicked).toHaveBeenCalledTimes(1);
+    reply = () => Response.json({ error: 'Your active team changed in another window.', code: 'team.changed' }, { status: 409 });
+    await expect(downloadFile('/api/dashboards/s/csv/sales', 'sales.csv')).rejects.toMatchObject({ status: 409, code: 'team.changed' });
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the browser save a file too large to hold as it comes, from a link that names the team the window shows', () => {
+    const hrefs: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      hrefs.push(this.getAttribute('href') ?? '');
       expect(this.getAttribute('download')).toBe('');
       expect(this.isConnected).toBe(true);
     });
-    await downloadFile('/api/dashboards/s/csv/sales?version=draft', 'sales.csv');
-    expect(clicked).toHaveBeenCalledTimes(1);
+    streamFile('/api/dashboards/s/csv/sales');
+    setActiveTeam('demo/spain');
+    streamFile('/api/dashboards/s/csv/sales?all=1');
+    expect(hrefs).toEqual(['/api/dashboards/s/csv/sales', '/api/dashboards/s/csv/sales?all=1&in_team=demo%2Fspain']);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.querySelector('a')).toBeNull();
   });

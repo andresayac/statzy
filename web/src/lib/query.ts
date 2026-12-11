@@ -16,21 +16,31 @@ interface Entry {
   error: string;
   /** When its data arrived (ms); 0: never, or marked stale. */
   at: number;
-  /** The request on its way, shared by everyone asking. */
-  promise: Promise<void> | null;
+  /**
+   * The request on its way, shared by everyone asking: with the generation it was asked in, and the way to stop it
+   * when a newer one replaces it.
+   */
+  running: { promise: Promise<void>; generation: number; controller: AbortController } | null;
+  /**
+   * Bumped when what the server holds may have moved past what a request on its way will bring (invalidated, read
+   * again on purpose, or set from an answer): an answer asked in an older generation is not kept.
+   */
+  generation: number;
   fn: ((signal: AbortSignal) => Promise<unknown>) | null;
   listeners: Set<() => void>;
   /** Bumped on every change: what useSyncExternalStore compares. */
   version: number;
 }
 
-const entries = new Map<string, Entry>();
+let entries = new Map<string, Entry>();
+/** Bumped when everything is forgotten: what is shown then subscribes to the new entries and reads them again. */
+let epoch = 0;
 const id = (key: QueryKey) => JSON.stringify(key);
 
 function entryOf(key: string): Entry {
   let e = entries.get(key);
   if (!e) {
-    e = { data: undefined, error: '', at: 0, promise: null, fn: null, listeners: new Set(), version: 0 };
+    e = { data: undefined, error: '', at: 0, running: null, generation: 0, fn: null, listeners: new Set(), version: 0 };
     entries.set(key, e);
   }
   return e;
@@ -41,29 +51,51 @@ function notify(e: Entry) {
   for (const l of [...e.listeners]) l();
 }
 
-/** Reads a key from the server, once however many ask at the same time. */
+/**
+ * Reads a key from the server, once however many ask at the same time. A request asked before the key changed
+ * generation is not shared: a new one is asked (the old one stopped), and what the old one brings is thrown away.
+ */
 function fetchEntry(key: string): Promise<void> {
   const e = entryOf(key);
-  if (e.promise) return e.promise;
+  if (e.running?.generation === e.generation) return e.running.promise;
+  e.running?.controller.abort();
   const fn = e.fn;
-  if (!fn) return Promise.resolve();
+  if (!fn) {
+    e.running = null;
+    return Promise.resolve();
+  }
   const controller = new AbortController();
-  e.promise = fn(controller.signal).then(
-    (data) => {
-      e.data = data;
-      e.error = '';
-      e.at = Date.now();
-      e.promise = null;
+  const generation = e.generation;
+  const settle = (keep: () => void): Promise<void> | undefined => {
+    // A newer request took its place: whoever waits on this one waits on that one.
+    if (e.running?.promise !== promise) return e.running?.promise;
+    e.running = null;
+    if (generation !== e.generation) {
+      // The key changed while it was on its way (set from an answer, or invalidated with nobody showing it): what it
+      // brings may be older than that, so it is not kept; read again if it is shown.
+      if (!e.at && e.listeners.size) return fetchEntry(key);
       notify(e);
-    },
-    (err: unknown) => {
-      e.error = errorText(err);
-      e.promise = null;
-      notify(e);
-    },
+      return undefined;
+    }
+    keep();
+    notify(e);
+    return undefined;
+  };
+  const promise: Promise<void> = fn(controller.signal).then(
+    (data) =>
+      settle(() => {
+        e.data = data;
+        e.error = '';
+        e.at = Date.now();
+      }),
+    (err: unknown) =>
+      settle(() => {
+        e.error = errorText(err);
+      }),
   );
+  e.running = { promise, generation, controller };
   notify(e);
-  return e.promise;
+  return promise;
 }
 
 /** Whether a key starts with a prefix: ['dashboards', team] covers ['dashboards', team, 'mine']. */
@@ -77,6 +109,7 @@ export function invalidate(prefix: QueryKey) {
   for (const [key, e] of entries) {
     if (!under(key, prefix)) continue;
     e.at = 0;
+    e.generation++;
     if (e.listeners.size) void fetchEntry(key);
   }
 }
@@ -102,13 +135,27 @@ export function setQueryData<T>(key: QueryKey, update: (old: T | undefined) => T
   const next = update(e.data as T | undefined);
   if (next === undefined) return;
   e.data = next;
-  e.at = Date.now();
+  e.error = '';
+  // A read on its way was asked before this answer: it may bring what the change replaced, so it is not kept. It may
+  // also bring other changes (it was asked for a reason): what was set is shown, and read again once it is back.
+  e.at = e.running ? 0 : Date.now();
+  e.generation++;
   notify(e);
 }
 
-/** Forgets everything: when the session ends (signing out, or a 401), and when the person or the active team changes. */
+/**
+ * Forgets everything: when the session ends (signing out, or a 401), and when the person or the active team changes.
+ * What is shown at that moment is told, so it moves to the new entries (and reads them again if it is still shown)
+ * instead of listening to entries nobody fills any more; requests on their way are stopped.
+ */
 export function clearQueries() {
-  entries.clear();
+  const old = entries;
+  entries = new Map();
+  epoch++;
+  for (const e of old.values()) {
+    e.running?.controller.abort();
+    notify(e);
+  }
 }
 
 export interface Query<T> {
@@ -132,6 +179,8 @@ export function useQuery<T>(key: QueryKey | null, fn: (signal: AbortSignal) => P
   latest.current = fn;
   const staleMs = o.staleMs ?? 30_000;
 
+  // The cache's epoch is part of what it subscribes to and reads: when everything is forgotten, it moves to the new entry.
+  const era = epoch;
   const subscribe = useCallback(
     (listener: () => void) => {
       if (!k) return () => undefined;
@@ -139,9 +188,10 @@ export function useQuery<T>(key: QueryKey | null, fn: (signal: AbortSignal) => P
       e.listeners.add(listener);
       return () => e.listeners.delete(listener);
     },
-    [k],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [k, era],
   );
-  const snapshot = useCallback(() => (k ? entryOf(k).version : -1), [k]);
+  const snapshot = useCallback(() => (k ? `${epoch}:${entryOf(k).version}` : String(epoch)), [k]);
   useSyncExternalStore(subscribe, snapshot, snapshot);
 
   useEffect(() => {
@@ -149,13 +199,15 @@ export function useQuery<T>(key: QueryKey | null, fn: (signal: AbortSignal) => P
     const e = entryOf(k);
     e.fn = (signal) => latest.current(signal);
     if (!e.at || Date.now() - e.at > staleMs) void fetchEntry(k);
-  }, [k, staleMs]);
+  }, [k, staleMs, era]);
 
   const reload = useCallback(async () => {
     if (!k) return;
     const e = entryOf(k);
     e.fn = (signal) => latest.current(signal);
     e.at = 0;
+    // Read again on purpose: a request asked before this click does not answer it.
+    e.generation++;
     await fetchEntry(k);
   }, [k]);
 
@@ -164,7 +216,7 @@ export function useQuery<T>(key: QueryKey | null, fn: (signal: AbortSignal) => P
     data: e?.data as T | undefined,
     error: e?.error ?? '',
     loading: Boolean(k) && e?.data === undefined && !e?.error,
-    refreshing: Boolean(e?.promise) && e?.data !== undefined,
+    refreshing: Boolean(e?.running) && e?.data !== undefined,
     reload,
   };
 }

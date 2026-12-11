@@ -19,6 +19,8 @@ import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const EXTENSIONS = /\.(db|sqlite|sqlite3|db3)$/i;
+/** A reader that waited this long for a query ends; the next query starts another. */
+export const IDLE_MS = 60_000;
 const READER = fileURLToPath(new URL('./reader.js', import.meta.url));
 
 /** The folder of SQLite files, as its real path. */
@@ -70,9 +72,25 @@ function connect(settings) {
     }
   };
 
+  /** A reader that answered waits for the next question, for a while. */
+  const rest = (child) => {
+    hold(child, false);
+    idle.push(child);
+    const timer = setTimeout(() => {
+      const at = idle.indexOf(child);
+      if (at < 0) return;
+      idle.splice(at, 1);
+      child.kill('SIGKILL');
+    }, IDLE_MS);
+    timer.unref();
+    child.idleTimer = timer;
+  };
+
   /** Asks a reader one thing; past the time limit, or when the platform gives up, the reader ends. */
   function ask(message, timeoutMs, signal) {
-    const child = idle.pop() ?? start();
+    const waiting = idle.pop();
+    if (waiting) clearTimeout(waiting.idleTimer);
+    const child = waiting ?? start();
     busy.add(child);
     hold(child, true);
     return new Promise((answer, reject) => {
@@ -84,10 +102,8 @@ function connect(settings) {
         child.off('message', onMessage);
         child.off('exit', onExit);
         busy.delete(child);
-        if (keep && child.connected) {
-          hold(child, false);
-          idle.push(child);
-        } else child.kill('SIGKILL');
+        if (keep && child.connected) rest(child);
+        else child.kill('SIGKILL');
       };
       const onMessage = (reply) => {
         if (done) return;
@@ -122,9 +138,12 @@ function connect(settings) {
     databases: () => ['main'],
     tables: (databases) => (databases.includes('main') ? ask({ op: 'tables' }, settings.timeoutMs) : []),
     columns: (_database, table) => ask({ op: 'columns', table }, settings.timeoutMs),
-    query: (sql, values, options) => ask({ op: 'query', sql, values: values.map(bindable), maxRows: options.maxRows }, options.timeoutMs, options.signal),
+    query: (sql, values, options) => ask({ op: 'query', sql, values: values.map(bindable), maxRows: options.maxRows, maxBytes: options.maxBytes ?? 0 }, options.timeoutMs, options.signal),
+    /** Readers alive now: waiting and busy (for tests). */
+    readers: () => ({ idle: idle.length, busy: busy.size }),
     /** Ends every reader, and waits until they are gone: the file is free afterwards. */
     async close() {
+      for (const child of idle) clearTimeout(child.idleTimer);
       const all = [...idle, ...busy];
       idle.length = 0;
       busy.clear();

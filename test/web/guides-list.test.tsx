@@ -156,6 +156,7 @@ describe('the list of guides', () => {
     const { server, reload } = setup(GUIDES, {
       [`GET ${BASE}/weekly-report`]: () => guide,
       [`DELETE ${BASE}/weekly-report`]: () => ({ ok: true }),
+      [`GET ${BASE}/campaign-review/zip`]: () => new Response('PK', { headers: { 'content-disposition': 'attachment; filename="campaign-review.zip"' } }),
     });
     const user = userEvent.setup({ delay: null });
     const saved: string[] = [];
@@ -169,11 +170,9 @@ describe('the list of guides', () => {
     await user.click(within(await menuOf(user, 'weekly-report')).getByRole('menuitem', { name: t('team.guides.download') }));
     await waitFor(() => expect(saved).toEqual(['weekly-report.SKILL.md']));
     // One with files, as its folder in a zip the server makes.
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      saved.push(new URL(this.href).pathname);
-    });
     await user.click(within(await menuOf(user, 'campaign-review')).getByRole('menuitem', { name: t('team.guides.downloadZip') }));
-    await waitFor(() => expect(saved).toEqual(['weekly-report.SKILL.md', `${BASE}/campaign-review/zip`]));
+    await waitFor(() => expect(saved).toEqual(['weekly-report.SKILL.md', 'campaign-review.zip']));
+    expect(server.to(`GET ${BASE}/campaign-review/zip`)).toHaveLength(1);
 
     await user.click(within(await menuOf(user, 'weekly-report')).getByRole('menuitem', { name: t('team.guides.delete') }));
     await waitFor(() => expect(server.to(`DELETE ${BASE}/weekly-report`)).toHaveLength(1));
