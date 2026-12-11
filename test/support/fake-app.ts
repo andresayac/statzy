@@ -23,6 +23,10 @@ export interface FakeAppState {
   /** More read tools, report_01 … report_NN: a large application. */
   extraTools?: number;
   calls: { tool: string; args: unknown; as?: string }[];
+  /** Every call of a tool is answered with this protocol error (a JSON-RPC error, not a tool's own). */
+  protocolError?: string | undefined;
+  /** How long every request waits before it is answered. */
+  delayMs?: number | undefined;
   /** With sign-in (startFakeApp's oauth): who may see which customers, and what was issued. */
   oauth?: FakeOAuth;
 }
@@ -173,6 +177,14 @@ export async function startFakeApp(
   const app = new Hono();
   let origin = '';
   app.all('/mcp', async (c) => {
+    if (state.delayMs) await new Promise((resolve) => setTimeout(resolve, state.delayMs));
+    if (state.protocolError && c.req.method === 'POST') {
+      const body = (await c.req.raw
+        .clone()
+        .json()
+        .catch(() => null)) as { method?: string; id?: unknown } | null;
+      if (body?.method === 'tools/call') return c.json({ jsonrpc: '2.0', id: body.id, error: { code: -32603, message: state.protocolError } });
+    }
     if (c.req.header('x-api-key') === state.key) return handlerFor('team').fetch(c.req.raw);
     const bearer = /^Bearer (.+)$/.exec(c.req.header('authorization') ?? '')?.[1];
     const held = bearer ? state.oauth?.tokens.get(bearer) : undefined;

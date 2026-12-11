@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -55,6 +55,30 @@ describe('checking a plugin', () => {
     const result = await checkPlugin({ dir: join(dir, 'too-new'), pluginsDir: PLUGINS });
     expect(result.ok).toBe(false);
     expect(result.lines.join('\n')).toMatch(/version 99 of the platform's contract/);
+  });
+
+  it('reads its folder as the server will, and checks it against the installed plugins too', async () => {
+    newPlugin({ name: 'flat-kit', dir });
+    const file = join(dir, 'flat-kit', 'plugin.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), server: 'server.js', formats: [{ id: 'flat', title: 'Flat', extension: 'flat', contentType: 'text/plain' }] }));
+    writeFileSync(join(dir, 'flat-kit', 'server.js'), 'export const formats = { flat: { write: () => "" } };');
+    const flat = await checkPlugin({ dir: join(dir, 'flat-kit'), pluginsDir: PLUGINS });
+    expect(flat.ok).toBe(false);
+    expect(flat.lines.join('\n')).toMatch(/server file server.js must be in a folder of its own/);
+
+    // A plugin installed from a gallery already has its tag: the server would skip the one being written.
+    newPlugin({ name: 'taken-kit', dir });
+    const installed = join(dir, 'installed');
+    mkdirSync(join(installed, 'other'), { recursive: true });
+    const tag = 'pt-taken-kit-meter';
+    writeFileSync(
+      join(installed, 'other', 'plugin.json'),
+      JSON.stringify({ name: 'other', version: '1.0.0', title: 'Other', description: 'Other.', entry: 'index.js', components: [{ tag, title: 'M', description: 'M.', attributes: {}, example: `<${tag}></${tag}>` }] }),
+    );
+    writeFileSync(join(installed, 'other', 'index.js'), '');
+    const taken = await checkPlugin({ dir: join(dir, 'taken-kit'), pluginsDir: PLUGINS, installedDir: installed });
+    expect(taken.ok).toBe(false);
+    expect(taken.lines).toContain(`✗ The component ${tag} is the plugin "other"'s.`);
   });
 
   it('draws every example with the sample data, light and dark, and says what failed', async (ctx) => {

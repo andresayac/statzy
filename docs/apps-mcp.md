@@ -7,10 +7,10 @@ The assistant can use other applications a team uses, such as a CRM, a ticketing
 In **Administration › (team) › Applications**, a team lead clicks **Add an application** and gives:
 
 - **Name.** Lowercase letters, digits and `_`, at most 24 characters. It goes into the names the assistant sees: `app_<name>__<tool>`.
-- **Address of the MCP server.** A remote server speaking Streamable HTTP, over `https://` (or `http://` inside your network). The platform never starts a program on its own machine, so servers that only run as a local process (stdio) cannot be connected.
+- **Address of the MCP server.** A remote server speaking Streamable HTTP, over `https://`, or `http://` to an address inside your network (a local or private address, or a name that resolves only to those). `http://` to a public address is refused: the key and what the tools return would cross the internet unencrypted. The platform never starts a program on its own machine, so servers that only run as a local process (stdio) cannot be connected.
 - **What it is.** One line the assistant reads, such as "Customers, contracts and their tickets".
 - **Header for the key** and **Value of the header**, when the server needs a key: for example `Authorization` with `Bearer …`, or `X-API-Key` with the key. The value is stored encrypted with the server's key, never shown again, and only sent to the address it was given for: changing the address asks for it again.
-- **Time limit**: how long one call may take, from 1 to 120 seconds (30 by default).
+- **Time limit**: how long one call may take, connecting and reading the tools included, from 1 to 120 seconds (30 by default).
 
 The platform connects before it saves anything, and says why when it cannot: the server did not answer in time, could not be reached, refused the key, or does not answer as an MCP server does. It then reads the tools the server offers (up to 200).
 
@@ -39,7 +39,7 @@ Each tool also has limits: **calls per question** (5 by default) and **calls per
 
 ### When a tool changes
 
-A decision holds for the tool as it was when the lead made it: its name, title, description, what it asks for and its annotations. When the server describes a tool differently, the tool goes off at once and waits for a lead (**Changed: look again**, and the count on the **Applications** tab). The lead reads the new description and saves the decision again (**Approve again**). New tools come in undecided, and tools the server no longer offers go away.
+A decision holds for the tool as it was when the lead made it: its name, title, description, what it asks for and its annotations. When the server describes a tool differently, the tool goes off at once and waits for a lead (**Changed: look again**, and the count on the **Applications** tab). The lead reads the new description and saves the decision again (**Approve again**). New tools come in undecided, and tools the server no longer offers go away. A decision is for the tool as the page showed it: if its description changed after the page was loaded, the decision is refused and the page asks to look again.
 
 The platform notices a change when the assistant opens the application in a turn and when a lead clicks **Read tools again**.
 
@@ -66,13 +66,13 @@ The rules:
 - Only in the chat (next to a dashboard or on its own), for editors and team leads. Never in an analysis, a scheduled question or the creation wizard, and never for viewers.
 - Only the person whose conversation it is can confirm it.
 - It runs only as the version of the tool a lead enabled, and the one it was proposed with: if the server describes the tool differently by then, it does not run and the tool waits for a lead.
-- The limits count proposals per question and runs per day. A call that took longer than the time limit may still have happened in the application, and the card says so.
+- The limits count proposals per question and runs per day. A call that took longer than the time limit may still have happened in the application, and the card says so. So does a call the platform stopped in the middle of (it restarted): after 15 minutes the card says it may have run, to check in the application.
 - Every confirmation and rejection goes to the activity log with the arguments, besides the log of calls.
 
 ### Sensitive tools
 
 - They are not offered in questions that run on a schedule (nobody is there, and the answer goes by email), nor in an investigation shared with the team.
-- What they return is not kept as evidence, and the log keeps neither the arguments of their calls nor the text of their errors.
+- What they return is not kept as evidence, and the log keeps neither the arguments of their calls nor the text of their errors. When one answers with an error, the assistant is told only that it did, and the conversation stays private as when it answers.
 - An investigation that used one stays its owner's: it cannot be shared with the team (it shows **Private**), so others cannot build on it either. An analysis its owner builds on it stays theirs the same way, and one already shared cannot build on it.
 - The assistant is told never to copy what they return into dashboards, datasets or guides.
 
@@ -98,7 +98,7 @@ SELECT name, plan, mrr
 
 ## What is recorded
 
-- **Calls.** Every call is logged: when, the application and tool, what made it (the assistant, an action, a dashboard), for whom, from which conversation, how it went (answered, error, too slow, not answering, not run), how long it took and how much came back, and its arguments (except for sensitive tools). The latest 50 are listed on the **Applications** tab, with each tool's calls and failures in the last 24 hours. Calls are kept as long as the organization keeps its query log.
+- **Calls.** Every call is logged (after a few failures in a row the platform stops calling an application for a moment: those calls are logged as not run and do not count toward the limits): when, the application and tool, what made it (the assistant, an action, a dashboard), for whom, from which conversation, how it went (answered, error, too slow, not answering, not run), how long it took and how much came back, and its arguments (except for sensitive tools). The latest 50 are listed on the **Applications** tab, with each tool's calls and failures in the last 24 hours. Calls are kept as long as the organization keeps its query log.
 - **Activity log.** Adding, changing and deleting an application, reading its tools again and every decision about a tool, with what was sent (the key hidden); and every action confirmed or rejected, with its arguments and how it went.
 - **Metrics.** `platform_app_calls_total` counts calls by outcome.
 

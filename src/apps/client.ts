@@ -154,9 +154,14 @@ export async function openApp(end: AppEndpoint, signal?: AbortSignal): Promise<A
     // With a person's account, the transport sends its token and refreshes it when the application says it expired.
     ...(end.account ? { authProvider: end.account } : {}),
   });
-  const options = { timeout: end.timeoutMs, ...(signal ? { signal } : {}) };
+  // One time limit for opening, listing and the first call together, what a live tile, a confirmed action or the first
+  // call of a turn waits for; the calls after the first have it each.
+  let deadline: number | null = Date.now() + end.timeoutMs;
+  // Past it, what is left fails at once as too slow.
+  const timeout = () => (deadline === null ? end.timeoutMs : Math.max(1, deadline - Date.now()));
+  const sig = signal ? { signal } : {};
   try {
-    await client.connect(transport, options);
+    await client.connect(transport, { timeout: timeout(), ...sig });
   } catch (err) {
     await client.close().catch(() => undefined);
     throw appFailure(err, end.timeoutMs);
@@ -164,7 +169,7 @@ export async function openApp(end: AppEndpoint, signal?: AbortSignal): Promise<A
   return {
     async tools() {
       try {
-        const { tools } = await client.listTools(undefined, { ...options, cacheMode: 'bypass' });
+        const { tools } = await client.listTools(undefined, { timeout: timeout(), ...sig, cacheMode: 'bypass' });
         return tools.slice(0, MAX_TOOLS).map(listedTool);
       } catch (err) {
         throw appFailure(err, end.timeoutMs);
@@ -172,9 +177,11 @@ export async function openApp(end: AppEndpoint, signal?: AbortSignal): Promise<A
     },
     async call(name, args, callSignal) {
       try {
-        return await client.callTool({ name, arguments: args }, { timeout: end.timeoutMs, ...(callSignal ? { signal: callSignal } : {}) });
+        return await client.callTool({ name, arguments: args }, { timeout: timeout(), ...(callSignal ? { signal: callSignal } : {}) });
       } catch (err) {
         throw appFailure(err, end.timeoutMs);
+      } finally {
+        deadline = null;
       }
     },
     async close() {

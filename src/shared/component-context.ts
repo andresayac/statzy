@@ -1,7 +1,7 @@
 /**
  * What a component of a dashboard receives from the frame, and what it gives
  * back: the contract every plugin's components are written against (the core
- * plugin's included, checked by plugins/tsconfig.json). The frame
+ * plugin's included, checked by web/core/tsconfig.json). The frame
  * (web/frame/runtime.ts) makes the context; types only.
  */
 

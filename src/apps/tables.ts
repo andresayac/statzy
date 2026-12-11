@@ -78,7 +78,8 @@ function rowsOf(structured: unknown, text: string, call: AppTableCall): { column
   } catch {
     parsed = undefined;
   }
-  const table = tableOf(structured, APP_TABLE_ROWS) ?? tableOf(parsed, APP_TABLE_ROWS);
+  // Every column of every record, nested values whole: a dataset loses nothing silently.
+  const table = tableOf(structured, APP_TABLE_ROWS, true) ?? tableOf(parsed, APP_TABLE_ROWS, true);
   if (!table) return { columns: [{ name: 'text', type: 'String' }], rows: [[text]] };
   if (table.truncated) {
     throw new UserError(`"${call.tool}" of "${call.app}" returns more than ${APP_TABLE_ROWS.toLocaleString('en-US')} rows: ask it for fewer with its arguments.`, 'invalid', 'dataset.app_too_many', {
@@ -121,7 +122,8 @@ async function fetchTable(services: { db: Db; pool: { box: SecretBox }; publicUr
   const silence = silenceOf(app.id);
   const left = silence.left();
   if (left > 0) {
-    await logCall(db, { ...base, outcome: 'unreachable', error: 'Not answering a moment ago.' });
+    // Not tried: no failure of the tool.
+    await logCall(db, { ...base, outcome: 'refused', error: 'Not answering a moment ago.' });
     throw new UserError(`The application "${call.app}" did not answer a moment ago. The platform tries it again in ${left} s.`, 'invalid', 'app.not_answering', { p1: call.app, p2: left });
   }
   const started = performance.now();

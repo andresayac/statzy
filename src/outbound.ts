@@ -153,6 +153,25 @@ export async function checkAddress(url: string | URL, refuse: () => Error = rese
 }
 
 /**
+ * Whether an address reached over HTTP is inside the network: this machine or
+ * a private network, by its host as written or by every address its name
+ * resolves to. A name that does not resolve counts as inside: it fails where
+ * it is used.
+ */
+export async function insideNetwork(url: string | URL): Promise<boolean> {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (host.toLowerCase() === 'localhost' || hostIs(host, privateAddress)) return true;
+  if (isIP(host)) return false;
+  return (await resolved(host)).every(privateAddress);
+}
+
+/**
  * Name lookups for the connections outbound requests open: the addresses a
  * name resolves to when the connection is made, each one checked. So the
  * connection goes where the check looked, whatever the name answered before.

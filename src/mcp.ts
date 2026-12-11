@@ -574,7 +574,7 @@ Use it after visual changes (widths, charts, styles, a new layout) to check and 
     {
       title: 'Save a dashboard draft',
       description: `Create a dashboard or save a new draft of one you can edit. The document is checked first; if it has problems nothing is saved and you get the list.
-To replace an existing dashboard, read it first and pass base_version, so you never overwrite a draft someone saved after you read it. For small changes, edit_dashboard_block is faster.
+To replace an existing dashboard, read it first and pass base_version (required then), so you never overwrite a draft someone saved after you read it. For small changes, edit_dashboard_block is faster.
 The draft is visible to you (and to the team's editors if the dashboard is already shared with the team). A person publishes it from the web app. Returns the link to review it.`,
       inputSchema: z.object({
         name: dashboardName,
@@ -590,8 +590,8 @@ The draft is visible to you (and to the team's editors if the dashboard is alrea
           name: args.name,
           doc: args.doc,
           source,
-          // The web app's assistant must always say which draft it changed.
-          ...(args.base_version !== undefined ? { baseVersion: args.base_version } : source === 'ai' ? { baseVersion: null } : {}),
+          // Every caller says which draft it changed: without it, an existing dashboard is not replaced (a draft saved since would be lost).
+          ...(args.base_version !== undefined ? { baseVersion: args.base_version } : { baseVersion: null }),
           ...(args.area !== undefined ? { area: args.area } : {}),
         });
         return { ...r, url: link(args.name, 'draft'), next: 'Ask the person to review the draft at the url and publish it.' };

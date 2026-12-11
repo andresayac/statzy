@@ -5,8 +5,9 @@ import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import type { ModelCall } from '../src/ai/agent.js';
 import { saveAiSettings } from '../src/ai/registry.js';
-import { openAppTools } from '../src/apps/toolbox.js';
-import { decideAction } from '../src/apps/actions.js';
+import { openAppTools, tableOf } from '../src/apps/toolbox.js';
+import { decideAction, sweepStuckActions } from '../src/apps/actions.js';
+import { openApp } from '../src/apps/client.js';
 import { metrics } from '../src/metrics.js';
 import { sweepRetention } from '../src/retention.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
@@ -67,7 +68,7 @@ async function signIn(email: string, team: string) {
 const APPS = '/api/admin/teams/demo/spain/apps';
 const crm = () => ({ name: 'crm', description: 'Customers and contracts', url: fake.url, header_name: 'X-API-Key', secret: 'test-key' });
 const classify = (tool: string, cls: string, limits: Record<string, number> = {}) => ana.req('PUT', `${APPS}/crm/tools/${tool}`, { class: cls, ...limits });
-const toolsOf = async () => (await ana.req('GET', APPS)).json.apps.find((a: { name: string }) => a.name === 'crm').tools as { name: string; status: string; suggestion: string | null }[];
+const toolsOf = async () => (await ana.req('GET', APPS)).json.apps.find((a: { name: string }) => a.name === 'crm').tools as { name: string; status: string; suggestion: string | null; hash: string }[];
 const newConversation = async (who: Browser = ana) => (await who.req('POST', '/api/chat', { mode: 'analysis' })).json.id as string;
 
 beforeAll(async () => {
@@ -93,6 +94,8 @@ describe('registering an application', () => {
     expect((await ana.req('POST', APPS, { ...crm(), url: 'https://user:pw@example.com/mcp' })).json.code).toBe('app.url_credentials');
     expect((await ana.req('POST', APPS, { ...crm(), name: 'My CRM' })).json.code).toBe('app.bad_name');
     expect((await ana.req('POST', APPS, { ...crm(), header_name: 'Host' })).json.code).toBe('app.bad_header');
+    // The key would cross the internet in clear: http only inside the network.
+    expect((await ana.req('POST', APPS, { ...crm(), url: 'http://93.184.216.34:9/mcp' })).json.code).toBe('app.http_public');
     expect((await luis.req('POST', APPS, crm())).status).toBe(404);
   });
 
@@ -127,6 +130,7 @@ describe('registering an application', () => {
     const moved = await ana.req('PATCH', `${APPS}/crm`, { url: fake.url.replace('127.0.0.1', 'localhost') });
     expect(moved.json.code).toBe('app.secret_again');
     expect((await ana.req('PATCH', `${APPS}/crm`, { description: 'Customers, contracts and tickets' })).json).toMatchObject({ ok: true, added: [], changed: [], removed: [] });
+    expect((await ana.req('PATCH', `${APPS}/crm`, { url: 'http://93.184.216.34:9/mcp', secret: 'test-key' })).json.code).toBe('app.http_public');
   });
 });
 
@@ -223,6 +227,23 @@ describe('what the assistant may use', () => {
     expect((await ana.req('GET', `/api/chat/${conv}`)).json.sensitive).toBe(true);
   });
 
+  it('a protocol error of a sensitive tool is repeated to nobody, and the conversation stays private', async () => {
+    const conv = await newConversation();
+    await world.db.query('UPDATE conversations SET shared_at = now() WHERE id = $1', [conv]);
+    fake.state.protocolError = 'No contacts: last asked about by jane@northwind.example';
+    const box = await openAppTools(world.services, anaWho, { conversationId: conv, sensitive: true });
+    const out = await box.call('app_crm__customer_contacts', { id: 'C-1' });
+    await box.close();
+    fake.state.protocolError = undefined;
+    expect(out.isError).toBe(true);
+    expect(out.text).toContain('could not be used: it answered with an error.');
+    expect(out.text).not.toContain('jane@');
+    const [call] = await world.db.query<{ outcome: string; error: string }>("SELECT outcome, error FROM app_calls WHERE tool = 'customer_contacts' ORDER BY id DESC LIMIT 1");
+    expect(call).toEqual({ outcome: 'error', error: 'it answered with an error.' });
+    const [row] = await world.db.query<{ shared: boolean; sensitive: boolean }>('SELECT shared_at IS NOT NULL AS shared, sensitive_at IS NOT NULL AS sensitive FROM conversations WHERE id = $1', [conv]);
+    expect(row).toEqual({ shared: false, sensitive: true });
+  });
+
   it('holds each tool to its calls per question and per day', async () => {
     await classify('find_customer', 'read', { max_per_turn: 1 });
     const box = await openAppTools(world.services, anaWho, { conversationId: await newConversation(), sensitive: true });
@@ -248,6 +269,18 @@ describe('what the assistant may use', () => {
     await next.close();
     await classify('find_customer', 'read', { max_per_day: 200 });
     expect((await world.db.query("SELECT 1 FROM app_calls WHERE tool = 'find_customer' AND outcome = 'refused'")).length).toBe(2);
+  });
+});
+
+describe('a decision about a tool', () => {
+  it('is for the version the lead was shown: one the server described differently since is refused', async () => {
+    const shown = (await toolsOf()).find((t) => t.name === 'open_tickets')!;
+    expect(shown.hash).toMatch(/^[0-9a-f]{16,}$/);
+    expect((await ana.req('PUT', `${APPS}/crm/tools/open_tickets`, { class: 'blocked', hash: 'an older version' })).json.code).toBe('app.tool_changed');
+    expect((await ana.req('PUT', `${APPS}/crm/tools`, { tools: ['open_tickets'], class: 'blocked', hashes: { open_tickets: 'an older version' } })).json.code).toBe('app.tool_changed');
+    expect((await toolsOf()).find((t) => t.name === 'open_tickets')!.status).toBe('enabled');
+    expect((await ana.req('PUT', `${APPS}/crm/tools/open_tickets`, { class: 'read', hash: shown.hash })).json.ok).toBe(true);
+    expect((await ana.req('PUT', `${APPS}/crm/tools`, { tools: ['open_tickets'], class: 'read', hashes: { open_tickets: shown.hash } })).json.decided).toBe(1);
   });
 });
 
@@ -288,7 +321,35 @@ describe('an application that does not answer', () => {
     expect(performance.now() - started).toBeLessThan(300);
     await box.close();
     const outcomes = (await world.db.query<{ outcome: string }>("SELECT outcome FROM app_calls WHERE app = 'slow' ORDER BY id")).map((r) => r.outcome);
-    expect(outcomes).toEqual(['timeout', 'unreachable']);
+    // The second was not tried: no call of the day, no failure of the tool.
+    expect(outcomes).toEqual(['timeout', 'refused']);
+  });
+
+  it('has one time limit for connecting, reading its tools and the first call together', async () => {
+    fake.state.delayMs = 400;
+    try {
+      const session = await openApp({ url: fake.url, header: { name: 'X-API-Key', value: 'test-key' }, timeoutMs: 1_000 });
+      await expect((async () => {
+        await session.tools();
+        await session.call('find_customer', { name: 'o' });
+      })()).rejects.toMatchObject({ failure: 'timeout' });
+      await session.close();
+    } finally {
+      fake.state.delayMs = undefined;
+    }
+  });
+});
+
+describe('a table from a tool', () => {
+  it('keeps every column and whole values for a live tile; the assistant’s evidence stays short', () => {
+    const wide = Object.fromEntries(Array.from({ length: 45 }, (_, k) => [`c${k}`, k]));
+    const records = Array.from({ length: 60 }, (_, i) => ({ ...wide, nested: { text: 'y'.repeat(600) }, ...(i === 59 ? { late: 'x' } : {}) }));
+    const short = tableOf(records)!;
+    expect(short.columns).toHaveLength(40);
+    const whole = tableOf(records, 100, true)!;
+    expect(whole.columns.map((c) => c.name)).toEqual([...Object.keys(wide), 'nested', 'late']);
+    expect(whole.rows[0]![45]).toBe(JSON.stringify({ text: 'y'.repeat(600) }));
+    expect(whole.rows[59]![46]).toBe('x');
   });
 });
 
@@ -406,6 +467,23 @@ describe('an action in another application', () => {
     await box.close();
     expect(calls()).toBe(before);
     expect((await ana.req('POST', `/api/chat/${conv}/actions/${rejected}`, { decision: 'maybe' })).json.code).toBe('app.bad_decision');
+  });
+
+  it('ends as failed when the platform stopped while it ran: it may have run', async () => {
+    const box = await openAppTools(world.services, anaWho, { conversationId: conv, turn: 4, sensitive: true, actions: true });
+    const stuck = (await box.call('app_crm__delete_customer', { id: 'C-2' }, undefined, 'toolu_stuck')).action!.id;
+    const recent = (await box.call('app_crm__delete_customer', { id: 'C-1' }, undefined, 'toolu_recent')).action!.id;
+    await box.close();
+    await world.db.query("UPDATE app_actions SET status = 'running', decided_at = now() - interval '20 minutes' WHERE id = $1", [stuck]);
+    await world.db.query("UPDATE app_actions SET status = 'running', decided_at = now() - interval '1 minute' WHERE id = $1", [recent]);
+    await world.db.query('UPDATE conversations SET pending_note = NULL WHERE id = $1', [conv]);
+    expect(await sweepStuckActions(world.db)).toBe(1);
+    const rows = await world.db.query<{ id: string; status: string; result: string | null }>('SELECT id, status, result FROM app_actions WHERE id = ANY($1)', [[stuck, recent]]);
+    expect(rows.find((r) => r.id === stuck)).toMatchObject({ status: 'failed', result: expect.stringContaining('it may have run') });
+    expect(rows.find((r) => r.id === recent)!.status).toBe('running');
+    const [{ pending_note }] = (await world.db.query<{ pending_note: string }>('SELECT pending_note FROM conversations WHERE id = $1', [conv])) as [{ pending_note: string }];
+    expect(pending_note).toContain('the platform stopped before the application answered');
+    await world.db.query("UPDATE app_actions SET status = 'failed' WHERE id = $1", [recent]);
   });
 });
 

@@ -109,7 +109,8 @@ function AppCard({
   const toggle = (name: string) => setSelected((now) => (now.includes(name) ? now.filter((n) => n !== name) : [...now, name]));
   const decideSelected = (cls: AppToolClass) =>
     void bulk.run(async () => {
-      const r = await admin.classifyTools(team, app.name, selected, cls);
+      const shownHashes = Object.fromEntries(app.tools.filter((x) => selected.includes(x.name)).map((x) => [x.name, x.hash]));
+      const r = await admin.classifyTools(team, app.name, selected, cls, shownHashes);
       setSelected([]);
       setNotice({ text: t('apps.bulkDone', { n: r.decided, cls: t(`apps.class.${cls}` as MessageKey) }), warn: false });
       await reload();
@@ -362,7 +363,7 @@ function ToolRow(props: { team: string; app: string; tool: AppTool; reload: () =
           disabled={action.busy || !cls || (!dirty && !pending)}
           onClick={() =>
             void action.run(async () => {
-              await admin.classifyTool(team, app, tool.name, { class: cls as AppToolClass, max_per_turn: Number(perTurn), max_per_day: Number(perDay) });
+              await admin.classifyTool(team, app, tool.name, { class: cls as AppToolClass, max_per_turn: Number(perTurn), max_per_day: Number(perDay), hash: tool.hash });
               await reload();
             })
           }

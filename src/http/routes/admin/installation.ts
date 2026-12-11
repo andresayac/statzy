@@ -39,7 +39,7 @@ export function installationAdminRoutes(app: ApiApp, k: AdminContext) {
       let galleryError: string | null = null;
       if (setup.gallery) {
         try {
-          gallery = await readGallery(setup.gallery);
+          gallery = await readGallery(setup.gallery, { forList: true });
         } catch (err) {
           galleryError = err instanceof UserError ? err.message : 'The gallery could not be read.';
         }
@@ -67,7 +67,10 @@ export function installationAdminRoutes(app: ApiApp, k: AdminContext) {
           next_version: p.source === 'installed' ? (records.find((r) => r.name === p.name && r.version !== p.version)?.version ?? null) : null,
         })),
         // Installed since the server started: they load at the next start.
-        pending: onDisk.filter((n) => !loaded.some((p) => p.name === n)).map((n) => ({ name: n, version: records.find((r) => r.name === n)?.version ?? '' })),
+        // Or there when it started, and skipped: why, from the server's reading of it.
+        pending: onDisk
+          .filter((n) => !loaded.some((p) => p.name === n))
+          .map((n) => ({ name: n, version: records.find((r) => r.name === n)?.version ?? '', skipped: services.plugins.skipped(n) ?? null })),
         gallery: setup.gallery
           ? {
               url: gallery?.url ?? setup.gallery,

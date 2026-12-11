@@ -24,6 +24,7 @@ const tool = (name: string, more: Partial<AppTool> = {}): AppTool => ({
   input_schema: { type: 'object', properties: {} },
   class: null,
   status: 'unclassified',
+  hash: `hash-${name}`,
   suggestion: null,
   approved_by: null,
   approved_at: null,
@@ -87,11 +88,11 @@ describe('Applications', () => {
     await user.clear(perDay);
     await user.type(perDay, '20');
     await user.click(save);
-    await waitFor(() => expect(server.to(`PUT ${BASE}/crm/tools/delete_customer`)[0]?.body).toEqual({ class: 'action', max_per_turn: 5, max_per_day: 20 }));
+    await waitFor(() => expect(server.to(`PUT ${BASE}/crm/tools/delete_customer`)[0]?.body).toEqual({ class: 'action', max_per_turn: 5, max_per_day: 20, hash: 'hash-delete_customer' }));
 
     // A changed tool is approved again as it is now.
     await user.click(within(rows[2]!).getByRole('button', { name: new RegExp(t('apps.approveAgain')) }));
-    await waitFor(() => expect(server.to(`PUT ${BASE}/crm/tools/customer_notes`)[0]?.body).toEqual({ class: 'sensitive', max_per_turn: 5, max_per_day: 200 }));
+    await waitFor(() => expect(server.to(`PUT ${BASE}/crm/tools/customer_notes`)[0]?.body).toEqual({ class: 'sensitive', max_per_turn: 5, max_per_day: 200, hash: 'hash-customer_notes' }));
 
     // The calls: a sensitive one keeps no arguments; a failure says why.
     expect(screen.getByText(t('apps.calls.argsHidden'))).toBeTruthy();
@@ -167,7 +168,14 @@ describe('many tools', () => {
     await user.click(screen.getByRole('checkbox', { name: t('apps.selectShown', { n: 3 }) }));
     const bar = screen.getByRole('group', { name: t('apps.bulk', { n: 3 }) });
     await user.click(within(bar).getByRole('button', { name: t('apps.bulk.blocked') }));
-    await waitFor(() => expect(server.to(`PUT ${BASE}/crm/tools`)[0]?.body).toEqual({ tools: ['read_file', 'tail_file', 'list_directory'], class: 'blocked' }));
+    await waitFor(() =>
+      expect(server.to(`PUT ${BASE}/crm/tools`)[0]?.body).toEqual({
+        tools: ['read_file', 'tail_file', 'list_directory'],
+        class: 'blocked',
+        // Each for the version shown.
+        hashes: { read_file: 'hash-read_file', tail_file: 'hash-tail_file', list_directory: 'hash-list_directory' },
+      }),
+    );
     expect(await screen.findByText(t('apps.bulkDone', { n: 3, cls: t('apps.class.blocked') }))).toBeTruthy();
     // One unticked: only the others are chosen.
     await user.click(screen.getByRole('checkbox', { name: t('apps.select', { tool: 'tail_file' }) }));

@@ -5,7 +5,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { UserError } from './errors.js';
 import { log } from './log.js';
-import { parseManifest, PLATFORM_CONTRACT, pluginFrom, PluginRegistry, type Plugin } from './plugins.js';
+import { outboundFetch } from './outbound.js';
+import { folderProblems, parseManifest, PLATFORM_CONTRACT, pluginClashes, PluginRegistry } from './plugins.js';
 import { ZipReader, zipFiles } from './zip.js';
 
 /**
@@ -61,6 +62,9 @@ const MAX_UNPACKED = 60 * 1024 * 1024;
 const MAX_FILES = 1000;
 /** Longest a download may take. */
 const DOWNLOAD_MS = 60_000;
+/** Longest the admin page waits for the gallery's index, and how long it keeps one it read. */
+const LIST_MS = 10_000;
+const LIST_KEEP_MS = 5 * 60_000;
 /** Files a plugin may carry: code, styles, data, pictures, fonts and texts. */
 const FILE_TYPES = new Set(['.js', '.mjs', '.cjs', '.json', '.css', '.map', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.woff', '.woff2', '.txt', '.md']);
 const PLAIN_FILES = /^(LICENSE|LICENCE|NOTICE|README|CHANGELOG|AUTHORS)$/i;
@@ -85,8 +89,8 @@ export function galleryUrl(source: string): string {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(source) ? source : pathToFileURL(resolve(source)).href;
 }
 
-/** Bytes at an address, at most max: a file, or a download with a time limit. */
-async function fetchBytes(url: string, max: number, what: string): Promise<Buffer> {
+/** Bytes at an address, at most max: a file, or a download with a time limit, each redirect checked as the first address. */
+async function fetchBytes(url: string, max: number, what: string, timeoutMs = DOWNLOAD_MS): Promise<Buffer> {
   const u = checkedUrl(url);
   if (u.protocol === 'file:') {
     const path = fileURLToPath(u);
@@ -95,10 +99,23 @@ async function fetchBytes(url: string, max: number, what: string): Promise<Buffe
     return readFileSync(path);
   }
   let res: Response;
-  try {
-    res = await fetch(u, { signal: AbortSignal.timeout(DOWNLOAD_MS), redirect: 'follow' });
-  } catch (err) {
-    throw new UserError(`Could not reach ${u.origin} for the ${what} (${err instanceof Error ? err.message : err}).`, 'invalid', 'gallery.unreachable', { p1: u.origin });
+  const signal = AbortSignal.timeout(timeoutMs);
+  // Each redirect is checked before it is followed, as the first address was: never from https to plain http or a file.
+  for (let at = u, hop = 0; ; hop++) {
+    try {
+      // Never to a metadata service, nor (when the installation closes them) to a private network.
+      res = await outboundFetch(at, { signal, redirect: 'manual' });
+    } catch (err) {
+      throw new UserError(`Could not reach ${at.origin} for the ${what} (${err instanceof Error ? err.message : err}).`, 'invalid', 'gallery.unreachable', { p1: at.origin });
+    }
+    const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+    if (!location) break;
+    await res.body?.cancel().catch(() => undefined);
+    const next = checkedUrl(new URL(location, at).href);
+    if (hop >= 5 || next.protocol === 'file:' || (at.protocol === 'https:' && next.protocol !== 'https:')) {
+      throw new UserError(`The ${what} at ${url} sends to ${next.href}, which is not read from there.`, 'invalid', 'gallery.bad_url', { p1: next.href });
+    }
+    at = next;
   }
   if (!res.ok) throw new UserError(`The ${what} at ${url} answered ${res.status}.`, 'invalid', 'gallery.http', { p1: url, p2: res.status });
   // Read in pieces, so a server that sends more than it said stops at the limit.
@@ -119,10 +136,27 @@ async function fetchBytes(url: string, max: number, what: string): Promise<Buffe
   return Buffer.concat(chunks);
 }
 
-/** Reads a gallery's index. Entries that are not right are left out, each with its reason. */
-export async function readGallery(source: string): Promise<Gallery> {
+/** Indexes read for the admin page, by address: a page that opens again does not wait for the gallery each time. */
+const listed = new Map<string, { at: number; gallery: Promise<Gallery> }>();
+
+/**
+ * Reads a gallery's index. Entries that are not right are left out, each with its reason. To list it (the admin page),
+ * one read in the last few minutes is enough, and a gallery out of reach is not waited for long.
+ */
+export async function readGallery(source: string, o: { forList?: boolean } = {}): Promise<Gallery> {
+  if (!o.forList) return readIndex(source, DOWNLOAD_MS);
+  const now = Date.now();
+  const hit = listed.get(source);
+  if (hit && now - hit.at < LIST_KEEP_MS) return hit.gallery;
+  const gallery = readIndex(source, LIST_MS);
+  listed.set(source, { at: now, gallery });
+  gallery.catch(() => listed.delete(source));
+  return gallery;
+}
+
+async function readIndex(source: string, timeoutMs: number): Promise<Gallery> {
   const url = galleryUrl(source);
-  const bytes = await fetchBytes(url, MAX_INDEX, 'gallery index');
+  const bytes = await fetchBytes(url, MAX_INDEX, 'gallery index', timeoutMs);
   let json: unknown;
   try {
     json = JSON.parse(bytes.toString('utf8'));
@@ -210,19 +244,6 @@ function unpack(bytes: Buffer, name: string): Map<string, Buffer> {
 }
 
 /** What else in the registry the new plugin would clash with: a tag, a kind, a scheme, a format. */
-function clashes(plugin: Plugin, others: Plugin[]): string[] {
-  const out: string[] = [];
-  for (const o of others) {
-    for (const c of plugin.components) if (o.components.some((x) => x.tag === c.tag)) out.push(`the component ${c.tag} is the plugin "${o.name}"'s`);
-    for (const c of plugin.connectors) {
-      if (o.connectors.some((x) => x.kind === c.kind)) out.push(`the connector ${c.kind} is the plugin "${o.name}"'s`);
-      for (const s of c.schemes) if (o.connectors.some((x) => x.schemes.includes(s))) out.push(`the scheme ${s} is the plugin "${o.name}"'s`);
-    }
-    for (const f of plugin.formats) if (o.formats.some((x) => x.id === f.id)) out.push(`the format ${f.id} is the plugin "${o.name}"'s`);
-  }
-  return out;
-}
-
 /**
  * Installs (or, with upgrade, replaces) a plugin of a gallery in the folder of
  * installed plugins. It loads when the server starts again.
@@ -252,8 +273,12 @@ export async function installPlugin(o: {
     throw new UserError(`"${entry.name}" is already installed${before ? ` (${before.version})` : ''}.`, 'invalid', 'gallery.installed', { p1: entry.name, p2: before?.version ?? '' });
   }
 
-  // The zip, as the gallery describes it.
-  const bytes = await fetchBytes(new URL(entry.url, o.gallery.url).href, Math.min(entry.size, MAX_PACKAGE), `plugin "${entry.name}"`);
+  // The zip, as the gallery describes it: from a gallery on the internet, over https only (never a file or this machine).
+  const zipUrl = new URL(entry.url, o.gallery.url);
+  if (new URL(o.gallery.url).protocol === 'https:' && zipUrl.protocol !== 'https:') {
+    throw new UserError(`A gallery read over https gives its plugins over https: ${zipUrl.href} is not.`, 'invalid', 'gallery.bad_url', { p1: zipUrl.href });
+  }
+  const bytes = await fetchBytes(zipUrl.href, Math.min(entry.size, MAX_PACKAGE), `plugin "${entry.name}"`);
   const sum = createHash('sha256').update(bytes).digest('hex');
   if (sum !== entry.sha256 || bytes.length !== entry.size) {
     throw new UserError(`The plugin "${entry.name}" that was downloaded is not the one the gallery describes (its fingerprint differs): it was not installed.`, 'invalid', 'gallery.fingerprint', {
@@ -278,11 +303,10 @@ export async function installPlugin(o: {
   if (m.version !== entry.version) wrong.push(`its version is ${m.version}`);
   if (Boolean(m.server) !== entry.server) wrong.push(m.server ? 'it has server code' : 'it has no server code');
   if (addsOf(m).join() !== [...entry.adds].sort((a, b) => PLUGIN_ADDS.indexOf(a) - PLUGIN_ADDS.indexOf(b)).join()) wrong.push(`it adds ${addsOf(m).join(', ')}`);
-  for (const [what, file] of [
-    ['entry', m.entry],
-    ['server', m.server],
-  ] as const) {
-    if (file && !files.has(file.replace(/^\.\//, ''))) wrong.push(`its ${what} file ${file} is missing`);
+  // Its folder as the server will read it, so it does not install fine and then stay unloaded.
+  const misplaced = folderProblems(target, m, (path) => files.has(path));
+  if (misplaced.length) {
+    throw new UserError(`The plugin "${entry.name}" cannot load: ${misplaced.join('; ')}`, 'invalid', 'gallery.bad_manifest', { p1: entry.name, p2: misplaced.join('; ') });
   }
   if (wrong.length) {
     throw new UserError(`The plugin "${entry.name}" is not what the gallery says: ${wrong.join('; ')}.`, 'invalid', 'gallery.mismatch', { p1: entry.name, p2: wrong.join('; ') });
@@ -290,7 +314,7 @@ export async function installPlugin(o: {
   const others = PluginRegistry.load([o.shippedDir, o.installedDir], () => undefined)
     .list()
     .filter((p) => p.name !== entry.name);
-  const clash = clashes(pluginFrom(m, target, false), others);
+  const clash = pluginClashes(m, others);
   if (clash.length) {
     throw new UserError(`The plugin "${entry.name}" would clash with what is installed: ${clash.join('; ')}.`, 'invalid', 'gallery.clash', { p1: entry.name, p2: clash.join('; ') });
   }
@@ -366,9 +390,17 @@ export function applyPendingPlugins(dir: string): void {
         rmSync(join(dir, removed), { recursive: true, force: true });
         rmSync(full, { force: true });
       } else if (next && PLUGIN_NAME.test(next)) {
+        const target = join(dir, next);
         const old = join(dir, `.old-${randomBytes(6).toString('hex')}`);
-        if (existsSync(join(dir, next))) renameSync(join(dir, next), old);
-        renameSync(full, join(dir, next));
+        const had = existsSync(target);
+        if (had) renameSync(target, old);
+        try {
+          renameSync(full, target);
+        } catch (err) {
+          // The new version could not take its place: the previous one goes back, and the next start tries again.
+          if (had) renameSync(old, target);
+          throw err;
+        }
         rmSync(old, { recursive: true, force: true });
       } else if (/^\.(staging|old)-/.test(entry)) rmSync(full, { recursive: true, force: true });
     } catch (err) {
@@ -381,20 +413,23 @@ export function applyPendingPlugins(dir: string): void {
  * A plugin's folder as a zip for a gallery, and its entry for the index. The
  * same files make the same zip, so its fingerprint only changes with them.
  */
-export function packPlugin(folder: string): { zip: Buffer; entry: Omit<GalleryEntry, 'url'> } {
+export function packPlugin(folder: string): { zip: Buffer; entry: Omit<GalleryEntry, 'url'>; skipped: string[] } {
   const root = resolve(folder);
   const read = parseManifest(JSON.parse(readFileSync(join(root, 'plugin.json'), 'utf8')));
   if ('problems' in read) throw new Error(`plugin.json: ${read.problems.join('; ')}`);
   const m = read.manifest;
   const files: { path: string; data: Buffer }[] = [];
+  /** Left out, said to the author: a plugin that needs them would install and then fail to load. */
+  const skipped: string[] = [];
   const walk = (dir: string) => {
     for (const name of readdirSync(dir).sort()) {
-      if (name.startsWith('.') || name === 'node_modules' || name === '__MACOSX') continue;
+      if (name.startsWith('.') || name === '__MACOSX') continue;
       const full = join(dir, name);
-      if (statSync(full).isDirectory()) walk(full);
-      else if (FILE_TYPES.has(extname(name).toLowerCase()) || PLAIN_FILES.test(name)) {
-        files.push({ path: `${m.name}/${relative(root, full).split(sep).join('/')}`, data: readFileSync(full) });
-      }
+      const path = relative(root, full).split(sep).join('/');
+      if (name === 'node_modules') skipped.push(`${path}/ (a gallery plugin bundles what it needs)`);
+      else if (statSync(full).isDirectory()) walk(full);
+      else if (FILE_TYPES.has(extname(name).toLowerCase()) || PLAIN_FILES.test(name)) files.push({ path: `${m.name}/${path}`, data: readFileSync(full) });
+      else skipped.push(path);
     }
   };
   walk(root);
@@ -412,5 +447,6 @@ export function packPlugin(folder: string): { zip: Buffer; entry: Omit<GalleryEn
       sha256: createHash('sha256').update(zip).digest('hex'),
       size: zip.length,
     },
+    skipped,
   };
 }

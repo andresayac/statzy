@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { SecretBox } from '../crypto.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
-import { checkAddress, reservedHost } from '../outbound.js';
+import { checkAddress, insideNetwork, reservedHost } from '../outbound.js';
 import { AppError, openApp, type AppEndpoint, type ListedTool } from './client.js';
 
 /**
@@ -92,6 +92,14 @@ export function appUrl(raw: string): string {
 }
 
 const reservedForApp = () => new UserError('That address is reserved for the machine itself, not for an application.', 'invalid', 'app.url_reserved');
+
+/** http:// sends the team's key as it is: only to an application inside the network (this machine or a private one). */
+async function checkPlainHttp(url: string): Promise<void> {
+  if (new URL(url).protocol !== 'http:') return;
+  if (!(await insideNetwork(url))) {
+    throw new UserError('This address is on the internet: use https://, so the key does not travel in clear text. http:// is for an application inside your network.', 'invalid', 'app.http_public');
+  }
+}
 
 function headerName(raw: string): string {
   const name = raw.trim();
@@ -231,6 +239,7 @@ export async function createApp(db: Db, box: SecretBox, input: AppInput): Promis
   }
   const url = appUrl(input.url);
   await checkAddress(url, reservedForApp);
+  await checkPlainHttp(url);
   const header = input.header_name?.trim() ? headerName(input.header_name) : null;
   const secret = input.secret ?? '';
   if (header && !secret) throw new UserError('Give the value of the header.', 'invalid', 'app.secret_required');
@@ -272,7 +281,10 @@ export async function updateApp(
 ): Promise<{ added: string[]; changed: string[]; removed: string[] }> {
   const app = await findApp(db, input.teamId, input.name);
   const url = input.url !== undefined ? appUrl(input.url) : app.url;
-  if (input.url !== undefined) await checkAddress(url, reservedForApp);
+  if (input.url !== undefined) {
+    await checkAddress(url, reservedForApp);
+    await checkPlainHttp(url);
+  }
   const header = input.header_name === null || input.header_name?.trim() === '' ? null : input.header_name !== undefined ? headerName(input.header_name) : app.header_name;
   let secret: string | null = null;
   if (header) {
@@ -314,7 +326,14 @@ export async function refreshApp(
   endpoint?: (app: AppRow) => Promise<AppEndpoint>,
 ): Promise<{ added: string[]; changed: string[]; removed: string[] }> {
   const app = await findApp(db, teamId, name);
-  const end = app.sign_in !== 'team' && !app.secret && endpoint ? await endpoint(app) : endpointOf(box, app);
+  let end: AppEndpoint;
+  try {
+    end = app.sign_in !== 'team' && !app.secret && endpoint ? await endpoint(app) : endpointOf(box, app);
+  } catch (err) {
+    // The lead's own account, not connected: said as reading the tools would.
+    if (err instanceof AppError) throw unusable(err, app.timeout_ms);
+    throw err;
+  }
   return syncTools(db, app.id, await readTools(end));
 }
 
@@ -323,10 +342,25 @@ export async function appNamed(db: Db, teamId: string, name: string): Promise<Ap
   return findApp(db, teamId, name);
 }
 
-/** A lead's decision about one tool, for the version it has now, and its limits. */
+const toolChanged = (app: string, tool: string) =>
+  new UserError(`"${tool}" of "${app}" changed since the page showed it: look at it again before deciding.`, 'invalid', 'app.tool_changed', { p1: tool, p2: app });
+
+/**
+ * A lead's decision about one tool, for the version it has now, and its limits.
+ * With the hash of the version the lead was shown, only for that version.
+ */
 export async function classifyTool(
   db: Db,
-  input: { teamId: string; app: string; tool: string; class: string; by: string; max_per_turn?: number | undefined; max_per_day?: number | undefined },
+  input: {
+    teamId: string;
+    app: string;
+    tool: string;
+    class: string;
+    by: string;
+    max_per_turn?: number | undefined;
+    max_per_day?: number | undefined;
+    hash?: string | undefined;
+  },
 ): Promise<{ status: ToolStatus }> {
   if (!(TOOL_CLASSES as readonly string[]).includes(input.class)) {
     throw new UserError('Choose read, sensitive, action or blocked.', 'invalid', 'app.bad_class');
@@ -342,9 +376,10 @@ export async function classifyTool(
   const rows = await db.query<AppToolRow>(
     `UPDATE app_tools SET class = $3, approved_hash = hash, approved_by = $4, approved_at = now(),
             max_per_turn = COALESCE($5, max_per_turn), max_per_day = COALESCE($6, max_per_day)
-      WHERE app_id = $1 AND name = $2 RETURNING *`,
-    [app.id, input.tool, input.class, input.by, perTurn, perDay],
+      WHERE app_id = $1 AND name = $2 AND ($7::text IS NULL OR hash = $7) RETURNING *`,
+    [app.id, input.tool, input.class, input.by, perTurn, perDay, input.hash ?? null],
   );
+  if (!rows[0] && input.hash && (await db.query('SELECT 1 FROM app_tools WHERE app_id = $1 AND name = $2', [app.id, input.tool])).length) throw toolChanged(input.app, input.tool);
   if (!rows[0]) throw new UserError(`The application "${input.app}" offers no tool "${input.tool}".`, 'not_found', 'app.no_tool', { p1: input.app, p2: input.tool });
   return { status: statusOf(rows[0]) };
 }
@@ -352,8 +387,14 @@ export async function classifyTool(
 /** Tools decided together at most. */
 export const MAX_BULK_TOOLS = 200;
 
-/** The same decision about several tools of an application, each for the version it has now; their limits stay. */
-export async function classifyTools(db: Db, input: { teamId: string; app: string; tools: string[]; class: string; by: string }): Promise<{ decided: number }> {
+/**
+ * The same decision about several tools of an application, each for the version it has now (or, with their hashes, for
+ * the versions the lead was shown); their limits stay.
+ */
+export async function classifyTools(
+  db: Db,
+  input: { teamId: string; app: string; tools: string[]; class: string; by: string; hashes?: Record<string, string> | undefined },
+): Promise<{ decided: number }> {
   if (!(TOOL_CLASSES as readonly string[]).includes(input.class)) {
     throw new UserError('Choose read, sensitive, action or blocked.', 'invalid', 'app.bad_class');
   }
@@ -365,10 +406,14 @@ export async function classifyTools(db: Db, input: { teamId: string; app: string
   return db.transaction(async (tx) => {
     const rows = await tx.query<{ name: string }>(
       `UPDATE app_tools SET class = $3, approved_hash = hash, approved_by = $4, approved_at = now()
-        WHERE app_id = $1 AND name = ANY($2) RETURNING name`,
-      [app.id, names, input.class, input.by],
+        WHERE app_id = $1 AND name = ANY($2) AND ($5::jsonb IS NULL OR hash = $5::jsonb ->> name) RETURNING name`,
+      [app.id, names, input.class, input.by, input.hashes ? JSON.stringify(input.hashes) : null],
     );
     const missing = names.filter((n) => !rows.some((r) => r.name === n));
+    if (missing.length && input.hashes) {
+      const there = await tx.query<{ name: string }>('SELECT name FROM app_tools WHERE app_id = $1 AND name = ANY($2)', [app.id, missing]);
+      if (there[0]) throw toolChanged(input.app, there[0].name);
+    }
     // All or none: a name it does not offer (any more) undoes the rest.
     if (missing.length) throw new UserError(`The application "${input.app}" offers no tool "${missing[0]}".`, 'not_found', 'app.no_tool', { p1: input.app, p2: missing[0]! });
     return { decided: rows.length };
@@ -433,6 +478,8 @@ export async function listApps(db: Db, teamId: string) {
           input_schema: t.input_schema,
           class: t.class,
           status: statusOf(t),
+          // The version shown: a decision is for it.
+          hash: t.hash,
           suggestion: suggestion(t.annotations),
           approved_by: t.approved_by_name,
           approved_at: t.approved_at ? new Date(t.approved_at).toISOString() : null,

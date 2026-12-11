@@ -64,9 +64,13 @@ Attribute types, and what the platform checks before a dashboard is saved:
 | `condition` (with `of`) | A condition such as `leads == 0` or `status != 'won'` over columns of that data source |
 | `drill` | A detail list declared in the dashboard's `drill` |
 | `number` (with `min`, `max`), `boolean`, `enum` (with `values`) | The value has that type and range |
-| `string` | Only its length (500 characters at most) and the bindings inside it |
+| `edit` | An editable table declared in the dashboard's `edits`, whose key and columns are in the component's `data` |
+| `filters` | `filter:column` pairs, comma separated: declared filters, and columns of the component's `data` |
+| `tab` | A tab declared in the dashboard's `tabs` |
+| `asset` | The id of an image uploaded to the dashboard |
+| `string` | Its length (4,000 characters at most), the bindings inside it and, with `syntax`, its small language |
 
-A `string` attribute that holds structure of its own, such as `formats="spend:money"`, `choices="spend:Spend:money"` or `ratios="cpc=spend/clicks"`, is not checked: the component must check it (columns with `ctx.data().columns`, formats with `ctx.isFormat`) and throw an `Error` that says what is wrong, which the frame shows in the component's place. `class`, `style` and `data-if` are reserved for the page.
+A `string` attribute that holds structure of its own, such as `formats="spend:money"`, `choices="spend:Spend:money"` or `ratios="cpc=spend/clicks"`, is checked only when its `syntax` names one of the small languages the platform knows (see [docs/plugins.md](../docs/plugins.md)); otherwise the component must check it (columns with `ctx.data().columns`, formats with `ctx.isFormat`) and throw an `Error` that says what is wrong, which the frame shows in the component's place. `class`, `style`, `data-if` and `data-if-off` are reserved for the page.
 
 ## index.js
 
@@ -104,6 +108,7 @@ What `ctx` gives a component:
 | `toNumber(value)` | A value as a number, or `null`: numbers, numeric text, and `true`/`false` as 1/0 |
 | `aggregate(values, fn)` | Combines values with `sum`, `avg`, `min`, `max`, `count`, `first` or `last` (unknown names give the first value), as bindings do |
 | `test(condition, row)` | Whether a row matches a condition such as `leads == 0` |
+| `compact(value, format, rows)` | The same value in its short form ($1.2M, 12.3K), for a figure too wide for its box |
 | `format(value, format, rows)` | Formats a value in the dashboard's language. `money` and `money0` may name their currency (`money:EUR`) or read it from a column (`money:currency`) of `rows`: the value's row, or every row a figure combines. Rows in several currencies give "Mixed currencies" instead of a figure |
 | `isFormat(format)` | Whether a format is one the platform knows, to refuse a wrong one in a string attribute |
 | `currencies(format, rows)` | The currency codes a money format uses over some rows: one, several (do not add them up) or none for other formats |
@@ -112,10 +117,16 @@ What `ctx` gives a component:
 | `locale` | The dashboard's language and region, such as `es-CO` |
 | `t(key, vars, fallback)` | Interface text in the dashboard's language. Keys the platform knows (`data.empty`, `data.truncated`, `table.download`…) come in every language of the platform (English, Spanish, Portuguese, French); for its own text a plugin passes the fallback in the right language (see `funnel`), and `translations` in `plugin.json` gives its title and description in each. `{name}` in the text takes `vars.name` |
 | `libs.echarts` | Apache ECharts, shared by all plugins |
+| `width()`, `size` | The component's width now, in pixels and as `'xs'` (under 320), `'sm'` (under 480), `'md'` (under 720) or `'lg'`; read them again in `onResize` |
 | `onResize(callback)` | Called when the component's size changes after it is drawn (not for the first size), at most once per frame |
 | `showError(message)` | Replaces the component with an error message |
 | `drill(name, inputs, title)` | Opens a detail list declared in the dashboard's `drill`, with values for its inputs |
-| `download(source)` | Asks the platform to download a data source of the page as CSV |
+| `download(source, view)` | Asks the platform to download a data source of the page as CSV: all of it, or with a view (`{ columns, headers, rows }`) what the component shows of it |
+| `setFilters(values, tab)` | Sets the page's filters, by name, and with a tab opens it; only right after the person clicked or typed |
+| `editable(name)` | An editable table the page declared (`{ key, columns }`), or `undefined` when this person may not change it |
+| `saveEdit(name, key, values)` | Saves a change the person just made to a row of an editable table; settles when saved, fails with the reason |
+| `asset(id)` | An image uploaded to the dashboard, as a `data:` address, or `null` |
+| `events()` | The team's calendar for the days the page shows; empty on a share link, an embed or paper |
 | `mark(part, point)` | Says which data a part of the component shows (`{ label, column, row }`: a cell, a bar), so a person can select it |
 | `hover(point)` | For drawings without an element per data point (charts): the point under the pointer, or `null` |
 

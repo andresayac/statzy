@@ -242,6 +242,9 @@ describe('dashboards', () => {
     const staleEdit = await call(client, 'edit_dashboard_block', { name: 'sales', action: 'remove', block: 'Detail', base_version: base });
     expect(staleEdit.text).toMatch(/Nothing was saved/);
     expect((await call(client, 'get_dashboard', { name: 'sales', version: 'draft' })).data.version.number).toBe(base + 1);
+    // Without the version it read, it would overwrite whatever was saved since: refused.
+    const blind = await call(client, 'save_dashboard', { name: 'sales', doc: read.doc });
+    expect(blind.text).toMatch(/already exists: pass base_version/);
     const fresh = await call(client, 'save_dashboard', { name: 'sales', doc: read.doc, base_version: base + 1 });
     expect(fresh.data).toMatchObject({ status: 'updated', version: base + 2 });
   });

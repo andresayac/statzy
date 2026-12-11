@@ -32,6 +32,27 @@ async function note(db: Db, conversationId: string, line: string): Promise<void>
   await db.query(`UPDATE conversations SET pending_note = CASE WHEN pending_note IS NULL THEN $2 ELSE pending_note || chr(10) || $2 END WHERE id = $1`, [conversationId, line]);
 }
 
+/** How long a confirmed action may be running before it is taken as stopped with its server process. */
+export const ACTION_STUCK_MINUTES = 15;
+
+/**
+ * Confirmed actions still running long after any application's time limit:
+ * the server process stopped before it heard back. Each ends as failed, and
+ * the assistant is told it may have run.
+ */
+export async function sweepStuckActions(db: Db): Promise<number> {
+  const stuck = await db.query<{ conversation_id: string; app: string; tool: string }>(
+    `UPDATE app_actions SET status = 'failed', result = $1
+      WHERE status = 'running' AND decided_at < now() - make_interval(mins => ${ACTION_STUCK_MINUTES})
+      RETURNING conversation_id, app, tool`,
+    ['The platform stopped before the application answered: it may have run. Check in the application.'],
+  );
+  for (const a of stuck) {
+    await note(db, a.conversation_id, `- The person confirmed your call of ${exposedName(a.app, a.tool)}, but the platform stopped before the application answered: it may have run. Ask them to check in the application before trying again.`);
+  }
+  return stuck.length;
+}
+
 /**
  * The person's decision about an action the assistant proposed in their
  * conversation. Confirming runs it; either way the assistant is told.
@@ -117,7 +138,8 @@ export async function decideAction(
   const silence = silenceOf(app.id);
   const left = silence.left();
   if (left > 0) {
-    await logCall(db, { ...base, outcome: 'unreachable', error: 'Not answering a moment ago.' });
+    // Not tried: it does not count as a call of the day, nor as a failure of the tool.
+    await logCall(db, { ...base, outcome: 'refused', error: 'Not answering a moment ago.' });
     return notRun(`the application did not answer a moment ago; try again in ${left} s.`);
   }
 

@@ -26,10 +26,13 @@ export function PluginsSetting() {
   if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <div className="panel muted">{t('app.loading')}</div>;
 
   const restart = [
-    ...data.pending.map((p) => t('plugins.restart.installed', { name: p.name, version: p.version })),
+    ...data.pending.filter((p) => !p.skipped).map((p) => t('plugins.restart.installed', { name: p.name, version: p.version })),
     ...data.installed.filter((p) => p.removed).map((p) => t('plugins.restart.removed', { name: p.name })),
     ...data.installed.filter((p) => p.next_version && !p.removed).map((p) => t('plugins.restart.updated', { name: p.name, version: p.next_version! })),
   ];
+
+  // There when the server started, and not loaded: starting again changes nothing until what is wrong is fixed.
+  const skipped = data.pending.filter((p) => p.skipped);
 
   const install = async (p: NonNullable<PluginsAdmin['gallery']>['plugins'][number]) => {
     if (p.server && !(await confirmAction(t('plugins.confirmServer', { name: p.title }), { confirm: t(p.status === 'update' ? 'plugins.update' : 'plugins.install') }))) return;
@@ -61,7 +64,7 @@ export function PluginsSetting() {
     <>
       {error && <StaleNotice error={error} retry={reload} />}
       <SettingsSection wide title={t('plugins.title')} description={t('plugins.here')} info={t('plugins.intro')}>
-        {(done || restart.length > 0 || action.error) && (
+        {(done || restart.length > 0 || skipped.length > 0 || action.error) && (
           <div className="set-row">
             {done && (
               <Notice tone="good">
@@ -74,6 +77,18 @@ export function PluginsSetting() {
                 <ul className="small">
                   {restart.map((line) => (
                     <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </Notice>
+            )}
+            {skipped.length > 0 && (
+              <Notice tone="warn">
+                <p>{t('plugins.skipped')}</p>
+                <ul className="small">
+                  {skipped.map((p) => (
+                    <li key={p.name}>
+                      {p.name} {p.version}: {p.skipped}
+                    </li>
                   ))}
                 </ul>
               </Notice>

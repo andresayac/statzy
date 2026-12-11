@@ -413,6 +413,11 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
     }),
   );
 
+  const hashesOf = (v: unknown): Record<string, string> | undefined =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'))
+      : undefined;
+
   // The same decision about several tools at once.
   app.put(
     '/api/admin/teams/:org/:team/apps/:name/tools',
@@ -426,6 +431,8 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
         tools: list(b['tools']) ?? [],
         class: str(b, 'class') ?? '',
         by: s.userId,
+        // The versions the lead was shown, by tool: a decision is for them.
+        hashes: hashesOf(b['hashes']),
       });
       return c.json({ ok: true, ...result });
     }),
@@ -445,6 +452,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
         by: s.userId,
         max_per_turn: int(b['max_per_turn'], 'Calls per question', 1, 50),
         max_per_day: int(b['max_per_day'], 'Calls per day', 1, 100_000),
+        hash: str(b, 'hash'),
       });
       return c.json({ ok: true, ...result });
     }),

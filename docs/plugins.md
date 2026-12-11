@@ -129,7 +129,7 @@ A format appears next to CSV:
 - where a page downloads a data source (it asks which format when there is more than CSV), in a detail list and on a share link;
 - in a scheduled delivery, as the format of the attached data. A delivery whose format is gone sends CSV.
 
-Writing one file has 30 seconds. Data is as people may read it: never put anything in a file that runs when it is opened (a formula, a macro).
+Writing one file has 30 seconds, and only a writer that waits (an `async` function, or one that writes in a worker or another process) can be stopped there: one that works without pausing holds the whole server until it ends. Data is as people may read it: never put anything in a file that runs when it is opened (a formula, a macro).
 
 ## The gallery
 
@@ -145,7 +145,8 @@ before anything is written:
 
 - its fingerprint and size are the ones the gallery gives;
 - its files stay inside the plugin's folder and are of the kinds a plugin
-  carries (code, styles, data, pictures, fonts, texts), within 60 MB;
+  carries (code, styles, data, pictures, fonts, texts), within 60 MB, with the
+  manifest at the top of the zip and its server code inside a `server` folder;
 - its manifest loads as the server will read it, with the name, version, what
   it adds and whether it has server code that the gallery says;
 - it clashes with nothing installed (a tag, a kind of database, a scheme, a
@@ -181,7 +182,9 @@ To trust it less:
 
 To publish one, `pnpm run cli plugin pack <folder> --index <gallery>/index.json`
 writes its zip beside the index and adds (or replaces) its entry. The same
-files always make the same zip. An index is JSON:
+files always make the same zip. It leaves out `node_modules` and files of other
+kinds, and says which: a plugin from a gallery brings no installed packages, so
+bundle what its server code needs into its own files. An index is JSON:
 
 ```json
 { "plugins": [ { "name": "gauge", "version": "1.0.0", "title": "Gauge", "description": "…",
@@ -198,7 +201,7 @@ takes plugins by pull request: see [gallery/README.md](../gallery/README.md).
 From the platform's folder, built (`pnpm build`):
 
 - `pnpm run cli plugin new <name> [--dir <folder>]`: a new plugin with one working component, sample data and a README, to start from.
-- `pnpm run cli plugin check <folder> [--pictures <folder>] [--browser <path>]`: reads it as the server will (manifest, contract version, code that compiles, tags no other plugin has, themes' colors), loads its server module and writes a file in each format with the sample data, and draws every component's example with the sample data, light and dark, in a headless Chromium; it lists what is wrong and exits with an error when something is. `--pictures` keeps the drawings and the files.
+- `pnpm run cli plugin check <folder> [--pictures <folder>] [--browser <path>]`: reads it as the server will (manifest, where its files are, contract version, code that compiles, tags, kinds of database, schemes and formats no other plugin has, the platform's or one installed in `DATA_DIR/plugins`, themes' colors), loads its server module and writes a file in each format with the sample data, and draws every component's example with the sample data, light and dark, in a headless Chromium; it lists what is wrong and exits with an error when something is. `--pictures` keeps the drawings and the files.
 - `pnpm run cli plugin preview <folder> [--port <n>]`: a page (http://127.0.0.1:4180 by default) that draws each example in the real frame, wide and narrow, light or dark, and draws it again on every save.
 - `pnpm run cli plugin guide`: the contract, as below.
 - `pnpm run cli plugin pack <folder> [--index <index.json>]`: the plugin as a zip for a gallery, and its entry (see the gallery above).
@@ -253,10 +256,10 @@ What render(ctx) gets:
 - ctx.attr(name), ctx.number(name, fallback), ctx.bool(name, fallback), ctx.list(name): the attributes as written (bindings already filled in).
 - ctx.data(attribute = 'data'): the data source an attribute names. When the page gives the component where="condition" (is_total == 0), ctx.data() has only the rows that match: the frame filters them, so the component needs no attribute of its own for it. ctx.kind(column): 'number', 'date', 'datetime' or 'text'.
 - ctx.toNumber(value), ctx.aggregate(values, 'sum' | 'avg' | 'min' | 'max' | 'count' | 'first' | 'last'), ctx.test(condition, row).
-- ctx.format(value, format, rows?): a value as the page shows it, in its language and currency. ctx.isFormat(format) to refuse a wrong one.
+- ctx.format(value, format, rows?): a value as the page shows it, in its language and currency. ctx.isFormat(format) to refuse a wrong one. ctx.currencies(format, rows) and ctx.resolveFormat(format, rows): the currencies a money format uses over those rows, and the format with its currency fixed (money:COP), or null when they mix currencies.
 - ctx.compact(value, format, rows?): the same value in its short form ($1.2M, 12.3K), for a figure too wide for its box.
 - ctx.theme: { mode, color: { ink, muted, line, surface, sunken, accent, accentSoft, good, bad, warn, bg }, series: [colors in order], single, font }. Draw in these colors, never fixed ones: the page may be dark, or in another design system.
-- ctx.libs.echarts: the chart library (ECharts 6), for charts. Use renderer 'svg', ctx.theme's colors, and dispose it in the cleanup. The frame loads the library only for a page that needs it: a definition with `charts: false` (next to render) says the component never uses it, and one with `charts: true`, or without the key, has it loaded before the page is drawn. ctx.onResize(callback) redraws when the frame's width changes.
+- ctx.libs.echarts: the chart library (ECharts 6), for charts. Use renderer 'svg', ctx.theme's colors, and dispose it in the cleanup. The frame loads the library only for a page that needs it: a definition with `charts: false` (next to render) says the component never uses it, and one with `charts: true`, or without the key, has it loaded before the page is drawn. ctx.onResize(callback) is called when the component's box changes size (width or height) after it is drawn.
 - ctx.showError(message): replaces the drawing with an error box. Throwing does the same.
 - ctx.width() and ctx.size: the component's width now, in pixels and as 'xs' (under 320), 'sm' (under 480), 'md' (under 720) or 'lg'. Read them again in ctx.onResize to change what is drawn when the room changes (labels, columns); for styles, each block is a size container, so "@container block (width < 480px) { … }" works in a plugin's style sheet.
 - ctx.t(key, vars, fallback): text in the viewer's language ('data.empty' is "No data for this selection."), which may differ from ctx.locale, the region numbers and dates are written in. In a fallback or a platform message, {name|one|other} picks the word that agrees with the number in vars.name ("{n} {n|row|rows}").
@@ -265,7 +268,7 @@ What render(ctx) gets:
 - ctx.events(): the team's calendar for the days the page shows, in order: [{ day, end_day, label, kind }] (YYYY-MM-DD days, end_day null for one day; kind launch, incident, campaign, holiday or note), to mark dated events on a time chart. Empty on a share link, an embed or paper: the notes are the team's own.
 - ctx.drill(name, inputs, title): opens a detail list the page declared. ctx.download(source, view?): downloads a data source as CSV; with a view ({ columns, headers, rows }) only what the component shows, in its order.
 - ctx.setFilters(values, tab): sets the page's filters, by name, to these values (a list gets that one choice, a search that text, a date range that day, YYYY-MM-DD) and, with tab, opens that tab: for a view of one person, client or day. Only right after the person clicked or typed.
-- ctx.editable(name): what the page lets people change in the editable table it declared ({ key, columns }), or null when this person may not change it (a viewer, a share link). ctx.saveEdit(name, key, values): saves a change the person just typed (key: the row's key columns; values: some of the columns); it settles when saved and the page's data is read again, and fails with the reason, to show by the cell. Only right after the person typed or clicked.
+- ctx.editable(name): what the page lets people change in the editable table it declared ({ key, columns }), or undefined when this person may not change it (a viewer, a share link). ctx.saveEdit(name, key, values): saves a change the person just typed (key: the row's key columns; values: some of the columns); it settles when saved and the page's data is read again, and fails with the reason, to show by the cell. Only right after the person typed or clicked.
 
 Good components:
 - say "no data" when the rows are empty, and a clear error (ctx.showError) when an attribute names a column the data does not have;

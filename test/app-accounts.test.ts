@@ -106,6 +106,9 @@ describe('an application of each person’s account', () => {
     expect((await ana.req('POST', APPS, { name: 'crm', description: 'Customers', url: fake.url, sign_in: 'nobody' })).json.code).toBe('app.bad_sign_in');
     expect((await ana.req('POST', APPS, { name: 'crm', description: 'Customers', url: fake.url, sign_in: 'person' })).json).toEqual({ ok: true, tools: 0, needs_account: true });
     expect((await ana.req('GET', '/api/me/apps')).json.apps).toEqual([{ name: 'crm', description: 'Customers', sign_in: 'person', connected_at: null }]);
+    // Reading its tools again before the lead connected: said, not a server error.
+    const early = await ana.req('POST', `${APPS}/crm/refresh`);
+    expect([early.status, early.json.code]).toEqual([400, 'app.account']);
 
     const back = await connect('ana');
     expect(back.status).toBe(302);

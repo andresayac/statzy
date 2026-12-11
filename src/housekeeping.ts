@@ -9,13 +9,14 @@ import { sweepBundles } from './pages.js';
 import { closedLongAgo } from './shares.js';
 import { trimJobs } from './jobs.js';
 import { SESSION_IDLE_DAYS } from './sessions.js';
+import { sweepStuckActions } from './apps/actions.js';
 
 /**
  * Tables that only grow are trimmed at start and once an hour: sessions past
  * their end, password links and invitations long closed, brake windows that
  * ended, share-link unlock keys that expired, share links closed a month ago
  * (revoked or expired: the activity log keeps them), assistant turns whose process
- * stopped without saying so, dashboard results past their time (and the
+ * stopped without saying so, confirmed actions their process left running, dashboard results past their time (and the
  * oldest beyond what they may take together), query slots whose process
  * stopped without giving them back, jobs for database agents nobody waits
  * for any more, files of pages no dashboard draws any
@@ -46,6 +47,8 @@ export async function sweep(db: Db): Promise<Record<string, number>> {
     // Windows with a draft open that stopped saying so: a page reads only the ones heard from lately.
     dashboard_presence: run('dashboard_presence', `seen_at < now() - interval '1 hour'`),
     running_turns: () => sweepStaleTurns(db),
+    // Confirmed actions whose process stopped before the application answered: failed, and the assistant is told.
+    app_actions: () => sweepStuckActions(db),
     dataset_results: () => trimResults(db),
     query_slots: () => sweepQuerySlots(db),
     // Files of pages made outside the platform that no version of any dashboard draws any more.

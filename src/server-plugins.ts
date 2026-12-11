@@ -318,6 +318,12 @@ export class ServerPlugins {
    */
   static async load(registry: PluginRegistry, allowed: readonly string[], log: (message: string) => void = console.warn): Promise<ServerPlugins> {
     const loaded: ConstructorParameters<typeof ServerPlugins>[0] = [];
+    // A name that loads nothing (a typo, a plugin that was skipped or has no server code) is said, not ignored.
+    for (const name of allowed) {
+      const p = registry.get(name);
+      if (!p) log(`SERVER_PLUGINS names "${name}", which is not a loaded plugin: check the name, and the log above for a plugin that was skipped.`);
+      else if (!p.server) log(`SERVER_PLUGINS names "${name}", which has no server code: it changes nothing.`);
+    }
     for (const p of registry.list()) {
       if (!p.server) continue;
       if (!allowed.includes(p.name)) {

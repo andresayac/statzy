@@ -78,6 +78,8 @@ describe('answerScriptRequest', () => {
       { type: 'scripts-needed', scripts: [script('//evil.example/x.js')] },
       { type: 'scripts-needed', scripts: [script('/api/me')] },
       { type: 'scripts-needed', scripts: [script('/plugins/core/../../api/x.js')] },
+      { type: 'scripts-needed', scripts: [script('/plugins/core/a..js')] },
+      { type: 'scripts-needed', scripts: [script('/plugins/core/.hidden.js')] },
       { type: 'scripts-needed', scripts: [script('/plugins/Core/index.js')] },
       { type: 'scripts-needed', scripts: [script('/plugins/core/index.json')] },
       { type: 'scripts-needed', scripts: [script('/static/frame/frame.js', 'a/b')] },
@@ -99,7 +101,10 @@ describe('answerScriptRequest', () => {
   });
 
   it('accepts the scripts of any plugin by their path', async () => {
-    ask({ type: 'scripts-needed', scripts: [script('/plugins/my_plugin-2/lib/chart-v2.mjs'), script('/plugins/funnel/index.js')] });
+    ask({
+      type: 'scripts-needed',
+      scripts: [script('/plugins/my_plugin-2/lib/chart-v2.mjs'), script('/plugins/funnel/index.js'), script('/plugins/dotted/dist/v1.2/index.min.js')],
+    });
     await vi.waitFor(() => expect(frame.postMessage).toHaveBeenCalledTimes(1));
   });
 

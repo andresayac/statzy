@@ -857,6 +857,7 @@ export const en = {
   'plugins.restart.installed': '{name} {version}, installed',
   'plugins.restart.removed': '{name}, removed',
   'plugins.restart.updated': '{name}, updated to {version}',
+  'plugins.skipped': 'The server did not load these when it started (it says why):',
   'team.plugins.intro': 'Plugins add components to the team’s dashboards, and themes, kinds of database and download formats for everyone. Claude only uses the components of plugins that are on.',
   'team.plugins.builtin': 'Built in',
   'team.plugins.on': 'On',

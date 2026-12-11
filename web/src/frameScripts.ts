@@ -15,7 +15,8 @@ const texts = new Map<string, Promise<string>>();
 const bytes = new Map<string, Promise<ArrayBuffer>>();
 
 /** The only files a frame may ask for. */
-const SCRIPT = /^\/(static\/vendor\/echarts\.min\.js|static\/frame\/frame\.js|plugins\/[a-z0-9][a-z0-9_-]*\/[\w-]+(\/[\w-]+)*\.m?js)$/;
+/** A plugin's script may have dots in its names (index.min.js, dist/v1.2/index.js), never a .. */
+const SCRIPT = /^\/(static\/vendor\/echarts\.min\.js|static\/frame\/frame\.js|plugins\/[a-z0-9][a-z0-9_-]*\/[\w-]+(\.[\w-]+)*(\/[\w-]+(\.[\w-]+)*)*\.m?js)$/;
 /** The team's own components (src/http/static.ts names the same addresses): fetched with this page's session or a share's key. */
 const OWN_COMPONENTS =
   /^\/api\/(components\/own\/(draft|published|pt-x-[a-z][a-z0-9-]{1,40}\/\d{1,6})|shared\/[A-Za-z0-9_-]{8,100}\/components|team-shares\/[0-9a-f-]{36}\/components)\.js$/;

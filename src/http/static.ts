@@ -22,6 +22,10 @@ const MIME: Record<string, string> = {
   '.map': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.woff2': 'font/woff2',
@@ -33,7 +37,7 @@ const MIME: Record<string, string> = {
 const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.map', '.svg', '.txt']);
 
 /** What a plugin folder may serve: scripts, styles, data, fonts and images, never pages. */
-const PLUGIN_FILES = new Set(['.js', '.mjs', '.css', '.json', '.map', '.svg', '.png', '.woff2', '.woff', '.txt']);
+const PLUGIN_FILES = new Set(['.js', '.mjs', '.css', '.json', '.map', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.woff2', '.woff', '.txt']);
 /**
  * Where a frame's script of the team's own components comes from: the team's
  * (a draft's or a published page's), one version to preview it, or what a
@@ -441,7 +445,8 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
     // The chart library comes last and apart: the frame asks for it only when a page it draws has charts.
     const files = [
       { src: '/static/frame/frame.js', file: join(WEB_DIR, 'frame', 'frame.js') },
-      ...names.map((n) => ({ src: `/plugins/${n}/${plugins.get(n)!.entry!}`, file: plugins.file(n, plugins.get(n)!.entry!) })),
+      // Addressed as the frame asks for it: without a leading ./.
+      ...names.map((n) => ({ src: `/plugins/${n}/${plugins.get(n)!.entry!.replace(/^(\.\/)+/, '')}`, file: plugins.file(n, plugins.get(n)!.entry!) })),
     ];
     const scripts: { src: string; v: string; sha256: string | null }[] = [];
     for (const f of files) {

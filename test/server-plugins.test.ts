@@ -68,6 +68,10 @@ describe('a plugin’s manifest', () => {
     writePlugin(root, { name: 'flat', server: 'index.js', formats: [format('tsv')] }, { 'index.js': '' });
     // DuckDB's checks are only safe in the platform's own sandbox, so a plugin cannot borrow them.
     writePlugin(root, { name: 'ducky', server: 'server/index.js', connectors: [{ ...connector('quack'), sql: 'duckdb' }] }, { 'server/index.js': '' });
+    // One tag twice, or one scheme in two of its connectors: which would win is not for the plugin to leave open.
+    const dial = { tag: 'pt-doubled', title: 'D', description: 'D.', attributes: {}, example: '<pt-doubled></pt-doubled>' };
+    writePlugin(root, { name: 'doubled', entry: 'index.js', components: [dial, dial] }, { 'index.js': '' });
+    writePlugin(root, { name: 'forked', server: 'server/index.js', connectors: [connector('forka', ['fork']), connector('forkb', ['fork'])] }, { 'server/index.js': '' });
     const log: string[] = [];
     const registry = PluginRegistry.load(root, (m) => log.push(m));
     expect(registry.list().map((p) => p.name)).toEqual(['looks', 'twin-a']);
@@ -81,6 +85,11 @@ describe('a plugin’s manifest', () => {
     expect(why('flat')).toMatch(/server file index.js must be in a folder of its own, such as server\/index.js/);
     expect(why('twin-b')).toMatch(/the scheme duck is already another plugin's/);
     expect(why('ducky')).toMatch(/sql/);
+    expect(why('doubled')).toMatch(/component pt-doubled is there twice/);
+    expect(why('forked')).toMatch(/the scheme fork is in two of its connectors/);
+    // Why each was skipped stays with the registry, for the admin page.
+    expect(registry.skipped('flat')).toMatch(/folder of its own/);
+    expect(registry.skipped('looks')).toBeUndefined();
     // Translations name parts the plugin has, by language code.
     expect(why('lost')).toMatch(/translations\.es\.themes: it has no theme stormy/);
     expect(why('tongue')).toMatch(/translations/);
@@ -112,6 +121,7 @@ describe('a plugin’s server code', () => {
     writePlugin(root, { name: 'tabs', server: 'server/index.js', formats: [format('tsv')] }, { 'server/index.js': tsv });
     writePlugin(root, { name: 'liar', server: 'server/index.js', formats: [format('json')] }, { 'server/index.js': 'export const formats = {};' });
     writePlugin(root, { name: 'broken', server: 'server/index.js', formats: [format('yaml')] }, { 'server/index.js': 'this is not JavaScript' });
+    writePlugin(root, { name: 'plain', themes: [{ id: 'plain', name: 'Plain', tokens: theme() }] });
     const registry = PluginRegistry.load(root, () => undefined);
 
     const log: string[] = [];
@@ -120,7 +130,10 @@ describe('a plugin’s server code', () => {
     expect(log.join('\n')).toMatch(/"tabs": its server code is not loaded \(not in SERVER_PLUGINS\)/);
 
     log.length = 0;
-    const loaded = await ServerPlugins.load(registry, ['tabs', 'liar', 'broken'], (m) => log.push(m));
+    const loaded = await ServerPlugins.load(registry, ['tabs', 'liar', 'broken', 'nope', 'plain'], (m) => log.push(m));
+    // A name that loads nothing is said.
+    expect(log.find((m) => m.includes('"nope"'))).toMatch(/not a loaded plugin/);
+    expect(log.find((m) => m.includes('"plain"'))).toMatch(/has no server code/);
     expect(loaded.formats.map((f) => f.id)).toEqual(['tsv']);
     expect(log.find((m) => m.includes('"liar"'))).toMatch(/does not export formats\.json\.write/);
     expect(log.find((m) => m.includes('"broken"'))).toMatch(/did not load/);

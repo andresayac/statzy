@@ -836,7 +836,8 @@ async function kit(action: string, target: string | undefined, flags: Flags) {
   }
   if (action === 'pack') {
     if (!target) throw new UserError("Name the plugin's folder: pnpm run cli plugin pack <folder>");
-    const { zip, entry } = packPlugin(target);
+    const { zip, entry, skipped } = packPlugin(target);
+    for (const s of skipped) console.warn(`Left out of the package: ${s}`);
     const out = flags.out ?? (flags.index ? dirname(flags.index) : '.');
     mkdirSync(out, { recursive: true });
     const file = `${entry.name}-${entry.version}.zip`;
@@ -859,7 +860,9 @@ async function kit(action: string, target: string | undefined, flags: Flags) {
     return;
   }
   if (action === 'check') {
-    const result = await checkPlugin({ dir: target, pluginsDir, pictures: flags.pictures, browser: flags.browser });
+    // Against the installed plugins too: the server skips one that takes what they have.
+    const installedDir = join(resolve(process.env['DATA_DIR'] || './data'), 'plugins');
+    const result = await checkPlugin({ dir: target, pluginsDir, installedDir, pictures: flags.pictures, browser: flags.browser });
     console.log(result.lines.join('\n'));
     console.log(result.ok ? 'The plugin is ready.' : 'The plugin has problems (✗ above).');
     if (!result.ok) process.exitCode = 1;

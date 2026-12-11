@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { staticRoutes } from './http/static.js';
 import { componentGuide } from './plugin-contract.js';
-import { parseManifest, PLATFORM_CONTRACT, pluginFrom, PluginRegistry, type Plugin } from './plugins.js';
+import { folderProblems, parseManifest, PLATFORM_CONTRACT, pluginClashes, pluginFrom, PluginRegistry, type Plugin } from './plugins.js';
 import { createPageRenderer } from './render.js';
 import { ServerPlugins } from './server-plugins.js';
 import { PluginSampleSchema, SAMPLE_FILE, type Sample } from './team-components.js';
@@ -138,16 +138,13 @@ function readPlugin(dir: string): { plugin: Plugin | null; sample: Sample; probl
   }
   if ('problems' in parsed) return { plugin: null, sample, problems: parsed.problems.map((p) => `plugin.json: ${p}`), warnings };
   const manifest = parsed.manifest;
-  if (folder.split(/[\\/]/).pop() !== manifest.name) problems.push(`The folder must be named "${manifest.name}", as the plugin.`);
+  // As the server reads the folder: its name, and where its entry and server module are.
+  const misplaced = folderProblems(folder, manifest);
+  problems.push(...misplaced.map((p) => `The plugin's ${p}.`));
   const entry = manifest.entry ? resolve(folder, manifest.entry) : null;
-  if (manifest.server) {
-    const server = resolve(folder, manifest.server);
-    if (!server.startsWith(folder) || !existsSync(server)) problems.push(`The server module ${manifest.server} is not in the folder.`);
-  }
-  if (!entry || !manifest.entry) {
-    // No components: nothing is drawn in the frame.
-  } else if (!entry.startsWith(folder) || !existsSync(entry)) problems.push(`The entry file ${manifest.entry} is not in the folder.`);
-  else {
+  if (!entry || !manifest.entry || misplaced.some((p) => p.startsWith('entry '))) {
+    // No components, or no entry to read: nothing is drawn in the frame.
+  } else {
     const code = readFileSync(entry, 'utf8');
     try {
       new Function(code);
@@ -169,13 +166,15 @@ function readPlugin(dir: string): { plugin: Plugin | null; sample: Sample; probl
   return { plugin: pluginFrom(manifest, folder, false), sample, problems, warnings };
 }
 
-/** The platform's plugins with the one being written added (it replaces an installed one of the same name). */
-function registryWith(plugin: Plugin, pluginsDir: string): { registry: PluginRegistry; clashes: string[] } {
-  const installed = PluginRegistry.load(pluginsDir, () => undefined)
+/**
+ * The platform's plugins, and those installed from a gallery, with the one being written added (it replaces one of
+ * the same name); and what it would take that they have: the server would skip it.
+ */
+function registryWith(plugin: Plugin, pluginsDir: string, installedDir?: string): { registry: PluginRegistry; clashes: string[] } {
+  const installed = PluginRegistry.load(installedDir ? [pluginsDir, installedDir] : pluginsDir, () => undefined)
     .list()
     .filter((p) => p.name !== plugin.name);
-  const taken = new Map(installed.flatMap((p) => p.components.map((c) => [c.tag, p.name] as const)));
-  const clashes = plugin.components.filter((c) => taken.has(c.tag)).map((c) => `${c.tag} is already a component of the plugin "${taken.get(c.tag)}".`);
+  const clashes = pluginClashes(plugin, installed).map((c) => `${c[0]!.toUpperCase()}${c.slice(1)}.`);
   return { registry: new PluginRegistry([...installed, plugin]), clashes };
 }
 
@@ -186,12 +185,19 @@ const dataFor = (sample: Sample) => Object.fromEntries(Object.entries(sample).ma
  * example with the sample data, light and dark, in the server's browser.
  * Problems make it fail; warnings do not.
  */
-export async function checkPlugin(o: { dir: string; pluginsDir: string; pictures?: string | undefined; browser?: string | undefined }): Promise<{ ok: boolean; lines: string[] }> {
+export async function checkPlugin(o: {
+  dir: string;
+  pluginsDir: string;
+  /** The folder of plugins installed from a gallery, when there is one. */
+  installedDir?: string | undefined;
+  pictures?: string | undefined;
+  browser?: string | undefined;
+}): Promise<{ ok: boolean; lines: string[] }> {
   const read = readPlugin(o.dir);
   const lines = [...read.problems.map((p) => `✗ ${p}`), ...read.warnings.map((w) => `! ${w}`)];
   if (!read.plugin) return { ok: false, lines };
   const plugin = read.plugin;
-  const { registry, clashes } = registryWith(plugin, o.pluginsDir);
+  const { registry, clashes } = registryWith(plugin, o.pluginsDir, o.installedDir);
   lines.push(...clashes.map((c) => `✗ ${c}`));
   if (read.problems.length || clashes.length) return { ok: false, lines };
   let ok = true;

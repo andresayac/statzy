@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { PLATFORM_CONTRACT } from './shared/contract.js';
 import { ATTRIBUTE_SYNTAXES } from './shared/attribute-syntax.js';
@@ -227,6 +227,9 @@ export function manifestProblems(plugin: ManifestData): string[] {
   for (const id of twice(plugin.themes.map((t) => t.id))) problems.push(`theme ${id} is there twice`);
   for (const id of twice(plugin.formats.map((f) => f.id))) problems.push(`format ${id} is there twice`);
   for (const id of twice(plugin.connectors.map((c) => c.kind))) problems.push(`connector ${id} is there twice`);
+  // Two components with one tag: the server would keep one spec and the frame the other's drawing.
+  for (const tag of twice(plugin.components.map((c) => c.tag))) problems.push(`component ${tag} is there twice`);
+  for (const scheme of twice(plugin.connectors.flatMap((c) => c.schemes))) problems.push(`the scheme ${scheme} is in two of its connectors`);
   if ((plugin.platform ?? 1) > PLATFORM_CONTRACT) {
     problems.push(`it was written for version ${plugin.platform} of the platform's contract, and this server knows up to ${PLATFORM_CONTRACT}: update the platform`);
   }
@@ -254,11 +257,51 @@ export function parseManifest(value: unknown): { manifest: ManifestData } | { pr
   return problems.length ? { problems } : { manifest: result.data };
 }
 
+/**
+ * What is wrong with a plugin's folder as the registry reads it: its name, and
+ * its entry and server files (inside it, there, the server module in a folder
+ * of its own). has says whether a file is there, by its path in the folder.
+ */
+export function folderProblems(folder: string, manifest: ManifestData, has: (path: string) => boolean = (path) => existsSync(join(folder, path))): string[] {
+  const problems: string[] = [];
+  const root = resolve(folder);
+  if (basename(root) !== manifest.name) problems.push(`its folder must be named "${manifest.name}"`);
+  for (const [what, file] of [
+    ['entry', manifest.entry],
+    ['server', manifest.server],
+  ] as const) {
+    if (!file) continue;
+    const full = resolve(root, file);
+    if (!full.startsWith(root + sep)) problems.push(`${what} file ${file} must be inside the plugin's folder`);
+    else if (!has(relative(root, full).split(sep).join('/'))) problems.push(`${what} file ${file} not found`);
+    // Browsers never get the server module's folder; beside the manifest, the files it imports would be sent to them.
+    else if (what === 'server' && dirname(full) === root) problems.push(`server file ${file} must be in a folder of its own, such as server/index.js`);
+  }
+  return problems;
+}
+
+/** What a plugin would take that other plugins have: component tags, connector kinds, address schemes and formats. */
+export function pluginClashes(plugin: Pick<ManifestData, 'components' | 'connectors' | 'formats'>, others: readonly Plugin[]): string[] {
+  const out: string[] = [];
+  for (const o of others) {
+    for (const c of plugin.components) if (o.components.some((x) => x.tag === c.tag)) out.push(`the component ${c.tag} is the plugin "${o.name}"'s`);
+    for (const c of plugin.connectors) {
+      if (o.connectors.some((x) => x.kind === c.kind)) out.push(`the connector ${c.kind} is the plugin "${o.name}"'s`);
+      for (const s of c.schemes) if (o.connectors.some((x) => x.schemes.includes(s))) out.push(`the scheme ${s} is the plugin "${o.name}"'s`);
+    }
+    for (const f of plugin.formats) if (o.formats.some((x) => x.id === f.id)) out.push(`the format ${f.id} is the plugin "${o.name}"'s`);
+  }
+  return out;
+}
+
 export class PluginRegistry {
   readonly #plugins = new Map<string, Plugin>();
   readonly #tags = new Map<string, { plugin: Plugin; spec: ComponentSpec }>();
+  /** Folders the server skipped when it read them, with why. */
+  readonly #skipped: Map<string, string>;
 
-  constructor(plugins: Plugin[]) {
+  constructor(plugins: Plugin[], skipped: Map<string, string> = new Map()) {
+    this.#skipped = skipped;
     for (const p of plugins) {
       this.#plugins.set(p.name, p);
       for (const spec of p.components) this.#tags.set(spec.tag, { plugin: p, spec });
@@ -279,6 +322,7 @@ export class PluginRegistry {
     const kinds = new Set<string>();
     const schemes = new Set<string>();
     const formats = new Set<string>();
+    const skipped = new Map<string, string>();
     const [first, ...more] = typeof dirs === 'string' ? [dirs] : dirs;
     for (const dir of [first, ...more]) {
       if (!dir) continue;
@@ -294,13 +338,23 @@ export class PluginRegistry {
       for (const name of names) {
         if (plugins.some((p) => p.name === name)) {
           log(`Plugin "${name}" in ${dir} skipped: a plugin of that name is already loaded`);
+          skipped.set(name, 'a plugin of that name is already loaded');
           continue;
         }
-        const plugin = PluginRegistry.#read(dir, name, { tags, kinds, schemes, formats }, log);
+        const skip = (reason: string) => {
+          skipped.set(name, reason);
+          log(`Plugin "${name}" skipped: ${reason}`);
+        };
+        const plugin = PluginRegistry.#read(dir, name, { tags, kinds, schemes, formats }, skip);
         if (plugin) plugins.push({ ...plugin, source });
       }
     }
-    return new PluginRegistry(plugins);
+    return new PluginRegistry(plugins, skipped);
+  }
+
+  /** Why the server skipped a plugin folder when it started, if it did. */
+  skipped(name: string): string | undefined {
+    return this.#skipped.get(name);
   }
 
   /** One plugin folder, checked against what the plugins before it took (tags, kinds, schemes, formats); null when skipped. */
@@ -308,7 +362,7 @@ export class PluginRegistry {
     dir: string,
     name: string,
     taken: { tags: Set<string>; kinds: Set<string>; schemes: Set<string>; formats: Set<string> },
-    log: (message: string) => void,
+    skip: (reason: string) => void,
   ): Plugin | null {
     const { tags, kinds, schemes, formats } = taken;
     {
@@ -318,35 +372,22 @@ export class PluginRegistry {
         // A broken link or an unreadable entry skips that folder, not the start of the server.
         if (!statSync(folder).isDirectory() || !existsSync(manifestFile)) return null;
       } catch (err) {
-        log(`Plugin "${name}" skipped: ${err instanceof Error ? err.message : err}`);
+        skip(err instanceof Error ? err.message : String(err));
         return null;
       }
       let parsed: ManifestData;
       try {
         const result = Manifest.safeParse(JSON.parse(readFileSync(manifestFile, 'utf8')));
         if (!result.success) {
-          log(`Plugin "${name}" skipped: ${z.prettifyError(result.error)}`);
+          skip(z.prettifyError(result.error));
           return null;
         }
         parsed = result.data;
       } catch (err) {
-        log(`Plugin "${name}" skipped: ${err instanceof Error ? err.message : err}`);
+        skip(err instanceof Error ? err.message : String(err));
         return null;
       }
-      const problems = manifestProblems(parsed);
-      if (parsed.name !== name) problems.push(`its folder must be named "${parsed.name}"`);
-      const root = resolve(folder);
-      for (const [what, file] of [
-        ['entry', parsed.entry],
-        ['server', parsed.server],
-      ] as const) {
-        if (!file) continue;
-        const full = resolve(root, file);
-        if (!full.startsWith(root + sep)) problems.push(`${what} file ${file} must be inside the plugin's folder`);
-        else if (!existsSync(full)) problems.push(`${what} file ${file} not found`);
-        // Browsers never get the server module's folder; beside the manifest, the files it imports would be sent to them.
-        else if (what === 'server' && dirname(full) === root) problems.push(`server file ${file} must be in a folder of its own, such as server/index.js`);
-      }
+      const problems = [...manifestProblems(parsed), ...folderProblems(folder, parsed)];
       for (const c of parsed.components) if (tags.has(c.tag)) problems.push(`component ${c.tag} already defined by another plugin`);
       for (const c of parsed.connectors) {
         if (kinds.has(c.kind)) problems.push(`connector ${c.kind} already defined by another plugin`);
@@ -354,7 +395,7 @@ export class PluginRegistry {
       }
       for (const f of parsed.formats) if (formats.has(f.id)) problems.push(`format ${f.id} already defined by another plugin`);
       if (problems.length) {
-        log(`Plugin "${name}" skipped: ${problems.join('; ')}`);
+        skip(problems.join('; '));
         return null;
       }
       for (const c of parsed.components) tags.add(c.tag);

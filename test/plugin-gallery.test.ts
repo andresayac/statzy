@@ -5,9 +5,10 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import { setInstallationAdmin } from '../src/access.js';
 import { createApp } from '../src/app.js';
+import { staticRoutes } from '../src/http/static.js';
 import { listAudit } from '../src/audit.js';
 import { applyPendingPlugins, installedOnDisk, installedRecords, installPlugin, packPlugin, readGallery, removePlugin, type Gallery } from '../src/plugin-gallery.js';
 import { PluginRegistry } from '../src/plugins.js';
@@ -86,6 +87,69 @@ describe('a gallery', () => {
   it('packs the same files into the same zip', () => {
     const folder = writePlugin(temp('src-'), 'dials');
     expect(packPlugin(folder).entry.sha256).toBe(packPlugin(folder).entry.sha256);
+  });
+
+  it('packs without installed packages or files of other kinds, and says which it left out', () => {
+    const folder = writePlugin(temp('src-'), 'dials');
+    mkdirSync(join(folder, 'node_modules', 'lib'), { recursive: true });
+    writeFileSync(join(folder, 'node_modules', 'lib', 'index.js'), '');
+    writeFileSync(join(folder, 'tool.exe'), 'MZ');
+    const packed = packPlugin(folder);
+    expect(packed.skipped).toEqual(['node_modules/ (a gallery plugin bundles what it needs)', 'tool.exe']);
+    expect(packed.zip.includes('node_modules')).toBe(false);
+  });
+
+  it('in the repository, is what packing its sources makes', () => {
+    const index = JSON.parse(readFileSync('gallery/index.json', 'utf8')) as { plugins: { name: string; version: string; sha256: string; size: number; url: string }[] };
+    expect(index.plugins.length).toBeGreaterThan(0);
+    for (const p of index.plugins) {
+      const packed = packPlugin(join('gallery', 'src', p.name));
+      expect(packed.entry, p.name).toMatchObject({ version: p.version, sha256: p.sha256, size: p.size });
+      expect(readFileSync(join('gallery', p.url)).equals(packed.zip), p.name).toBe(true);
+    }
+  });
+});
+
+describe('a gallery over http', () => {
+  let server: Server;
+  let base = '';
+  const asked: string[] = [];
+  const packed = () => packPlugin(writePlugin(temp('src-'), 'remote'));
+  let zip: ReturnType<typeof packPlugin>;
+  beforeAll(async () => {
+    zip = packed();
+    server = createServer((req, res) => {
+      asked.push(req.url ?? '');
+      if (req.url === '/g/index.json') res.end(JSON.stringify({ plugins: [{ ...zip.entry, url: 'remote-1.0.0.zip' }] }));
+      else if (req.url === '/moved/index.json') res.writeHead(302, { location: '/g/index.json' }).end();
+      else if (req.url === '/file/index.json') res.writeHead(302, { location: pathToFileURL(resolve('package.json')).href }).end();
+      else if (req.url === '/loop/index.json') res.writeHead(302, { location: '/loop/index.json' }).end();
+      else res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(() => server?.close());
+
+  it('follows a redirect only where the first address could be read from', async () => {
+    expect((await readGallery(`${base}/moved/index.json`)).plugins.map((p) => p.name)).toEqual(['remote']);
+    await expect(readGallery(`${base}/file/index.json`)).rejects.toMatchObject({ code: 'gallery.bad_url' });
+    await expect(readGallery(`${base}/loop/index.json`)).rejects.toMatchObject({ code: 'gallery.bad_url' });
+    expect(asked.filter((u) => u === '/loop/index.json').length).toBeLessThanOrEqual(6);
+  });
+
+  it('is read once every few minutes for the admin page, and every time to install from it', async () => {
+    asked.length = 0;
+    await readGallery(`${base}/g/index.json`, { forList: true });
+    await readGallery(`${base}/g/index.json`, { forList: true });
+    expect(asked).toEqual(['/g/index.json']);
+    await readGallery(`${base}/g/index.json`);
+    expect(asked).toEqual(['/g/index.json', '/g/index.json']);
+  });
+
+  it('from an https gallery, never downloads a plugin over plain http', async () => {
+    const g: Gallery = { url: 'https://gallery.example/index.json', plugins: [{ ...zip.entry, url: `${base}/g/remote-1.0.0.zip` } as Gallery['plugins'][number]], problems: [] };
+    await expect(installPlugin({ gallery: g, name: 'remote', shippedDir: SHIPPED, installedDir: join(temp('data-'), 'plugins') })).rejects.toMatchObject({ code: 'gallery.bad_url' });
   });
 });
 
@@ -182,6 +246,15 @@ describe('installing from a gallery', () => {
       { path: 'tool.exe', text: 'MZ' },
     ]);
     await expect(installPlugin({ gallery: program, name: 'evil', shippedDir: SHIPPED, installedDir: installed })).rejects.toMatchObject({ code: 'gallery.file_type', message: expect.stringMatching(/tool\.exe/) });
+    // Server code beside the manifest: the server would skip it at its next start, so it is not installed.
+    const flatManifest = JSON.stringify({ name: 'evil', version: '1.0.0', title: 'Evil', description: 'Evil.', server: 'server.js', formats: [{ id: 'evl', title: 'EVL', extension: 'evl', contentType: 'text/plain' }] });
+    const flat = await evil([
+      { path: 'plugin.json', text: flatManifest },
+      { path: 'server.js', text: 'export const formats = {};' },
+    ]);
+    flat.plugins[0]!.adds = ['formats'];
+    flat.plugins[0]!.server = true;
+    await expect(installPlugin({ gallery: flat, name: 'evil', shippedDir: SHIPPED, installedDir: installed })).rejects.toMatchObject({ code: 'gallery.bad_manifest', message: expect.stringMatching(/folder of its own/) });
     expect(existsSync(join(installed, '..', 'outside.js'))).toBe(false);
     expect(installedOnDisk(installed)).toEqual([]);
   });
@@ -248,7 +321,7 @@ describe('the gallery in the web app', () => {
     expect((await req('POST', '/api/admin/plugins/install', { name: 'dials' })).json).toMatchObject({ name: 'dials', version: '1.0.0', server: false });
     const after = (await req('GET', '/api/admin/plugins')).json;
     // Installed, but the server loads it at its next start.
-    expect(after['pending']).toEqual([{ name: 'dials', version: '1.0.0' }]);
+    expect(after['pending']).toEqual([{ name: 'dials', version: '1.0.0', skipped: null }]);
     expect(after['gallery']['plugins'][0]).toMatchObject({ status: 'installed' });
     expect((await req('POST', '/api/admin/plugins/install', { name: 'dials' })).json).toMatchObject({ code: 'gallery.installed' });
 
@@ -260,5 +333,41 @@ describe('the gallery in the web app', () => {
       ['plugin.remove', 'dials'],
       ['plugin.install', 'dials'],
     ]);
+  });
+});
+
+describe('a plugin’s files in the browser', () => {
+  it('are served by the path the frame asks for, pictures of every kind, never its server code', async () => {
+    const root = temp('plugins-');
+    const dir = join(root, 'dotted');
+    mkdirSync(join(dir, 'dist', 'v1.2'), { recursive: true });
+    mkdirSync(join(dir, 'server'), { recursive: true });
+    writeFileSync(
+      join(dir, 'plugin.json'),
+      JSON.stringify({
+        name: 'dotted',
+        version: '1.0.0',
+        title: 'Dotted',
+        description: 'Dots in its paths.',
+        entry: './dist/v1.2/index.min.js',
+        server: 'server/index.js',
+        formats: [{ id: 'dot', title: 'DOT', extension: 'dot', contentType: 'text/plain' }],
+        components: [{ tag: 'pt-dotted', title: 'D', description: 'D.', attributes: {}, example: '<pt-dotted></pt-dotted>' }],
+      }),
+    );
+    writeFileSync(join(dir, 'dist', 'v1.2', 'index.min.js'), "platform.defineComponent('pt-dotted', { render() {} });");
+    writeFileSync(join(dir, 'dist', 'logo.webp'), 'RIFF');
+    writeFileSync(join(dir, 'server', 'index.js'), 'export const formats = {};');
+    const registry = PluginRegistry.load([SHIPPED, root], () => undefined);
+    expect(registry.get('dotted')).toBeDefined();
+    const app = new Hono();
+    staticRoutes(app, registry);
+    const frame = await (await app.request('http://localhost/frame?plugins=dotted')).text();
+    expect(frame).toContain('/plugins/dotted/dist/v1.2/index.min.js');
+    expect(frame).not.toContain('/plugins/dotted/./');
+    expect((await app.request('http://localhost/plugins/dotted/dist/v1.2/index.min.js')).status).toBe(200);
+    const picture = await app.request('http://localhost/plugins/dotted/dist/logo.webp');
+    expect([picture.status, picture.headers.get('content-type')]).toEqual([200, 'image/webp']);
+    expect((await app.request('http://localhost/plugins/dotted/server/index.js')).status).toBe(404);
   });
 });

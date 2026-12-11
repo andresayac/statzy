@@ -68,17 +68,21 @@ export function exposedName(app: string, tool: string): string {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function cell(v: unknown): unknown {
+function cell(v: unknown, whole: boolean): unknown {
   if (v === undefined || v === null) return null;
   if (typeof v === 'object') {
     const s = JSON.stringify(v);
-    return s.length > 500 ? `${s.slice(0, 500)}…` : s;
+    return !whole && s.length > 500 ? `${s.slice(0, 500)}…` : s;
   }
   return v;
 }
 
-/** A list of records (or one record, or an object holding one list of records) as a table, of at most `limit` rows. */
-export function tableOf(value: unknown, limit = EVIDENCE_ROWS): EvidenceData | null {
+/**
+ * A list of records (or one record, or an object holding one list of records) as a table, of at most `limit` rows.
+ * For the assistant's evidence, the columns of the first 50 records (40 at most) and nested values cut; whole, for a
+ * dataset, every column of every record and nested values as they are.
+ */
+export function tableOf(value: unknown, limit = EVIDENCE_ROWS, whole = false): EvidenceData | null {
   let list: unknown = value;
   if (isRecord(value)) {
     const lists = Object.values(value).filter((v) => Array.isArray(v) && v.length > 0 && v.every(isRecord));
@@ -89,8 +93,15 @@ export function tableOf(value: unknown, limit = EVIDENCE_ROWS): EvidenceData | n
   if (!Array.isArray(list) || !list.length || !list.every(isRecord)) return null;
   const records = list as Record<string, unknown>[];
   const names: string[] = [];
-  for (const r of records.slice(0, 50)) for (const k of Object.keys(r)) if (!names.includes(k) && names.length < 40) names.push(k);
-  const rows = records.slice(0, limit).map((r) => names.map((n) => cell(r[n])));
+  const seen = new Set<string>();
+  for (const r of whole ? records.slice(0, limit) : records.slice(0, 50)) {
+    for (const k of Object.keys(r)) {
+      if (seen.has(k) || (!whole && names.length >= 40)) continue;
+      seen.add(k);
+      names.push(k);
+    }
+  }
+  const rows = records.slice(0, limit).map((r) => names.map((n) => cell(r[n], whole)));
   const columns = names.map((name, i) => {
     const values = rows.map((r) => r[i]).filter((v) => v !== null);
     const type = values.length && values.every((v) => typeof v === 'number') ? 'Float64' : values.length && values.every((v) => typeof v === 'boolean') ? 'Bool' : 'String';
@@ -204,6 +215,14 @@ export async function openAppTools(services: { db: Db; pool: { box: SecretBox };
     return s;
   };
 
+  // Shared meanwhile (the turn chose its tools before), the conversation stops being shared, and is no reference question either.
+  const keepPrivate = () =>
+    db.query(
+      `UPDATE conversations SET sensitive_at = COALESCE(sensitive_at, now()), shared_at = NULL, reference_at = NULL, reference_by = NULL,
+              expected_figures = NULL, expected_by = NULL, expected_at = NULL
+        WHERE id = $1`,
+      [ctx.conversationId],
+    );
   const log = (t: Offered, outcome: CallOutcome, details: { ms?: number; error?: string; bytes?: number; args: unknown }) =>
     logCall(db, {
       teamId: who.teamId,
@@ -254,9 +273,8 @@ export async function openAppTools(services: { db: Db; pool: { box: SecretBox };
       const silence = silenceOf(t.app_id);
       const left = silence.left();
       if (left > 0) {
-        const text = `The application "${t.app}" did not answer a moment ago; the platform tries it again in ${left} s. ${without}`;
-        await log(t, 'unreachable', { error: text, args });
-        return { text, isError: true };
+        // Not tried: it does not count as a call of the day, nor as a failure of the tool.
+        return refuse(`The application "${t.app}" did not answer a moment ago; the platform tries it again in ${left} s. ${without}`);
       }
       const started = performance.now();
       try {
@@ -272,15 +290,7 @@ export async function openAppTools(services: { db: Db; pool: { box: SecretBox };
         const sensitive = t.class === 'sensitive';
         const wrapped = asData(t.app, t.name, text, { sensitive });
         // What a sensitive tool sent back, even an error, may hold personal data: the conversation stays its owner's.
-        // Shared meanwhile (the turn chose its tools before), it stops being shared, and is no reference question either.
-        if (sensitive) {
-          await db.query(
-            `UPDATE conversations SET sensitive_at = COALESCE(sensitive_at, now()), shared_at = NULL, reference_at = NULL, reference_by = NULL,
-                    expected_figures = NULL, expected_by = NULL, expected_at = NULL
-              WHERE id = $1`,
-            [ctx.conversationId],
-          );
-        }
+        if (sensitive) await keepPrivate();
         if (result.isError) {
           await log(t, 'error', { ms, error: sensitive ? 'The tool answered with an error.' : text, bytes, args });
           return { text: `The application "${t.app}" answered with an error.\n${wrapped}`, isError: true };
@@ -296,8 +306,12 @@ export async function openAppTools(services: { db: Db; pool: { box: SecretBox };
         }
         const failure = appFailure(err, t.app_row.timeout_ms);
         if (failure.failure === 'timeout' || failure.failure === 'unreachable') silence.missed();
-        await log(t, outcomeOf(failure), { ms, error: failure.message, args });
-        return { text: `The application "${t.app}" could not be used: ${failure.message} ${without}`, isError: true };
+        // A sensitive tool's own error (its server's words) may echo what it holds: kept nowhere, said to no model.
+        const hidden = t.class === 'sensitive' && failure.failure === 'error';
+        if (hidden) await keepPrivate();
+        const said = hidden ? 'it answered with an error.' : failure.message;
+        await log(t, outcomeOf(failure), { ms, error: said, args });
+        return { text: `The application "${t.app}" could not be used: ${said} ${without}`, isError: true };
       }
     },
     async close() {
