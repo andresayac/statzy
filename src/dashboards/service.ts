@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { log } from '../log.js';
 import type { Role } from '../admin.js';
 import type { Principal } from '../auth.js';
 import type { Db } from '../db.js';
@@ -935,7 +936,7 @@ export class Dashboards {
         [dashboardId, JSON.stringify([...out].map(([version, changes]) => ({ version, changes })))],
       )
       // The history is still right; it is only computed again next time.
-      .catch((err: unknown) => console.error('[history] could not store the changes of older versions', err));
+      .catch((err: unknown) => log.error('history', 'Could not store the changes of older versions', err));
     return out;
   }
 
@@ -1674,7 +1675,7 @@ export class Dashboards {
       } else {
         const err = r.reason;
         data[source] = { error: err instanceof UserError ? err.message : 'The data could not be loaded.' };
-        if (!(err instanceof UserError)) console.error('[dashboard data]', err);
+        if (!(err instanceof UserError)) log.error('dashboard-data', 'A source of a dashboard could not be loaded', err, { source });
       }
     });
     // Data sources whose dataset's data is late (dataset-health.ts): the page says so, quietly, instead of a reader

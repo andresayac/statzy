@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { log } from '../log.js';
 import { checkPostgresPlan, replacePlaceholders } from '../sql-guard.js';
 import { guarded, hexOf, type Driver } from './kernel.js';
 import { exactDecimal, exactInteger, postgresError, quoteName } from './sql-values.js';
@@ -115,7 +116,7 @@ export function postgresDriver(settings: ConnectionSettings, password: string): 
   };
   const pool = new pg.Pool(config);
   // A connection dropped while idle must not take the server down.
-  pool.on('error', (err) => console.error('[postgres] an idle connection was lost:', err.message));
+  pool.on('error', (err) => log.warn('postgres', 'An idle connection to a team database was lost', { error: err.message }));
   const schemas = settings.databases ?? [];
   /** Type names looked up once, for types outside TYPE_NAMES (citext, geometry, domains…). */
   const looked = new Map<number, string>();

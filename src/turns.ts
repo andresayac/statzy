@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { log } from './log.js';
 import type { Db } from './db.js';
 
 /**
@@ -80,7 +81,7 @@ export async function claimTurn(
       (rows) => {
         if (rows[0]?.stop) options.onStop?.();
       },
-      (err: unknown) => console.error('[chat] turn heartbeat:', err instanceof Error ? err.message : err),
+      (err: unknown) => log.error('chat', 'The heartbeat of an answer failed', err),
     );
   }, options.heartbeatMs ?? HEARTBEAT_MS);
   beat.unref();
@@ -94,7 +95,7 @@ export async function claimTurn(
       try {
         await db.query('DELETE FROM running_turns WHERE conversation_id = $1 AND turn_id = $2', [conversationId, turnId]);
       } catch (err) {
-        console.error('[chat] turn release:', err instanceof Error ? err.message : err);
+        log.error('chat', 'Could not free a finished answer', err);
       }
     },
   };

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { log } from './log.js';
 import { DEFAULT_CURRENCY } from './shared/template.js';
 import type { Db } from './db.js';
 import type { ConnectionRow } from './admin.js';
@@ -490,7 +491,7 @@ export class Workspace {
             error ? error.slice(0, 2000) : null,
           ],
         )
-        .catch((err: unknown) => console.error('[query_log]', err));
+        .catch((err: unknown) => log.error('query-log', 'Could not log a query', err));
     }
   }
 

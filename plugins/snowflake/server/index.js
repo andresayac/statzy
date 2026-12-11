@@ -240,8 +240,8 @@ function connect(settings, secret) {
         ...(signal ? { signal } : {}),
       });
     } catch (err) {
-      if (signal?.aborted) throw new Error('the query was cancelled');
-      throw new Error(`cannot reach Snowflake at ${where.endpoint} (${err instanceof Error ? err.message : String(err)}). Check the account identifier and the network.`);
+      if (signal?.aborted) throw new Error('the query was cancelled', { cause: err });
+      throw new Error(`cannot reach Snowflake at ${where.endpoint} (${err instanceof Error ? err.message : String(err)}). Check the account identifier and the network.`, { cause: err });
     }
     const json = await res.json().catch(() => ({}));
     if (res.status !== 200 && res.status !== 202) throw failure(res.status, json);

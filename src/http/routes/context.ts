@@ -1,4 +1,5 @@
 import { auditPerson } from '../../audit.js';
+import { log } from '../../log.js';
 import { UserError } from '../../errors.js';
 import { isReservedQueryName } from '../../shared/template.js';
 import { Dashboards, DRILL_PAGE, DRILL_PAGE_MAX, type VersionRef } from '../../dashboards/service.js';
@@ -63,8 +64,9 @@ export function routeContext(services: McpServices, options: ApiOptions) {
     const forwarded = c.req.header('x-forwarded-for');
     if (forwarded && !trustProxy && !proxyHinted) {
       proxyHinted = true;
-      console.warn(
-        '[api] A request came with X-Forwarded-For while TRUST_PROXY is 0. If the platform runs behind a reverse proxy, set TRUST_PROXY to the number of proxies: until then every visitor counts as the proxy for the brakes on guessing. Without a proxy, leave it at 0.',
+      log.warn(
+        'api',
+        'A request came with X-Forwarded-For while TRUST_PROXY is 0. If the platform runs behind a reverse proxy, set TRUST_PROXY to the number of proxies: until then every visitor counts as the proxy for the brakes on guessing. Without a proxy, leave it at 0.',
       );
     }
     return clientAddress(socketAddress(c.env), forwarded, trustProxy);

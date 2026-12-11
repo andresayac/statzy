@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { canonicalLocale, isCurrency } from './shared/template.js';
-import { configureLog, logSettingsFrom } from './log.js';
+import { configureLog, logSettingsFrom, log } from './log.js';
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
@@ -36,6 +36,8 @@ const Env = z.object({
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).optional(),
   METRICS_TOKEN: z.string().optional(),
   OUTBOUND_PRIVATE_NETWORKS: z.string().optional(),
+  /** on (the default) or off: whether this process runs the background work (deliveries, extracts, housekeeping…). */
+  BACKGROUND: z.string().optional(),
 });
 
 /** Every setting the server reads from its environment (the install test checks Docker Compose passes each one). */
@@ -95,6 +97,12 @@ export interface Config {
    * An installation hosting organizations it does not trust turns it off.
    */
   outboundPrivateNetworks: boolean;
+  /**
+   * Whether this process runs the background work: housekeeping, deliveries, investigations, budget
+   * alerts, extracts, refreshes, activity-log senders and dataset checks (BACKGROUND, on unless off).
+   * Off makes a web-only process; at least one process of the installation keeps it on.
+   */
+  background: boolean;
 }
 
 /** A metrics token shorter than this is too easy to guess. */
@@ -162,6 +170,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy,
     pdfBrowser: pdfBrowserOf(e.PDF_BROWSER, e.PDF_BROWSER_SANDBOX),
     outboundPrivateNetworks: onOff(e.OUTBOUND_PRIVATE_NETWORKS, 'OUTBOUND_PRIVATE_NETWORKS', true),
+    background: onOff(e.BACKGROUND, 'BACKGROUND', true),
   };
   // Host names the server answers to: compared without port and case.
   const hostName = (h: string) => h.trim().toLowerCase().replace(/^\[(.*)\](:\d+)?$/, '$1').replace(/:\d+$/, '');
@@ -267,7 +276,7 @@ function readSecretKey(value: string | undefined, dataDir: string, production: b
   mkdirSync(dataDir, { recursive: true });
   const key = randomBytes(32);
   writeFileSync(file, key.toString('base64') + '\n', { mode: 0o600 });
-  console.warn(`Created a development encryption key in ${file}. In production, set SECRET_KEY.`);
+  log.warn('config', 'Created a development encryption key. In production, set SECRET_KEY', { file });
   return key;
 }
 

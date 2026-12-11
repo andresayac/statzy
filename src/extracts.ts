@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { log } from './log.js';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { principalFor, type Principal } from './auth.js';
 import { asText, duckType, STAGING_PREFIX, type FileStore } from './connectors/files.js';
@@ -505,7 +506,7 @@ export async function runExtract(services: ExtractServices, id: string, teamId: 
   } catch (err) {
     const failure = signal?.aborted ? tooLong() : err;
     const message = failure instanceof UserError ? failure.message : 'The extract stopped with an unexpected error.';
-    if (!(failure instanceof UserError)) console.error('[extracts]', err);
+    if (!(failure instanceof UserError)) log.error('extracts', 'An extract stopped with an unexpected error', err, { extract: e.id });
     return finish('failed', message.slice(0, 1000), null);
   }
 }
@@ -653,7 +654,7 @@ export function wakeExtractRuns(services: ExtractServices): void {
           woken = false;
         }
       } catch (err) {
-        console.error('[extracts]', err instanceof Error ? err.message : err);
+        log.error('extracts', 'Running the queued extracts failed', err);
       } finally {
         places -= 1;
       }
@@ -698,7 +699,7 @@ export function startExtracts(services: ExtractServices, everyMs = 60_000): Node
       await requeueStale(services.db, () => extractJob.maxAttempts);
       await claimDueExtracts(services);
     } catch (err) {
-      console.error('[extracts]', err instanceof Error ? err.message : err);
+      log.error('extracts', 'Running the queued extracts failed', err);
     } finally {
       checking = false;
     }

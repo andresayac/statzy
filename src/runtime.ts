@@ -1,5 +1,5 @@
 import { FileStore, fileConnector } from './connectors/files.js';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Config } from './config.js';
 import { SecretBox } from './crypto.js';
@@ -13,6 +13,7 @@ import { PluginRegistry } from './plugins.js';
 import { ServerPlugins } from './server-plugins.js';
 import { SharedResults, type ResultCache } from './results.js';
 import { DatabaseRelay, type AgentRelay } from './agents/relay.js';
+import { log } from './log.js';
 
 /**
  * Where a process keeps two things several processes on one database must
@@ -59,31 +60,55 @@ export interface Runtime {
 
 /**
  * The embedded database can only be opened by one process at a time.
- * A lock file stops the server and the command line from opening it together.
+ * A lock file stops the server and the command line from opening it together:
+ * created only if absent (two processes starting at once cannot both take it),
+ * taken over when the process that wrote it is gone, and removed on close only
+ * while it still names this process.
  */
 export function lockEmbedded(dataDir: string): () => void {
   mkdirSync(dataDir, { recursive: true });
   const file = join(dataDir, 'pg.lock');
-  if (existsSync(file)) {
+  const mine = String(process.pid);
+  for (let tries = 0; ; tries++) {
+    try {
+      writeFileSync(file, mine, { flag: 'wx' });
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || tries > 0) throw lockedError(err, file);
+    }
     const pid = Number(readFileSync(file, 'utf8').trim());
-    let alive = false;
-    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
-      try {
-        process.kill(pid, 0);
-        alive = true;
-      } catch {
-        alive = false;
-      }
-    }
-    if (alive) {
-      throw new Error(
-        `The embedded database is open in another process (pid ${pid}). ` +
-          'Stop the server before using the command line, or use PostgreSQL with DATABASE_URL.',
-      );
-    }
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && alive(pid)) throw lockedError(pid, file);
+    // Left by a process that is gone (or by this one): taken over, once.
+    rmSync(file, { force: true });
   }
-  writeFileSync(file, String(process.pid));
-  return () => rmSync(file, { force: true });
+  return () => {
+    try {
+      if (readFileSync(file, 'utf8').trim() === mine) rmSync(file, { force: true });
+    } catch {
+      // Gone already.
+    }
+  };
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: it exists, under another user.
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function lockedError(by: unknown, file: string): Error {
+  if (typeof by === 'number') {
+    return new Error(
+      `The embedded database is open in another process (pid ${by}). ` +
+        'Stop the server before using the command line, or use PostgreSQL with DATABASE_URL.',
+    );
+  }
+  if ((by as NodeJS.ErrnoException).code === 'EEXIST') return new Error(`The embedded database is being opened by another process just now (${file}). Try again.`);
+  return by instanceof Error ? by : new Error(String(by));
 }
 
 /** Opens what a process runs on. `sharing` overrides where shared state lives (defaultSharing). */
@@ -101,8 +126,8 @@ export async function openRuntime(config: Config, options: { sharing?: Sharing }
   const sharing = options.sharing ?? defaultSharing(db);
   const { results, slots, relay } = sharedState(db, sharing, box);
   // The platform's plugins, then the ones installed from a gallery.
-  const plugins = PluginRegistry.load([config.pluginsDir, config.installedPluginsDir]);
-  const serverPlugins = (await ServerPlugins.load(plugins, config.serverPlugins)).register();
+  const plugins = PluginRegistry.load([config.pluginsDir, config.installedPluginsDir], (m) => log.warn('plugins', m));
+  const serverPlugins = (await ServerPlugins.load(plugins, config.serverPlugins, (m) => log.warn('plugins', m))).register();
   const pool = new ConnectorPool(
     {
       // The platform's own kinds win over a plugin's of the same name (the registry refuses those anyway).
@@ -128,7 +153,7 @@ export async function openRuntime(config: Config, options: { sharing?: Sharing }
     async close() {
       await pool.closeAll();
       // Slots of queries cut short by the close are free at once on the other processes.
-      await slots?.releaseAll().catch((err: unknown) => console.error('Could not give back the query slots:', err));
+      await slots?.releaseAll().catch((err: unknown) => log.error('runtime', 'Could not give back the query slots', err));
       await files.closeAll();
       await db.close();
       unlock();

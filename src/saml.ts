@@ -1,4 +1,5 @@
 import { randomBytes, X509Certificate } from 'node:crypto';
+import { log, errorText } from './log.js';
 import { generateServiceProviderMetadata, SAML, SamlStatusError, ValidateInResponseTo, type CacheProvider, type Profile } from '@node-saml/node-saml';
 import { isTag, type ChildNode, type Element } from 'domhandler';
 import { isEmail, MAX_NAME_LENGTH } from './admin.js';
@@ -288,10 +289,10 @@ export async function checkSamlResponse(
   } catch (err) {
     if (err instanceof SamlStatusError) {
       // The provider answered, but did not sign the person in (they cancelled, or it refused them).
-      console.warn('[sso] the SAML provider did not sign someone in:', err.xmlStatus.slice(0, 300));
+      log.warn('sso', 'The SAML provider did not sign someone in', { status: err.xmlStatus.slice(0, 300) });
       throw fail('The identity provider did not sign you in.', /RequestDenied|AuthnFailed|NoPassive/.test(err.xmlStatus) ? 'sso.denied' : 'sso.provider_error', { p1: 0, p2: '' });
     }
-    console.warn('[sso] a SAML answer was refused:', err instanceof Error ? err.message : String(err));
+    log.warn('sso', 'A SAML answer was refused', { error: errorText(err) });
     throw fail('The identity provider’s answer could not be checked, so you were not signed in. Try again; if it fails again, tell your administrator.', 'sso.bad_token');
   }
   if (!profile) throw fail('The identity provider’s answer did not sign anyone in.', 'sso.bad_token');

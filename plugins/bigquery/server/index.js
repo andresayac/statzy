@@ -308,8 +308,8 @@ function connect(settings, password) {
         ...(signal ? { signal } : {}),
       });
     } catch (err) {
-      if (signal?.aborted) throw new Error('the query was cancelled');
-      throw new Error(`cannot reach BigQuery (${err instanceof Error ? err.message : String(err)}). Check the network.`);
+      if (signal?.aborted) throw new Error('the query was cancelled', { cause: err });
+      throw new Error(`cannot reach BigQuery (${err instanceof Error ? err.message : String(err)}). Check the network.`, { cause: err });
     }
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw failure(res.status, json, where.maxBytes);

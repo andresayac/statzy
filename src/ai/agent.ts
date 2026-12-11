@@ -179,7 +179,7 @@ export type ChatEvent =
 
 export type { NoticeCode } from '../shared/chat.js';
 import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT, TURN_ENDINGS, type NoticeCode } from '../shared/chat.js';
-import { log } from '../log.js';
+import { log, errorText } from '../log.js';
 
 export interface StreamHandlers {
   /** A block starts; a tool the API runs itself (tool search) starts as 'tool' and ends with 'tool_done' when its result comes. */
@@ -815,14 +815,14 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
         // Only Anthropic's API is sent these options: another provider's refusal says nothing about them.
         if (capabilities.contextEditing && contextManagementOn && refusesContextManagement(err)) {
           contextManagementOn = false;
-          console.warn('[ai] the API refused the context-management options; long conversations are no longer trimmed by it.', err instanceof Error ? err.message : err);
+          log.warn('ai', 'The API refused the context-management options; long conversations are no longer trimmed by it', { error: errorText(err) });
           step -= 1;
           continue;
         }
         // The API refused the tool search: the same call again with every tool loaded, from now on.
         if (capabilities.toolSearch && appPlan.note && refusesToolSearch(err)) {
           toolSearchOn = false;
-          console.warn('[ai] the API refused the tool search; the applications’ tools are sent whole from now on.', err instanceof Error ? err.message : err);
+          log.warn('ai', 'The API refused the tool search; the applications’ tools are sent whole from now on', { error: errorText(err) });
           appPlan = { tools: apps.tools, note: null };
           tools = toolsWith(appPlan.tools);
           systemPrompt = basePrompt;
@@ -858,7 +858,7 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
         contextTokens: requestTokens(message),
       });
       const warning = droppedReasoningWarning(message.input_transformations, setAside);
-      if (warning) console.warn(`[ai] conversation ${conv.id}, turn ${turn}: ${warning}`);
+      if (warning) log.warn('ai', warning, { conversation: conv.id, turn });
       if (message.content.some((b) => b.type === 'fallback')) {
         emit({ type: 'notice', code: 'fallback', message: 'Another model answered this request after the first one declined it.' });
       }

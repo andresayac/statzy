@@ -10,7 +10,30 @@ import { PROCESS_ID } from './turns.js';
  * when its kind allows, and given up ("dead") past its attempts. A job whose
  * process stopped goes back to the queue once its heartbeat is old. Finished
  * jobs stay 30 days as the history of what ran and how it went.
+ *
+ * A run writes to its job only while this process still holds it (locked_by):
+ * a process that stalled past STALE_MS lost it, and another may be running it.
+ * When the process stops (stopJobs), runs in flight are aborted and go back
+ * to the queue, and no new one is claimed.
  */
+
+/** Aborted when the process stops: every run in flight is told, and none starts after. */
+const processStop = new AbortController();
+const inFlight = new Set<Promise<void>>();
+
+/** Stops this process's jobs: runs in flight go back to the queue; waits up to `ms` for them to do so. */
+export async function stopJobs(ms: number): Promise<void> {
+  processStop.abort();
+  if (!inFlight.size) return;
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    Promise.allSettled([...inFlight]),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]);
+  clearTimeout(timer);
+}
 
 export interface Job<P = Record<string, unknown>> {
   id: string;
@@ -75,17 +98,20 @@ async function claim(db: Db, kind: string, limit: number): Promise<Row[]> {
 
 /** Jobs whose process stopped while running them: back to the queue, or given up past their attempts. */
 export async function requeueStale(db: Db, maxAttempts: (kind: string) => number): Promise<number> {
-  const stale = await db.query<{ id: string; kind: string; attempt: number }>(
-    `SELECT id, kind, attempt FROM jobs WHERE state = 'running' AND heartbeat_at < now() - interval '${STALE_MS} milliseconds'`,
-  );
+  const old = `heartbeat_at < now() - interval '${STALE_MS} milliseconds'`;
+  const stale = await db.query<{ id: string; kind: string; attempt: number }>(`SELECT id, kind, attempt FROM jobs WHERE state = 'running' AND ${old}`);
+  let requeued = 0;
   for (const j of stale) {
     const dead = j.attempt >= maxAttempts(j.kind);
-    await db.query(`UPDATE jobs SET state = $2, locked_by = NULL, error = 'Its server process stopped while it ran.', finished_at = CASE WHEN $2 = 'dead' THEN now() END WHERE id = $1 AND state = 'running'`, [
-      j.id,
-      dead ? 'dead' : 'queued',
-    ]);
+    // The heartbeat is read again: a process that came back to life since the select keeps its job.
+    const rows = await db.query(
+      `UPDATE jobs SET state = $2, locked_by = NULL, error = 'Its server process stopped while it ran.', finished_at = CASE WHEN $2 = 'dead' THEN now() END
+        WHERE id = $1 AND state = 'running' AND ${old} RETURNING id`,
+      [j.id, dead ? 'dead' : 'queued'],
+    );
+    requeued += rows.length;
   }
-  return stale.length;
+  return requeued;
 }
 
 async function runOne<S>(db: Db, services: S, handler: JobHandler<S>, row: Row, stopping: AbortSignal | undefined): Promise<void> {
@@ -94,43 +120,57 @@ async function runOne<S>(db: Db, services: S, handler: JobHandler<S>, row: Row, 
   const controller = new AbortController();
   const limit = setTimeout(() => controller.abort(), handler.timeoutMs);
   limit.unref();
+  // Stopped by the caller or by the process going away (stopJobs).
+  const stop = stopping ? AbortSignal.any([stopping, processStop.signal]) : processStop.signal;
   const onStop = () => controller.abort();
-  stopping?.addEventListener('abort', onStop, { once: true });
+  stop.addEventListener('abort', onStop, { once: true });
   const beat = setInterval(() => {
-    db.query('UPDATE jobs SET heartbeat_at = now() WHERE id = $1', [row.id]).catch(() => undefined);
+    db.query("UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND state = 'running' AND locked_by = $2", [row.id, PROCESS_ID]).catch(() => undefined);
   }, HEARTBEAT_MS);
   beat.unref();
   try {
     const outcome = await handler.run(services, { id: row.id, kind: row.kind, subjectId: row.subject_id, teamId: row.team_id, payload: row.payload, attempt: row.attempt }, controller.signal);
-    await db.query("UPDATE jobs SET state = 'done', finished_at = now(), outcome = $2::jsonb, locked_by = NULL WHERE id = $1", [row.id, JSON.stringify(outcome ?? {})]);
+    await db.query("UPDATE jobs SET state = 'done', finished_at = now(), outcome = $2::jsonb, locked_by = NULL WHERE id = $1 AND locked_by = $3", [
+      row.id,
+      JSON.stringify(outcome ?? {}),
+      PROCESS_ID,
+    ]);
     metrics.jobs.inc({ kind: handler.kind, outcome: 'done' });
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
     // Stopped because the process is going away: back to the queue for another one, not a failure.
-    if (stopping?.aborted) {
-      await db.query("UPDATE jobs SET state = 'queued', locked_by = NULL, attempt = attempt - 1 WHERE id = $1", [row.id]);
+    if (stop.aborted) {
+      await db.query("UPDATE jobs SET state = 'queued', locked_by = NULL, attempt = attempt - 1 WHERE id = $1 AND locked_by = $2", [row.id, PROCESS_ID]);
       return;
     }
     const retry = row.attempt < handler.maxAttempts;
-    await db.query("UPDATE jobs SET state = $2, error = $3, locked_by = NULL, run_after = $4, finished_at = CASE WHEN $2 = 'queued' THEN NULL ELSE now() END WHERE id = $1", [
+    await db.query("UPDATE jobs SET state = $2, error = $3, locked_by = NULL, run_after = $4, finished_at = CASE WHEN $2 = 'queued' THEN NULL ELSE now() END WHERE id = $1 AND locked_by = $5", [
       row.id,
       retry ? 'queued' : row.attempt > 1 ? 'dead' : 'failed',
       why.slice(0, 2_000),
       new Date(Date.now() + handler.backoffMs(row.attempt)),
+      PROCESS_ID,
     ]);
     metrics.jobs.inc({ kind: handler.kind, outcome: retry ? 'retry' : 'failed' });
   } finally {
     clearTimeout(limit);
     clearInterval(beat);
-    stopping?.removeEventListener('abort', onStop);
+    stop.removeEventListener('abort', onStop);
   }
 }
 
 /** Claims one due job of the handler's kind and runs it; false when none was due. */
 export async function runNextJob<S>(db: Db, services: S, handler: JobHandler<S>, stopping?: AbortSignal): Promise<boolean> {
+  if (processStop.signal.aborted || stopping?.aborted) return false;
   const [row] = await claim(db, handler.kind, 1);
   if (!row) return false;
-  await runOne(db, services, handler, row, stopping);
+  const run = runOne(db, services, handler, row, stopping);
+  inFlight.add(run);
+  try {
+    await run;
+  } finally {
+    inFlight.delete(run);
+  }
   return true;
 }
 

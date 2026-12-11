@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { log } from './log.js';
 import type { BetaMessage, BetaMessageParam, BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { replayable, type ModelCall } from './ai/agent.js';
 import { modelFor } from './ai/models.js';
@@ -127,14 +128,14 @@ export const MAX_OUTPUT = 8_000;
 function readFailure(err: unknown): UserError {
   const status = err instanceof Anthropic.APIError ? err.status : undefined;
   if (status === 400 || status === 404) {
-    console.error('[design] the model API refused the request', err instanceof Error ? err.message : err);
+    log.error('design', 'The model API refused the request', err);
     return new UserError(
       "The assistant's model refused the request, so the picture was not read. An admin can check the model in the organization's settings.",
       'invalid',
       'design.model_refused',
     );
   }
-  console.error('[design] the model could not read the picture', err instanceof Error ? err.message : err);
+  log.error('design', 'The model could not read the picture', err);
   return new UserError('The assistant could not read the picture. Try another one, or a model that reads images.', 'invalid', 'design.image_failed');
 }
 

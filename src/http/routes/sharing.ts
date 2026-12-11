@@ -1,4 +1,5 @@
 import { audit } from '../../audit.js';
+import { log } from '../../log.js';
 import { UserError } from '../../errors.js';
 import { Dashboards, type FilterValues } from '../../dashboards/service.js';
 import { TeamShares } from '../../dashboards/team-shares.js';
@@ -105,7 +106,7 @@ export function sharingRoutes(app: ApiApp, k: RouteContext) {
 
   const sharedFail = (c: Ctx, err: unknown) => {
     if (err instanceof UserError && err.code && /^(share|team_share|dashboard)\./.test(err.code)) return fail(c, err);
-    if (!(err instanceof UserError)) console.error('[shared]', err);
+    if (!(err instanceof UserError)) log.error('shared', 'A shared dashboard could not be answered', err);
     return c.json({ error: UNAVAILABLE, code: 'share.unavailable' }, 503);
   };
 

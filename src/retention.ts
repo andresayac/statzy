@@ -56,10 +56,19 @@ export async function setRetention(db: Db, organizationId: string, input: Record
  * longer than it keeps them (never one the assistant is answering), queries
  * logged and activity recorded before then.
  */
-export async function sweepRetention(db: Db): Promise<{ conversations: number; query_log: number; app_calls: number; audit_log: number; dashboard_opens: number; notifications: number }> {
+export async function sweepRetention(db: Db): Promise<Record<RetentionStep, number>> {
+  const out = {} as Record<RetentionStep, number>;
+  for (const [step, run] of Object.entries(retentionSteps(db)) as [RetentionStep, () => Promise<number>][]) out[step] = await run();
+  return out;
+}
+
+export type RetentionStep = 'conversations' | 'query_log' | 'app_calls' | 'audit_log' | 'notifications' | 'dashboard_opens';
+
+/** Each deletion of sweepRetention on its own, so the housekeeping can go on past one that fails. */
+export function retentionSteps(db: Db): Record<RetentionStep, () => Promise<number>> {
   // In batches: the first sweep after an organization shortens how long it keeps something deletes its whole backlog.
   return {
-    conversations: await deleteInBatches(
+    conversations: () => deleteInBatches(
       db,
       'conversations',
       `SELECT c.ctid FROM conversations c JOIN teams t ON t.id = c.team_id JOIN organizations o ON o.id = t.organization_id
@@ -67,20 +76,20 @@ export async function sweepRetention(db: Db): Promise<{ conversations: number; q
           AND c.updated_at < now() - make_interval(days => o.keep_conversations_days)
           AND NOT EXISTS (SELECT 1 FROM running_turns r WHERE r.conversation_id = c.id)`,
     ),
-    query_log: await deleteInBatches(
+    query_log: () => deleteInBatches(
       db,
       'query_log',
       `SELECT q.ctid FROM query_log q JOIN teams t ON t.id = q.team_id JOIN organizations o ON o.id = t.organization_id
         WHERE q.created_at < now() - make_interval(days => o.keep_query_log_days)`,
     ),
     // Calls to the applications' tools are kept as long as the queries.
-    app_calls: await deleteInBatches(
+    app_calls: () => deleteInBatches(
       db,
       'app_calls',
       `SELECT a.ctid FROM app_calls a JOIN teams t ON t.id = a.team_id JOIN organizations o ON o.id = t.organization_id
         WHERE a.created_at < now() - make_interval(days => o.keep_query_log_days)`,
     ),
-    audit_log: await deleteInBatches(
+    audit_log: () => deleteInBatches(
       db,
       'audit_log',
       `SELECT a.ctid FROM audit_log a JOIN organizations o ON o.id = a.organization_id
@@ -90,9 +99,9 @@ export async function sweepRetention(db: Db): Promise<{ conversations: number; q
           AND NOT EXISTS (SELECT 1 FROM organization_audit_sinks s WHERE s.organization_id = a.organization_id AND a.id > s.last_sent_id)`,
     ),
     // The bell keeps 90 days, read or not.
-    notifications: await deleteInBatches(db, 'notifications', `SELECT ctid FROM notifications WHERE created_at < now() - interval '90 days'`),
+    notifications: () => deleteInBatches(db, 'notifications', `SELECT ctid FROM notifications WHERE created_at < now() - interval '90 days'`),
     // Who read what goes with the activity log.
-    dashboard_opens: await deleteInBatches(
+    dashboard_opens: () => deleteInBatches(
       db,
       'dashboard_opens',
       `SELECT v.ctid FROM dashboard_opens v JOIN dashboards d ON d.id = v.dashboard_id JOIN teams t ON t.id = d.team_id JOIN organizations o ON o.id = t.organization_id

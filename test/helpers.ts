@@ -4,7 +4,9 @@ import { deflateRawSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FileStore, fileConnector } from '../src/connectors/files.js';
-import { openDb, type Db } from '../src/db.js';
+import { PGlite } from '@electric-sql/pglite';
+import { openDb, pgliteDb, type Db } from '../src/db.js';
+import { migrate } from '../src/migrations.js';
 import { freshDatabase, TEST_DATABASE } from './support/pg.js';
 import { SecretBox } from '../src/crypto.js';
 import { ConnectorPool } from '../src/connectors/pool.js';
@@ -83,13 +85,25 @@ export interface World {
   files: FileStore;
 }
 
+/** An embedded database migrated once per test file: each world is a copy of it, not 80-odd migrations again. */
+let template: Promise<PGlite> | undefined;
+function migratedTemplate(): Promise<PGlite> {
+  template ??= (async () => {
+    const pg = new PGlite();
+    await pg.waitReady;
+    await migrate(pgliteDb(pg));
+    return pg;
+  })();
+  return template;
+}
+
 /**
  * The database of a test world: the embedded one in memory, or, with
  * PLATFORM_TEST_DATABASE set, a database of its own on that PostgreSQL,
  * dropped when the world closes it.
  */
 export async function openWorldDb(): Promise<Db> {
-  if (!TEST_DATABASE) return openDb({ dataDir: 'memory' });
+  if (!TEST_DATABASE) return pgliteDb(await (await migratedTemplate()).clone());
   const fresh = await freshDatabase();
   const db = await openDb({ url: fresh.url });
   return {

@@ -1,4 +1,5 @@
 import { audit } from '../../audit.js';
+import { log } from '../../log.js';
 import { accountsOf, disconnect, endpointFor, finishSignIn, SIGN_IN_CALLBACK, startSignIn } from '../../apps/accounts.js';
 import { appNamed, refreshApp } from '../../apps/apps.js';
 import { UserError } from '../../errors.js';
@@ -170,7 +171,7 @@ export function accountRoutes(app: ApiApp, k: RouteContext) {
         const tools = await db.query('SELECT 1 FROM app_tools WHERE app_id = $1 LIMIT 1', [row.id]);
         if (p.role === 'lead' && !tools.length) {
           await refreshApp(db, services.pool.box, p.teamId, row.name, (r) => endpointFor(accountServices(), r, p.userId)).catch((err: unknown) =>
-            console.error('[apps] reading tools with a lead account', err instanceof Error ? err.message : err),
+            log.error('apps', 'Reading tools with a lead account failed', err),
           );
         }
       }

@@ -1,4 +1,5 @@
 import { principalFor, type Principal } from './auth.js';
+import { log } from './log.js';
 import { datasetsRead } from './catalog.js';
 import { pluginKind } from './connectors/kinds.js';
 import type { Db } from './db.js';
@@ -131,7 +132,7 @@ export async function runDueSchemaChecks(services: Services, now = new Date()): 
       continue;
     }
     await new Workspace(services, who, { lane: 'background' }).checkSchema(d.name).catch((err: unknown) => {
-      console.error('[dataset-schema]', err instanceof Error ? err.message : err);
+      log.error('dataset-schema', 'A column check failed', err, { dataset: d.id });
     });
     checked += 1;
   }
@@ -147,7 +148,7 @@ export function startSchemaChecks(services: Services, everyMs = 10 * 60_000): No
     try {
       await runDueSchemaChecks(services);
     } catch (err) {
-      console.error('[dataset-schema]', err instanceof Error ? err.message : err);
+      log.error('dataset-schema', 'The column checks failed', err);
     } finally {
       running = false;
     }

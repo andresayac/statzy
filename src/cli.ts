@@ -1,7 +1,10 @@
 import { createInterface } from 'node:readline';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { audit } from './audit.js';
+import type { Db } from './db.js';
 import { loadConfig, loadDotEnv, serverPluginsOf } from './config.js';
 import { isUserError, UserError } from './errors.js';
 import { openRuntime, type Runtime } from './runtime.js';
@@ -18,6 +21,7 @@ import {
   renameTeam,
   createToken,
   createUser,
+  findTeam,
   getConnection,
   MAX_QUERIES_AT_ONCE,
   overview,
@@ -41,7 +45,7 @@ import { PluginRegistry } from './plugins.js';
 import { ServerPlugins } from './server-plugins.js';
 
 /** A throwaway connector per kind of database, to check a credential before saving it. */
-import { addOrganizationAdmin, createPasswordReset, listPeopleAdmins, removeOrganizationAdmin, setInstallationAdmin } from './access.js';
+import { addOrganizationAdmin, createPasswordReset, findOrganization, listPeopleAdmins, removeOrganizationAdmin, setInstallationAdmin } from './access.js';
 import { backup, restore, verifyBackup } from './backup.js';
 
 const HELP = `Statzy administration
@@ -107,6 +111,105 @@ Database agent, run in the network of databases the platform cannot reach (no da
 With the embedded database, stop the server before running these commands.`;
 
 type Flags = Record<string, string | undefined>;
+
+/** The options each command takes: one it does not take is refused, never silently ignored. */
+export const OPTIONS: Record<string, readonly string[]> = {
+  show: [],
+  'org create': ['name', 'id'],
+  'org admin-add': ['org', 'email'],
+  'org admin-remove': ['org', 'email'],
+  'team create': ['org', 'name', 'id'],
+  'team rename': ['team', 'id', 'name'],
+  'user create': ['email', 'name'],
+  'user password': ['email'],
+  'user reset-link': ['email'],
+  'user two-factor-off': ['email'],
+  'admin grant': ['email'],
+  'admin revoke': ['email'],
+  'member set': ['team', 'email', 'role'],
+  'member remove': ['team', 'email'],
+  'area create': ['team', 'name', 'id'],
+  'area add': ['team', 'area', 'email'],
+  'token create': ['team', 'email', 'name'],
+  'token revoke': ['prefix'],
+  'connection create': ['team', 'name', 'url', 'user', 'databases', 'timeout', 'rows', 'at-once'],
+  'connection databases': ['team', 'name', 'databases'],
+  'connection limits': ['team', 'name', 'timeout', 'rows', 'at-once'],
+  'connection test': ['team', 'name'],
+  'plugin list': [],
+  'plugin enable': ['team', 'plugin'],
+  'plugin disable': ['team', 'plugin'],
+  'plugin new': ['dir'],
+  'plugin check': ['pictures', 'browser'],
+  'plugin preview': ['port'],
+  'plugin guide': [],
+  'plugin pack': ['out', 'index'],
+  'plugin gallery': ['gallery'],
+  'plugin install': ['gallery', 'upgrade'],
+  'plugin remove': [],
+  backup: ['out'],
+  'backup verify': [],
+  restore: ['from', 'force'],
+  'secret-key reseal': [],
+  agent: ['url', 'allow', 'token'],
+};
+
+/** Reads a command line: the command, its action and what follows, and its options, each checked against the command. */
+export function parseCommandLine(argv: string[]): { command?: string; action?: string; target?: string; flags: Flags & { upgrade?: boolean; force?: boolean } } {
+  const { positionals, values } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    strict: true,
+    options: Object.fromEntries([
+      ...[...new Set(Object.values(OPTIONS).flat())].filter((k) => k !== 'upgrade' && k !== 'force').map((k) => [k, { type: 'string' as const }]),
+      ['upgrade', { type: 'boolean' as const }],
+      ['force', { type: 'boolean' as const }],
+    ]),
+  });
+  const [command, action, target] = positionals;
+  const key = action && OPTIONS[`${command} ${action}`] ? `${command} ${action}` : command;
+  const allowed = key ? OPTIONS[key] : undefined;
+  const given = Object.entries(values as Record<string, unknown>).filter(([, v]) => v !== undefined).map(([k]) => k);
+  const stray = allowed ? given.filter((k) => !allowed.includes(k)) : [];
+  if (stray.length) {
+    const takes = allowed!.length ? `It takes ${allowed!.map((k) => `--${k}`).join(', ')}.` : 'It takes no options.';
+    throw new UserError(`${stray.map((k) => `--${k}`).join(', ')} ${stray.length > 1 ? 'do' : 'does'} not go with ${key}. ${takes}`);
+  }
+  return { ...(command ? { command } : {}), ...(action ? { action } : {}), ...(target ? { target } : {}), flags: values as Flags & { upgrade?: boolean; force?: boolean } };
+}
+
+/**
+ * What the command line changed, in the activity log of the organizations it concerns. No person did it
+ * (whoever ran it had the server's shell), so it shows as the command line: details.via is 'cli'.
+ */
+async function recorded(
+  db: Db,
+  action: string,
+  target: string,
+  where: { team?: string; org?: string; person?: string; everywhere?: true },
+  details: Record<string, unknown> = {},
+): Promise<void> {
+  let organizations: string[] = [];
+  let teamId: string | null = null;
+  if (where.team) {
+    const team = await findTeam(db, where.team).catch(() => null);
+    if (team) [organizations, teamId] = [[team.organizationId], team.id];
+  } else if (where.org) {
+    const org = await findOrganization(db, where.org).catch(() => null);
+    if (org) organizations = [org.id];
+  } else if (where.person) {
+    // The organizations the person is in, by a team or as an admin: it concerns each of them.
+    const rows = await db.query<{ id: string }>(
+      `SELECT t.organization_id AS id FROM team_members m JOIN teams t ON t.id = m.team_id JOIN users u ON u.id = m.user_id WHERE lower(u.email) = lower($1)
+       UNION SELECT a.organization_id FROM organization_admins a JOIN users u ON u.id = a.user_id WHERE lower(u.email) = lower($1)`,
+      [where.person],
+    );
+    organizations = rows.map((r) => r.id);
+  } else if (where.everywhere) {
+    organizations = (await db.query<{ id: string }>('SELECT id FROM organizations')).map((r) => r.id);
+  }
+  for (const organizationId of organizations) await audit(db, { organizationId, teamId, action, target, details: { ...details, via: 'cli' } });
+}
 
 function need(flags: Flags, name: string): string {
   const value = flags[name]?.trim();
@@ -191,7 +294,8 @@ function reportDatabases(reachable: string[], chosen: string[]) {
   }
 }
 
-async function run(rt: Runtime, command: string, action: string | undefined, flags: Flags) {
+/** Runs a command that works on the platform's database. */
+export async function run(rt: Runtime, command: string, action: string | undefined, flags: Flags) {
   const key = action ? `${command} ${action}` : command;
   switch (key) {
     case 'secret-key reseal': {
@@ -199,6 +303,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
         console.log('SECRET_KEY_PREVIOUS is not set: everything is already sealed with SECRET_KEY. To replace the key, start with the new one in SECRET_KEY and the old one in SECRET_KEY_PREVIOUS, then run this.');
       }
       const report = await resealAll(rt.db, rt.box);
+      await recorded(rt.db, 'secret_key.reseal', '', { everywhere: true }, { sealed: report.sealed, unreadable: report.unreadable });
       const sealed = Object.entries(report.sealed);
       console.log(sealed.length ? `Sealed again with SECRET_KEY: ${sealed.map(([k, n]) => `${k} ${n}`).join(', ')}` : 'Nothing to seal again.');
       const unreadable = Object.entries(report.unreadable);
@@ -244,16 +349,20 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
     case 'admin revoke': {
       const email = need(flags, 'email');
       await setInstallationAdmin(rt.db, { email, admin: action === 'grant' });
+      // An installation admin can act in every organization: each of them is told.
+      await recorded(rt.db, `installation_admin.${action}`, email, { everywhere: true });
       console.log(action === 'grant' ? `${email} is an installation admin.` : `${email} is no longer an installation admin.`);
       return;
     }
     case 'org admin-add': {
       await addOrganizationAdmin(rt.db, { organization: need(flags, 'org'), email: need(flags, 'email') });
+      await recorded(rt.db, 'org_admin.add', need(flags, 'email'), { org: need(flags, 'org') });
       console.log(`${flags.email} is an admin of ${flags.org}.`);
       return;
     }
     case 'org admin-remove': {
       await removeOrganizationAdmin(rt.db, { organization: need(flags, 'org'), email: need(flags, 'email') });
+      await recorded(rt.db, 'org_admin.remove', need(flags, 'email'), { org: need(flags, 'org') });
       console.log(`${flags.email} is no longer an admin of ${flags.org}.`);
       return;
     }
@@ -261,17 +370,20 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       const email = need(flags, 'email');
       const reset = await createPasswordReset(rt.db, email);
       if (!reset) throw new UserError(`Nobody has the email ${email}.`);
+      await recorded(rt.db, 'person.reset_link', reset.email, { person: reset.email });
       console.log(`Send this link to ${reset.email}. It works once, until ${reset.expiresAt.toISOString()}:`);
       console.log(`  ${rt.config.publicUrl}/reset/${reset.token}`);
       return;
     }
     case 'org create': {
       const org = await createOrganization(rt.db, { name: need(flags, 'name'), ...(flags.id ? { slug: flags.id } : {}) });
+      await recorded(rt.db, 'organization.create', org.name, { org: org.slug });
       console.log(`Organization created: ${org.name} (${org.slug})`);
       return;
     }
     case 'team create': {
       const team = await createTeam(rt.db, { organization: need(flags, 'org'), name: need(flags, 'name'), ...(flags.id ? { slug: flags.id } : {}) });
+      await recorded(rt.db, 'team.create', team.name, { team: team.ref });
       console.log(`Team created: ${team.name} (${team.ref})`);
       return;
     }
@@ -282,6 +394,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
         ...(flags.id ? { slug: flags.id } : {}),
         ...(flags.name ? { name: flags.name } : {}),
       });
+      await recorded(rt.db, 'team.rename', team.name, { team: team.ref }, { team: flags.team, ...(flags.id ? { id: flags.id } : {}), ...(flags.name ? { name: flags.name } : {}) });
       console.log(`Team renamed: ${team.name} (${team.ref})`);
       return;
     }
@@ -294,6 +407,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       const email = need(flags, 'email');
       const password = process.env['USER_PASSWORD'] ?? (await askHidden(`New password for ${email}: `));
       await setPassword(rt.db, { email, password });
+      await recorded(rt.db, 'person.password_set', email, { person: email });
       console.log('Password set. Open sessions of this person were closed.');
       return;
     }
@@ -302,6 +416,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       const [user] = await rt.db.query<{ id: string }>('SELECT id FROM users WHERE email = $1', [email]);
       if (!user) throw new UserError(`No one has the email ${email}.`, 'not_found', 'person.not_found', { p1: email });
       await clearTwoFactor(rt.db, user.id);
+      await recorded(rt.db, 'member.two_factor_reset', email, { person: email });
       console.log(`Two-step sign-in is off for ${email}: the next sign-in asks only for the password, unless the organization requires it.`);
       return;
     }
@@ -309,26 +424,31 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       const role = need(flags, 'role').toLowerCase() as Role;
       if (!ROLES.includes(role)) throw new UserError(`The role must be one of: ${ROLES.join(', ')}.`);
       const m = await setMember(rt.db, { team: need(flags, 'team'), email: need(flags, 'email'), role });
+      await recorded(rt.db, 'member.role', m.email, { team: need(flags, 'team') }, { role });
       console.log(`${m.email} is ${role} in ${m.team}.`);
       return;
     }
     case 'member remove': {
       await removeMember(rt.db, { team: need(flags, 'team'), email: need(flags, 'email') });
+      await recorded(rt.db, 'member.remove', need(flags, 'email'), { team: need(flags, 'team') });
       console.log('Member removed. Their tokens for that team stop working.');
       return;
     }
     case 'area create': {
       const area = await createArea(rt.db, { team: need(flags, 'team'), name: need(flags, 'name'), ...(flags.id ? { slug: flags.id } : {}) });
+      await recorded(rt.db, 'area.create', area.name, { team: need(flags, 'team') });
       console.log(`Area created: ${area.name} (${area.slug})`);
       return;
     }
     case 'area add': {
       await addAreaMember(rt.db, { team: need(flags, 'team'), area: need(flags, 'area'), email: need(flags, 'email') });
+      await recorded(rt.db, 'area.member_add', `${need(flags, 'area')} / ${need(flags, 'email')}`, { team: need(flags, 'team') });
       console.log('Added to the area.');
       return;
     }
     case 'token create': {
       const t = await createToken(rt.db, { team: need(flags, 'team'), email: need(flags, 'email'), ...(flags.name ? { name: flags.name } : {}) });
+      await recorded(rt.db, 'token.create', t.prefix, { team: need(flags, 'team') }, { email: need(flags, 'email'), expires_at: t.expires_at, scope: t.scope });
       console.log('Token created. Copy it now: it is not shown again.\n');
       console.log(`  ${t.token}\n`);
       console.log('To connect Claude Code:');
@@ -336,7 +456,14 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       return;
     }
     case 'token revoke': {
-      await revokeToken(rt.db, need(flags, 'prefix'));
+      const prefix = need(flags, 'prefix');
+      const owner = (await rt.db.query<{ team: string; email: string }>(
+        `SELECT o.slug || '/' || t.slug AS team, u.email FROM api_tokens k JOIN teams t ON t.id = k.team_id JOIN organizations o ON o.id = t.organization_id JOIN users u ON u.id = k.user_id
+          WHERE k.prefix = $1 AND k.revoked_at IS NULL`,
+        [prefix],
+      ))[0];
+      await revokeToken(rt.db, prefix);
+      if (owner) await recorded(rt.db, 'token.revoke', prefix, { team: owner.team }, { email: owner.email });
       console.log('Token revoked.');
       return;
     }
@@ -376,6 +503,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
         ...(maxRows ? { maxRows } : {}),
         ...(atOnce ? { maxConcurrent: atOnce } : {}),
       });
+      await recorded(rt.db, 'connection.create', name, { team }, { kind, databases });
       console.log(`Connection "${name}" saved in ${team}. The password is stored encrypted.`);
       if (!databases.length) {
         console.log(`Choose the databases the team will use: pnpm run cli connection databases --team ${team} --name ${name} --databases <db1,db2>`);
@@ -389,6 +517,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
       const conn = await getConnection(rt.db, team, name);
       reportDatabases(await rt.pool.get(conn).listDatabases(), databases);
       await setConnectionDatabases(rt.db, { team, name, databases });
+      await recorded(rt.db, 'connection.update', name, { team }, { databases });
       console.log(`Team ${team} will use: ${databases.join(', ')}.`);
       return;
     }
@@ -407,6 +536,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
         ...(atOnce ? { maxConcurrent: atOnce } : {}),
       });
       const { settings } = await getConnection(rt.db, team, name);
+      await recorded(rt.db, 'connection.update', name, { team }, { timeout_ms: settings.timeoutMs, max_rows: settings.maxRows, at_once: settings.maxConcurrent });
       console.log(`Connection "${name}": ${settings.timeoutMs / 1000} s and ${settings.maxRows} rows per query, ${settings.maxConcurrent} at once.`);
       return;
     }
@@ -438,6 +568,7 @@ async function run(rt: Runtime, command: string, action: string | undefined, fla
     case 'plugin disable': {
       const enabled = action === 'enable';
       await setPluginEnabled(rt.db, rt.plugins, { team: need(flags, 'team'), plugin: need(flags, 'plugin'), enabled });
+      await recorded(rt.db, enabled ? 'plugin.enable' : 'plugin.disable', need(flags, 'plugin'), { team: need(flags, 'team') });
       console.log(`Plugin ${flags.plugin} ${enabled ? 'enabled' : 'disabled'} for ${flags.team}.`);
       return;
     }
@@ -544,22 +675,9 @@ async function kit(action: string, target: string | undefined, flags: Flags) {
   }));
 }
 
-async function main() {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    strict: true,
-    options: Object.fromEntries(
-      [
-        ...['name', 'id', 'org', 'email', 'team', 'role', 'prefix', 'url', 'user', 'databases', 'timeout', 'rows', 'at-once', 'area', 'plugin', 'dir', 'pictures', 'port', 'browser', 'gallery', 'out', 'index', 'token', 'allow', 'from'].map((k) => [
-          k,
-          { type: 'string' as const },
-        ]),
-        ['upgrade', { type: 'boolean' as const }],
-        ['force', { type: 'boolean' as const }],
-      ],
-    ),
-  });
-  const [command, action] = positionals;
+async function main(argv: string[]) {
+  const { command, action, target, flags: values } = parseCommandLine(argv);
+  const positionals = [command, action, target];
   if (!command || command === 'help') {
     console.log(HELP);
     return;
@@ -614,9 +732,22 @@ async function main() {
   }
 }
 
-main().catch((err: unknown) => {
-  if (isUserError(err)) console.error(err.message);
-  else if (err instanceof Error && /Unknown option|Unexpected argument/.test(err.message)) console.error(`${err.message}\n\n${HELP}`);
-  else console.error(err instanceof Error ? err.message : err);
-  process.exitCode = 1;
-});
+/** Run as a program (pnpm run cli, node dist/cli.js), not imported (the tests). */
+function isEntry(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    const same = (a: string, b: string) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+    return same(realpathSync(process.argv[1]), realpathSync(fileURLToPath(import.meta.url)));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntry()) {
+  main(process.argv.slice(2)).catch((err: unknown) => {
+    if (isUserError(err)) console.error(err.message);
+    else if (err instanceof Error && /Unknown option|Unexpected argument/.test(err.message)) console.error(`${err.message}\n\n${HELP}`);
+    else console.error(err instanceof Error ? err.message : err);
+    process.exitCode = 1;
+  });
+}

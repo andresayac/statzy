@@ -1,6 +1,8 @@
 import { mkdirSync } from 'node:fs';
+import { log } from './log.js';
 import { join } from 'node:path';
 import { migrate, type LoadedMigration } from './migrations.js';
+import type { PGliteInterface } from '@electric-sql/pglite';
 
 /** The small slice of PostgreSQL the platform needs. Backed by `pg` or by PGlite. */
 export interface Db {
@@ -62,7 +64,7 @@ async function openPg(url: string): Promise<Db> {
   const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 10_000 });
   // A connection that breaks while idle (the database restarted, a firewall dropped it)
   // is reported here and replaced; without a listener the process would exit.
-  pool.on('error', (err) => console.error('[db] a pooled connection was lost:', err.message));
+  pool.on('error', (err) => log.error('db', 'A pooled connection was lost', err));
   type Client = { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
   const wrap = (client: Client, inTx: boolean): Db => ({
     kind: 'postgres',
@@ -80,7 +82,7 @@ async function openPg(url: string): Promise<Db> {
       let broken: Error | undefined;
       const onError = (err: Error) => {
         broken = err;
-        console.error('[db] a connection was lost during a transaction:', err.message);
+        log.error('db', 'A connection was lost during a transaction', err);
       };
       conn.on('error', onError);
       try {
@@ -115,6 +117,11 @@ async function openPglite(dataDir: string): Promise<Db> {
     pg = new PGlite(dir);
   }
   await pg.waitReady;
+  return pgliteDb(pg);
+}
+
+/** The embedded database PGlite as the platform's Db (tests clone one already migrated). */
+export function pgliteDb(pg: PGliteInterface): Db {
   type Runner = {
     query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
     exec: (sql: string) => Promise<unknown>;

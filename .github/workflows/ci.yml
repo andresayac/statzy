@@ -41,6 +41,10 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm lint
       - run: pnpm run build
+      # The build writes the core plugin's files again (plugins/core, web/core/column-attributes.ts): the image ships
+      # them as committed, so a build that changes them means they were committed stale. After a build, the test that
+      # compares them with their sources would only compare the build with itself.
+      - run: git diff --exit-code -- plugins/core web/core/column-attributes.ts
       - run: pnpm test
         env:
           CLICKHOUSE_TEST_URL: http://127.0.0.1:18123

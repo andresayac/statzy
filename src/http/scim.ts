@@ -1,4 +1,5 @@
 import type { Context, Hono } from 'hono';
+import { log } from '../log.js';
 import { bodyLimit } from 'hono/body-limit';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
@@ -61,7 +62,7 @@ export function scimRoutes(app: Hono, db: Db, publicUrl: string) {
       } catch (err) {
         if (err instanceof ScimError) return failure(c, err.status, err.message, err.scimType);
         if (err instanceof UserError) return failure(c, err.kind === 'not_found' ? 404 : err.kind === 'forbidden' ? 403 : 400, err.message);
-        console.error('[scim]', err instanceof Error ? err.message : err);
+        log.error('scim', 'A directory request failed', err);
         return failure(c, 500, 'The request could not be completed.');
       }
     };

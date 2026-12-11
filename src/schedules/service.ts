@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { log } from '../log.js';
 import { audit } from '../audit.js';
 import { principalFor, type Principal } from '../auth.js';
 import type { Db } from '../db.js';
@@ -321,7 +322,7 @@ async function compose(
       if (file.length > MAX_PDF_BYTES) throw new Error(`the PDF has ${file.length} bytes`);
       attachments.push({ filename: `${input.slug}-${today}.pdf`, content: file, contentType: 'application/pdf' });
     } catch (err) {
-      console.error('[schedules] pdf', err instanceof Error ? err.message.split('\n')[0] : err);
+      log.error('schedules', 'The PDF of a delivery could not be drawn', err);
       pdfFailed = true;
     }
   }
@@ -338,7 +339,7 @@ async function compose(
           const content = Buffer.from(await services.serverPlugins!.write(format.id, { title: label, columns: s.columns, rows: s.rows, locale: region.locale }));
           file = { filename: dataFileName(format.extension, input.slug, label, today), content, contentType: format.contentType };
         } catch (err) {
-          console.error('[schedules] data format', format.id, err instanceof Error ? err.message.split('\n')[0] : err);
+          log.error('schedules', 'The data file of a delivery could not be written', err, { format: format.id });
         }
       }
       file ??= { filename: csvFileName(input.slug, label, today), content: toCsv(s.columns, s.rows, region.locale), contentType: 'text/csv; charset=utf-8' };
@@ -899,7 +900,7 @@ export class Schedules {
     try {
       await this.#mailer.send(messages[0]!);
     } catch (err) {
-      console.error('[schedules] test', err instanceof Error ? err.message : err);
+      log.error('schedules', 'The mail server did not take a test delivery', err);
       throw new UserError('The mail server did not accept the message. Check the email settings of the installation.', 'invalid', 'schedule.send_failed');
     }
     // Sent all the same without the PDF; the person is told it is missing.
@@ -1069,7 +1070,7 @@ async function deliverOne(
         delivered++;
         reached = true;
       } catch (err) {
-        console.error('[schedules] send', err instanceof Error ? err.message : err);
+        log.error('schedules', 'Sending a delivery failed', err);
       }
     }
     // And to the team's channels: the same words, without the files. All at once: each may take half a minute
@@ -1103,7 +1104,7 @@ async function deliverOne(
     );
     return 'sent';
   } catch (err) {
-    console.error('[schedules]', err instanceof Error ? err.message : err);
+    log.error('schedules', 'A delivery failed', err);
     // Tried again only when nobody got it yet: never sent twice.
     if (!lastTry && !reached) return 'again';
     return fail('data_failed');
@@ -1253,7 +1254,7 @@ export function startSchedules(services: McpServices, mailer: Mailer, pdf?: Page
     try {
       while (await runNextJob(services.db, services, handler));
     } catch (err) {
-      console.error('[schedules]', err instanceof Error ? err.message : err);
+      log.error('schedules', 'Running the due deliveries failed', err);
     } finally {
       places -= 1;
     }
@@ -1265,7 +1266,7 @@ export function startSchedules(services: McpServices, mailer: Mailer, pdf?: Page
       await requeueStale(services.db, () => handler.maxAttempts);
       await claimDueSchedules(services, new Date());
     } catch (err) {
-      console.error('[schedules]', err instanceof Error ? err.message : err);
+      log.error('schedules', 'Running the due deliveries failed', err);
     } finally {
       checking = false;
     }

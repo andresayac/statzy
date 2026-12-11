@@ -153,7 +153,7 @@ export function AuditLog(props: { load: (before?: number, filters?: AuditFilters
               kind: 'text',
               width: 'minmax(0, 0.7fr)',
               title: t('audit.col.who'),
-              cell: (e) => <span title={e.actor?.email}>{e.actor?.name ?? (e.action.startsWith('scim.') ? t('audit.directory') : t('audit.someone'))}</span>,
+              cell: (e) => <span title={e.actor?.email}>{e.actor?.name ?? whoElse(e)}</span>,
             },
             {
               key: 'when',
@@ -179,6 +179,12 @@ export function AuditLog(props: { load: (before?: number, filters?: AuditFilters
       )}
     </SettingsSection>
   );
+}
+
+/** Who did it when no person did: the organization's directory (SCIM), the server's command line, or someone since deleted. */
+function whoElse(e: AuditEntry): string {
+  if (e.details['via'] === 'cli') return t('audit.command_line');
+  return e.action.startsWith('scim.') ? t('audit.directory') : t('audit.someone');
 }
 
 function actionLabel(action: string): string {

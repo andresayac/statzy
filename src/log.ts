@@ -53,6 +53,11 @@ export function configureLog(next: Partial<{ format: 'text' | 'json'; level: Lev
   if (next.level && RANK[next.level]) settings.level = next.level;
 }
 
+/** What went wrong, as one line of text: an error's message, or the value itself. */
+export function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 function errorFields(err: unknown): Record<string, unknown> {
   if (err instanceof Error) return { error: err.message, ...(err.stack ? { stack: err.stack.split('\n').slice(1, 6).map((l) => l.trim()) } : {}) };
   return err === undefined ? {} : { error: String(err) };

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { log, errorText } from './log.js';
 import { Hono } from 'hono';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { staticRoutes } from './http/static.js';
@@ -439,12 +440,12 @@ export function createPageRenderer(
         });
       const started = await launchSandboxed(launch, options.requireSandbox === true);
       if (!started.sandboxed && sandboxed) {
-        console.warn(
-          '[render] Chromium could not start in its sandbox, so it runs without it:',
-          started.why,
-          '— in a container, allow unprivileged user namespaces (or run Chromium apart) to keep the pages it draws sandboxed, or set PDF_BROWSER_SANDBOX=required to draw nothing without it.',
+        log.warn(
+          'render',
+          'Chromium could not start in its sandbox, so it runs without it. In a container, allow unprivileged user namespaces (or run Chromium apart) to keep the pages it draws sandboxed, or set PDF_BROWSER_SANDBOX=required to draw nothing without it',
+          { why: started.why },
         );
-      } else if (started.sandboxed && !sandboxed) console.warn('[render] Chromium starts in its sandbox again.');
+      } else if (started.sandboxed && !sandboxed) log.info('render', 'Chromium starts in its sandbox again');
       sandboxed = started.sandboxed;
       return started.browser;
     });
@@ -459,7 +460,7 @@ export function createPageRenderer(
       (err: unknown) => {
         if (browser === launching) browser = null;
         checked = { ok: false, at: Date.now() };
-        console.warn('[render] the browser did not start:', (err instanceof Error ? err.message : String(err)).split('\n')[0]);
+        log.warn('render', 'The browser did not start', { error: errorText(err).split('\n')[0] });
       },
     );
     return launching;

@@ -27,7 +27,8 @@ import type { Mailer } from './mail.js';
 import type { PageRenderer } from './render.js';
 import { metrics, partOf, renderMetrics, statusClass } from './metrics.js';
 import { timingSafeEqual } from 'node:crypto';
-import { log, requestIdFrom, withLogContext } from './log.js';
+import { log, requestIdFrom, withLogContext, type LogContext } from './log.js';
+import { UserError } from './errors.js';
 
 export interface AppOptions {
   host: string;
@@ -88,7 +89,9 @@ export function createApp(input: McpServices, options: AppOptions) {
     const started = performance.now();
     const requestId = requestIdFrom(c.req.header('x-request-id'), (options.trustProxy ?? 0) > 0);
     c.header('x-request-id', requestId);
-    await withLogContext({ requestId }, () => next());
+    // One context for the request and its access line: the session fills in the person and team on the way.
+    const ctx: LogContext = { requestId };
+    await withLogContext(ctx, () => next());
     const part = partOf(c.req.path);
     metrics.httpRequests.inc({ part, status: statusClass(c.res.status) });
     const streamed = (c.res.headers.get('content-type') ?? '').startsWith('text/event-stream');
@@ -96,7 +99,7 @@ export function createApp(input: McpServices, options: AppOptions) {
     if (!streamed) metrics.httpSeconds.observe({ part }, ms / 1000);
     // One line per answer of the API and MCP, with the route as written (never the query string: a share key may be in it).
     if (part !== 'static' && !c.req.path.startsWith('/health')) {
-      withLogContext({ requestId }, () => log.access('http', `${c.req.method} ${c.req.routePath || c.req.path} ${c.res.status}`, { ms }));
+      withLogContext(ctx, () => log.access('http', `${c.req.method} ${c.req.routePath || c.req.path} ${c.res.status}`, { ms }));
     }
   });
   // Served over https: browsers keep to https for a year, whatever a link or a typed address says.
@@ -223,7 +226,12 @@ export function createApp(input: McpServices, options: AppOptions) {
   apiRoutes(app, services, { publicUrl: services.publicUrl, locale: options.locale, mailer: options.mailer, pdf: options.pdf, ai: options.ai, trustProxy: options.trustProxy });
   // Whatever a route of the web API throws gets its usual answer: a person's mistake its own message and
   // code, anything else an unexpected error with a reference; never Hono's plain-text page.
-  app.onError((err, c) => (c.req.path.startsWith('/api/') ? fail(c as unknown as Ctx, err) : c.text('Internal Server Error', 500)));
+  // Elsewhere, an unexpected error is logged with the request's id before its plain answer.
+  app.onError((err, c) => {
+    if (c.req.path.startsWith('/api/')) return fail(c as unknown as Ctx, err);
+    if (!(err instanceof UserError)) log.error('http', `${c.req.method} ${c.req.routePath || c.req.path} failed`, err);
+    return c.text('Internal Server Error', 500);
+  });
   // The link in delivery emails to stop receiving them: no session, its own page.
   unsubscribeRoutes(app, services);
   // Organizations' directories (SCIM 2.0), each with its organization's token.

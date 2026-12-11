@@ -1,4 +1,5 @@
 import { findTeam, type TeamRef } from '../../../admin.js';
+import { log } from '../../../log.js';
 import { removeOrganizationAdmin } from '../../../access.js';
 import { checkApiKey } from '../../../ai/agent.js';
 import { checkOpenAiKey } from '../../../ai/providers/openai-compatible.js';
@@ -244,7 +245,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
         });
       }
       await saveProbe(db, creds.modelId, result.checks);
-      console.info(`[ai] tested ${creds.model} in ${Date.now() - started} ms: ${result.checks.filter((x) => x.ok).length} of ${result.checks.length} passed`);
+      log.info('ai', 'Tested a model', { model: creds.model, ms: Date.now() - started, passed: result.checks.filter((x) => x.ok).length, checks: result.checks.length });
       return c.json(await readAiSettings(db, org.id));
     }),
   );

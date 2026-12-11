@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { log, errorText } from './log.js';
 import { createRemoteJWKSet, customFetch, errors as joseErrors, jwtVerify, type JWTPayload } from 'jose';
 import { isEmail, MAX_NAME_LENGTH, removeMember, ROLES, type Role } from './admin.js';
 import { audit } from './audit.js';
@@ -535,7 +536,7 @@ export async function finishSso(
     ({ payload: claims } = await jwtVerify(tokens['id_token'], keysOf(doc.jwks_uri), { issuer: doc.issuer, audience: config.client_id, clockTolerance: 60, maxTokenAge: '10m' }));
   } catch (err) {
     const why = err instanceof joseErrors.JOSEError ? err.code : 'unreadable';
-    console.warn('[sso] an ID token was refused:', why, err instanceof Error ? err.message : '');
+    log.warn('sso', 'An ID token was refused', { why, error: errorText(err) });
     throw fail('The identity provider’s answer could not be checked, so you were not signed in. Try again; if it fails again, tell your administrator.', 'sso.bad_token');
   }
   if (claims['nonce'] !== started.nonce) throw expired();
@@ -719,7 +720,7 @@ export async function applyTeams(db: Db, orgId: string, userId: string, email: s
       changes.removed.push(names.get(m.team_id)!);
     } catch (err) {
       // The team's last lead stays until someone else leads it.
-      console.warn('[sso] kept a membership:', err instanceof Error ? err.message : err);
+      log.warn('sso', 'Kept a membership', { error: errorText(err) });
     }
   }
   return changes;

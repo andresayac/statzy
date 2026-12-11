@@ -1,7 +1,8 @@
 import { deleteInBatches, type Db } from './db.js';
 import { sweepQuerySlots } from './connectors/slots.js';
 import { trimResults } from './results.js';
-import { sweepRetention } from './retention.js';
+import { retentionSteps } from './retention.js';
+import { log } from './log.js';
 import { metrics } from './metrics.js';
 import { sweepStaleTurns } from './turns.js';
 import { sweepBundles } from './pages.js';
@@ -17,32 +18,44 @@ import { SESSION_IDLE_DAYS } from './sessions.js';
  * stopped without giving them back, files of pages no dashboard draws any
  * more; and, as each organization chose, assistant
  * conversations, the query log and the activity log past their time
- * (retention.ts).
+ * (retention.ts). Each step stands on its own: one that fails is logged and
+ * counted, and the others still run.
  */
 
 export async function sweep(db: Db): Promise<Record<string, number>> {
-  const run = (table: string, where: string) => deleteInBatches(db, table, `SELECT ctid FROM ${table} WHERE ${where}`);
-  const deleted = {
-    sessions: await run('sessions', `expires_at < now() OR last_seen_at < now() - make_interval(days => ${SESSION_IDLE_DAYS})`),
-    password_resets: await run('password_resets', `expires_at < now() - interval '7 days'`),
-    invitations: await run(
+  const run = (table: string, where: string) => () => deleteInBatches(db, table, `SELECT ctid FROM ${table} WHERE ${where}`);
+  const steps: Record<string, () => Promise<number>> = {
+    sessions: run('sessions', `expires_at < now() OR last_seen_at < now() - make_interval(days => ${SESSION_IDLE_DAYS})`),
+    password_resets: run('password_resets', `expires_at < now() - interval '7 days'`),
+    invitations: run(
       'invitations',
       `(accepted_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at < now())
         AND GREATEST(created_at, expires_at, COALESCE(accepted_at, created_at), COALESCE(revoked_at, created_at)) < now() - interval '90 days'`,
     ),
-    rate_limits: await run('rate_limits', 'window_end < now()'),
-    share_unlocks: await run('share_unlocks', 'expires_at < now()'),
+    rate_limits: run('rate_limits', 'window_end < now()'),
+    share_unlocks: run('share_unlocks', 'expires_at < now()'),
     // Single sign-ons that never came back from the provider (each lasts ten minutes).
-    sso_states: await run('sso_states', `created_at < now() - interval '1 hour'`),
-    running_turns: await sweepStaleTurns(db),
-    dataset_results: await trimResults(db),
-    query_slots: await sweepQuerySlots(db),
+    sso_states: run('sso_states', `created_at < now() - interval '1 hour'`),
+    running_turns: () => sweepStaleTurns(db),
+    dataset_results: () => trimResults(db),
+    query_slots: () => sweepQuerySlots(db),
     // Files of pages made outside the platform that no version of any dashboard draws any more.
-    page_bundles: await sweepBundles(db),
+    page_bundles: () => sweepBundles(db),
     // Background jobs finished more than KEEP_DAYS ago: their history.
-    jobs: await trimJobs(db),
-    ...(await sweepRetention(db)),
+    jobs: () => trimJobs(db),
+    ...retentionSteps(db),
   };
+  const deleted: Record<string, number> = {};
+  for (const [table, step] of Object.entries(steps)) {
+    try {
+      deleted[table] = await step();
+    } catch (err) {
+      // Retention is a promise to organizations: one table that fails must not stop the others.
+      deleted[table] = 0;
+      metrics.housekeepingFailures.inc({ table });
+      log.error('housekeeping', 'A clean-up step failed', err, { table });
+    }
+  }
   for (const [table, n] of Object.entries(deleted)) if (n) metrics.housekeeping.inc({ table }, n);
   return deleted;
 }
@@ -50,7 +63,7 @@ export async function sweep(db: Db): Promise<Record<string, number>> {
 /** Sweeps now and every hour. The timer never keeps the process alive. */
 export function startHousekeeping(db: Db, everyMs = 3_600_000): NodeJS.Timeout {
   const once = () =>
-    sweep(db).catch((err: unknown) => console.error('[housekeeping]', err instanceof Error ? err.message : err));
+    sweep(db).catch((err: unknown) => log.error('housekeeping', 'The clean-up failed', err));
   void once();
   const timer = setInterval(() => void once(), everyMs);
   timer.unref();

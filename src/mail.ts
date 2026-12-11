@@ -1,4 +1,5 @@
 import { createTransport } from 'nodemailer';
+import { log } from './log.js';
 import type { Role } from './admin.js';
 import type { Db } from './db.js';
 import { metrics } from './metrics.js';
@@ -107,7 +108,7 @@ export async function trySend(mailer: Mailer | undefined, message: MailMessage):
     await mailer.send(message);
     return true;
   } catch (err) {
-    console.error('[mail]', err instanceof Error ? err.message : err);
+    log.error('mail', 'The mail server did not take a message', err);
     return false;
   }
 }

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/db.js';
-import { enqueue, jobRuns, requeueStale, runDueJobs, trimJobs, type JobHandler } from '../src/jobs.js';
+import { enqueue, jobRuns, requeueStale, runDueJobs, runNextJob, trimJobs, type JobHandler } from '../src/jobs.js';
 import { openWorldDb } from './helpers.js';
 
 /**
@@ -120,6 +120,42 @@ describe('background jobs', () => {
     stopping.abort();
     await done;
     expect(await state(id)).toMatchObject({ state: 'queued', attempt: 1 });
+  });
+
+  it('write their end only while their process still holds them', async () => {
+    // This process stalled past two minutes: its job went back to the queue and another process took it.
+    const id = (await enqueue(db, { kind: 'taken' }))!;
+    await runNextJob(db, null, handler(async (_s, job) => {
+      await db.query("UPDATE jobs SET locked_by = 'another-process', attempt = 2 WHERE id = $1", [job.id]);
+      return { mine: true };
+    }, { kind: 'taken' }));
+    expect(await db.query('SELECT state, locked_by, attempt, outcome FROM jobs WHERE id = $1', [id])).toEqual([
+      { state: 'running', locked_by: 'another-process', attempt: 2, outcome: null },
+    ]);
+    // Its failure, too, leaves the other run alone.
+    const failed = (await enqueue(db, { kind: 'taken-fails' }))!;
+    await runNextJob(db, null, handler(async (_s, job) => {
+      await db.query("UPDATE jobs SET locked_by = 'another-process' WHERE id = $1", [job.id]);
+      throw new Error('late');
+    }, { kind: 'taken-fails' }));
+    expect(await state(failed)).toMatchObject({ state: 'running', error: null });
+  });
+
+  it('are left to a process whose heartbeat came back after they were found stale', async () => {
+    const id = (await enqueue(db, { kind: 'revived' }))!;
+    await db.query("UPDATE jobs SET state = 'running', attempt = 1, locked_by = 'slow-process', heartbeat_at = now() - interval '1 hour' WHERE id = $1", [id]);
+    // Between finding it stale and requeueing it, its process beats again.
+    const racing: Db = {
+      ...db,
+      query: (async (sql: string, params?: unknown[]) => {
+        const rows = await db.query(sql, params);
+        if (sql.startsWith('SELECT id, kind, attempt FROM jobs')) await db.query('UPDATE jobs SET heartbeat_at = now() WHERE id = $1', [id]);
+        return rows;
+      }) as Db['query'],
+    };
+    expect(await requeueStale(racing, () => 3)).toBe(0);
+    expect(await state(id)).toMatchObject({ state: 'running' });
+    await db.query("UPDATE jobs SET state = 'done', finished_at = now() WHERE id = $1", [id]);
   });
 
   it('keep their history 30 days', async () => {

@@ -17,6 +17,8 @@ import { releaseProcessTurns } from './turns.js';
 import { setOutboundPolicy } from './outbound.js';
 import { startAuditSinks } from './audit-sink.js';
 import { applyPendingPlugins } from './plugin-gallery.js';
+import { stopJobs } from './jobs.js';
+import { log } from './log.js';
 
 loadDotEnv();
 const config = loadConfig();
@@ -86,6 +88,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       ? `Email: sending through ${new URL(config.mail.smtpUrl).host}, with scheduled deliveries`
       : 'Email: off (invitation and reset links are shown to copy; no scheduled deliveries)',
   );
+  console.log(config.background ? 'Background work: on (deliveries, extracts, housekeeping…)' : 'Background work: off in this process (BACKGROUND=off)');
   for (const line of startup) console.log(line);
   // Whether a browser starts is known after trying once; the try does not hold up the server.
   // The dashboard's PDF button always uses it; deliveries only when there is email to send them.
@@ -102,67 +105,70 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
   } else console.log(`${drawn}: off (PDF_BROWSER=off), so ${fallback}`);
 });
 
-// Old sessions, used links, ended brakes, assistant turns a stopped process left
-// behind and old query logs are deleted now and once an hour.
-const sweep = startHousekeeping(runtime.db);
-// Scheduled deliveries whose time came are sent, checked every minute.
-const deliveries = mailer ? startSchedules(services, mailer, pdf) : undefined;
-// Scheduled investigations whose time came are asked, checked every minute.
-const investigations = mailer ? startInvestigations(services, mailer) : undefined;
-// Teams that passed 80 % or all of the month's assistant budget: their admins and leads are told, checked every five minutes.
-const budgets = mailer ? startBudgetAlerts(services, mailer) : undefined;
-// Scheduled extracts whose time came save their dataset's rows, checked every minute.
-const extracts = startExtracts(services);
-// Tables imported from an address whose time came are read from it again, checked every minute.
-const fileRefreshes = startFileRefreshes(services);
-// Organizations that send their activity log elsewhere get what it gained, every minute.
-const auditSinks = startAuditSinks(services);
-// Datasets with an expected freshness are checked every hour: the newest row of the column that dates them.
-const health = startDatasetHealth(services);
-// Datasets in use are asked for their columns once a day: one gone or changed is told to the team's leads.
-const schemaChecks = startSchemaChecks(services);
+// With BACKGROUND=off this process only answers requests: another one runs the work below.
+const timers: NodeJS.Timeout[] = [];
+if (config.background) {
+  // Old sessions, used links, ended brakes, assistant turns a stopped process left
+  // behind and old query logs are deleted now and once an hour.
+  timers.push(startHousekeeping(runtime.db));
+  if (mailer) {
+    // Scheduled deliveries whose time came are sent, checked every minute.
+    timers.push(startSchedules(services, mailer, pdf));
+    // Scheduled investigations whose time came are asked, checked every minute.
+    timers.push(startInvestigations(services, mailer));
+    // Teams that passed 80 % or all of the month's assistant budget: their admins and leads are told, checked every five minutes.
+    timers.push(startBudgetAlerts(services, mailer));
+  }
+  // Scheduled extracts whose time came save their dataset's rows, checked every minute.
+  timers.push(startExtracts(services));
+  // Tables imported from an address whose time came are read from it again, checked every minute.
+  timers.push(startFileRefreshes(services));
+  // Organizations that send their activity log elsewhere get what it gained, every minute.
+  timers.push(startAuditSinks(services));
+  // Datasets with an expected freshness are checked every hour: the newest row of the column that dates them.
+  timers.push(startDatasetHealth(services));
+  // Datasets in use are asked for their columns once a day: one gone or changed is told to the team's leads.
+  timers.push(startSchemaChecks(services));
+}
 
 let stopping = false;
 async function shutdown() {
   if (stopping) return;
   stopping = true;
-  clearInterval(sweep);
-  if (deliveries) clearInterval(deliveries);
-  if (investigations) clearInterval(investigations);
-  if (budgets) clearInterval(budgets);
-  clearInterval(extracts);
-  clearInterval(fileRefreshes);
-  clearInterval(health);
-  clearInterval(schemaChecks);
-  clearInterval(auditSinks);
+  for (const timer of timers) clearInterval(timer);
   // Whatever happens below, the process ends within 20 seconds.
   setTimeout(() => {
-    console.error('Shutdown took too long; stopping now.');
+    log.error('process', 'Shutdown took too long; stopping now');
     process.exit(1);
   }, 20_000).unref();
   // New connections are refused; requests already running (an assistant answer
   // streams for minutes) get up to 15 seconds to finish before the database closes.
-  await new Promise<void>((resolve) => {
-    const drain = setTimeout(resolve, 15_000);
-    drain.unref();
-    server.close(() => {
-      clearTimeout(drain);
-      resolve();
-    });
-  });
+  // Background jobs running now are stopped and go back to the queue for another process
+  // (or the next start), instead of being cut when the database closes under them.
+  await Promise.all([
+    stopJobs(10_000),
+    new Promise<void>((resolve) => {
+      const drain = setTimeout(resolve, 15_000);
+      drain.unref();
+      server.close(() => {
+        clearTimeout(drain);
+        resolve();
+      });
+    }),
+  ]);
   try {
     // Answers still running stop with the process: their conversations are free at once,
     // on every other process too, instead of when their heartbeat expires.
-    await releaseProcessTurns(runtime.db).catch((err: unknown) => console.error('Could not free the running answers:', err));
+    await releaseProcessTurns(runtime.db).catch((err: unknown) => log.error('process', 'Could not free the running answers', err));
     await close();
     await renderer?.close();
     await runtime.close();
   } catch (err) {
-    console.error('Error while shutting down:', err);
+    log.error('process', 'Error while shutting down', err);
   }
   process.exit(0);
 }
 process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
 // A promise nobody awaited that fails is logged; the server keeps serving.
-process.on('unhandledRejection', (err) => console.error('[unhandled]', err));
+process.on('unhandledRejection', (err) => log.error('process', 'A promise failed and nobody awaited it', err));

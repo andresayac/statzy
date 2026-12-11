@@ -1,4 +1,5 @@
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { log } from './log.js';
 import { z } from 'zod';
 import type { Principal } from './auth.js';
 import { Dashboards, type PlatformServices, type VersionSource } from './dashboards/service.js';
@@ -38,7 +39,7 @@ function ok(data: unknown): CallToolResult {
 
 function fail(err: unknown): CallToolResult {
   if (isUserError(err)) return { content: [{ type: 'text', text: err.message }], isError: true };
-  console.error('[mcp] unexpected error', err);
+  log.error('mcp', 'A tool failed with an unexpected error', err);
   return { content: [{ type: 'text', text: 'Unexpected server error. Try again; if it persists, tell the platform administrator.' }], isError: true };
 }
 

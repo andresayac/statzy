@@ -1,4 +1,5 @@
 import { principalFor } from './auth.js';
+import { log } from './log.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
 import { Workspace, type Services } from './workspace.js';
@@ -113,7 +114,7 @@ export function startDatasetHealth(services: Services, everyMs = 5 * 60_000): No
     try {
       await runDueHealthChecks(services);
     } catch (err) {
-      console.error('[dataset-health]', err instanceof Error ? err.message : err);
+      log.error('dataset-health', 'The freshness checks failed', err);
     } finally {
       running = false;
     }

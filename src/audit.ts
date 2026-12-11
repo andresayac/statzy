@@ -1,4 +1,5 @@
 import type { Db } from './db.js';
+import { log } from './log.js';
 
 /**
  * The audit log: who shared or published what, who changed people,
@@ -28,7 +29,7 @@ export async function audit(db: Db, e: AuditEntry): Promise<void> {
       JSON.stringify(e.details ?? {}),
     ]);
   } catch (err) {
-    console.error('[audit]', err);
+    log.error('audit', 'Could not record an activity', err);
   }
 }
 
@@ -50,7 +51,7 @@ export async function auditPerson(db: Db, userId: string, e: { action: string; d
     );
     for (const r of rows) await audit(db, { organizationId: r.id, actorId: userId, action: e.action, target: r.email, details: e.details });
   } catch (err) {
-    console.error('[audit]', err);
+    log.error('audit', 'Could not record an activity', err);
   }
 }
 

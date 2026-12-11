@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { log } from './log.js';
 import { principalFor, type Principal } from './auth.js';
 import type { FileStore } from './connectors/files.js';
 import type { Db } from './db.js';
@@ -392,7 +393,7 @@ async function refreshRow(
         : options.signal?.aborted
           ? tooLong()
           : new UserError('The refresh stopped with an unexpected error.', 'invalid', 'file_source.unexpected');
-    if (!(err instanceof UserError) && !options.signal?.aborted) console.error('[file sources]', err);
+    if (!(err instanceof UserError) && !options.signal?.aborted) log.error('file-sources', 'A refresh stopped with an unexpected error', err);
     return finish(null, failure);
   }
 }
@@ -459,7 +460,7 @@ function wakeRefreshes(services: FileServices): void {
           woken = false;
         }
       } catch (err) {
-        console.error('[file sources]', err instanceof Error ? err.message : err);
+        log.error('file-sources', 'Refreshing tables from their addresses failed', err);
       } finally {
         places -= 1;
       }
@@ -479,7 +480,7 @@ export function startFileRefreshes(services: FileServices, everyMs = 60_000): No
     try {
       await claimDueRefreshes(services.db);
     } catch (err) {
-      console.error('[file sources]', err instanceof Error ? err.message : err);
+      log.error('file-sources', 'Refreshing tables from their addresses failed', err);
     } finally {
       checking = false;
     }

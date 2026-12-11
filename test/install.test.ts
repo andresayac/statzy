@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ENV_NAMES, loadConfig, SHIPPED_SERVER_PLUGINS } from '../src/config.js';
 import { ensureInstallationAdmin } from '../src/bootstrap.js';
 import { readPasswordReset } from '../src/access.js';
-import { invitationMail, resetMail } from '../src/mail.js';
+import { invitationMail, resetMail, type MailMessage } from '../src/mail.js';
 import { buildWorld, type World } from './helpers.js';
 
 /** What a Docker installation relies on: configuration from the environment and the first admin. */
@@ -102,6 +102,22 @@ describe('first installation admin', () => {
     expect(await readPasswordReset(world.db, token1)).toBeNull();
     const admin = await world.db.query<{ is_admin: boolean; name: string }>('SELECT is_admin, name FROM users WHERE email = $1', ['root@demo.com']);
     expect(admin[0]).toEqual({ is_admin: true, name: 'Root' });
+  });
+
+  it('mails the link instead of printing it when the installation sends email', async () => {
+    const sent: MailMessage[] = [];
+    const lines = await ensureInstallationAdmin(world.db, {
+      admin: { email: 'root@demo.com' },
+      publicUrl: 'https://d.example.com',
+      mailer: { send: async (m) => void sent.push(m) },
+    });
+    // The log, which others may read, never shows it.
+    expect(lines.join('\n')).not.toMatch(/\/reset\//);
+    expect(lines.join('\n')).toMatch(/is being sent by email\. If it does not arrive: user reset-link --email root@demo\.com/);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toHaveLength(1);
+    const token = /\/reset\/([\w-]+)/.exec(sent[0]!.text)![1]!;
+    expect(await readPasswordReset(world.db, token)).toEqual({ email: 'root@demo.com' });
   });
 
   it('promotes an existing person only while the installation has no admin, then stays quiet', async () => {

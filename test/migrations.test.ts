@@ -58,9 +58,9 @@ describe('the platform’s migrations', () => {
         folder({ '1001-things.js': [1001, 'CREATE TABLE things (id bigint)'], '1002-more.js': [1002, 'ALTER TABLE things ADD COLUMN name text'] }),
       );
       await migrate(db, edited);
-      expect(warn.mock.calls.flat().join(' ')).toMatch(/1001-things was edited after it was applied/);
+      expect(warn.mock.calls.flat().join(' ')).toMatch(/edited after it was applied.*migration=1001-things/);
       // An upgrade says what it applies.
-      expect(log.mock.calls.flat().join(' ')).toMatch(/applying 1002-more/);
+      expect(log.mock.calls.flat().join(' ')).toMatch(/Applying a migration \(migration=1002-more\)/);
       expect((await db.query('SELECT version FROM schema_migrations WHERE version > 1000')).length).toBe(2);
     } finally {
       await db.close();

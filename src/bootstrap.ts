@@ -2,12 +2,14 @@ import type { Db } from './db.js';
 import { createUser } from './admin.js';
 import { createPasswordReset } from './access.js';
 import { resetMail, trySend, type Mailer, type MailLocale } from './mail.js';
+import { log } from './log.js';
 
 /**
  * First start of an installation: creates the installation admin named by
  * ADMIN_EMAIL and gives them a link to choose their password. No password
  * ever travels through configuration. While that person has no password,
- * every start prints a fresh link.
+ * every start makes a fresh link: mailed when the installation sends email
+ * (the log, which others may read, then never shows it), printed otherwise.
  */
 
 export const BOOTSTRAP_LINK_HOURS = 24;
@@ -58,10 +60,16 @@ export async function ensureInstallationAdmin(
     const reset = await createPasswordReset(db, email, BOOTSTRAP_LINK_HOURS * 60);
     if (reset) {
       const url = `${options.publicUrl}/reset/${reset.token}`;
-      // Not awaited: an unreachable mail server must not hold the start for minutes.
-      void trySend(options.mailer, resetMail({ to: email, url, expiresAt: reset.expiresAt }, options.mail ?? { locale: 'en-US', timeZone: 'UTC' })).then(
-        (mailed) => mailed && console.log(`The link to choose the password of ${email} was also sent by email.`),
-      );
+      if (options.mailer) {
+        // Not awaited: an unreachable mail server must not hold the start for minutes.
+        void trySend(options.mailer, resetMail({ to: email, url, expiresAt: reset.expiresAt }, options.mail ?? { locale: 'en-US', timeZone: 'UTC' })).then((mailed) =>
+          mailed
+            ? log.info('bootstrap', 'The link to choose the installation admin password was sent by email', { email })
+            : log.warn('bootstrap', 'The link to choose the installation admin password could not be sent: print one with the command line (user reset-link)', { email }),
+        );
+        lines.push(`A link to choose the password of ${email} (valid ${BOOTSTRAP_LINK_HOURS} h, once) is being sent by email. If it does not arrive: user reset-link --email ${email}`);
+        return lines;
+      }
       lines.push(
         `Open this link to choose the password of ${email} (valid ${BOOTSTRAP_LINK_HOURS} h, once; restart for a new one):`,
         `  ${url}`,

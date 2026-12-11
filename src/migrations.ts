@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { log } from './log.js';
 import { readdirSync } from 'node:fs';
 import type { Db } from './db.js';
 import type { Migration } from './migrations/types.js';
@@ -74,13 +75,13 @@ export async function migrate(db: Db, migrations: LoadedMigration[] = MIGRATIONS
     const was = done.get(m.version);
     // Applied before checksums were kept: this text is taken as the one applied.
     if (was === null || was === undefined) await db.query('UPDATE schema_migrations SET checksum = $2 WHERE version = $1 AND checksum IS NULL', [m.version, sum]);
-    else if (was !== sum) console.warn(`[migrations] ${m.name} was edited after it was applied here: released migrations are never edited, the change goes in a new one.`);
+    else if (was !== sum) log.warn('migrations', 'A migration was edited after it was applied here: released migrations are never edited, the change goes in a new one', { migration: m.name });
   }
   // A database being upgraded says what it applies; a new one, made by the same steps, says nothing.
   const upgrading = done.size > 0;
   for (const m of migrations) {
     if (done.has(m.version)) continue;
-    if (upgrading) console.log(`[migrations] applying ${m.name}`);
+    if (upgrading) log.info('migrations', 'Applying a migration', { migration: m.name });
     await db.transaction(async (tx) => {
       // Two processes starting together (a server and the command line, two replicas)
       // take turns here, and the second sees the migration already applied.

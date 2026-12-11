@@ -1,4 +1,5 @@
 import { CONNECTION_DEFAULTS, connectionKind, checkConnectionHost, connectionUrl, createConnection, deleteConnection, getConnection, MAX_QUERIES_AT_ONCE, updateConnection, type TeamRef } from '../../../admin.js';
+import { log, errorText } from '../../../log.js';
 import { pluginKind, usesCredentials } from '../../../connectors/kinds.js';
 import { UserError } from '../../../errors.js';
 import { createAgent, deleteAgent, findAgent, rotateAgentToken } from '../../../agents/service.js';
@@ -40,6 +41,15 @@ export function connectionProblem(err: unknown): { code: string; text: string } 
   };
 }
 
+/** The host of an address for the log: never what may stand before it (a user and password typed in it). */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host || connectionKind(url);
+  } catch {
+    return 'unreadable';
+  }
+}
+
 /** Administration of a team's data: connections, agents, access by area and scheduled extracts. */
 export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
   const { services, db, pool, guarded, managedTeam, teamRef, audited } = k;
@@ -59,7 +69,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
       if (err instanceof UserError && /^(agent\.|connection\.agent_)/.test(err.code ?? '')) throw err;
       // What the other end answered stays in the server's log: it may be an internal
       // service's page, and the address is whatever the lead typed.
-      console.error('[connection check]', settings.url, err instanceof Error ? err.message : String(err));
+      log.warn('connection-check', 'A connection could not be reached', { kind: connectionKind(settings.url), host: hostOf(settings.url), error: errorText(err) });
       // A plugin's connector says what is wrong in its own words (its code is the server's own, allowed by whoever runs it).
       const added = pluginKind(connectionKind(settings.url));
       if (added && err instanceof UserError) {

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { log } from '../log.js';
 import { principalFor, type Principal } from '../auth.js';
 import { recordRun, sendNotice } from '../scheduled.js';
 import { runTurn, type ModelCall, type ToolBox } from '../ai/agent.js';
@@ -449,7 +450,7 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
       await mailer.send(m);
       delivered++;
     } catch (err) {
-      console.error('[investigations] send', err instanceof Error ? err.message : err);
+      log.error('investigations', 'Sending an investigation failed', err);
     }
   }
   if (!delivered) return failure('send_failed');
@@ -479,7 +480,7 @@ function investigationJob(mailer: Mailer, ai: InvestigationAi, counts?: Counts):
       try {
         outcome = await runOne(services, mailer, ai, r, signal);
       } catch (err) {
-        console.error('[investigations]', err instanceof Error ? err.message : err);
+        log.error('investigations', 'An investigation failed', err, { investigation: r.id });
         outcome = failure('failed');
       }
       // The person's or the team's turns were taken: it runs again in a few minutes (runOne moved its time).
@@ -542,7 +543,7 @@ export function startInvestigations(services: McpServices, mailer: Mailer, ai: I
     try {
       while (await runNextJob(services.db, services, handler));
     } catch (err) {
-      console.error('[investigations]', err instanceof Error ? err.message : err);
+      log.error('investigations', 'Running the due investigations failed', err);
     } finally {
       places -= 1;
     }
@@ -554,7 +555,7 @@ export function startInvestigations(services: McpServices, mailer: Mailer, ai: I
       await requeueStale(services.db, () => handler.maxAttempts);
       await claimDueInvestigations(services, new Date());
     } catch (err) {
-      console.error('[investigations]', err instanceof Error ? err.message : err);
+      log.error('investigations', 'Running the due investigations failed', err);
     } finally {
       checking = false;
     }

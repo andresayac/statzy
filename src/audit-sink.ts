@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { log } from './log.js';
 import { webhookSignature } from './channels.js';
 import type { Db } from './db.js';
 import type { McpServices } from './mcp.js';
@@ -193,7 +194,7 @@ export function startAuditSinks(services: McpServices, everyMs = 60_000): NodeJS
     try {
       await sendAuditSinks(services);
     } catch (err) {
-      console.error('[audit-sink]', err instanceof Error ? err.message : err);
+      log.error('audit-sink', 'Sending the activity logs failed', err);
     } finally {
       running = false;
     }

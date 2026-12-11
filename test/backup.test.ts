@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { backup, keyFingerprint, MANIFEST, restore, verifyBackup } from '../src/backup.js';
+import { backup, keyFingerprint, MANIFEST, pgConnection, restore, verifyBackup } from '../src/backup.js';
 import { createOrganization } from '../src/admin.js';
 import { loadConfig } from '../src/config.js';
 import { openDb } from '../src/db.js';
@@ -47,10 +47,24 @@ describe('a backup of an installation on the embedded database', () => {
     // Never into a folder that holds something.
     await expect(backup(configFor(data), out)).rejects.toThrow(/not empty/);
 
+    // Only the user that made it may read it.
+    if (process.platform !== 'win32') {
+      expect(statSync(out).mode & 0o777).toBe(0o700);
+      expect(statSync(join(out, 'files', 'team.duckdb')).mode & 0o777).toBe(0o600);
+      expect(statSync(join(out, MANIFEST)).mode & 0o777).toBe(0o600);
+    }
+
     // A changed file is found.
     writeFileSync(join(out, 'files', 'team.duckdb'), 'tampered');
     expect(verifyBackup(out).problems).toEqual(['changed: files/team.duckdb']);
     writeFileSync(join(out, 'files', 'team.duckdb'), 'imported rows');
+
+    // So is a plugin put in after it was made, and the backup is not restored with it.
+    mkdirSync(join(out, 'plugins', 'added'), { recursive: true });
+    writeFileSync(join(out, 'plugins', 'added', 'index.js'), 'globalThis.x = 1');
+    expect(verifyBackup(out).problems).toEqual(['not in the manifest: plugins/added/index.js']);
+    await expect(restore(configFor(temp()), out)).rejects.toThrow(/not in the manifest: plugins\/added\/index\.js/);
+    rmSync(join(out, 'plugins', 'added'), { recursive: true });
 
     // A file of several pieces is hashed whole: a byte changed near its end is found too.
     const big = randomBytes(3 * 1024 * 1024 + 17);
@@ -75,7 +89,8 @@ describe('a backup of an installation on the embedded database', () => {
     await expect(restore(configFor(fresh), out)).rejects.toThrow(/--force/);
     await restore(configFor(fresh), out, { force: true });
     expect(readdirSync(fresh).some((n) => n.startsWith('pg.before-restore-'))).toBe(true);
-  });
+    // Embedded databases on disk, backed up three times and restored twice: slow when the whole suite shares the machine.
+  }, 90_000);
 
   it('is not put back with another key', async () => {
     const data = temp();
@@ -127,6 +142,15 @@ describe('a backup of an installation on PostgreSQL', () => {
     } finally {
       await target.drop();
     }
+  });
+
+  it('gives pg_dump and pg_restore the password in their environment, never on their command line', () => {
+    expect(pgConnection('postgres://platform:s%40cret@db.internal:5432/platform?sslmode=require')).toMatchObject({
+      url: 'postgres://platform@db.internal:5432/platform?sslmode=require',
+      env: { PGPASSWORD: 's@cret' },
+    });
+    // Without one in the address (Docker Compose sets PGPASSWORD itself), the address goes as it is.
+    expect(pgConnection('postgres://platform@db:5432/platform').url).toBe('postgres://platform@db:5432/platform');
   });
 
   it('uses pg_dump, and says the command to run when it is not installed', async () => {

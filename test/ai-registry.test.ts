@@ -39,6 +39,7 @@ const LOCAL = 'http://127.0.0.1:11434/v1';
 describe('the migration to several providers and models', () => {
   it("copies an organization's key and model into one provider and one model that does every task, and keeps the key in one place", async () => {
     const all = await loadMigrations();
+    // Up to 0061 only: a later one drops the columns it emptied.
     const db = await openDb({ dataDir: 'memory', migrations: all.filter((m) => m.version < 61) });
     try {
       const [claude, other, none] = [randomUUID(), randomUUID(), randomUUID()];
@@ -59,7 +60,7 @@ describe('the migration to several providers and models', () => {
          VALUES ($1, 'v1:other-key', '', 'llama3.3', 10, 'openai', $2, 0, 0)`,
         [other, LOCAL],
       );
-      await migrate(db, all);
+      await migrate(db, all.filter((m) => m.version <= 61));
 
       const providers = await db.query<{ organization_id: string; name: string; kind: string; base_url: string | null; api_key_sealed: string; key_hint: string }>(
         'SELECT organization_id, name, kind, base_url, api_key_sealed, key_hint FROM ai_providers ORDER BY name',
@@ -88,6 +89,10 @@ describe('the migration to several providers and models', () => {
         { api_key_sealed: null, model: null, team_monthly_limit_usd: 10 },
         { api_key_sealed: null, model: null, team_monthly_limit_usd: 30 },
       ]);
+      // Then the emptied columns go (0091); the teams' limit stays.
+      await migrate(db, all);
+      const columns = await db.query<{ column_name: string }>("SELECT column_name FROM information_schema.columns WHERE table_name = 'organization_ai' ORDER BY column_name");
+      expect(columns.map((c) => c.column_name)).toEqual(['organization_id', 'team_monthly_limit_usd', 'updated_at', 'updated_by']);
       expect(await readAiSettings(db, claude)).toMatchObject({ configured: true, provider: 'anthropic', model: 'claude-sonnet-5-5', key_hint: '…cdef', team_monthly_limit_usd: 30 });
       expect(await readAiSettings(db, none)).toMatchObject({ configured: false, providers: [] });
     } finally {

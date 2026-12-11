@@ -18,6 +18,9 @@ export default defineConfig({
       '/static': 'http://127.0.0.1:4000',
       '/plugins': 'http://127.0.0.1:4000',
       '/mcp': 'http://127.0.0.1:4000',
+      // Pages made outside the platform (their files, in a sandbox of their own) and the link that stops deliveries.
+      '^/page/': 'http://127.0.0.1:4000',
+      '^/unsubscribe/': 'http://127.0.0.1:4000',
     },
   },
 });

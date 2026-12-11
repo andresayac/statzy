@@ -1,4 +1,5 @@
 import { parseMarkup } from '../markup.js';
+import { log } from '../log.js';
 import { isTag } from 'domhandler';
 import { UserError } from '../errors.js';
 import { Limiter } from '../limiter.js';
@@ -132,7 +133,7 @@ export async function pictureDashboard(boards: Dashboards, renderer: PageRendere
       block: input.block,
     });
   } catch (err) {
-    console.error('[picture]', err instanceof Error ? err.message.split('\n')[0] : err);
+    log.error('picture', 'The dashboard could not be drawn', err);
     throw new UserError('The dashboard could not be drawn to show it. Try again; if it fails again, work from the document.', 'invalid', 'picture.failed');
   }
 

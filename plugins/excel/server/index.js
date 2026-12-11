@@ -20,7 +20,6 @@ const MAX_TEXT = 32_767;
 /** Text as XML, without the characters XML cannot hold. */
 const xml = (text) =>
   String(text)
-    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

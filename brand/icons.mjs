@@ -76,7 +76,8 @@ await page.setContent(`<html><head><style>
   p { margin: 28px 0 0; font-size: 34px; font-weight: 500; line-height: 1.3; color: #12535C; max-width: 620px; }
 </style></head><body>${logo.replace(/ width="1200" height="780"/, '')}<div><h1>Statzy</h1>
 <p>Ask for a report in your own words and get it from your own data.</p></div></body></html>`);
-await page.evaluate(() => document.fonts.ready);
+// Runs in the page, where document is.
+await page.evaluate(() => globalThis.document.fonts.ready);
 writeFileSync(here('./social-preview.png'), await page.screenshot());
 
 await browser.close();

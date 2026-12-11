@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { log } from '../log.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Db } from '../db.js';
 import { cancelled, connectionBusy } from './pool.js';
@@ -114,7 +115,7 @@ export class QuerySlots {
     try {
       await this.db.query('DELETE FROM query_slots WHERE connection_id = $1 AND slot = $2 AND lease_id = $3', [lease.connectionId, lease.slot, lease.leaseId]);
     } catch (err) {
-      console.error('[query slots] release:', err instanceof Error ? err.message : err);
+      log.error('query-slots', 'Could not give back a query slot', err);
     }
   }
 

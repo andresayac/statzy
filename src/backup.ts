@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { Config } from './config.js';
 import { openDb } from './db.js';
@@ -14,6 +14,8 @@ import { lockEmbedded } from './runtime.js';
  * teams imported, and the plugins installed from the gallery. A manifest says
  * what it holds, with a fingerprint of the encryption key it needs (never the
  * key) and a hash of every file, so a copy can be checked before it is needed.
+ * A backup holds the whole installation (password hashes, sealed secrets, the
+ * teams' data): only the user that made it may read it.
  */
 
 export interface BackupManifest {
@@ -62,10 +64,37 @@ function version(): string {
   }
 }
 
+/**
+ * The address a PostgreSQL tool is given, and its environment: the password goes in PGPASSWORD, never on
+ * its command line, where any user of the machine can read it in the list of processes.
+ */
+export function pgConnection(url: string): { url: string; env: NodeJS.ProcessEnv } {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { url, env: process.env };
+  }
+  const password = decodeURIComponent(parsed.password);
+  if (!password) return { url, env: process.env };
+  parsed.password = '';
+  return { url: parsed.toString(), env: { ...process.env, PGPASSWORD: password } };
+}
+
+/** Only this user may read or write what a backup holds (no effect where the system has no such modes). */
+function keepPrivate(dir: string): void {
+  chmodSync(dir, 0o700);
+  for (const d of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, d.name);
+    if (d.isDirectory()) keepPrivate(p);
+    else if (d.isFile()) chmodSync(p, 0o600);
+  }
+}
+
 /** Runs a PostgreSQL tool; a missing one is said with the command to run by hand. */
-function tool(name: 'pg_dump' | 'pg_restore', args: string[], hint: string): Promise<void> {
+function tool(name: 'pg_dump' | 'pg_restore', args: string[], hint: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(name, args, { stdio: ['ignore', 'inherit', 'pipe'] });
+    const child = spawn(name, args, { stdio: ['ignore', 'inherit', 'pipe'], env });
     let err = '';
     child.stderr.on('data', (d: Buffer) => (err += d.toString()));
     child.on('error', (e: NodeJS.ErrnoException) =>
@@ -78,7 +107,7 @@ function tool(name: 'pg_dump' | 'pg_restore', args: string[], hint: string): Pro
 /** Writes a copy of the installation into `out`, an empty or new folder. */
 export async function backup(config: Config, out: string): Promise<BackupManifest> {
   if (existsSync(out) && readdirSync(out).length) throw new UserError(`${out} is not empty: back up into a new folder.`);
-  mkdirSync(out, { recursive: true });
+  mkdirSync(out, { recursive: true, mode: 0o700 });
   const database = config.databaseUrl ? 'postgres' : 'pglite';
   if (database === 'pglite') {
     // The embedded database is copied as its folder, with the server stopped (only one process may open it).
@@ -90,7 +119,8 @@ export async function backup(config: Config, out: string): Promise<BackupManifes
     }
   } else {
     const file = join(out, 'database.dump');
-    await tool('pg_dump', ['--format=custom', '--no-owner', `--file=${file}`, config.databaseUrl!], `pg_dump --format=custom --no-owner --file=${file} "$DATABASE_URL"`);
+    const pg = pgConnection(config.databaseUrl!);
+    await tool('pg_dump', ['--format=custom', '--no-owner', `--file=${file}`, `--dbname=${pg.url}`], `pg_dump --format=custom --no-owner --file=${file} "$DATABASE_URL"`, pg.env);
   }
   // The files teams imported and the plugins installed from the gallery. Imported files are copied as they are:
   // for a consistent copy of them, back up while nobody imports a file (or with the server stopped).
@@ -100,6 +130,7 @@ export async function backup(config: Config, out: string): Promise<BackupManifes
   ] as const) {
     if (existsSync(from)) cpSync(from, join(out, to), { recursive: true });
   }
+  keepPrivate(out);
   const files = walk(out).map((p) => ({ name: relative(out, p).split(sep).join('/'), bytes: statSync(p).size, sha256: hashOf(p) }));
   const manifest: BackupManifest = {
     version: version(),
@@ -109,7 +140,7 @@ export async function backup(config: Config, out: string): Promise<BackupManifes
     key_fingerprint: keyFingerprint(config.secretKey),
     files,
   };
-  writeFileSync(join(out, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
+  writeFileSync(join(out, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
   return manifest;
 }
 
@@ -119,7 +150,10 @@ function readManifest(folder: string): BackupManifest {
   return JSON.parse(readFileSync(file, 'utf8')) as BackupManifest;
 }
 
-/** Checks every file of a backup against its manifest; returns what is missing or changed. */
+/**
+ * Checks every file of a backup against its manifest; returns what is missing, changed, or there without being
+ * listed (a file or a plugin put in after the backup was made would otherwise be restored with it).
+ */
 export function verifyBackup(folder: string): { manifest: BackupManifest; problems: string[] } {
   const manifest = readManifest(folder);
   const problems: string[] = [];
@@ -127,6 +161,11 @@ export function verifyBackup(folder: string): { manifest: BackupManifest; proble
     const p = join(folder, ...f.name.split('/'));
     if (!existsSync(p)) problems.push(`missing: ${f.name}`);
     else if (statSync(p).size !== f.bytes || hashOf(p) !== f.sha256) problems.push(`changed: ${f.name}`);
+  }
+  const listed = new Set(manifest.files.map((f) => f.name));
+  for (const p of walk(folder)) {
+    const name = relative(folder, p).split(sep).join('/');
+    if (name !== MANIFEST && !listed.has(name)) problems.push(`not in the manifest: ${name}`);
   }
   return { manifest, problems };
 }
@@ -176,10 +215,12 @@ export async function restore(config: Config, from: string, options: { force?: b
       await db.close();
     }
     const file = join(from, 'database.dump');
+    const pg = pgConnection(config.databaseUrl!);
     await tool(
       'pg_restore',
-      ['--no-owner', '--clean', '--if-exists', `--dbname=${config.databaseUrl!}`, file],
+      ['--no-owner', '--clean', '--if-exists', `--dbname=${pg.url}`, file],
       `pg_restore --no-owner --clean --if-exists --dbname="$DATABASE_URL" ${file}`,
+      pg.env,
     );
   }
   for (const [name, to] of [

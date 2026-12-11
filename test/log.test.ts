@@ -6,7 +6,7 @@ import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { loadDotEnv } from '../src/config.js';
 import { configureLog, log, logSettingsFrom, requestIdFrom, withLogContext } from '../src/log.js';
-import { buildWorld } from './helpers.js';
+import { buildWorld, PASSWORD } from './helpers.js';
 
 /** The server's log: one line per event, with the request it belongs to, as text or as JSON. */
 
@@ -66,6 +66,43 @@ describe('the log', () => {
 });
 
 describe('a request', () => {
+  it("is logged with the person and team its session gave, and an unexpected error outside /api/ with its id", async () => {
+    const world = await buildWorld();
+    const app = createApp(world.services, { host: '127.0.0.1', locale: 'en-US' }).app as unknown as Hono;
+    const lines: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((l: string) => void lines.push(l));
+    vi.spyOn(console, 'error').mockImplementation((l: string) => void lines.push(l));
+    configureLog({ format: 'json' });
+    try {
+      const post = (path: string, body: unknown, cookie = '') =>
+        app.request(`http://127.0.0.1${path}`, {
+          method: 'POST',
+          headers: { host: '127.0.0.1', origin: 'http://127.0.0.1', 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+          body: JSON.stringify(body),
+        });
+      const cookie = (await post('/api/auth/login', { email: 'ana@demo.com', password: PASSWORD })).headers.get('set-cookie')!.split(';')[0]!;
+      await post('/api/me/team', { team: 'demo/spain' }, cookie);
+      const signedIn = await app.request('http://127.0.0.1/api/me', { headers: { host: '127.0.0.1', cookie } });
+      expect(signedIn.status).toBe(200);
+      const access = lines.map((l) => JSON.parse(l) as Record<string, unknown>).find((l) => l['scope'] === 'http' && String(l['message']).startsWith('GET /api/me'));
+      expect(access).toMatchObject({ level: 'info', request: signedIn.headers.get('x-request-id'), user: expect.any(String), team: expect.any(String) });
+
+      // A route outside /api/ that fails (the MCP endpoint, its database gone): the plain answer, and a line to find it by.
+      const gone = { ...world.db, query: () => Promise.reject(new Error('the database went away')) } as unknown as typeof world.db;
+      const broken = createApp({ ...world.services, db: gone }, { host: '127.0.0.1', locale: 'en-US' }).app as unknown as Hono;
+      const failed = await broken.request('http://127.0.0.1/mcp', {
+        method: 'POST',
+        headers: { host: '127.0.0.1', authorization: `Bearer ${world.tokens.anaSpain}`, 'content-type': 'application/json' },
+        body: '{}',
+      });
+      expect(failed.status).toBe(500);
+      const error = lines.map((l) => JSON.parse(l) as Record<string, unknown>).find((l) => l['level'] === 'error');
+      expect(error).toMatchObject({ scope: 'http', message: 'POST /mcp failed', error: 'the database went away', request: failed.headers.get('x-request-id') });
+    } finally {
+      await world.db.close();
+    }
+  });
+
   it('says its id, and the server says whether it is ready', async () => {
     const world = await buildWorld();
     const app = createApp(world.services, { host: '127.0.0.1', locale: 'en-US' }).app as unknown as Hono;

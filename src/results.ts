@@ -1,4 +1,5 @@
 import { promisify } from 'node:util';
+import { log } from './log.js';
 import { gunzip, gzip } from 'node:zlib';
 import { hashToken } from './crypto.js';
 import type { Db } from './db.js';
@@ -200,7 +201,7 @@ export class SharedResults implements ResultCache {
       }
     } catch (err) {
       // The query runs instead, as if nothing were kept.
-      console.error('[results] could not read a result:', err instanceof Error ? err.message : err);
+      log.error('results', 'Could not read a kept result', err);
       return undefined;
     }
     // Stored, and the same as the copy here.
@@ -237,7 +238,7 @@ export class SharedResults implements ResultCache {
       await this.#trimNowAndThen();
       return value;
     } catch (err) {
-      console.error('[results] could not keep a result:', err instanceof Error ? err.message : err);
+      log.error('results', 'Could not keep a result', err);
       return cached(result, new Date());
     }
   }
@@ -246,7 +247,7 @@ export class SharedResults implements ResultCache {
   async #trimNowAndThen(): Promise<void> {
     if (Date.now() - this.#trimmedAt < TRIM_EVERY_MS) return;
     this.#trimmedAt = Date.now();
-    await trimResults(this.db).catch((err: unknown) => console.error('[results] trim:', err instanceof Error ? err.message : err));
+    await trimResults(this.db).catch((err: unknown) => log.error('results', 'Could not trim the kept results', err));
   }
 }
 

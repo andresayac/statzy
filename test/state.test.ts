@@ -200,6 +200,12 @@ describe("the visitor's address", () => {
     expect(() => loadConfig({ SECRET_KEY: KEY, OUTBOUND_PRIVATE_NETWORKS: 'sometimes' })).toThrow(/OUTBOUND_PRIVATE_NETWORKS must be on or off/);
   });
 
+  it('reads BACKGROUND as on or off, on unless said: off makes a web-only process', () => {
+    expect(loadConfig({ SECRET_KEY: KEY }).background).toBe(true);
+    expect(loadConfig({ SECRET_KEY: KEY, BACKGROUND: 'off' }).background).toBe(false);
+    expect(() => loadConfig({ SECRET_KEY: KEY, BACKGROUND: 'later' })).toThrow(/BACKGROUND must be on or off/);
+  });
+
   it('comes from the connection without a proxy, whatever X-Forwarded-For says, and a hint is logged once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {

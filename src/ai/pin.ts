@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { log } from '../log.js';
 import type { Principal } from '../auth.js';
 import { Dashboards, type PlatformServices } from '../dashboards/service.js';
 import { splitBlocks, validateDashboard } from '../dashboards/validate.js';
@@ -251,7 +252,7 @@ export async function pinVisual(services: PlatformServices, who: Principal, conv
     // The block was not added (for example, someone saved the draft meanwhile): its dataset goes too.
     await services.db
       .query('DELETE FROM datasets WHERE team_id = $1 AND name = $2 AND NOT EXISTS (SELECT 1 FROM query_log WHERE dataset_id = datasets.id)', [who.teamId, datasetName])
-      .catch((e: unknown) => console.error('[pin] could not remove the dataset of a pin that failed', e));
+      .catch((e: unknown) => log.error('pin', 'Could not remove the dataset of a pin that failed', e));
     throw err;
   }
 }

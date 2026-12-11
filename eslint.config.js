@@ -21,7 +21,8 @@ Module._resolveFilename = function (request, ...rest) {
 const { default: tseslint } = await import('typescript-eslint');
 
 export default defineConfig(
-  { ignores: ['dist/', 'coverage/', 'node_modules/', 'plugins/', 'deploy/', 'docs/', 'data/'] },
+  // plugins/core/index.js is built from web/core (pnpm run build:core): its sources are linted there.
+  { ignores: ['dist/', 'coverage/', 'node_modules/', 'plugins/core/index.js', 'deploy/', 'docs/', 'data/'] },
   // A disable comment that no longer silences anything is an error: it goes, or the code it excused is back.
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
   js.configs.recommended,
@@ -37,8 +38,18 @@ export default defineConfig(
     },
   },
   {
-    files: ['src/**/*.ts', 'test/**/*.ts', 'e2e/**/*.ts', 'scripts/**/*.{ts,mjs}', '*.config.{js,ts}'],
+    files: ['src/**/*.ts', 'test/**/*.ts', 'e2e/**/*.ts', 'scripts/**/*.{ts,mjs}', '*.config.{js,ts}', 'brand/*.mjs'],
     languageOptions: { globals: globals.node },
+  },
+  {
+    // The plugins' server code runs in the server, with its rights: it is linted as the server is.
+    files: ['plugins/*/server/**/*.js'],
+    languageOptions: { globals: globals.node, sourceType: 'module' },
+  },
+  {
+    // The plugins' components and the gallery's run in the frame, a browser page.
+    files: ['plugins/*/*.js', 'gallery/src/**/*.js'],
+    languageOptions: { globals: globals.browser, sourceType: 'module' },
   },
   {
     // The web app, and its tests, which run in a browser-like document.

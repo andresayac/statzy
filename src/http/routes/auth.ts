@@ -1,4 +1,5 @@
 import { auditPerson } from '../../audit.js';
+import { log } from '../../log.js';
 import { isUserError, UserError } from '../../errors.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { acceptInvitation, allowResetRequest, createPasswordReset, readInvitation, readPasswordReset, resetPassword } from '../../access.js';
@@ -109,7 +110,7 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
       return c.redirect('/', 303);
     } catch (err) {
       if (isUserError(err)) return back(err.code ?? 'sso.failed');
-      console.error('[sso]', err);
+      log.error('sso', 'Single sign-on failed', err);
       return back('sso.failed');
     }
   });
@@ -140,7 +141,7 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
       return c.redirect(started.url, 303);
     } catch (err) {
       if (isUserError(err)) return back(err.code ?? 'sso.failed');
-      console.error('[sso]', err);
+      log.error('sso', 'Single sign-on failed', err);
       return back('sso.failed');
     }
   });
@@ -159,7 +160,7 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
       return c.redirect('/', 303);
     } catch (err) {
       if (isUserError(err)) return back(err.code ?? 'sso.failed');
-      console.error('[sso]', err);
+      log.error('sso', 'Single sign-on failed', err);
       return back('sso.failed');
     }
   });
@@ -192,7 +193,7 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
             );
           }
         } catch (err) {
-          console.error('[auth] password reset', err);
+          log.error('auth', 'Sending a password link failed', err);
         }
       })();
     }

@@ -1,4 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/client';
+import { log } from '../log.js';
 import { redact } from '../audit.js';
 import { Silence } from '../connectors/pool.js';
 import type { Db } from '../db.js';
@@ -98,7 +99,7 @@ export async function logCall(
         entry.source ?? 'assistant',
       ],
     )
-    .catch((err: unknown) => console.error('[apps] could not log a call', err));
+    .catch((err: unknown) => log.error('apps', 'Could not log a call', err));
 }
 
 /**
