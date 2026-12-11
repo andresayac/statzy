@@ -45,6 +45,7 @@ import { PLATFORM_CONTRACT } from '../../src/shared/contract.js';
 import { cleanDesign, DEFAULT_PALETTE, designVariables, MAX_PALETTE, themeColors, type DesignTokens } from '../../src/shared/design.js';
 import { countUp, finishCounting, present, type Presenter } from './present.js';
 import type { ColumnKind, ComponentContext, ComponentImpl, ComponentSize, DownloadView, SelectionPoint, Table, Theme } from '../../src/shared/component-context.js';
+import { EVENT_KINDS, type TeamEvent } from '../../src/shared/api/events.js';
 import { ALLOWED_TAGS, TEXT_TAGS, WIDTH_ORDER } from '../../src/shared/blocks.js';
 import { linkHost, linkTarget } from '../../src/shared/links.js';
 import { MESSAGES } from './messages.js';
@@ -261,6 +262,23 @@ let pageState = newPageState();
 let filters: Record<string, DateRange | { from: number | null; to: number | null } | number> = {};
 /** The images the page shows (pt-image), as data: addresses by their id. */
 let assets: Record<string, string> = Object.create(null) as Record<string, string>;
+/** The team's calendar for the days the page shows (to members only), checked: days, words and kinds it knows. */
+let events: TeamEvent[] = [];
+const EVENT_KIND_SET = new Set<string>(EVENT_KINDS);
+
+/** The events of a render message that are events: anything else is dropped. */
+function eventsOf(list: unknown): TeamEvent[] {
+  if (!Array.isArray(list)) return [];
+  const day = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  return list
+    .filter((e): e is TeamEvent => {
+      if (!e || typeof e !== 'object') return false;
+      const x = e as Record<string, unknown>;
+      return day(x['day']) && (x['end_day'] === null || x['end_day'] === undefined || day(x['end_day'])) && typeof x['label'] === 'string' && EVENT_KIND_SET.has(String(x['kind']));
+    })
+    .slice(0, 1000)
+    .map((e) => ({ day: e.day, end_day: e.end_day ?? null, label: e.label.slice(0, 80), kind: e.kind }));
+}
 let locale = 'en-US';
 /** The language of the components' words (en, es): the viewer's, which may differ from how numbers are written. */
 let language = 'en';
@@ -777,6 +795,7 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     saveEdit: (name, key, values) => askEdit(name, key, values),
     download: (source, view) => toParent({ type: 'download', source, ...(view ? { view: viewOf(view) } : {}) }),
     asset: (id) => (typeof id === 'string' && Object.hasOwn(assets, id) ? assets[id]! : null),
+    events: () => events.map((e) => ({ ...e })),
     t: translate,
     mark: (part, point) => {
       if (part instanceof Element && point && typeof point === 'object') pageState.marks.set(part, point);
@@ -1643,6 +1662,7 @@ function render(msg: RenderMessage) {
       if (typeof url === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(url)) assets[id] = url;
     }
   }
+  events = eventsOf(msg.events);
   pageState = newPageState(new Map(Object.entries(msg.data ?? {}).map(([k, v]) => [k, toTable(v)])));
   // A new drawing has new elements: an earlier selection no longer points at anything.
   if (chain.length) clearSelection(true);

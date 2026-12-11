@@ -39,6 +39,8 @@ export const TOOL_POLICY: Record<string, ToolPolicy> = {
   describe_table: { ...READ, cutAdvice: 'Ask for fewer sample rows.' },
   run_query: { ...READ, evidence: true, cutAdvice: 'Aggregate, filter or select fewer columns.' },
   list_datasets: { ...READ, cutAdvice: 'Ask for one dataset by name.' },
+  // What happened on the days in question, as the team wrote it down: a reason, not a figure.
+  list_events: { ...READ, cutAdvice: 'Ask for fewer days with from and to, or one kind.' },
   run_dataset: { ...READ, evidence: true, cutAdvice: 'Pass parameters that return fewer rows, or write a query that aggregates.' },
   save_dataset: { alone: true },
   // Notes wait as suggestions a person accepts: they change nobody's page.

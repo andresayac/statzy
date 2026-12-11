@@ -1,5 +1,6 @@
 import { reducedMotion } from './dom';
 import { scrollable } from './interact';
+import { eventNotes, eventsSaid } from './events';
 
 /** A chart's drawing width, for choices that depend on the room it has. */
 export function widthOf(chart) {
@@ -131,6 +132,9 @@ export function describe(ctx, chart, kind, labels, lines, format) {
     const at = function (i) { return ctx.format(line.data[i], fmt); };
     parts.push(ctx.t('chart.series', { name: line.name, first: at(first), last: at(last), min: at(min), minAt: labels[min], max: at(max), maxAt: labels[max] }));
   });
+  // The team's events it marks (events="on"), with where each falls.
+  const events = eventsSaid(ctx, chart, function (i) { return labels[i]; });
+  if (events) parts.push(events);
   chart.getDom().setAttribute('aria-label', parts.join('. ') + '.');
   dataView(ctx, chart, labels, lines, format);
 }
@@ -200,6 +204,8 @@ export function dataView(ctx, chart, labels, lines, format, tip?) {
   }
   view.labels = labels;
   view.tip = tip || null;
+  // The events it marks, as a column of the table: its rows are the chart's categories.
+  view.events = eventNotes(chart);
   view.lines = lines.slice(0, MAX_LINES);
   view.format = format;
   view.at = -1;
@@ -221,6 +227,12 @@ export function dataView(ctx, chart, labels, lines, format, tip?) {
       if (i > 0) th.className = 'num';
       head.appendChild(th);
     });
+    if (v.events) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = ctx.t('chart.events');
+      head.appendChild(th);
+    }
     const thead = document.createElement('thead');
     thead.appendChild(head);
     table.appendChild(thead);
@@ -238,6 +250,11 @@ export function dataView(ctx, chart, labels, lines, format, tip?) {
         td.textContent = value === null || value === undefined ? '–' : ctx.format(value, l.format || v.format);
         tr.appendChild(td);
       });
+      if (v.events) {
+        const td = document.createElement('td');
+        td.textContent = v.events.get(i) || '';
+        tr.appendChild(td);
+      }
       body.appendChild(tr);
     });
     table.appendChild(body);

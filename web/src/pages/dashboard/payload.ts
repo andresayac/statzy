@@ -81,7 +81,7 @@ export function useFramePayload(
   const fresh = data && (o.version === undefined || data.version === o.version) ? data : null;
   // Data read again with the same figures is the data drawn: the frame keeps how a table was sorted, searched or
   // opened, and which lines a legend hid. Compared once per read, not per drawing of this page.
-  const freshKey = useMemo(() => (fresh ? JSON.stringify([fresh.data, fresh.filters, fresh.tab ?? null]) : ''), [fresh]);
+  const freshKey = useMemo(() => (fresh ? JSON.stringify([fresh.data, fresh.filters, fresh.tab ?? null, fresh.events ?? null]) : ''), [fresh]);
   const same = useRef<{ key: string; data: PageData } | null>(null);
   if (fresh && same.current?.key !== freshKey) same.current = { key: freshKey, data: fresh };
   const current = fresh ? (same.current?.data ?? fresh) : null;
@@ -114,6 +114,7 @@ export function useFramePayload(
       ...(look ? { look } : {}),
       ...(designKey ? { design: JSON.parse(designKey) as DesignTokens } : {}),
       ...(assetsKey && assetsRef.current ? { assets: assetsRef.current } : {}),
+      ...(current.events?.length ? { events: current.events } : {}),
       currency,
       ...(rev !== undefined ? { rev } : {}),
       ...(editsKey ? { edits: JSON.parse(editsKey) as FramePayload['edits'] } : {}),

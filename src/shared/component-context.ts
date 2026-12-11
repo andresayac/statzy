@@ -5,6 +5,7 @@
  * (web/frame/runtime.ts) makes the context; types only.
  */
 
+import type { TeamEvent } from './api/events.js';
 import type { EditableTable } from './frame-protocol.js';
 
 type Column = { name: string; type: string };
@@ -112,6 +113,11 @@ export interface ComponentContext {
   download(source: string, view?: DownloadView): void;
   /** An image uploaded to the dashboard, by its id (an attribute of type asset), as a data: address; null when it has none. */
   asset(id: string | undefined): string | null;
+  /**
+   * The team's calendar for the days the page shows (launches, incidents, campaigns, holidays, notes), in order of
+   * their day: empty where the page is seen through a share link or an embed, or drawn on paper.
+   */
+  events(): TeamEvent[];
   /** Interface text in the page's language. Plugins pass a fallback for keys the platform does not know. */
   t(key: string, vars?: Record<string, string | number>, fallback?: string): string;
   /** Says which data a part of the component shows (a cell, a bar), so a person can select it. */

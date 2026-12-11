@@ -6,6 +6,8 @@
  * dependencies, so the frame's bundle does not grow.
  */
 
+import type { TeamEvent } from './api/events.js';
+
 /** A data source as the frame gets it: its columns and rows, or why it could not be read. */
 export type SourcePayload = { columns: { name: string; type: string }[]; rows: unknown[][]; truncated: boolean } | { error: string };
 
@@ -36,6 +38,8 @@ export interface RenderMessage {
   highlight?: string[];
   /** The images the page shows (pt-image), as data: addresses by their id. */
   assets?: Record<string, string>;
+  /** The team's calendar for the days the page shows, for time charts that mark it: to members only, never on a share link. */
+  events?: TeamEvent[];
   /** Format, accent and density of the page. */
   look?: unknown;
   /** Tokens of the design system it is drawn with: colors, type, corners, cards and tables. Left out: the platform's look. */

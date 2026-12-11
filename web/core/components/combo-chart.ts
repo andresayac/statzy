@@ -3,6 +3,7 @@ import { BAR_LIMIT, baseOption, chartText, describe, legend, pointsOnHover, star
 import { seriesColors } from '../shared/colour';
 import { addTitle, empty, truncatedNote } from '../shared/dom';
 import { axisFormat, fixFormat, mixedCurrencies } from '../shared/format';
+import { eventPlaces, eventsWanted, markEvents } from '../shared/events';
 import { categoryLabels, inOrder } from '../shared/rows';
 
 // ---- pt-combo-chart ------------------------------------------------------
@@ -96,6 +97,8 @@ define('pt-combo-chart', {
     option.grid.top = 36;
     option.tooltip.trigger = 'axis';
     option.tooltip.axisPointer = { type: 'shadow', shadowStyle: { color: c.line, opacity: 0.35 } };
+    // events="on": the team's events on the days they happened.
+    markEvents(ctx, chart, option, eventPlaces(ctx, x, rows.map(function (r) { return r[x]; }), eventsWanted(ctx)), false);
     chart.setOption(option);
     describe(ctx, chart, 'chart.combo', categories, described, format);
     pointsOnHover(ctx, chart, 'x', function (i) {

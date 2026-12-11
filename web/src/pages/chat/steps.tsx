@@ -12,6 +12,7 @@ export const TOOL_KEYS = new Set([
   'run_query',
   'compute',
   'list_datasets',
+  'list_events',
   'save_dataset',
   'document_dataset',
   'run_dataset',

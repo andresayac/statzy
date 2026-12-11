@@ -1,4 +1,4 @@
-import { dataAttr, heightAttr, titleAttr } from './attributes.js';
+import { dataAttr, eventsAttr, heightAttr, titleAttr } from './attributes.js';
 import type { ComponentManifest } from './types.js';
 
 export const lineChart: ComponentManifest = {
@@ -72,6 +72,7 @@ export const lineChart: ComponentManifest = {
       default: 'line',
       description: 'line: the forecast is a straight line through the points. weekday: each day ahead is the average of the same weekday over the last four weeks, for daily data with a weekly rhythm (low weekends). weekday needs one point a day.',
     },
+    events: eventsAttr(),
   },
   example: '<pt-line-chart data="daily_by_campaign" x="day" y="leads" series="campaign" format="num" title="Leads per day"></pt-line-chart>',
 };

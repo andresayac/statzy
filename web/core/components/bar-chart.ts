@@ -4,6 +4,7 @@ import { chartTarget, saidTarget } from '../shared/compare';
 import { addTitle, empty, esc, truncatedNote } from '../shared/dom';
 import { axisFormat, fixFormat, mixedCurrencies } from '../shared/format';
 import { clickOf } from '../shared/interact';
+import { eventPlaces, eventsWanted, markEvents } from '../shared/events';
 import { dateLabels, inOrder } from '../shared/rows';
 
 /** The chart's width as last drawn, rounded, to tell a real change of room from a tremor. */
@@ -156,6 +157,8 @@ define('pt-bar-chart', {
     }
     // Slanted names reach left of the first bar: room for them there.
     if (!horizontal && categoryAxis.axisLabel.rotate) option.grid.left = 64;
+    // events="on": the team's events on the bars of their days, when the bars are dates in order.
+    markEvents(ctx, chart, option, eventPlaces(ctx, x, rows.map(function (r) { return r[x]; }), eventsWanted(ctx)), horizontal);
     chart.setOption(option);
     // The names fit the room again when the block changes width.
     let labelsFor = width0(chart);

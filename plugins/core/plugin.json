@@ -1,6 +1,6 @@
 {
   "name": "core",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "title": "Core components",
   "description": "Key figures and trends, lists of metrics, bar, line and combined charts with target lines, forecasts and scenarios, progress toward goals as bars or rings, pace toward a target, tables with bars, split bars and status lights, pivot tables with subtotals, hierarchical breakdowns, treemaps, flows between stages, scatter charts, histograms with percentiles and limits, heat maps, calendars, months of events, timelines and Gantt charts, profile cards, rankings and podiums, parts of a whole, before-and-after comparisons, changes either side of zero, bridges between totals, event lists, status by day, cohort tables, spread by group, boards by stage, A/B tests and images. Built in and available to every team.",
   "entry": "index.js",
@@ -194,6 +194,10 @@
         "target-label": {
           "type": "string",
           "description": "Name of the line drawn at target. Default: Target."
+        },
+        "events": {
+          "type": "string",
+          "description": "Marks the team's calendar on the chart when x is dates in order: on for every event, or a kind (launch, incident, campaign, holiday, note), several separated by commas. A dotted line on a day, a light band over days, each named on hover and in the chart's table. Only people of the team see them: a share link or an embed shows none."
         }
       },
       "example": "<pt-bar-chart data=\"by_campaign\" x=\"campaign\" y=\"sales\" orientation=\"horizontal\" sort=\"desc\" format=\"num\" title=\"Sales by campaign\"></pt-bar-chart>"
@@ -284,6 +288,10 @@
           ],
           "default": "line",
           "description": "line: the forecast is a straight line through the points. weekday: each day ahead is the average of the same weekday over the last four weeks, for daily data with a weekly rhythm (low weekends). weekday needs one point a day."
+        },
+        "events": {
+          "type": "string",
+          "description": "Marks the team's calendar on the chart when x is dates in order: on for every event, or a kind (launch, incident, campaign, holiday, note), several separated by commas. A dotted line on a day, a light band over days, each named on hover and in the chart's table. Only people of the team see them: a share link or an embed shows none."
         }
       },
       "example": "<pt-line-chart data=\"daily_by_campaign\" x=\"day\" y=\"leads\" series=\"campaign\" format=\"num\" title=\"Leads per day\"></pt-line-chart>"
@@ -591,6 +599,10 @@
           "max": 800,
           "default": 280,
           "description": "Height in pixels."
+        },
+        "events": {
+          "type": "string",
+          "description": "Marks the team's calendar on the chart when x is dates in order: on for every event, or a kind (launch, incident, campaign, holiday, note), several separated by commas. A dotted line on a day, a light band over days, each named on hover and in the chart's table. Only people of the team see them: a share link or an embed shows none."
         }
       },
       "example": "<pt-combo-chart data=\"daily\" x=\"day\" bars=\"spend\" lines=\"cost_per_order\" bar-labels=\"Spend\" line-labels=\"Cost per order\" format=\"money0\" line-format=\"money\" title=\"Spend and cost per order\"></pt-combo-chart>"

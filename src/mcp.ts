@@ -10,6 +10,7 @@ import { PAGE_LIMITS, pageFileType, readPage } from './pages.js';
 import { savePage } from './page-upload.js';
 import { readGuideForAssistant, searchGuides } from './guides.js';
 import { ParamDefSchema, ParamValue, PARAM_TYPES } from './params.js';
+import { EVENT_KINDS } from './shared/api/events.js';
 import { PICTURES, pictureDashboard, TOO_MANY_PICTURES } from './dashboards/picture.js';
 import { componentGuide } from './plugin-contract.js';
 import { bundleOf, TeamComponents } from './team-components.js';
@@ -212,6 +213,22 @@ Results are capped; "truncated" means there were more rows: aggregate or filter 
       annotations: read,
     },
     (args) => guard(() => ws.listDatasets(args)),
+  );
+
+  server.registerTool(
+    'list_events',
+    {
+      title: "Read the team's calendar",
+      description:
+        "What the team wrote down about days: launches, incidents, campaigns, holidays and notes, each with its day (and last day when it lasted several), between from and to (YYYY-MM-DD, both included). Read it before explaining a change over time: a spike or a drop on a day the team noted has that reason. Name an event only when it is here; never invent one.",
+      inputSchema: z.object({
+        from: z.string().optional().describe('First day, YYYY-MM-DD.'),
+        to: z.string().optional().describe('Last day, YYYY-MM-DD.'),
+        kind: z.enum(EVENT_KINDS).optional().describe('Only events of this kind.'),
+      }),
+      annotations: read,
+    },
+    (args) => guard(() => ws.events(args)),
   );
 
   server.registerTool(

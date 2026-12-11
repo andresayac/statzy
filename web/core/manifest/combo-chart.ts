@@ -1,4 +1,4 @@
-import { dataAttr, heightAttr, titleAttr } from './attributes.js';
+import { dataAttr, eventsAttr, heightAttr, titleAttr } from './attributes.js';
 import type { ComponentManifest } from './types.js';
 
 export const comboChart: ComponentManifest = {
@@ -49,6 +49,7 @@ export const comboChart: ComponentManifest = {
     },
     title: titleAttr('chart'),
     height: heightAttr({ min: 160, max: 800, default: 280 }),
+    events: eventsAttr(),
   },
   example: '<pt-combo-chart data="daily" x="day" bars="spend" lines="cost_per_order" bar-labels="Spend" line-labels="Cost per order" format="money0" line-format="money" title="Spend and cost per order"></pt-combo-chart>',
 };

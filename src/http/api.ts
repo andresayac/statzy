@@ -10,6 +10,7 @@ import { assistantAdminRoutes } from './routes/admin/assistant.js';
 import { teamAdminRoutes } from './routes/admin/team.js';
 import { dataAdminRoutes } from './routes/admin/data.js';
 import { chatRoutes } from './routes/chat.js';
+import { eventRoutes } from './routes/events.js';
 import { filesRoutes } from './routes/files.js';
 import type { ApiApp } from './kit.js';
 import { logContext } from '../log.js';
@@ -112,4 +113,5 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   dataAdminRoutes(app, admin);
   chatRoutes(app, services, { ...options.ai, mailer: options.mailer, pdf: options.pdf });
   filesRoutes(app, services);
+  eventRoutes(app, services);
 }

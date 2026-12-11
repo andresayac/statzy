@@ -1,4 +1,5 @@
 /** Dashboards: the library, a dashboard, its data and its versions; and the calls of the web app's pages (api). */
+import type { TeamEvent } from '../../../src/shared/api/events';
 import type { AttributeSyntax } from '../../../src/shared/attribute-syntax';
 import type { Look } from '../../../src/shared/template';
 
@@ -303,6 +304,8 @@ export interface DashboardData {
   late?: { source: string; label: string; newest: string | null; within_hours: number }[];
   /** Data sources whose dataset no longer gives some of the columns it was saved with (the daily check). */
   columns_gone?: { source: string; label: string; missing: string[] }[];
+  /** The team's calendar for the days the page shows, for time charts that mark it (members only). */
+  events?: TeamEvent[];
 }
 
 /** Who else has a draft open, and the newest version of it. */

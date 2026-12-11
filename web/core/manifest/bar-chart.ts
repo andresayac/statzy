@@ -1,4 +1,4 @@
-import { clickFiltersAttr, clickTabAttr, dataAttr, heightAttr, titleAttr } from './attributes.js';
+import { clickFiltersAttr, clickTabAttr, dataAttr, eventsAttr, heightAttr, titleAttr } from './attributes.js';
 import type { ComponentManifest } from './types.js';
 
 export const barChart: ComponentManifest = {
@@ -67,6 +67,7 @@ export const barChart: ComponentManifest = {
       type: 'string',
       description: 'Name of the line drawn at target. Default: Target.',
     },
+    events: eventsAttr(),
   },
   example: '<pt-bar-chart data="by_campaign" x="campaign" y="sales" orientation="horizontal" sort="desc" format="num" title="Sales by campaign"></pt-bar-chart>',
 };

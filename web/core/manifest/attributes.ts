@@ -62,3 +62,10 @@ export const maxHeightAttr = (): AttributeManifest => ({
   description:
     'Keep a long table within this height in pixels, scrolling inside with its header (and its totals, when it has them) in view. Only with a mouse on screens at least 768 px wide; on phones and tablets the whole table shows.',
 });
+
+/** The team's calendar on a time chart: its events on the days they happened (members only). */
+export const eventsAttr = (): AttributeManifest => ({
+  type: 'string',
+  description:
+    "Marks the team's calendar on the chart when x is dates in order: on for every event, or a kind (launch, incident, campaign, holiday, note), several separated by commas. A dotted line on a day, a light band over days, each named on hover and in the chart's table. Only people of the team see them: a share link or an embed shows none.",
+});

@@ -1,9 +1,10 @@
 import { Limiter } from '../../limiter.js';
 import { printDashboard } from '../../dashboards/print.js';
 import { editDashboardData } from '../../data-edits.js';
-import { body, type ApiApp } from '../kit.js';
+import { body, memberOf, type ApiApp } from '../kit.js';
 import { CSV_START, csvLine, dataFileName } from '../../shared/csv.js';
 import { audit } from '../../audit.js';
+import { listEvents, spanOf } from '../../team-events.js';
 import type { Ctx } from '../kit.js';
 import type { RouteContext } from './context.js';
 
@@ -22,7 +23,11 @@ export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
   app.get('/api/dashboards/:name/data', async (c) => {
     const ctx = withTeam(c);
     const q = dataQuery(c);
-    return c.json(await ctx.dashboards.data(c.req.param('name'), q.kind, q.values, c.req.raw.signal, { fresh: q.fresh, tab: q.tab }));
+    const result = await ctx.dashboards.data(c.req.param('name'), q.kind, q.values, c.req.raw.signal, { fresh: q.fresh, tab: q.tab });
+    // The team's calendar for the days the page shows, for the time charts that mark it: to members only, never
+    // through a share link, an embed or a delivery, since its notes are the team's own.
+    const events = (await listEvents(db, memberOf(c).who.teamId, spanOf(result.filters))).map(({ day, end_day, label, kind }) => ({ day, end_day, label, kind }));
+    return c.json(events.length ? { ...result, events } : result);
   });
 
   /**

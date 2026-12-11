@@ -4,6 +4,7 @@ import { seriesColors } from '../shared/colour';
 import { chartTarget, saidTarget } from '../shared/compare';
 import { addTitle, empty, esc, make, nameOf, truncatedNote } from '../shared/dom';
 import { axisFormat, fixFormat } from '../shared/format';
+import { eventPlaces, eventsWanted, markEvents } from '../shared/events';
 import { DAY_MS, dateLabels, inOrder, parseDate } from '../shared/rows';
 
 /** The measure each chart shows, so drawing it again (to print it light) keeps the person's choice. */
@@ -449,6 +450,8 @@ define('pt-line-chart', {
     // The axis reaches the target over everything drawn: the line, its forecast and band, or its scenarios.
     const mark = chartTarget(ctx, option.yAxis, format, false, [].concat.apply(ahead ? high.slice() : [], described.map(function (l) { return l.data; })));
     if (mark && option.series.length) option.series[0].markLine = mark;
+    // events="on": the team's launches, incidents, campaigns and holidays on the days they happened.
+    markEvents(ctx, chart, option, eventPlaces(ctx, x, categories, eventsWanted(ctx)), false);
     chart.setOption(option, true);
     // Only two to four lines can be named at their ends; for the others the room changes nothing.
     directDrawn = lines.length >= 2 && lines.length <= 4 ? direct : null;
