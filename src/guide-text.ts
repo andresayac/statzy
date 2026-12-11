@@ -424,13 +424,22 @@ export function findLines(text: string, words: string[], markdown: boolean, keep
   return { count, first };
 }
 
-/** Letters written with an accent, by the letter they fold to: a → àáâãäåā…, n → ñ… */
+/**
+ * Letters written with an accent, by the letter they fold to: a → àáâãäåā…ạ…,
+ * n → ñ…, s → ș…. Every Latin block with such letters: Latin-1, Extended-A
+ * and B, and Extended Additional (Vietnamese and others).
+ */
 const ACCENTED = (() => {
   const by = new Map<string, string>();
-  for (let code = 0xc0; code <= 0x17f; code++) {
-    const ch = String.fromCharCode(code);
-    const base = fold(ch);
-    if (/^[a-z]$/.test(base)) by.set(base, (by.get(base) ?? '') + ch);
+  for (const [from, to] of [
+    [0xc0, 0x24f],
+    [0x1e00, 0x1eff],
+  ] as const) {
+    for (let code = from; code <= to; code++) {
+      const ch = String.fromCharCode(code);
+      const base = fold(ch);
+      if (/^[a-z]$/.test(base)) by.set(base, (by.get(base) ?? '') + ch);
+    }
   }
   return by;
 })();

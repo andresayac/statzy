@@ -449,7 +449,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   /**
    * The page as a PDF, drawn by the server as it is on screen (version, filters,
    * tab). A server without a browser to draw with says so, and the browser
-   * prints the page instead.
+   * prints the page instead; so too when it is busy, or the drawing took too long.
    */
   const pdf = async () => {
     if (printing) return;
@@ -459,7 +459,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
       if (activeTab) params.set('tab', activeTab);
       await fetchFile(`/api/dashboards/${encodeURIComponent(name)}/pdf?${params.toString()}`, exportName(name, 'pdf'));
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'pdf.unavailable') await printPage();
+      if (err instanceof ApiError && (err.code === 'pdf.unavailable' || err.code === 'render.busy' || err.code === 'render.timeout')) await printPage();
       else setError(errorText(err, t('dash.export.pdf')));
     } finally {
       setPrinting(false);

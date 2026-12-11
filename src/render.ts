@@ -14,6 +14,20 @@ function busy(): UserError {
   return new UserError('The server is busy drawing other pages. Try again in a moment.', 'invalid', 'render.busy');
 }
 
+/** A drawing given up: it took longer than it may. */
+function tooLong(): UserError {
+  return new UserError('The page took too long to draw. Try again in a moment.', 'invalid', 'render.timeout');
+}
+
+/**
+ * The server could not draw now, but may in a moment: busy, or a drawing that
+ * took too long. Its routes answer 503 (try again), and the web app prints
+ * the page itself instead.
+ */
+export function renderStalled(err: unknown): err is UserError {
+  return err instanceof UserError && (err.code === 'render.busy' || err.code === 'render.timeout');
+}
+
 /** Closes a page's context, unless it does not answer within `ms`: then false. */
 async function closeWithin(context: BrowserContext | null, ms: number): Promise<boolean> {
   if (!context) return false;
@@ -731,7 +745,7 @@ export function createPageRenderer(
    * given up: its page closes, and the browser goes too only when the page does
    * not, so another drawing in the same browser is not lost with it.
    */
-  async function run<T>(kind: 'pdf' | 'picture', lane: Lane, work: (b: Browser, opened: (c: BrowserContext) => void) => Promise<T>, tooLong: string): Promise<T> {
+  async function run<T>(kind: 'pdf' | 'picture', lane: Lane, work: (b: Browser, opened: (c: BrowserContext) => void) => Promise<T>): Promise<T> {
     const began = performance.now();
     try {
       await take(lane);
@@ -756,7 +770,7 @@ export function createPageRenderer(
           void closeWithin(stuck, CLOSE_STUCK_MS).then((closed) => {
             if (!closed) stop();
           });
-          reject(new Error(tooLong));
+          reject(tooLong());
         }, renderTimeout);
       });
       const done = await Promise.race([work(b, (c) => (context = c)), timeout]);
@@ -784,9 +798,9 @@ export function createPageRenderer(
       }
     },
 
-    pdf: (input) => run('pdf', input.lane ?? 'interactive', (b, opened) => print(b, input, opened), 'The PDF took too long to make.'),
+    pdf: (input) => run('pdf', input.lane ?? 'interactive', (b, opened) => print(b, input, opened)),
 
-    screenshot: (input) => run('picture', input.lane ?? 'interactive', (b, opened) => picture(b, input, opened), 'The picture took too long to take.'),
+    screenshot: (input) => run('picture', input.lane ?? 'interactive', (b, opened) => picture(b, input, opened)),
 
     async close() {
       if (idle) clearTimeout(idle);

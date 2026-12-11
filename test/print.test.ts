@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import type { PageRenderer, PdfPage } from '../src/render.js';
+import { UserError } from '../src/errors.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';
 
@@ -22,10 +23,13 @@ let ana = '';
 let luis = '';
 const printed: PdfPage[] = [];
 let available = true;
+/** What the stand-in browser fails with, when it does. */
+let failure: Error | null = null;
 
 const renderer: PageRenderer = {
   available: async () => available,
   pdf: async (page) => {
+    if (failure) throw failure;
     printed.push(page);
     return Buffer.from('%PDF-1.7 test');
   },
@@ -120,6 +124,23 @@ describe('GET /api/dashboards/:name/pdf', () => {
     available = false;
     expect(await req(app, '/api/dashboards/sales/pdf?version=draft', ana)).toMatchObject({ status: 503, json: { code: 'pdf.unavailable' } });
     available = true;
+  });
+
+  it('says to try again when the browser is busy or the drawing took too long, so the web app prints the page itself', async () => {
+    const cookie = await signIn(app, 'ana@demo.com');
+    try {
+      for (const code of ['render.busy', 'render.timeout']) {
+        failure = new UserError('Not now.', 'invalid', code);
+        const res = await req(app, '/api/dashboards/sales/pdf?version=draft', cookie);
+        expect(res, code).toMatchObject({ status: 503, json: { code } });
+        expect(res.headers.get('retry-after')).toBe('30');
+      }
+      // Anything else is the server's own failure.
+      failure = new Error('The page could not be drawn');
+      expect((await req(app, '/api/dashboards/sales/pdf?version=draft', cookie)).status).toBe(500);
+    } finally {
+      failure = null;
+    }
   });
 
   it('prints at most ten PDFs per person in ten minutes', async () => {

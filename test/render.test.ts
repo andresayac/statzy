@@ -315,7 +315,8 @@ describe('drawings that take too long, and how places are shared', () => {
   it('gives up a stuck page without losing the page drawn beside it, and draws the next one', async () => {
     const [bad, good] = await Promise.allSettled([quick.pdf(stuck()), quick.pdf(page())]);
     expect(bad.status).toBe('rejected');
-    expect((bad as PromiseRejectedResult).reason.message).toMatch(/took too long/);
+    // With its code: its routes answer 503, and the web app prints the page itself.
+    expect((bad as PromiseRejectedResult).reason).toMatchObject({ code: 'render.timeout', message: expect.stringMatching(/took too long/) });
     expect(good.status).toBe('fulfilled');
     expect((good as PromiseFulfilledResult<Buffer>).value.subarray(0, 5).toString()).toBe('%PDF-');
     expect((await quick.pdf(page())).subarray(0, 5).toString()).toBe('%PDF-');
@@ -335,7 +336,7 @@ describe('drawings that take too long, and how places are shared', () => {
     expect((await quick.pdf(page())).subarray(0, 5).toString()).toBe('%PDF-');
     expect(Date.now() - started).toBeLessThan(4_000);
     const [first, second] = await Promise.allSettled(unattended);
-    expect((first as PromiseRejectedResult).reason.message).toMatch(/took too long/);
+    expect((first as PromiseRejectedResult).reason).toMatchObject({ code: 'render.timeout' });
     // The second waited past its limit for the place the person kept.
     expect((second as PromiseRejectedResult).reason).toMatchObject({ code: 'render.busy' });
   }, 60_000);

@@ -29,6 +29,17 @@ describe('SKILL.md files', () => {
     expect(guideProblems(g)).toEqual([]);
     expect(guideProblems({ name: 'Sales Drop', description: '', body: ' ' })).toEqual(['guide.name', 'guide.description', 'guide.body']);
   });
+
+  it('writes any description so that it reads back the same: backslashes, lines, tabs and letters of any script', () => {
+    for (const description of ['Files under C:\\data\\sales', 'Line one\nline two', 'A tab\there, "quoted", and \\n as written', 'Señal ș ạ 😀']) {
+      const g = { name: 'paths', description, body: 'B' };
+      expect(parseSkillFile(skillFile(g)).description, description).toBe(description);
+      // Downloaded and imported again, as often as one likes.
+      expect(parseSkillFile(skillFile(parseSkillFile(skillFile(g)))).description).toBe(description);
+    }
+    // YAML a person wrote by hand: an escape JSON does not read leaves the rest readable.
+    expect(parseSkillFile('---\nname: a\ndescription: "Say \\"hi\\" \\x41"\n---\nB').description).toBe('Say "hi" \\x41');
+  });
 });
 
 describe('guides in the team administration, MCP and the assistant', () => {

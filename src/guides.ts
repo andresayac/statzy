@@ -162,11 +162,15 @@ export async function readGuide(db: Db, teamId: string, name: string): Promise<G
   return { ...g, updated_at: new Date(g.updated_at).toISOString() };
 }
 
-/** A guide's name, description and instructions, trimmed and checked. */
+/**
+ * A guide's name, description and instructions, trimmed and checked; its
+ * letters in one Unicode form, as its files' (cleanText): an accent written
+ * apart from its letter would not be found by a search (search_guides).
+ */
 function checkGuide(g: GuideText): GuideText {
   const name = g.name.trim();
-  const description = g.description.trim();
-  const body = g.body.trim();
+  const description = g.description.normalize('NFC').trim();
+  const body = g.body.normalize('NFC').trim();
   if (!GUIDE_NAME.test(name) || name.length > GUIDE_LIMITS.name) {
     throw new UserError(
       `Invalid guide name "${name}". Use lowercase letters, digits and hyphens, up to ${GUIDE_LIMITS.name} characters, e.g. sales-drop.`,

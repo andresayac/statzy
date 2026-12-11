@@ -9,7 +9,7 @@ import { allowRemovedFiles, deleteGuide, deleteGuideFile, GUIDE_ADMIN_MATCHES, i
 import { datasetRuns, deleteDataset, renameDataset, setCertified, setDatasetCache, teamDataset, teamDatasets } from '../../../catalog.js';
 import { setTeamDesignSystem, teamDesignChoices } from '../../../design-systems.js';
 import { TeamComponents } from '../../../team-components.js';
-import { approveBundle, pageAddress, pageToken, pendingPages } from '../../../pages.js';
+import { approveBundle, pageAddress, pageToken, pendingPageCount, pendingPages } from '../../../pages.js';
 import { audit, auditBatches, auditExceeds, auditFilters, listAudit, type AuditFilters } from '../../../audit.js';
 import { csvFileName, toCsv } from '../../../shared/csv.js';
 import { body, str, type ApiApp, type Ctx } from '../../kit.js';
@@ -45,7 +45,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
         teamDesignChoices(db, team.id),
         new TeamComponents(db, team.id).list(),
         toolsWaiting(db, team.id),
-        pendingPages(db, team.id),
+        pendingPageCount(db, team.id),
       ]);
       return c.json({
         id: teamRef(team),
@@ -67,7 +67,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
         // Tools of the team's applications waiting for a lead: new or changed.
         apps_waiting: appsWaiting,
         // Pages made outside the platform waiting for a lead to allow them.
-        pages_waiting: pagesWaiting.length,
+        pages_waiting: pagesWaiting,
       });
     }),
   );

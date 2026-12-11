@@ -2,6 +2,7 @@ import type { Context, Hono } from 'hono';
 import { authenticate, type Principal } from '../auth.js';
 import { Dashboards, type FilterValues } from '../dashboards/service.js';
 import { printDashboard } from '../dashboards/print.js';
+import { renderStalled } from '../render.js';
 import { UserError } from '../errors.js';
 import { Limiter } from '../limiter.js';
 import type { McpServices } from '../mcp.js';
@@ -152,7 +153,14 @@ export function v1Routes(app: Hono, services: McpServices, options: { locale: st
       const wait = await PDFS.wait(db, who.userId);
       if (wait !== null) return c.json({ error: 'Too many PDFs in a few minutes. Try again in a while.', code: 'pdf.too_many' }, 429, { 'retry-after': String(wait) });
       const name = c.req.param('name')!;
-      const file = await printDashboard(services, who, renderer, { name, version: undefined, values: valuesOf(c, ['tab']), tab: c.req.query('tab'), signal: c.req.raw.signal });
+      let file: Buffer;
+      try {
+        file = await printDashboard(services, who, renderer, { name, version: undefined, values: valuesOf(c, ['tab']), tab: c.req.query('tab'), signal: c.req.raw.signal });
+      } catch (err) {
+        // Busy, or it took too long: another try may work.
+        if (!renderStalled(err)) throw err;
+        return c.json({ error: err.message, code: err.code, params: {} }, 503, { 'retry-after': '30' });
+      }
       return c.body(new Uint8Array(file), 200, {
         'content-type': 'application/pdf',
         'content-disposition': `attachment; filename="${dataFileName('pdf', name, new Date().toISOString().slice(0, 10))}"`,

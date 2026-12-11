@@ -259,6 +259,7 @@ export function SharePanel({
                   spellCheck={false}
                   value={password}
                   minLength={8}
+                  maxLength={1024}
                   placeholder={t('share.passwordHint')}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -315,7 +316,9 @@ export function SharePanel({
                 <span className="row">
                   <code>{l.prefix}…</code>
                   {l.label && <strong>{l.label}</strong>}
-                  <span className={`tag${l.status === 'active' ? ' good' : ''}`}>{t(`share.status.${l.status}` as MessageKey)}</span>
+                  <span className={`tag${l.status === 'active' ? ' good' : ''}`} title={l.status === 'stopped' ? t('share.status.stoppedWhy') : undefined}>
+                    {t(`share.status.${l.status}` as MessageKey)}
+                  </span>
                   {l.password && <span className="tag">{t('share.withPassword')}</span>}
                   {l.signed && <span className="tag">{t('share.signedTag')}</span>}
                 </span>
@@ -330,7 +333,7 @@ export function SharePanel({
                   })}
                 </span>
               </div>
-              {l.status === 'active' && (
+              {(l.status === 'active' || l.status === 'stopped') && (
                 <button type="button" className="btn btn-small btn-danger" onClick={() => void revoke(l.prefix)} disabled={busy}>
                   {t('share.revoke')}
                 </button>

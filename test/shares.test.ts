@@ -234,3 +234,58 @@ describe('a link stops working', () => {
     expect((await req('GET', `/api/shared/${t}`, undefined, '')).status).toBe(404);
   });
 });
+
+describe('a link of someone who can no longer edit its dashboard, and links long closed', () => {
+  it('stops while its author cannot edit the dashboard, says so in the list, and opens again once they can', async () => {
+    const { setMember } = await import('../src/admin.js');
+    await setMember(world.db, { team: 'demo/spain', email: 'luis@demo.com', role: 'editor' });
+    const his = await signIn('luis@demo.com');
+    const created = await req('POST', '/api/dashboards/sales/links', { expires_days: 7 }, his);
+    expect(created.status).toBe(200);
+    const t = tokenOf(created.json.url);
+    expect((await req('GET', `/api/shared/${t}`, undefined, '')).status).toBe(200);
+    const statusOf = async () =>
+      (await req('GET', '/api/dashboards/sales/links', undefined, ana)).json.links.find((l: { prefix: string }) => l.prefix === created.json.prefix)?.status;
+    expect(await statusOf()).toBe('active');
+    // Made a viewer, Luis no longer edits the team's dashboards: nor does he share them.
+    expect((await req('PATCH', '/api/admin/teams/demo/spain/members/luis@demo.com', { role: 'viewer' }, ana)).status).toBe(200);
+    expect(await req('GET', `/api/shared/${t}`, undefined, '')).toMatchObject({ status: 404, json: { code: 'share.gone' } });
+    expect((await req('GET', `/api/shared/${t}/data`, undefined, '')).status).toBe(404);
+    expect(await statusOf()).toBe('stopped');
+    // An editor again, his link opens again: it was stopped, not revoked.
+    expect((await req('PATCH', '/api/admin/teams/demo/spain/members/luis@demo.com', { role: 'editor' }, ana)).status).toBe(200);
+    expect((await req('GET', `/api/shared/${t}`, undefined, '')).status).toBe(200);
+    expect(await statusOf()).toBe('active');
+  });
+
+  it('refuses a password too long to ever be typed in, and calls a long guess wrong rather than locked', async () => {
+    const long = 'p'.repeat(1025);
+    expect(await req('POST', '/api/dashboards/sales/links', { expires_days: 7, password: long }, ana)).toMatchObject({
+      status: 400,
+      json: { code: 'share.password_long', params: { p1: 1024 } },
+    });
+    expect((await req('POST', '/api/dashboards/sales/links', { expires_days: 7, password: 'p'.repeat(1024) }, ana)).status).toBe(200);
+    const t = tokenOf((await req('POST', '/api/dashboards/sales/links', { expires_days: 7, password: 'correct horse' }, ana)).json.url);
+    expect(await req('POST', `/api/shared/${t}/unlock`, { password: long }, '')).toMatchObject({ status: 400, json: { code: 'share.wrong_password' } });
+    expect((await req('POST', `/api/shared/${t}/unlock`, { password: 'correct horse' }, '')).status).toBe(200);
+  });
+
+  it('lists a revoked or expired link for a month, and then housekeeping deletes it', async () => {
+    const make = async () => (await req('POST', '/api/dashboards/sales/links', { expires_days: 7 }, ana)).json.prefix as string;
+    const [revokedLong, expiredLong, revokedLately, open] = [await make(), await make(), await make(), await make()];
+    await world.db.query("UPDATE share_links SET revoked_at = now() - interval '31 days' WHERE prefix = $1", [revokedLong]);
+    await world.db.query("UPDATE share_links SET expires_at = now() - interval '40 days' WHERE prefix = $1", [expiredLong]);
+    await world.db.query("UPDATE share_links SET revoked_at = now() - interval '5 days' WHERE prefix = $1", [revokedLately]);
+    const listed = (await req('GET', '/api/dashboards/sales/links', undefined, ana)).json.links.map((l: { prefix: string }) => l.prefix);
+    expect(listed).toEqual(expect.arrayContaining([revokedLately, open]));
+    expect(listed).not.toContain(revokedLong);
+    expect(listed).not.toContain(expiredLong);
+
+    const { sweep } = await import('../src/housekeeping.js');
+    expect((await sweep(world.db))['share_links']).toBeGreaterThanOrEqual(2);
+    const kept = (await world.db.query<{ prefix: string }>('SELECT prefix FROM share_links')).map((r) => r.prefix);
+    expect(kept).toEqual(expect.arrayContaining([revokedLately, open]));
+    expect(kept).not.toContain(revokedLong);
+    expect(kept).not.toContain(expiredLong);
+  });
+});

@@ -16,7 +16,8 @@ export interface ShareLink {
   password: boolean;
   last_used_at: string | null;
   uses: number;
-  status: 'active' | 'expired' | 'revoked';
+  /** Stopped: its creator can no longer edit the dashboard, so it does not open until they can again. */
+  status: 'active' | 'stopped' | 'expired' | 'revoked';
   /** Sites whose pages may show it in a frame; none: it opens only on its own. */
   embed_sites: string[];
   /** Each view needs a token the site's server signs with the link's secret. */
@@ -77,7 +78,7 @@ export interface PageSaved {
   status: 'created' | 'updated' | 'unchanged';
   version: number;
   page: { bundle: string; entry: string; files: number; sites: string[]; allowed: boolean };
-  skipped: { path: string; reason: 'type' | 'too_large' | 'hidden' | 'path' }[];
+  skipped: { path: string; reason: 'type' | 'too_large' | 'hidden' | 'path' | 'duplicate' }[];
 }
 
 /** A dashboard as a share link shows it: the published version, without the datasets behind it. */

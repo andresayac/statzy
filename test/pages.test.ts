@@ -14,12 +14,15 @@ import {
   manifestOf,
   PAGE_LIMITS,
   pageCsp,
+  pageSandbox,
   pageSites,
   pageToken,
   readPage,
   readPageToken,
+  VERSION_BUNDLE,
   withBridge,
 } from '../src/pages.js';
+import { appCsp } from '../src/http/static.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, zip, type World } from './helpers.js';
 
@@ -73,6 +76,20 @@ describe('the files of a page', () => {
       ['style.css', 'h1{}'],
     ]);
     expect(() => readPage({ zip: Buffer.from('not a zip') })).toThrow(/damaged/);
+  });
+
+  it('keep the first file of a path, once paths are cleaned, and leave out the others', () => {
+    const read = readPage({
+      files: [file('index.html', '<p>First</p>'), file('./index.html', '<p>Again</p>'), file('js\\app.js', 'one()'), file('js/app.js', 'two()')],
+    });
+    expect(read.files.map((f) => [f.path, f.content.toString()])).toEqual([
+      ['index.html', '<p>First</p>'],
+      ['js/app.js', 'one()'],
+    ]);
+    expect(read.skipped).toEqual([
+      { path: 'index.html', reason: 'duplicate' },
+      { path: 'js/app.js', reason: 'duplicate' },
+    ]);
   });
 
   it('have limits: a file of 5 MB, 200 files', () => {
@@ -131,6 +148,17 @@ describe('a page’s address and policy', () => {
     expect(open).toContain('connect-src http://h/page/t/ https://cdn.jsdelivr.net');
     expect(open).toContain('allow-popups allow-popups-to-escape-sandbox');
     expect(open).toContain("frame-ancestors 'self' https://intranet.example.com");
+  });
+
+  it('keeps a page in its frame: it cannot take the frame, nor the window around it, to another site', () => {
+    // A sandboxed page may still navigate its own frame (location = …): the app's policy lets its frames load only its own addresses.
+    expect(appCsp(['http://h']).split('; ').filter((d) => d.startsWith('frame-src'))).toEqual(["frame-src 'self'"]);
+    const closed = pageCsp({ folders: ['http://h/page/t/'], open: false, sites: [], ancestors: [] });
+    expect(closed).toContain("frame-src 'none'");
+    for (const sandbox of [pageSandbox(false), pageSandbox(true), closed]) {
+      expect(sandbox).not.toMatch(/allow-top-navigation|allow-same-origin|allow-forms|allow-modals/);
+    }
+    expect(pageSandbox(false)).toBe('allow-scripts allow-downloads');
   });
 
   it('loads the platform’s script before the page’s own', () => {
@@ -387,6 +415,28 @@ describe('uploading a page', () => {
     expect((await req('GET', shared.json.page.src)).status).toBe(200);
   });
 
+  it('leaves out a file sent twice under the same path, and says so', async () => {
+    const up = await req(
+      'POST',
+      '/api/pages',
+      { files: [{ path: 'index.html', data: b64('<title>Twice</title><p>One</p>') }, { path: './index.html', data: b64('<p>Two</p>') }] },
+      ana,
+    );
+    expect(up.status).toBe(201);
+    expect(up.json.skipped).toEqual([{ path: 'index.html', reason: 'duplicate' }]);
+    expect(up.json.page.files).toBe(1);
+    // Allowed, so it waits for no lead in the tests below.
+    expect((await req('POST', `/api/admin/teams/demo/spain/pages/${up.json.page.bundle}/allow`, {}, ana)).status).toBe(200);
+  });
+
+  it('finds the versions that draw some files by an index, not by reading every version', async () => {
+    const plan = await world.db.transaction(async (tx) => {
+      await tx.query('SET LOCAL enable_seqscan = off');
+      return tx.query<Record<string, string>>(`EXPLAIN SELECT 1 FROM dashboard_versions v WHERE ${VERSION_BUNDLE} = 'x'`);
+    });
+    expect(plan.map((r) => Object.values(r)[0]).join('\n')).toContain('dashboard_versions_page_bundle');
+  });
+
   it('is forgotten once no version draws it', async () => {
     const before = await world.db.query<{ n: string }>('SELECT count(*) AS n FROM page_bundles');
     await world.db.query("INSERT INTO page_bundles (id, team_id, sha256, entry, size, created_at) SELECT gen_random_uuid(), team_id, 'orphan', 'index.html', 1, now() - interval '2 days' FROM page_bundles LIMIT 1");
@@ -430,6 +480,20 @@ describe('pages waiting for a lead', () => {
     expect(logged[0]).toEqual({ target: 'luis-page', details: { sites: [], files: 1 } });
     // Now it can be published, by its owner, for himself.
     expect((await req('POST', '/api/dashboards/luis-page/publish', { visibility: 'private', version: 1 }, luis)).status).toBe(200);
+  });
+
+  it('are counted and listed once when two drafts draw the same files', async () => {
+    const files = [{ path: 'index.html', data: b64('<title>Shared files</title><p>Same</p>') }];
+    const first = await req('POST', '/api/pages', { files, name: 'same-files-a' }, luis);
+    const second = await req('POST', '/api/pages', { files, name: 'same-files-b' }, luis);
+    expect(second.json.page.bundle).toBe(first.json.page.bundle);
+    expect((await req('GET', '/api/admin/teams/demo/spain', undefined, ana)).json.pages_waiting).toBe(1);
+    const list = (await req('GET', '/api/admin/teams/demo/spain/pages', undefined, ana)).json.pages;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ bundle: first.json.page.bundle, files: [{ path: 'index.html' }] });
+    expect(['same-files-a', 'same-files-b']).toContain(list[0].dashboard);
+    expect((await req('POST', `/api/admin/teams/demo/spain/pages/${first.json.page.bundle}/allow`, {}, ana)).status).toBe(200);
+    expect((await req('GET', '/api/admin/teams/demo/spain', undefined, ana)).json.pages_waiting).toBe(0);
   });
 });
 

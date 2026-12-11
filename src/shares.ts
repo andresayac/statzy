@@ -8,14 +8,18 @@ import { UserError } from './errors.js';
 import { hashPassword, verifyPassword } from './sessions.js';
 import { addressKey, Limiter, MAX_PASSWORD_LENGTH } from './limiter.js';
 import { recordOpen } from './dashboard-opens.js';
+import { EDITABLE_SQL } from './dashboards/access.js';
 
 /**
  * Share links: a published dashboard opens, read-only and with its filters,
  * for someone outside the team or outside the platform. A link runs the
  * dashboard's queries with the permissions of the person who created it, so it
- * stops working when that person leaves the team, when the dashboard is
- * archived, deleted or no longer published, when the link expires or is
- * revoked, and when its organization turns share links off.
+ * stops working when that person leaves the team or can no longer edit the
+ * dashboard (until they can again), when the dashboard is archived, deleted or
+ * no longer published, when the link expires or is revoked, and when its
+ * organization turns share links off. A link that closed (revoked or expired)
+ * is listed for CLOSED_LINK_DAYS, and then housekeeping deletes it: the
+ * activity log keeps its history.
  *
  * A link may also be embedded in other sites (docs/embedding.md): it names the
  * sites whose pages may show it in a frame, and nothing else may. A signed link
@@ -28,6 +32,10 @@ export const SHARE_TOKEN_PREFIX = 'sl_';
 /** Days a new link lasts; 0: until it is revoked. */
 export const SHARE_EXPIRY_DAYS = [7, 30, 90, 0] as const;
 export const SHARE_PASSWORD_MIN = 8;
+/** Longest link password: the longest any password may be (the unlock refuses longer ones before hashing them). */
+export const SHARE_PASSWORD_MAX = MAX_PASSWORD_LENGTH;
+/** Days a revoked or expired link stays in its dashboard's list before housekeeping deletes it. */
+export const CLOSED_LINK_DAYS = 30;
 /** Password attempts allowed per link and address in a window before it refuses more for a while. */
 const MAX_FAILURES = 10;
 /** The same, per link from every address together. */
@@ -61,8 +69,19 @@ export interface ShareLinkRow {
 
 const iso = (v: Date | string | null) => (v ? new Date(v).toISOString() : null);
 
-/** A link as its dashboard's editors see it. The token itself is shown once, when it is created. */
-export function linkView(r: ShareLinkRow & { created_by_name?: string | null }) {
+/**
+ * Whether the person who created a link (l.created_by, in its team l.team_id)
+ * may still edit its dashboard (d): in SQL, for a query over share_links l
+ * joined to dashboards d and to the creator's membership m.
+ */
+const CREATOR_EDITS = `(m.role IS NOT NULL AND ${EDITABLE_SQL('l.created_by', 'm.role')})`;
+const CREATOR_MEMBERSHIP = 'LEFT JOIN team_members m ON m.team_id = l.team_id AND m.user_id = l.created_by';
+
+/**
+ * A link as its dashboard's editors see it. The token itself is shown once, when it is created.
+ * Stopped: its creator can no longer edit the dashboard, so it does not open until they can again.
+ */
+export function linkView(r: ShareLinkRow & { created_by_name?: string | null; creator_edits?: boolean | null }) {
   const expired = r.expires_at !== null && new Date(r.expires_at).getTime() <= Date.now();
   return {
     prefix: r.prefix,
@@ -73,7 +92,7 @@ export function linkView(r: ShareLinkRow & { created_by_name?: string | null }) 
     password: r.password_hash !== null,
     last_used_at: iso(r.last_used_at),
     uses: r.uses,
-    status: r.revoked_at !== null ? ('revoked' as const) : expired ? ('expired' as const) : ('active' as const),
+    status: r.revoked_at !== null ? ('revoked' as const) : expired ? ('expired' as const) : r.creator_edits === false ? ('stopped' as const) : ('active' as const),
     embed_sites: r.embed_sites ?? [],
     signed: r.embed_secret !== null,
   };
@@ -142,6 +161,10 @@ export async function createShareLink(
   if (password !== undefined && password.length < SHARE_PASSWORD_MIN) {
     throw new UserError(`A link password needs at least ${SHARE_PASSWORD_MIN} characters.`, 'invalid', 'share.password_short', { min: SHARE_PASSWORD_MIN });
   }
+  // A longer one could be set but never typed in: the unlock refuses it before checking it.
+  if (password !== undefined && password.length > SHARE_PASSWORD_MAX) {
+    throw new UserError(`A link password has at most ${SHARE_PASSWORD_MAX} characters.`, 'invalid', 'share.password_long', { p1: SHARE_PASSWORD_MAX });
+  }
   const sites = input.embed ? embedSites(input.embed.sites) : [];
   const signed = input.embed?.signed === true;
   // Each view of a signed link is let in by its token: a password would only stand in the way.
@@ -175,10 +198,22 @@ export async function createShareLink(
   return { token, prefix, expires_at: expires ? expires.toISOString() : null, embed_sites: sites, ...(secret ? { secret } : {}) };
 }
 
+/**
+ * A link that closed (revoked, or expired) more than CLOSED_LINK_DAYS ago, in
+ * SQL; `l` is the table's alias with its dot, if it has one. Null for an open link.
+ */
+export const closedLongAgo = (l = '') => `LEAST(${l}revoked_at, ${l}expires_at) < now() - make_interval(days => ${CLOSED_LINK_DAYS})`;
+
+/** A dashboard's links, except those closed more than CLOSED_LINK_DAYS ago (housekeeping deletes them). */
 export async function listShareLinks(db: Db, dashboardId: string) {
-  const rows = await db.query<ShareLinkRow & { created_by_name: string | null }>(
-    `SELECT l.*, u.name AS created_by_name FROM share_links l LEFT JOIN users u ON u.id = l.created_by
-      WHERE l.dashboard_id = $1 ORDER BY l.created_at DESC`,
+  const rows = await db.query<ShareLinkRow & { created_by_name: string | null; creator_edits: boolean }>(
+    `SELECT l.*, u.name AS created_by_name, ${CREATOR_EDITS} AS creator_edits
+       FROM share_links l
+       JOIN dashboards d ON d.id = l.dashboard_id
+       ${CREATOR_MEMBERSHIP}
+       LEFT JOIN users u ON u.id = l.created_by
+      WHERE l.dashboard_id = $1 AND NOT COALESCE(${closedLongAgo('l.')}, false)
+      ORDER BY l.created_at DESC`,
     [dashboardId],
   );
   return rows.map(linkView);
@@ -201,17 +236,22 @@ const gone = () => new UserError('This link does not work: it expired, was revok
 /** Resolves a token to a link that still works, or explains nothing beyond "it does not work". */
 export async function openShareLink(db: Db, token: string): Promise<OpenedLink> {
   if (!token.startsWith(SHARE_TOKEN_PREFIX) || token.length > 100) throw gone();
-  const rows = await db.query<ShareLinkRow & { slug: string; published_version: number | null; archived_at: Date | null; organization_id: string; share_links: boolean }>(
-    `SELECT l.*, d.slug, d.published_version, d.archived_at, t.organization_id, o.share_links
+  const rows = await db.query<
+    ShareLinkRow & { slug: string; published_version: number | null; archived_at: Date | null; organization_id: string; share_links: boolean; creator_edits: boolean }
+  >(
+    `SELECT l.*, d.slug, d.published_version, d.archived_at, t.organization_id, o.share_links, ${CREATOR_EDITS} AS creator_edits
        FROM share_links l
        JOIN dashboards d ON d.id = l.dashboard_id
        JOIN teams t ON t.id = l.team_id
        JOIN organizations o ON o.id = t.organization_id
+       ${CREATOR_MEMBERSHIP}
       WHERE l.token_hash = $1`,
     [hashToken(token)],
   );
   const r = rows[0];
-  if (!r || r.revoked_at !== null || !r.share_links || r.published_version === null || r.archived_at !== null) throw gone();
+  // Only someone who edits a dashboard makes a link to it: one who no longer may (made a viewer, taken off its
+  // editors) no longer shares it either, until they may again.
+  if (!r || r.revoked_at !== null || !r.share_links || r.published_version === null || r.archived_at !== null || !r.creator_edits) throw gone();
   if (r.expires_at !== null && new Date(r.expires_at).getTime() <= Date.now()) throw gone();
   const who = await principalFor(db, r.created_by, r.team_id);
   if (!who) throw gone();
@@ -299,12 +339,10 @@ export const UNLOCK_BRAKES = {
  */
 export async function unlockShareLink(db: Db, link: ShareLinkRow, password: string, address?: string): Promise<string> {
   if (!link.password_hash) return '';
+  // Longer than any link's password (creating one refuses it): wrong, without hashing it.
+  if (password.length > SHARE_PASSWORD_MAX) throw new UserError('That is not the password of this link.', 'invalid', 'share.wrong_password');
   const visitor = `${link.id}\n${(address && addressKey(address)) ?? ''}`;
-  if (
-    password.length > MAX_PASSWORD_LENGTH ||
-    !(await UNLOCK_BRAKES.visitor.take(db, visitor)) ||
-    !(await UNLOCK_BRAKES.link.take(db, link.id))
-  ) {
+  if (!(await UNLOCK_BRAKES.visitor.take(db, visitor)) || !(await UNLOCK_BRAKES.link.take(db, link.id))) {
     throw new UserError('Too many wrong passwords. Try again in a few minutes.', 'invalid', 'share.locked');
   }
   if (!(await verifyPassword(password, link.password_hash))) {

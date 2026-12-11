@@ -6,13 +6,15 @@ import { log } from './log.js';
 import { metrics } from './metrics.js';
 import { sweepStaleTurns } from './turns.js';
 import { sweepBundles } from './pages.js';
+import { closedLongAgo } from './shares.js';
 import { trimJobs } from './jobs.js';
 import { SESSION_IDLE_DAYS } from './sessions.js';
 
 /**
  * Tables that only grow are trimmed at start and once an hour: sessions past
  * their end, password links and invitations long closed, brake windows that
- * ended, share-link unlock keys that expired, assistant turns whose process
+ * ended, share-link unlock keys that expired, share links closed a month ago
+ * (revoked or expired: the activity log keeps them), assistant turns whose process
  * stopped without saying so, dashboard results past their time (and the
  * oldest beyond what they may take together), query slots whose process
  * stopped without giving them back, jobs for database agents nobody waits
@@ -35,6 +37,7 @@ export async function sweep(db: Db): Promise<Record<string, number>> {
     ),
     rate_limits: run('rate_limits', 'window_end < now()'),
     share_unlocks: run('share_unlocks', 'expires_at < now()'),
+    share_links: run('share_links', closedLongAgo()),
     // Single sign-ons that never came back from the provider (each lasts ten minutes).
     sso_states: run('sso_states', `created_at < now() - interval '1 hour'`),
     // Jobs for database agents whose caller's process stopped before it read the answer (or gave up on the job):

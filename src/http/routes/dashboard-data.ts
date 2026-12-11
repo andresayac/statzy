@@ -1,5 +1,6 @@
 import { Limiter } from '../../limiter.js';
 import { printDashboard } from '../../dashboards/print.js';
+import { renderStalled } from '../../render.js';
 import { editDashboardData } from '../../data-edits.js';
 import { body, memberOf, type ApiApp } from '../kit.js';
 import { CSV_START, csvLine, dataFileName } from '../../shared/csv.js';
@@ -119,7 +120,8 @@ export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
    * The dashboard as a PDF, as the person sees it (version, filters, tab), drawn
    * by the server's browser. Without one (PDF_BROWSER=off, or it does not start)
    * the answer is 503 with pdf.unavailable, and the web app prints the page
-   * itself instead.
+   * itself instead; so too while it is busy drawing others (render.busy) or
+   * when the drawing takes too long (render.timeout).
    */
   app.get('/api/dashboards/:name/pdf', async (c) => {
     const ctx = withTeam(c);
@@ -130,7 +132,13 @@ export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
     const wait = await PDF_PRINTS.wait(db, who.userId);
     if (wait !== null) return c.json({ error: 'Too many PDFs in a few minutes. Try again in a while.', code: 'pdf.too_many' }, 429, { 'retry-after': String(wait) });
     const name = c.req.param('name');
-    const file = await printDashboard(services, who, renderer, { name, version: q.kind, values: q.values, tab: q.tab, signal: c.req.raw.signal });
+    let file: Buffer;
+    try {
+      file = await printDashboard(services, who, renderer, { name, version: q.kind, values: q.values, tab: q.tab, signal: c.req.raw.signal });
+    } catch (err) {
+      if (!renderStalled(err)) throw err;
+      return c.json({ error: err.message, code: err.code, params: {} }, 503, { 'retry-after': '30' });
+    }
     const day = new Date().toISOString().slice(0, 10);
     return c.body(new Uint8Array(file), 200, {
       'content-type': 'application/pdf',

@@ -143,11 +143,21 @@ export interface GuideText {
   body: string;
 }
 
+/**
+ * A value as YAML reads it: in double quotes with its escapes (\" \\ \n \u00e9…,
+ * as skillFile writes them, with JSON), in single quotes with '' for ', or plain.
+ */
 function unquote(v: string): string {
   const s = v.trim();
-  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
-    return s.startsWith('"') ? s.slice(1, -1).replace(/\\"/g, '"').replace(/\n/g, '\n') : s.slice(1, -1).replace(/''/g, "'");
+  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
+    try {
+      return JSON.parse(s) as string;
+    } catch {
+      // An escape of YAML's that JSON does not read (\x41, \e…): the common ones undone, the rest left as written.
+      return s.slice(1, -1).replace(/\\(["\\/nrt])/g, (_, c: string) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c);
+    }
   }
+  if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) return s.slice(1, -1).replace(/''/g, "'");
   return s;
 }
 

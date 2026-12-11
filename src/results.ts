@@ -32,7 +32,7 @@ export const RESULTS_MEMORY_BYTES = 256 * 1024 * 1024;
  * fill what the table may take, and every process would read megabytes back.
  */
 export const MAX_SHARED_RESULT_BYTES = 2 * 1024 * 1024;
-/** What the shared results may take in the database together, compressed: past it, the oldest go. */
+/** What the shared results may take in the database together, compressed: past it, those that expire soonest go. */
 export const SHARED_RESULTS_BYTES = 256 * 1024 * 1024;
 /** How often a process that writes results trims them; housekeeping does too, every hour. */
 const TRIM_EVERY_MS = 60_000;
@@ -174,6 +174,8 @@ export class SharedResults implements ResultCache {
   readonly #local: Recent<{ value: CachedResult; localUntil?: number }>;
   readonly #maxBytes: number;
   #trimmedAt = 0;
+  /** The trim started last, if any (it never fails): for tests and shutdown, as the request does not wait for it. */
+  trimming: Promise<void> | null = null;
 
   constructor(
     readonly db: Db,
@@ -235,7 +237,7 @@ export class SharedResults implements ResultCache {
       );
       const value = cached(result, new Date(rows[0]!.fetched_at));
       this.#local.set(keyHash, { value });
-      await this.#trimNowAndThen();
+      this.#trimNowAndThen();
       return value;
     } catch (err) {
       log.error('results', 'Could not keep a result', err);
@@ -243,17 +245,24 @@ export class SharedResults implements ResultCache {
     }
   }
 
-  /** Keeps the table within its size between housekeeping runs. */
-  async #trimNowAndThen(): Promise<void> {
+  /**
+   * Keeps the table within its size between housekeeping runs: beside the
+   * request, which does not wait for it (it reads the whole table).
+   */
+  #trimNowAndThen(): void {
     if (Date.now() - this.#trimmedAt < TRIM_EVERY_MS) return;
     this.#trimmedAt = Date.now();
-    await trimResults(this.db).catch((err: unknown) => log.error('results', 'Could not trim the kept results', err));
+    this.trimming = trimResults(this.db).then(
+      () => undefined,
+      (err: unknown) => log.error('results', 'Could not trim the kept results', err),
+    );
   }
 }
 
 /**
- * Deletes the shared results that expired, and the oldest ones beyond what
- * they may take together (`budget` bytes, compressed). Returns how many went.
+ * Deletes the shared results that expired, and beyond what they may take
+ * together (`budget` bytes, compressed) those that expire soonest: a result
+ * kept a day outlives one kept five minutes, fetched later. Returns how many went.
  */
 export async function trimResults(db: Db, budget = SHARED_RESULTS_BYTES): Promise<number> {
   const rows = await db.query(

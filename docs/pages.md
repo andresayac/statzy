@@ -19,10 +19,12 @@ The page opens with `index.html`, or with the only HTML file at the top. Its
 other files are loaded by **relative paths** (`css/app.css`, `./logo.png`),
 never absolute ones (`/assets/…`): a page built with Vite needs `base: './'`.
 
-What a page may carry: HTML, CSS, JavaScript, JSON, CSV, text, SVG, PNG,
-JPEG, GIF, WebP, AVIF, icons and fonts. Up to 200 files, 5 MB each, 10 MB
-together. Files of the system (`.DS_Store`, `__MACOSX`, dot files) are left
-out, and so is any other kind of file; the upload says which.
+What a page may carry: HTML, CSS, JavaScript (`.js`, `.mjs`), JSON and
+source maps (`.map`), CSV, text, Markdown, SVG, PNG, JPEG, GIF, WebP, AVIF,
+icons and fonts. Up to 200 files, 5 MB each, 10 MB together. Files of the
+system (`.DS_Store`, `__MACOSX`, dot files) are left out, and so is any
+other kind of file, and a second file with the same path (`./index.html`
+beside `index.html`); the upload says which.
 
 The page's **Edit** opens its panel: what it is made of, whether it is allowed,
 and **Upload it again**, which saves the new files as a new draft. Uploading
@@ -30,7 +32,9 @@ the very same files again changes nothing.
 
 An assistant connected over MCP (Claude, for example) publishes a page it
 wrote with `save_page`, and reads a page's files with `get_page_files` before
-changing it. The web app's own assistant builds dashboards with blocks: it
+changing it. One MCP request carries at most 8 MB, with binary files in
+base64 (a third larger) and text escaped as JSON: a page near 10 MB is
+uploaded from the web app instead. The web app's own assistant builds dashboards with blocks: it
 does not write pages.
 
 ## Its sandbox
@@ -94,8 +98,11 @@ or, for a page that is one HTML file, inside it:
 
 `title` and `description` name the dashboard (else the page's `<title>`).
 `filters`, `data` and `drill` are written as in a dashboard (see the
-dashboard guide: `get_dashboard_guide`). `sites` lists the sites the page
-asks to reach, each as its address without a path; a lead allows them.
+dashboard guide: `get_dashboard_guide`). `sites` lists up to 10 sites the
+page asks to reach, each as its address without a path: `https://` and a
+host, maybe a port (`https://cdn.jsdelivr.net`); `https://*.example.com` for
+every subdomain of a domain; `http://` only for `localhost`, `127.0.0.1`
+and `[::1]`. A lead allows them.
 
 Uploading new files over a page keeps what the dashboard had (its title,
 filters and data) unless the new manifest says otherwise.

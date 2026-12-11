@@ -87,7 +87,8 @@ export interface PageFile {
   content: Buffer;
 }
 
-export type SkipReason = 'type' | 'too_large' | 'hidden' | 'path';
+/** duplicate: another file has the same path once both are cleaned (index.html and ./index.html, a\b.js and a/b.js). */
+export type SkipReason = 'type' | 'too_large' | 'hidden' | 'path' | 'duplicate';
 
 /** A page as uploaded: its files, the one opened first, and those left out with why. */
 export interface ReadPage {
@@ -136,12 +137,18 @@ export function readPage(input: { files?: { path: string; content: Buffer }[]; z
   }
   const skipped: ReadPage['skipped'] = [];
   const picked: { path: string; read: () => Buffer; size?: number }[] = [];
+  const seen = new Set<string>();
   for (const r of raw) {
     const path = cleanPath(r.path);
     if (!path) skipped.push({ path: r.path.slice(0, PAGE_LIMITS.path), reason: 'path' });
     else if (hiddenPath(path)) skipped.push({ path, reason: 'hidden' });
     else if (!pageFileType(path)) skipped.push({ path, reason: 'type' });
-    else picked.push({ ...r, path });
+    // The first file of a path is the page's; another of the same path would not be kept beside it.
+    else if (seen.has(path)) skipped.push({ path, reason: 'duplicate' });
+    else {
+      seen.add(path);
+      picked.push({ ...r, path });
+    }
   }
   // A folder (or a zip of one) names every file under it: the page is what is inside.
   const first = picked[0]?.path.split('/')[0];
@@ -401,34 +408,61 @@ export async function approveBundle(db: Db, who: { teamId: string; userId: strin
 }
 
 /**
+ * The page files a dashboard version v draws, in SQL. Written as the index on
+ * dashboard_versions takes it (migration 96), so that finding the versions
+ * that draw some files reads the index, not every version's document.
+ */
+export const VERSION_BUNDLE = "(v.doc->'page'->>'bundle')";
+
+/** The page files no lead allowed yet that the latest draft (v) of a dashboard (d) of the team draws, in SQL ($1: the team). */
+const WAITING_FROM = `page_bundles b
+       JOIN dashboards d ON d.team_id = b.team_id AND d.archived_at IS NULL
+       JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = d.draft_version AND ${VERSION_BUNDLE} = b.id::text`;
+const WAITING_WHERE = 'b.team_id = $1 AND b.approved_at IS NULL';
+
+/**
  * Pages of a team waiting for a lead: files no lead allowed yet that the
  * latest draft of a dashboard draws. A lead reviews them in the team's
  * settings, even in a draft only its owner sees: until then nobody else may.
+ * Files two drafts draw are listed once, with the dashboard changed last.
  */
 export async function pendingPages(db: Db, teamId: string) {
   const rows = await db.query<{ id: string; entry: string; sites: string[]; size: number; created_at: unknown; slug: string; title: string; owner: string | null }>(
-    `SELECT b.id, b.entry, b.sites, b.size, b.created_at, d.slug, v.doc->>'title' AS title, u.name AS owner
-       FROM page_bundles b
-       JOIN dashboards d ON d.team_id = b.team_id AND d.archived_at IS NULL
-       JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = d.draft_version AND v.doc->'page'->>'bundle' = b.id::text
-       LEFT JOIN users u ON u.id = d.owner_id
-      WHERE b.team_id = $1 AND b.approved_at IS NULL
-      ORDER BY b.created_at DESC`,
+    `SELECT * FROM (
+       SELECT DISTINCT ON (b.id) b.id, b.entry, b.sites, b.size, b.created_at, d.slug, v.doc->>'title' AS title, u.name AS owner
+         FROM ${WAITING_FROM}
+         LEFT JOIN users u ON u.id = d.owner_id
+        WHERE ${WAITING_WHERE}
+        ORDER BY b.id, v.created_at DESC, d.slug
+     ) w ORDER BY w.created_at DESC, w.id`,
     [teamId],
   );
-  return Promise.all(
-    rows.map(async (r) => ({
-      bundle: r.id,
-      dashboard: r.slug,
-      title: r.title,
-      owner: r.owner,
-      uploaded_at: iso(r.created_at)!,
-      entry: r.entry,
-      sites: r.sites ?? [],
-      size: Number(r.size),
-      files: await bundleFileList(db, r.id),
-    })),
-  );
+  // Every page's list of files, in one statement.
+  const files = new Map<string, { path: string; size: number }[]>();
+  if (rows.length) {
+    const all = await db.query<{ bundle_id: string; path: string; size: number }>(
+      'SELECT bundle_id, path, octet_length(content) AS size FROM page_bundle_files WHERE bundle_id = ANY($1::uuid[]) ORDER BY bundle_id, path',
+      [rows.map((r) => r.id)],
+    );
+    for (const f of all) files.set(f.bundle_id, [...(files.get(f.bundle_id) ?? []), { path: f.path, size: Number(f.size) }]);
+  }
+  return rows.map((r) => ({
+    bundle: r.id,
+    dashboard: r.slug,
+    title: r.title,
+    owner: r.owner,
+    uploaded_at: iso(r.created_at)!,
+    entry: r.entry,
+    sites: r.sites ?? [],
+    size: Number(r.size),
+    files: files.get(r.id) ?? [],
+  }));
+}
+
+/** How many pages wait for a lead (pendingPages), counted without listing them: the badge of the team's settings. */
+export async function pendingPageCount(db: Db, teamId: string): Promise<number> {
+  const [r] = await db.query<{ n: number }>(`SELECT count(DISTINCT b.id)::int AS n FROM ${WAITING_FROM} WHERE ${WAITING_WHERE}`, [teamId]);
+  return Number(r?.n ?? 0);
 }
 
 /** Page files no version of any dashboard draws any more, kept a day in case an upload is still on its way. */
@@ -436,7 +470,7 @@ export async function sweepBundles(db: Db): Promise<number> {
   const rows = await db.query(
     `DELETE FROM page_bundles b
       WHERE b.created_at < now() - interval '1 day'
-        AND NOT EXISTS (SELECT 1 FROM dashboard_versions v WHERE v.doc->'page'->>'bundle' = b.id::text)
+        AND NOT EXISTS (SELECT 1 FROM dashboard_versions v WHERE ${VERSION_BUNDLE} = b.id::text)
       RETURNING 1`,
   );
   return rows.length;

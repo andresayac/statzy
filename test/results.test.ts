@@ -202,7 +202,7 @@ describe('dashboard results on a shared database', () => {
     expect((await sweep(world.db)).dataset_results).toBe(1);
     expect(await stored()).toBe(3);
 
-    // Beyond what they may take together, the oldest go first.
+    // Beyond what they may take together, those that expire soonest go first.
     expect(await trimResults(world.db, all[0]!.bytes + all[1]!.bytes)).toBe(1);
     expect((await newestFirst()).map((r) => r.key_hash)).toEqual(all.slice(0, 2).map((r) => r.key_hash));
   });
@@ -221,6 +221,32 @@ describe('dashboard results when the database fails', () => {
     } finally {
       quiet.mockRestore();
     }
+  });
+});
+
+describe('trimming the kept results', () => {
+  it('runs beside the request that kept one: nobody waits for it', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let trims = 0;
+    // A trim that takes as long as the test says (the whole table read under load).
+    const slow = {
+      ...world.db,
+      query: (async (sql: string, params?: unknown[]) => {
+        if (/DELETE FROM dataset_results d\s+USING/.test(sql)) {
+          trims++;
+          await held;
+        }
+        return world.db.query(sql, params);
+      }) as Db['query'],
+    } as Db;
+    const results = new SharedResults(slow);
+    const kept = results.set('a key of its own', ana.teamId, { columns: [], rows: [[1]], truncated: false, elapsedMs: 1 });
+    const first = await Promise.race([kept.then(() => 'kept'), new Promise((resolve) => setTimeout(() => resolve('still waiting'), 2_000))]);
+    expect(first).toBe('kept');
+    expect(trims).toBe(1);
+    release();
+    await results.trimming;
   });
 });
 

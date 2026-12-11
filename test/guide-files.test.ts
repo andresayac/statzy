@@ -487,6 +487,22 @@ describe('guide files in the administration, MCP and the assistant', () => {
     expect((await call(luis, 'search_guides', { query: 'rules', guide: 'nope' })).text).toMatch(/There is no guide "nope"/);
   });
 
+  it('finds words in any Latin alphabet, and letters whose accent was written apart from them', async () => {
+    // Romanian ș and ț, Vietnamese ạ: beyond the first Latin blocks. "sesio\u0301n": the accent as a mark of its own.
+    const body = '# Far\n\nȘedința de vânzări.\nHạn chót.\nUna sesio\u0301n escrita aparte.';
+    expect((await req('POST', BASE, { name: 'far-letters', description: 'Far letters', body }, ana)).status).toBe(200);
+    try {
+      expect((await call(luis, 'search_guides', { query: 'sedinta', guide: 'far-letters' })).data.total).toBe(1);
+      expect((await call(luis, 'search_guides', { query: 'han chot', guide: 'far-letters' })).data.total).toBe(1);
+      const apart = await call(luis, 'search_guides', { query: 'sesion escrita', guide: 'far-letters' });
+      expect(apart.data.total).toBe(1);
+      // Kept with the accent on its letter, as the guide's files are.
+      expect(apart.data.matches[0].text).toBe('Una sesión escrita aparte.');
+    } finally {
+      await req('DELETE', `${BASE}/far-letters`, undefined, ana);
+    }
+  });
+
   it("keeps a team's guide files from other teams", async () => {
     const other = await tools(world.tokens.evaColombia);
     try {
