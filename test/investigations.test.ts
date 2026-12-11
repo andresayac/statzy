@@ -390,14 +390,15 @@ describe('over HTTP', () => {
     const created = await req('POST', '/api/investigations', { ...weekly, recipients: ['luis@demo.com'], alert_when: 'sales fall' }, luis);
     expect(created.status).toBe(201);
     const id = created.json.id as string;
-    expect((await req('PUT', `/api/investigations/${id}`, { hour: 9 }, luis)).json.hour).toBe(9);
+    expect((await req('PUT', `/api/investigations/${id}`, { hour: 9, share: true }, luis)).json.hour).toBe(9);
     expect((await req('POST', `/api/investigations/${id}/run`, undefined, luis)).status).toBe(200);
     expect((await req('DELETE', `/api/investigations/${id}`, undefined, luis)).json).toEqual({ ok: true });
     const logged = await world.db.query<{ action: string; details: Record<string, unknown> }>(
       "SELECT action, details FROM audit_log WHERE action LIKE 'investigation.%' AND action <> 'investigation.unsubscribe' ORDER BY id",
     );
     expect(logged.map((l) => l.action)).toEqual(['investigation.create', 'investigation.update', 'investigation.run', 'investigation.delete']);
-    expect(logged[0]!.details).toMatchObject({ question: weekly.question, alert_when: 'sales fall', frequency: 'weekly', recipients: 1 });
+    expect(logged[0]!.details).toMatchObject({ question: weekly.question, alert_when: 'sales fall', frequency: 'weekly', recipients: 1, share: false });
+    expect(logged[1]!.details).toMatchObject({ hour: 9, share: true });
   });
 
   it('stops for whoever holds the link in an email', async () => {
