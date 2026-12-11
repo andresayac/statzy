@@ -33,6 +33,8 @@ const SaveSchema = z.object({
   connection: CONNECTION,
   sql: SQL,
   parameters: z.array(ParamDefSchema).max(30).optional(),
+  /** Only a new dataset: a name the team already has is refused (the "New dataset" form). */
+  create: z.boolean().optional(),
 });
 
 /** A request that does not have the shape asked for, said in words: which field, and what is wrong with it. */
@@ -138,6 +140,7 @@ export function datasetRoutes(app: ApiApp, k: RouteContext) {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.connection ? { connection: input.connection } : {}),
         ...(input.parameters ? { parameters: input.parameters } : {}),
+        ...(input.create ? { create: true } : {}),
       },
       c.req.raw.signal,
       'web',

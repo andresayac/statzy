@@ -2315,7 +2315,10 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
   .frame-wrap, .dash-frame { opacity: 1 !important; filter: none !important; }
   .dash-frame { break-inside: auto; }
   .dash-frame:not(.page-frame) { width: 100%; margin: 0; }
+  /* Printed from the browser's menu, not prepared by printPage: how to print the whole dashboard. */
+  html:not(.print-ready) .print-note { display: block; margin: 0 0 8px; color: #444; font-size: 11px; }
 }
+.print-note { display: none; }
 
 /* An address that is no page of the app */
 .not-found { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding-top: var(--space-12); }

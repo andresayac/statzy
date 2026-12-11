@@ -35,11 +35,24 @@ describe('useDraftHistory', () => {
     });
   }
 
-  function mount(props: Partial<Parameters<typeof useDraftHistory>[0]> = {}) {
-    const settled = vi.fn();
-    const hook = renderHook((p: Partial<Parameters<typeof useDraftHistory>[0]>) => useDraftHistory({ name: 'sales', draftVersion: 2, active: true, editing: true, settled, ...props, ...p }), {
-      initialProps: {},
+  type Props = Partial<Parameters<typeof useDraftHistory>[0]>;
+  /** The hook on a page that reads the draft after each change, as DashboardView does (unless reads: false). */
+  function mount(props: Props & { reads?: boolean } = {}) {
+    const { reads = true, ...given } = props;
+    let shown = given.draftVersion === undefined ? 2 : given.draftVersion;
+    let last: Props = {};
+    const settled = vi.fn(() => {
+      if (!reads) return;
+      shown = Math.max(shown ?? 0, hook.result.current.latestDraft() ?? 0);
+      hook.rerender(last);
     });
+    const hook = renderHook(
+      (p: Props) => {
+        last = p;
+        return useDraftHistory({ name: 'sales', active: true, editing: true, settled, ...given, ...p, draftVersion: p.draftVersion !== undefined ? p.draftVersion : shown });
+      },
+      { initialProps: {} },
+    );
     return { ...hook, settled };
   }
 
@@ -197,6 +210,34 @@ describe('useDraftHistory', () => {
     act(() => result.current.reconcile(dashboard({ draft_version: 4 })));
     expect(result.current.undoSteps).toEqual([]);
     expect(result.current.latestDraft()).toBe(4);
+  });
+
+  it('stays busy until the page shows the draft a change saved, so the next change starts from it', async () => {
+    drafts();
+    const { result, rerender } = mount({ reads: false });
+    act(() => result.current.applyEdit({ op: 'look', look: { accent: 'emerald' } }));
+    await until(() => expect(result.current.status).toEqual({ kind: 'saved', text: 'Saved as version 3' }));
+    // Saved, but the controls still show version 2.
+    expect(result.current.busy).toBe(true);
+    rerender({ draftVersion: 3 });
+    expect(result.current.busy).toBe(false);
+  });
+
+  it('keeps no earlier step under an assistant change made over a draft this page had not seen', async () => {
+    drafts();
+    const { result } = mount();
+    act(() => result.current.applyEdit(remove('a')));
+    await idle(result);
+    expect(result.current.undoSteps).toEqual([{ from: 2, to: 3 }]);
+    // Someone saved 4 meanwhile; the assistant saved 5 on it. Undoing twice would bring 2 back, without their change.
+    act(() => result.current.recordAssistant({ dashboard: 'sales', title: 'Sales', from: 4, to: 5, blocks: { added: [], changed: ['b'], removed: [], settings: false } }));
+    expect(result.current.undoSteps).toEqual([{ from: 4, to: 5 }]);
+    // On top of this page's own change, it stacks.
+    act(() => result.current.recordAssistant({ dashboard: 'sales', title: 'Sales', from: 5, to: 6, blocks: { added: [], changed: ['c'], removed: [], settings: false } }));
+    expect(result.current.undoSteps).toEqual([
+      { from: 4, to: 5 },
+      { from: 5, to: 6 },
+    ]);
   });
 
   it('puts the assistant changes on the stack too, but not the first draft of a new dashboard', async () => {

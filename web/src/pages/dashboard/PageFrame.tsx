@@ -39,17 +39,25 @@ export function usePageState(payload: FramePayload | null, loading: boolean): Pa
  */
 export function PageFrame({ page, state, onRequest }: { page: OutsidePage; state: PageState | null; onRequest: (r: FrameRequest) => void }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
+  // The document in the frame said it is ready: it gets each new state as it comes.
+  const ready = useRef(false);
   const [height, setHeight] = useState(480);
   const handler = useRef(onRequest);
   handler.current = onRequest;
+  const current = useRef(state);
+  current.current = state;
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!ref.current || event.source !== ref.current.contentWindow) return;
       const msg = event.data as Record<string, unknown> | null;
       if (!msg || typeof msg !== 'object') return;
-      if (msg['type'] === 'ready') setReady(true);
+      if (msg['type'] === 'ready') {
+        // Each document says it is ready, another file of the page or the page loaded again in the same frame too:
+        // each gets the state at once.
+        ready.current = true;
+        if (current.current) ref.current.contentWindow?.postMessage({ type: 'pt-page', state: current.current }, '*');
+      }
       else if (msg['type'] === 'height' && typeof msg['height'] === 'number' && Number.isFinite(msg['height'])) {
         setHeight(Math.min(Math.max(Math.ceil(msg['height']), 160), 20_000));
       } else {
@@ -62,12 +70,14 @@ export function PageFrame({ page, state, onRequest }: { page: OutsidePage; state
   }, []);
 
   // Other files (another version, an upload): the page starts over and says again when it is ready.
-  useEffect(() => setReady(false), [page.src]);
+  useEffect(() => {
+    ready.current = false;
+  }, [page.src]);
 
   useEffect(() => {
     // The frame has an opaque origin, so the target origin cannot be named; the message goes to this frame only.
-    if (ready && state) ref.current?.contentWindow?.postMessage({ type: 'pt-page', state }, '*');
-  }, [ready, state]);
+    if (ready.current && state) ref.current?.contentWindow?.postMessage({ type: 'pt-page', state }, '*');
+  }, [state]);
 
   return (
     <iframe

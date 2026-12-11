@@ -56,6 +56,17 @@ export function useDraftHistory(o: {
   const pendingRef = useRef(0);
   const [pending, setPending] = useState(0);
   const [status, setStatus] = useState<EditStatus | null>(null);
+  /**
+   * The draft a change just saved, until the page has read it: the controls show the draft before it meanwhile, and a
+   * second change made on what they show would undo the first (a look) or be refused as someone else's (a block).
+   * Ten seconds at most, so a read that fails never leaves them off.
+   */
+  const [awaiting, setAwaiting] = useState<number | null>(null);
+  useEffect(() => {
+    if (awaiting === null) return;
+    const timer = setTimeout(() => setAwaiting(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [awaiting]);
 
   /** A page read from the server: the newest draft known, and whether the undo stack still leads to it. */
   const reconcile = (d: Dashboard) => {
@@ -70,11 +81,15 @@ export function useDraftHistory(o: {
     }
   };
 
-  /** A change the assistant just saved (or pinned) goes on the undo stack. */
+  /**
+   * A change the assistant just saved (or pinned) goes on the undo stack. Made on another draft than the stack leads
+   * to (someone saved one this page did not see yet), the steps before it would undo their change too: they go.
+   */
   const recordAssistant = (change: ChatChange) => {
     latest.current = Math.max(latest.current ?? 0, change.to);
     if (change.from >= 1) {
-      setStack({ undo: [...stack.current.undo, { from: change.from, to: change.to }], redo: [] });
+      const before = stackAt.current !== null && change.from === stackAt.current ? stack.current.undo : [];
+      setStack({ undo: [...before, { from: change.from, to: change.to }], redo: [] });
       stackAt.current = change.to;
     }
   };
@@ -110,6 +125,7 @@ export function useDraftHistory(o: {
         } else {
           stackAt.current = saved.version;
           on.saved?.(base, saved.version);
+          setAwaiting(saved.version);
           setStatus({ kind: 'saved', text: t('edit.saved', { n: saved.version }) });
         }
       } catch (err) {
@@ -216,8 +232,8 @@ export function useDraftHistory(o: {
   return {
     undoSteps: edits.undo,
     redoSteps: edits.redo,
-    /** A change is being saved. */
-    busy: pending > 0,
+    /** A change is being saved, or the draft it saved is not on screen yet. */
+    busy: pending > 0 || (awaiting !== null && (o.draftVersion ?? 0) < awaiting),
     status,
     /** The keys (and Ctrl+Z / Ctrl+Y inside the frame) undo and redo now. */
     keysActive,

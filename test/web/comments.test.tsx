@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { CommentThread } from '../../web/src/api';
 import { t } from '../../web/src/i18n';
 import { CommentsPanel } from '../../web/src/pages/dashboard/CommentsPanel';
-import { fakeServer } from './fake-server';
+import { Fail, fakeServer } from './fake-server';
 
 /** Comments on a dashboard's blocks: threads by block, @ mentions, starting from a selection, resolving. */
 
@@ -100,5 +100,25 @@ describe('the comments of a dashboard', () => {
     await screen.findByRole('region', { name: 'Summary' });
     expect(screen.queryByRole('button', { name: t('cm.reply') })).toBeNull();
     expect(screen.queryByRole('button', { name: t('cm.new') })).toBeNull();
+  });
+
+  it('keeps a reply that could not be sent in its box, with the reason, to send again', async () => {
+    let down = true;
+    fakeServer({
+      [`GET ${BASE}`]: () => ({ threads: [thread('t1', 'Summary')], can_moderate: false, people: PEOPLE }),
+      [`POST ${BASE}/t1/replies`]: () => (down ? new Fail(503, 'The server is busy.') : { thread: thread('t1', 'Summary') }),
+    });
+    render(<CommentsPanel name="sales" blocks={BLOCKS} startOn={null} onStarted={() => undefined} focus={null} onOpenCount={() => undefined} readOnly={false} />);
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('button', { name: t('cm.reply') }));
+    const box = screen.getByRole('combobox', { name: t('cm.reply') });
+    await user.type(box, 'Agreed, the North fell');
+    await user.click(screen.getByRole('button', { name: t('cm.send') }));
+    await screen.findByText('The server is busy.');
+    expect((screen.getByRole('combobox', { name: t('cm.reply') }) as HTMLTextAreaElement).value).toBe('Agreed, the North fell');
+    down = false;
+    await user.click(screen.getByRole('button', { name: t('cm.send') }));
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: t('cm.reply') })).toBeNull());
+    expect(screen.queryByText('The server is busy.')).toBeNull();
   });
 });

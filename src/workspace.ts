@@ -802,7 +802,8 @@ export class Workspace {
   }
 
   async saveDataset(
-    input: { name: string; description?: string; connection?: string; sql: string; parameters?: ParamDef[] },
+    /** create: only a new dataset; one of the name already in the team is refused, never replaced. */
+    input: { name: string; description?: string; connection?: string; sql: string; parameters?: ParamDef[]; create?: boolean },
     signal?: AbortSignal,
     /** Who saved it, in the query log: the assistant's tool, or a person in the web app. */
     source: 'save_dataset' | 'web' = 'save_dataset',
@@ -817,6 +818,9 @@ export class Workspace {
         `Invalid dataset name "${input.name}". Use lowercase letters, digits and underscores, starting with a letter (e.g. sales_by_campaign).`,
       );
     }
+    const taken = () =>
+      new UserError(`The team already has a dataset "${input.name}": open it to change it, or choose another name.`, 'invalid', 'dataset.exists', { p1: input.name });
+    if (input.create && (await this.#s.db.query('SELECT 1 FROM datasets WHERE team_id = $1 AND name = $2', [this.who.teamId, input.name])).length) throw taken();
     const conn = await this.#connection(input.connection ?? (await this.#baseConnection(input.sql)));
     const dialect = dialectOf(conn.kind);
     // The datasets it is built on run inside it, as they are now: the whole query is what is checked and tried.
@@ -927,6 +931,8 @@ export class Workspace {
         ],
       );
       const row = rows[0]!;
+      // Made by someone else since the check above: theirs stays as it was.
+      if (input.create && !row.created) throw taken();
       await tx.query(
         `INSERT INTO dataset_versions (dataset_id, version, sql, parameters, columns, connection_id, created_by, bases)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[])

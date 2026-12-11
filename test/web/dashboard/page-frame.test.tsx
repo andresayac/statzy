@@ -61,6 +61,10 @@ describe('PageFrame', () => {
       { type: 'pt-page', state },
       { type: 'pt-page', state: { ...state, loading: true } },
     ]);
+    // Another file of the page, or the page loaded again, in the same frame: it says it is ready, and gets the state.
+    f.fromFrame({ type: 'ready' });
+    expect(f.sent()).toHaveLength(3);
+    expect(f.sent()[2]).toEqual({ type: 'pt-page', state: { ...state, loading: true } });
     // Another window saying it is ready is not the page.
     const g = setup({ state: null });
     g.fromFrame({ type: 'ready' }, null);

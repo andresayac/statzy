@@ -74,6 +74,14 @@ describe('the dataset editor', () => {
     // The same query again adds no version.
     const again = await ana.req('PUT', `/api/datasets/${DATASET.name}`, { description: 'Sales per campaign.', sql: `${DATASET.sql} ORDER BY sales DESC`, parameters: DATASET.parameters });
     expect(again.json.version).toBe(2);
+
+    // The "New dataset" form saves only a new one: a name the team has is refused, and that dataset stays as it was.
+    const over = await ana.req('PUT', `/api/datasets/${DATASET.name}`, { description: 'Replaced', sql: 'SELECT 1 AS n', create: true });
+    expect(over.status).toBe(400);
+    expect(over.json).toMatchObject({ code: 'dataset.exists', params: { p1: DATASET.name } });
+    expect((await ana.req('GET', `/api/datasets/${DATASET.name}`)).json).toMatchObject({ version: 2, description: 'Sales per campaign.' });
+    const fresh = await ana.req('PUT', '/api/datasets/one_more', { description: '', sql: 'SELECT 1 AS n', create: true });
+    expect(fresh.json).toMatchObject({ status: 'created', version: 1 });
   });
 
   it('says what is wrong with a dataset before saving it', async () => {

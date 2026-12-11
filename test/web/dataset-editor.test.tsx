@@ -124,7 +124,40 @@ describe('the dataset editor', () => {
     await user.type(screen.getByRole('textbox', { name: `${t('dsEditor.param.default')} 1` }), '10');
     await user.click(save);
     await waitFor(() => expect(server.requests.some((r) => r.method === 'PUT')).toBe(true));
-    expect(server.requests.find((r) => r.method === 'PUT')!.body).toMatchObject({ connection: 'replica', parameters: [{ name: 'top', type: 'int', default: 10 }] });
+    expect(server.requests.find((r) => r.method === 'PUT')!.body).toMatchObject({ connection: 'replica', parameters: [{ name: 'top', type: 'int', default: 10 }], create: true });
+  });
+
+  it('refuses a new dataset with the name of one the team has, pointing to it', async () => {
+    fakeServer({ 'GET /api/data': () => team({ datasets: [{ name: 'sales_by_campaign', certified: true, description: '', connection: 'replica', parameters: [] }] }) });
+    render(<DatasetEditor name={null} />);
+    const user = userEvent.setup();
+    const save = await screen.findByRole('button', { name: t('dsEditor.save.new') });
+    await user.type(screen.getByRole('textbox', { name: t('dsEditor.name') }), 'sales_by_campaign');
+    await user.type(screen.getByRole('textbox', { name: t('dsEditor.sql') }), 'SELECT 1');
+    expect(screen.getByRole('alert').textContent).toContain(t('dsEditor.nameTaken', { name: 'sales_by_campaign' }));
+    expect(screen.getByRole('link', { name: t('dsEditor.openTaken') }).getAttribute('href')).toBe('/data/dataset/sales_by_campaign');
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('saves the parameters it did not touch as they were: an empty list stays empty, a missing description missing', async () => {
+    const parameters = [
+      { name: 'channels', type: 'string[]' as const, default: [], description: 'Channels to keep; none keeps all.' },
+      { name: 'from', type: 'date' as const, default: '2026-11-01', required: true },
+      { name: 'note', type: 'string' as const, default: '' },
+    ];
+    const server = fakeServer({
+      'GET /api/data': () => team(),
+      'GET /api/datasets/sales_by_campaign': () => detail({ parameters }),
+      'PUT /api/datasets/sales_by_campaign': () => ({ name: 'sales_by_campaign', status: 'updated', version: 3, certified: true, connection: 'replica', columns: [], preview_rows: [] }),
+    });
+    render(<DatasetEditor name="sales_by_campaign" />);
+    const user = userEvent.setup();
+    const description = await screen.findByRole('textbox', { name: t('dsEditor.description') });
+    await user.clear(description);
+    await user.type(description, 'Sales per campaign, by channel.');
+    await user.click(screen.getByRole('button', { name: t('dsEditor.save.version') }));
+    await waitFor(() => expect(server.requests.some((r) => r.method === 'PUT')).toBe(true));
+    expect((server.requests.find((r) => r.method === 'PUT')!.body as { parameters: unknown }).parameters).toEqual(parameters);
   });
 
   it('keeps what each column means: notes written here, and the assistant’s suggestions used or dropped', async () => {

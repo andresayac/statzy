@@ -205,6 +205,12 @@ function Thread(props: {
       (r) => props.onChanged(r.thread, thread.id),
       (err: unknown) => setError(errorText(err)),
     );
+  // A reply or an edit that fails stays in its box, with the reason, for the person to send again.
+  const submit = async (work: () => Promise<{ thread: CommentThread | null }>) => {
+    const r = await work();
+    setError('');
+    props.onChanged(r.thread, thread.id);
+  };
   return (
     <article ref={box} className={`comment-thread${props.focused ? ' focused' : ''}${thread.resolved ? ' resolved' : ''}`} aria-label={t('cm.thread', { who: thread.comments[0]?.author ?? '—' })}>
       {thread.comments.map((c) =>
@@ -217,7 +223,7 @@ function Thread(props: {
             initial={{ body: c.body ?? '', mentions: c.mentions.map((m) => m.id) }}
             autoFocus
             onSubmit={async (input) => {
-              await run(() => api.editComment(props.name, c.id, input));
+              await submit(() => api.editComment(props.name, c.id, input));
               setEditing(null);
             }}
             onCancel={() => setEditing(null)}
@@ -265,7 +271,7 @@ function Thread(props: {
               submitLabel={t('cm.send')}
               autoFocus
               onSubmit={async (input) => {
-                await run(() => api.replyComment(props.name, thread.id, input));
+                await submit(() => api.replyComment(props.name, thread.id, input));
                 setReplying(false);
               }}
               onCancel={() => setReplying(false)}

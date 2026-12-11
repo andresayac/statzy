@@ -7,7 +7,7 @@ import { AccessPanel } from './dashboard/AccessPanel';
 import { ComponentControls, contextOf, useComponentSpecs } from './dashboard/ComponentControls';
 import { SchedulePanel } from './dashboard/SchedulePanel';
 import { TeamSharePanel } from './dashboard/TeamSharePanel';
-import { downloadDataUrl, downloadShown, exportName, printPage } from './exportPage';
+import { downloadDataUrl, downloadShown, exportName, printPage, usePrintShortcut } from './exportPage';
 import { LookPicker, useDesignChoices } from './LookPicker';
 import { SelectionCard, selectionLabel } from './SelectionCard';
 import { HistoryPanel } from './HistoryPanel';
@@ -191,6 +191,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
       reloadDoc();
     },
   });
+  usePrintShortcut(active);
   useEffect(() => {
     if (!changedBy) return;
     const timer = window.setTimeout(() => setChangedBy(null), 12_000);
@@ -753,6 +754,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
         {studio && outlineFolds && outlinePanel}
 
         <div className="dash-body">
+          <p className="print-note">{t('dash.printNote')}</p>
           <DashboardTitle dash={dash} copied={copied} titleRef={setTitleEl} onRead={panels.some((p) => p.id === 'reading') ? () => setPanel('reading') : undefined} />
 
           <StatusStrip

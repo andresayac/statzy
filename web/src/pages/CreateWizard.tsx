@@ -5,9 +5,11 @@ import {
   audienceLabel,
   chat,
   errorText,
+  isApiError,
   type AiUsage,
   type ChatChange,
   type ChatEvent,
+  type ChatItem,
   type CreateOptions,
   type DashboardSummary,
   type Look,
@@ -102,6 +104,54 @@ function load(conv: string | null): Saved | null {
 }
 
 const fileKeyOf = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
+
+/**
+ * What a plan is made for; a change here (another connection, another file) asks for a new plan. The proposal
+ * chosen counts by what it is, not by its place: new proposals put another dashboard at the same place.
+ */
+const planKeyOf = (s: Saved) =>
+  JSON.stringify([s.start, s.text.trim(), s.template, s.chosen !== null ? (s.proposals?.[s.chosen] ?? null) : null, s.fileKey || s.fileName, s.connection]);
+
+/** How often a turn another server process runs is read again, to see it end. */
+const ELSEWHERE_POLL_MS = 3_000;
+
+/** Waits, or stops waiting when the signal aborts. */
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal.aborted) return reject(new DOMException('Aborted', 'AbortError'));
+    const stop = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+
+/** The step shows what its turn delivered, or has no turn to wait for. */
+const settled = (at: Saved) =>
+  at.step === 'data' ? at.plan !== null : at.step === 'start' ? at.start !== 'explore' || at.proposals !== null : at.step !== 'draft';
+
+/** The latest item of a kind in a conversation. */
+const latest = <K extends ChatItem['kind']>(items: ChatItem[], kind: K) =>
+  [...items].reverse().find((i): i is Extract<ChatItem, { kind: K }> => i.kind === kind);
+
+/** The wizard a conversation shows, opened from a link this tab does not remember: its last plan, or its proposals. */
+const shownBy = (c: { id: string; items: ChatItem[] }): Saved => {
+  const plan = latest(c.items, 'plan');
+  const proposals = latest(c.items, 'proposals');
+  return {
+    ...fresh(),
+    conv: c.id,
+    step: plan ? 'data' : 'start',
+    start: plan ? 'describe' : proposals ? 'explore' : 'describe',
+    plan: plan?.plan ?? null,
+    planFor: plan ? 'restored' : '',
+    proposals: proposals?.proposals ?? null,
+  };
+};
 
 /** What the assistant is doing in the turn that runs now. */
 interface Live {
@@ -235,23 +285,16 @@ export function CreateWizard({
     if (!conversation || s.conv === conversation) return;
     chat.get(conversation).then(
       (c) => {
-        const plan = [...c.items].reverse().find((i) => i.kind === 'plan');
-        const proposals = [...c.items].reverse().find((i) => i.kind === 'proposals');
-        const change = c.items.find((i) => i.kind === 'change');
-        if (change && change.kind === 'change') {
+        const change = latest(c.items, 'change');
+        if (change) {
           navigate(draftChatHref(change.dashboard, c.id), { replace: true });
           return;
         }
         convRef.current = c.id;
-        setS({
-          ...fresh(),
-          conv: c.id,
-          step: plan ? 'data' : 'start',
-          start: plan ? 'describe' : proposals ? 'explore' : 'describe',
-          plan: plan && plan.kind === 'plan' ? plan.plan : null,
-          planFor: plan ? 'restored' : '',
-          proposals: proposals && proposals.kind === 'proposals' ? proposals.proposals : null,
-        });
+        const at = shownBy(c);
+        setS(at);
+        // Still at work (the link opened in another tab, a reload before this tab stored it): followed here.
+        if (c.running) void catchUp(c.id, at, true);
       },
       () => navigate('/new', { replace: true }),
     );
@@ -275,8 +318,7 @@ export function CreateWizard({
     heading.current?.focus();
   }, [s.step]);
 
-  /** What the plan is made for; a change here (another connection, another file) asks for a new plan. */
-  const planKey = JSON.stringify([s.start, s.text.trim(), s.template, s.chosen, s.fileKey || s.fileName, s.connection]);
+  const planKey = planKeyOf(s);
   /** The team's dashboards that are not templates: still a start, folded under the gallery. */
   const others = dashboards.filter((d) => !gallery?.team.some((x) => x.name === d.name));
   const sharedChoices: SharedTemplate[] =
@@ -325,11 +367,9 @@ export function CreateWizard({
     }
   };
 
-  /** Runs one turn of the assistant and reports what it delivered. */
-  const turn = async (
-    text: string,
-    phase: WizardChoices['phase'],
-    files: string[] = [],
+  /** Follows one turn of the assistant (`run` sends it, or attaches to it) and reports what it delivered. */
+  const follow = async (
+    run: (onEvent: (e: ChatEvent) => void, signal: AbortSignal) => Promise<void>,
   ): Promise<{ plan?: Plan; proposals?: Proposal[]; change?: ChatChange } | null> => {
     setLive(idle());
     const controller = new AbortController();
@@ -365,8 +405,7 @@ export function CreateWizard({
       }
     };
     try {
-      const id = await ensureConversation();
-      await chat.send(id, text, { language: currentLanguage(), wizard: choices(phase) }, onEvent, controller.signal, files);
+      await run(onEvent, controller.signal);
       // What it said before delivering ("I'll look at the datasets") is not worth keeping next to the result.
       if (got.plan || got.proposals) setLive((l) => ({ ...l, text: '' }));
       return got;
@@ -380,10 +419,75 @@ export function CreateWizard({
     }
   };
 
+  /** Runs one turn of the assistant and reports what it delivered. */
+  const turn = (text: string, phase: WizardChoices['phase'], files: string[] = []) =>
+    follow(async (onEvent, signal) => {
+      const id = await ensureConversation();
+      await chat.send(id, text, { language: currentLanguage(), wizard: choices(phase) }, onEvent, signal, files);
+    });
+
+  /** Opens the draft the wizard made: its work is done. */
+  const toDraft = (change: { dashboard: string }, conv: string) => {
+    try {
+      sessionStorage.removeItem(store(conv));
+    } catch {
+      // ignore
+    }
+    navigate(draftChatHref(change.dashboard, conv), { replace: true });
+  };
+
+  /**
+   * Catches up with a turn this page sent before it was left (a reload, a stream that broke off): the server runs it
+   * on. Still running, it is followed to its end (read again every few seconds when another server process runs it);
+   * then what the conversation holds for the step is shown, as if it had arrived here (opened from a link, the whole
+   * wizard is drawn from the conversation again). A step that has its result and no turn running is left as it is.
+   */
+  const catchUp = (id: string, at: Saved, fromLink = false) =>
+    act(async () => {
+      let c = await chat.get(id).catch(() => null);
+      if (!c) return;
+      if (c.running) {
+        const got = await follow(async (onEvent, signal) => {
+          try {
+            await chat.attach(id, 0, onEvent, signal);
+          } catch (err) {
+            if (!isApiError(err, 404)) throw err;
+            while ((await chat.get(id)).running) await pause(ELSEWHERE_POLL_MS, signal);
+          }
+        });
+        if (!got) return;
+        c = await chat.get(id).catch(() => null);
+        if (!c) return;
+      } else if (settled(at)) return;
+      const change = latest(c.items, 'change');
+      if (change) return toDraft(change, id);
+      if (fromLink) return setS(shownBy(c));
+      const plan = latest(c.items, 'plan');
+      const proposals = latest(c.items, 'proposals');
+      if (at.step === 'data' && plan) {
+        setS((cur) => ({ ...cur, plan: plan.plan, planFor: planKeyOf(cur) }));
+        setLive((l) => ({ ...l, text: '' }));
+      } else if (at.step === 'start' && proposals) {
+        set({ proposals: proposals.proposals, chosen: null, plan: null, planFor: '' });
+        setLive((l) => ({ ...l, text: '' }));
+      }
+    });
+
+  // Left while the assistant was at work: the turn ran on without this page, which catches up with it now.
+  const caughtUp = useRef(false);
+  useEffect(() => {
+    if (caughtUp.current || !restored?.conv) return;
+    caughtUp.current = true;
+    void catchUp(restored.conv, restored);
+    // Once, for the wizard as it was restored.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const explore = () =>
     act(async () => {
       const got = await turn(t('wizard.msg.explore'), 'propose');
-      if (got?.proposals) set({ proposals: got.proposals, chosen: null });
+      // New proposals: a plan made for one of the old ones (one restored too) is for none of them.
+      if (got?.proposals) set({ proposals: got.proposals, chosen: null, plan: null, planFor: '' });
     });
 
   /** The person's first words for the plan, by how they started. */
@@ -437,14 +541,7 @@ export function CreateWizard({
       set({ step: 'draft' });
       const got = await turn(t('wizard.msg.build'), 'build');
       const conv = convRef.current;
-      if (got?.change && conv) {
-        try {
-          sessionStorage.removeItem(store(conv));
-        } catch {
-          // ignore
-        }
-        navigate(draftChatHref(got.change.dashboard, conv), { replace: true });
-      }
+      if (got?.change && conv) toDraft(got.change, conv);
     });
   };
 

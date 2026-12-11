@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Download, FileDown, FileImage, FileSpreadsheet, FileText, LoaderCircle, Mail } from 'lucide-react';
 import { t } from '../i18n';
 import { toCsv } from '../../../src/shared/csv';
@@ -36,7 +37,8 @@ function settled(frames: HTMLIFrameElement[]): Promise<void> {
  * waited for: printed at the screen's width, the sheet narrows the page inside
  * the frame, which grows taller than the frame's box, and the rows past it were
  * lost. Controls are left out by the print style sheet. The server's PDF
- * (one block never cut in two) is better; this is for when it has no browser.
+ * (one block never cut in two) is better; this is for when it has no browser,
+ * and for the browser's own Print shortcut (usePrintShortcut).
  */
 export async function printPage() {
   const frames = Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe.dash-frame'));
@@ -44,11 +46,14 @@ export async function printPage() {
   sheet.textContent = `@page { size: landscape; margin: 12mm; } .dash-frame.for-print { width: ${SHEET_WIDTH}px !important; max-width: none !important; }`;
   document.head.appendChild(sheet);
   for (const f of frames) f.classList.add('for-print');
+  // Printed this way, the page needs no note saying how to print it whole (the print style sheet shows one otherwise).
+  document.documentElement.classList.add('print-ready');
   let restored = false;
   const restore = () => {
     if (restored) return;
     restored = true;
     for (const f of frames) f.classList.remove('for-print');
+    document.documentElement.classList.remove('print-ready');
     sheet.remove();
   };
   // Back to the screen's width once printing is over: afterprint, which every browser sends
@@ -73,6 +78,24 @@ export function downloadShown(view: DownloadView, name: string, locale: string) 
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   downloadDataUrl(url, exportName(name, 'csv'));
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/**
+ * Ctrl+P (Cmd+P) on a dashboard prints it as Download › PDF does without the server: at the sheet's width, once its
+ * frames have drawn again, so no row is lost. The browser's menu cannot be waited for: the print style sheet
+ * shows a note then.
+ */
+export function usePrintShortcut(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'p') return;
+      e.preventDefault();
+      void printPage();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
 }
 
 export function downloadDataUrl(url: string, filename: string) {

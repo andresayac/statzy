@@ -67,7 +67,7 @@ export const datasets = {
   preview: (input: { connection?: string; sql: string; params?: Record<string, unknown>; max_rows?: number }) =>
     request<QueryPreview>('POST', '/api/datasets/preview', input),
   /** Saves a dataset: the query runs once to check it; a changed query is a new version. */
-  save: (name: string, input: { description: string; connection?: string; sql: string; parameters: ParamDeclaration[] }) =>
+  save: (name: string, input: { description: string; connection?: string; sql: string; parameters: ParamDeclaration[]; create?: boolean }) =>
     request<SavedDataset>('PUT', `/api/datasets/${enc(name)}`, input),
   /** How fresh its data must be; null stops checking. The answer is the first check's finding. */
   freshness: (name: string, freshness: { column: string; within_hours: number } | null) =>

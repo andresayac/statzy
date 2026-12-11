@@ -35,6 +35,8 @@ interface ParamRow {
   value: string;
   description: string;
   required?: boolean | undefined;
+  /** The declaration as it was read, for a saved dataset: what the person does not change goes back as it was. */
+  original?: ParamDeclaration | undefined;
 }
 
 interface Form {
@@ -66,18 +68,27 @@ function toText(value: ParamDeclaration['default']): string {
   return Array.isArray(value) ? value.join(', ') : String(value);
 }
 
+/**
+ * The parameters to save. A default or description the person did not change goes back exactly as it was read: an
+ * empty list stays an empty list (a query may read it as "all"), and a declaration untouched is the same declaration,
+ * so saving only the description makes no new version.
+ */
 function declarations(rows: ParamRow[]): ParamDeclaration[] {
   return rows
     .filter((r) => r.name.trim())
     .map((r) => {
-      const value = toValue(r.type, r.value);
+      const o = r.original;
+      const keepDefault = o !== undefined && r.type === o.type && r.value === toText(o.default);
+      const value = keepDefault ? o.default : toValue(r.type, r.value);
+      const description = o !== undefined && r.description === (o.description ?? '') ? o.description : r.description.trim() || undefined;
+      // No default typed: an optional filter, read with a Nullable placeholder.
+      const required = !keepDefault && value === null ? false : r.required;
       return {
         name: r.name.trim(),
         type: r.type,
-        ...(r.description.trim() ? { description: r.description.trim() } : {}),
-        default: value,
-        // No default: an optional filter, read with a Nullable placeholder.
-        ...(value === null ? { required: false } : r.required !== undefined ? { required: r.required } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(value !== undefined ? { default: value } : {}),
+        ...(required !== undefined ? { required } : {}),
       };
     });
 }
@@ -90,6 +101,7 @@ const rowOf = (p?: ParamDeclaration): ParamRow => ({
   value: toText(p?.default),
   description: p?.description ?? '',
   required: p?.required,
+  original: p,
 });
 
 const formOf = (detail: DatasetDetail | null, data: TeamData): Form => ({
@@ -174,6 +186,8 @@ export function DatasetEditor({ name }: { name: string | null }) {
         sql: form.sql,
         parameters: declarations(form.params),
         ...(form.connection ? { connection: form.connection } : {}),
+        // A new dataset never replaces one of the same name (someone may have made it meanwhile).
+        ...(detail ? {} : { create: true }),
       });
       const said =
         saved.status === 'created'
@@ -204,7 +218,9 @@ export function DatasetEditor({ name }: { name: string | null }) {
     }),
   )}`;
   const changed = detail !== null && form.sql !== detail.sql;
-  const nameOk = detail !== null || NAME.test(form.name.trim());
+  // A new dataset's name: one the team already has would be that dataset, not a new one.
+  const nameTaken = detail === null && team.datasets.some((d) => d.name === form.name.trim());
+  const nameOk = detail !== null || (NAME.test(form.name.trim()) && !nameTaken);
   // Nothing to save: the query, description and parameters are as saved.
   const unchanged =
     detail !== null &&
@@ -259,6 +275,11 @@ export function DatasetEditor({ name }: { name: string | null }) {
             <span id={`${uid}-ds-name-hint`} className="hint">
               {t('dsEditor.nameHint')}
             </span>
+            {nameTaken && (
+              <ErrorText small>
+                {t('dsEditor.nameTaken', { name: form.name.trim() })} <Link href={`/data/dataset/${encodeURIComponent(form.name.trim())}`}>{t('dsEditor.openTaken')}</Link>
+              </ErrorText>
+            )}
           </div>
         )}
         <div className="qe-row">

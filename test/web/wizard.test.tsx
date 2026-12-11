@@ -5,7 +5,7 @@ import type { Plan } from '../../web/src/api';
 import { t } from '../../web/src/i18n';
 import { en } from '../../web/src/locales/en';
 import { CreateWizard } from '../../web/src/pages/CreateWizard';
-import { eventStream, fakeServer } from './fake-server';
+import { eventStream, Fail, fakeServer } from './fake-server';
 
 /** The creation wizard: what it sends with each step, and what it makes of the assistant's turn. */
 
@@ -21,15 +21,16 @@ const plan: Plan = {
   questions: [],
 };
 
-function setup(events: object[]) {
+function setup(events: object[], conversation: string | null = null, more: Parameters<typeof fakeServer>[0] = {}) {
   const server = fakeServer({
     'GET /api/ai/status': () => ({ enabled: true, used_usd: 1, limit_usd: 10, default_limit: true }),
     'GET /api/create/options': () => ({ connections: [{ name: 'warehouse', kind: 'clickhouse', databases: ['sales'] }], datasets: 3, certified: 1, can_save_datasets: true, starters: [], shared_templates: [] }),
     'GET /api/dashboards': () => ({ dashboards: [] }),
     'POST /api/chat': () => ({ id: 'c9' }),
     'POST /api/chat/c9/messages': () => eventStream(events),
+    ...more,
   });
-  render(<CreateWizard conversation={null} theme="light" />);
+  render(<CreateWizard conversation={conversation} theme="light" />);
   return server;
 }
 
@@ -75,6 +76,33 @@ describe('CreateWizard', () => {
     expect(JSON.parse(sessionStorage.getItem('create-wizard:c9')!)).toMatchObject({ step: 'data', plan: { title: 'Leads by campaign' } });
   });
 
+  it('plans again when new proposals put another dashboard where the planned one was', async () => {
+    const proposal = (title: string) => ({ title, pitch: `${title}, day by day.`, uses: ['sales_by_day'] });
+    const answers = [
+      [{ type: 'turn', turn: 1, conversation: 'c9' }, { type: 'proposals', proposals: [proposal('Sales pulse'), proposal('Stock watch')] }, { type: 'done', turn: 1 }],
+      [{ type: 'turn', turn: 2, conversation: 'c9' }, { type: 'plan', plan: { ...plan, title: 'Plan of the sales pulse' } }, { type: 'done', turn: 2 }],
+      [{ type: 'turn', turn: 3, conversation: 'c9' }, { type: 'proposals', proposals: [proposal('Returns'), proposal('Margins')] }, { type: 'done', turn: 3 }],
+      [{ type: 'turn', turn: 4, conversation: 'c9' }, { type: 'plan', plan: { ...plan, title: 'Plan of the returns' } }, { type: 'done', turn: 4 }],
+    ];
+    const server = setup([]);
+    let n = 0;
+    server.routes['POST /api/chat/c9/messages'] = () => eventStream(answers[n++]!);
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('radio', { name: new RegExp(t('wizard.start.explore')) }));
+    await user.click(screen.getByRole('button', { name: t('wizard.explore.go') }));
+    await user.click(await screen.findByRole('radio', { name: /Sales pulse/ }));
+    await user.click(screen.getByRole('button', { name: t('wizard.next.data') }));
+    await screen.findByText('Plan of the sales pulse');
+    await user.click(screen.getByRole('button', { name: t('wizard.back') }));
+    await user.click(screen.getByRole('button', { name: t('wizard.explore.again') }));
+    // Another dashboard, first in the list as the planned one was.
+    await user.click(await screen.findByRole('radio', { name: /Returns/ }));
+    await user.click(screen.getByRole('button', { name: t('wizard.next.data') }));
+    await screen.findByText('Plan of the returns');
+    expect(server.to('POST /api/chat/c9/messages')).toHaveLength(4);
+    expect(screen.queryByText('Plan of the sales pulse')).toBeNull();
+  });
+
   it('starts from a template another team shares, opened from the library', async () => {
     const server = fakeServer({
       'GET /api/ai/status': () => ({ enabled: true, used_usd: 1, limit_usd: 10, default_limit: true }),
@@ -111,6 +139,65 @@ describe('CreateWizard', () => {
     await screen.findByText('The API is limiting requests for this key. Try again in a minute.');
     await waitFor(() => expect(screen.getByRole('button', { name: t('wizard.data.plan') })).toBeTruthy());
     expect(screen.queryByText('Leads by campaign')).toBeNull();
+  });
+
+  /** A wizard this tab left during a turn (a reload): stored as it was, and its conversation as the server has it. */
+  function cameBack(at: object, conversation: (n: number) => object, stream?: () => unknown) {
+    sessionStorage.setItem('create-wizard:c9', JSON.stringify({ conv: 'c9', start: 'describe', text: 'Leads and sales by campaign', connection: 'warehouse', ...at }));
+    history.replaceState(null, '', '/new?chat=c9');
+    let n = 0;
+    return setup([], 'c9', {
+      'GET /api/chat/c9': () => ({ id: 'c9', title: 'New dashboard', mode: 'create', dashboard: null, ...conversation(n++) }),
+      ...(stream ? { 'GET /api/chat/c9/stream': stream } : {}),
+    });
+  }
+  const asked = { kind: 'user', turn: 1, text: 'Leads and sales by campaign' };
+
+  it('follows a plan still being made when the page came back, instead of asking for another', async () => {
+    const server = cameBack(
+      { step: 'data', plan: null },
+      (n) => (n === 0 ? { running: true, items: [asked] } : { running: false, items: [asked, { kind: 'plan', turn: 1, plan }] }),
+      () => eventStream([{ type: 'turn', turn: 1, conversation: 'c9' }, { type: 'tool', id: 't2', name: 'submit_plan' }, { type: 'plan', plan }, { type: 'done', turn: 1 }]),
+    );
+    await screen.findByText('Leads by campaign');
+    expect(server.to('GET /api/chat/c9/stream')[0]!.query.get('after')).toBe('0');
+    expect(server.to('POST /api/chat/c9/messages')).toHaveLength(0);
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem('create-wizard:c9')!)).toMatchObject({ step: 'data', plan: { title: 'Leads by campaign' } }));
+  });
+
+  it('waits for a turn another server process runs, and shows what it delivered', async () => {
+    const server = cameBack(
+      { step: 'data', plan: null },
+      (n) => (n === 0 ? { running: true, items: [asked] } : { running: false, items: [asked, { kind: 'plan', turn: 1, plan }] }),
+      () => new Fail(404, 'No answer is running here.', 'chat.no_run'),
+    );
+    await screen.findByText('Leads by campaign');
+    expect(server.to('POST /api/chat/c9/messages')).toHaveLength(0);
+  });
+
+  it('follows a plan still being made in a conversation opened from a link, then shows it', async () => {
+    history.replaceState(null, '', '/new?chat=c9');
+    let n = 0;
+    setup([], 'c9', {
+      'GET /api/chat/c9': () => ({
+        id: 'c9',
+        title: 'New dashboard',
+        mode: 'create',
+        dashboard: null,
+        ...(n++ < 2 ? { running: true, items: [asked] } : { running: false, items: [asked, { kind: 'plan', turn: 1, plan }] }),
+      }),
+      'GET /api/chat/c9/stream': () => eventStream([{ type: 'turn', turn: 1, conversation: 'c9' }, { type: 'plan', plan }, { type: 'done', turn: 1 }]),
+    });
+    await screen.findByText('Leads by campaign');
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem('create-wizard:c9')!)).toMatchObject({ step: 'data', plan: { title: 'Leads by campaign' } }));
+  });
+
+  it('opens the draft a build saved while the page was away', async () => {
+    const change = { kind: 'change', turn: 2, undoable: true, undone: false, dashboard: 'leads', title: 'Leads by campaign', from: 0, to: 1, blocks: { added: [], changed: [], removed: [], settings: true } };
+    cameBack({ step: 'draft', plan, planFor: 'restored' }, () => ({ running: false, items: [asked, { kind: 'plan', turn: 1, plan }, change] }));
+    await waitFor(() => expect(location.pathname).toBe('/d/leads'));
+    expect(location.search).toBe('?version=draft&chat=c9');
+    expect(sessionStorage.getItem('create-wizard:c9')).toBeNull();
   });
 
   it('asks for a few words before going on', async () => {
