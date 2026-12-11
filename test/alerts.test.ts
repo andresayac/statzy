@@ -161,6 +161,16 @@ describe('a condition', () => {
     expect(checkCondition(money, data([1234.5]), region)).toMatchObject({ values: [{ text: '€1,234.50' }], limit: '€100.00' });
   });
 
+  it('does not add up amounts in several currencies: the page shows no number, and none is checked', () => {
+    const money = parseCondition(doc(), { ...below100, figure: { ...below100.figure, format: 'money:currency' } })!;
+    const rows = (currencies: string[]) => ({
+      sales: { columns: [{ name: 'campaign' }, { name: 'sales' }, { name: 'currency' }], rows: currencies.map((c, i) => [`c${i}`, 10, c]) },
+    });
+    expect(checkCondition(money, rows(['EUR', 'USD']), region)).toMatchObject({ holds: null, values: [{ value: null, problem: 'mixed_currencies' }] });
+    // One currency is a sum like any other.
+    expect(checkCondition(money, rows(['USD', 'USD']), region)).toMatchObject({ holds: true, values: [{ value: 20, problem: null }] });
+  });
+
   it('compares as people mean it, decimals and all', () => {
     expect(compare(0.1 + 0.2, 'equals', 0.3)).toBe(true);
     expect(compare(100, 'above', 100)).toBe(false);

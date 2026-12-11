@@ -751,6 +751,9 @@ export const admin = {
   channels: (team: string) => request<{ allowed: boolean; channels: TeamChannel[] }>('GET', `${teamPath(team)}/channels`),
   createChannel: (team: string, input: { name: string; kind: ChannelKind; url: string }) =>
     request<{ id: string; name: string; kind: ChannelKind; host: string; signing_key?: string }>('POST', `${teamPath(team)}/channels`, input),
+  /** A new name, address or signing key, keeping the channel; a new key comes back this once. */
+  updateChannel: (team: string, id: string, input: { name?: string; url?: string; new_key?: boolean }) =>
+    request<{ id: string; name: string; kind: ChannelKind; host: string; signing_key?: string }>('PUT', `${teamPath(team)}/channels/${enc(id)}`, input),
   deleteChannel: (team: string, id: string) => request<{ id: string }>('DELETE', `${teamPath(team)}/channels/${enc(id)}`),
   testChannel: (team: string, id: string) => request<{ ok: boolean; error?: string | null }>('POST', `${teamPath(team)}/channels/${enc(id)}/test`, {}),
   setTwoFactorRequired: (org: string, required: boolean) => request<{ required: boolean }>('PUT', `/api/admin/orgs/${enc(org)}/two-factor`, { required }),

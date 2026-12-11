@@ -121,4 +121,19 @@ describe('a delivery with a summary', () => {
     const [row] = await world.db.query<{ last_status: string }>('SELECT last_status FROM dashboard_schedules WHERE id = $1', [id]);
     expect(row!.last_status).toBe('sent');
   });
+
+  it('is written in the languages its readers read: the team’s only when someone or a channel reads it', async () => {
+    await setTeamAiLimit(world.db, ana.teamId, null);
+    await world.db.query("UPDATE users SET language = 'es' WHERE email = 'ana@demo.com'");
+    try {
+      answer = 'Las ventas fueron 210.';
+      const asks = asked.length;
+      const mail = await run(3);
+      // One paid call, in Spanish: nobody reads the team's English.
+      expect(asked.length - asks).toBe(1);
+      expect(mail.text).toContain('Las ventas fueron 210.');
+    } finally {
+      await world.db.query("UPDATE users SET language = NULL WHERE email = 'ana@demo.com'");
+    }
+  });
 });

@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
-import { Hash, Send, Trash2, TriangleAlert, Webhook } from 'lucide-react';
+import { useId, useState, type FormEvent } from 'react';
+import { Hash, Pencil, Send, Trash2, TriangleAlert, Webhook } from 'lucide-react';
 import { admin, type ChannelKind, type TeamChannel } from '../api';
 import { plural, relativeTime, t } from '../i18n';
-import { CopyButton, ErrorText, Icon, ListTable, LoadFailed, Notice, PageLoading, SettingsSection, useAction, useLoad } from '../ui';
+import { CopyButton, Dialog, ErrorText, Icon, ListTable, LoadFailed, Notice, PageLoading, SettingsSection, useAction, useLoad } from '../ui';
 
 const KINDS: ChannelKind[] = ['slack', 'teams', 'webhook'];
 
@@ -22,6 +22,7 @@ export function Channels({ team }: { team: string }) {
   /** A webhook's signing key, shown once after it is made. */
   const [key, setKey] = useState<{ name: string; key: string } | null>(null);
   const [tested, setTested] = useState<{ id: string; ok: boolean; error?: string | null } | null>(null);
+  const [editing, setEditing] = useState<TeamChannel | null>(null);
   if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <PageLoading />;
 
   const add = (e: FormEvent) => {
@@ -128,6 +129,9 @@ export function Channels({ team }: { team: string }) {
                     <Icon icon={Send} />
                     {t('channels.test')}
                   </button>
+                  <button type="button" className="btn btn-small btn-ghost" disabled={action.busy || !data.allowed} aria-label={`${t('channels.edit')} ${c.name}`} title={t('channels.edit')} onClick={() => setEditing(c)}>
+                    <Icon icon={Pencil} />
+                  </button>
                   <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" disabled={action.busy} aria-label={`${t('common.delete')} ${c.name}`} onClick={() => void remove(c)}>
                     <Icon icon={Trash2} />
                   </button>
@@ -162,6 +166,72 @@ export function Channels({ team }: { team: string }) {
           </button>
         </form>
       )}
+      {editing && (
+        <EditChannel
+          team={team}
+          channel={editing}
+          onClose={() => setEditing(null)}
+          onSaved={async (made) => {
+            setEditing(null);
+            setTested(null);
+            setKey(made.signing_key ? { name: made.name, key: made.signing_key } : null);
+            await reload();
+          }}
+        />
+      )}
     </SettingsSection>
+  );
+}
+
+/** A channel's new name, a new address (its old one is not shown again), and for a webhook a new signing key. */
+function EditChannel({ team, channel, onClose, onSaved }: { team: string; channel: TeamChannel; onClose: () => void; onSaved: (made: { name: string; signing_key?: string }) => Promise<void> }) {
+  const uid = useId();
+  const action = useAction();
+  const [name, setName] = useState(channel.name);
+  const [url, setUrl] = useState('');
+  const [newKey, setNewKey] = useState(false);
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    void action.run(async () => {
+      const made = await admin.updateChannel(team, channel.id, { name: name.trim(), ...(url.trim() ? { url: url.trim() } : {}), ...(newKey ? { new_key: true } : {}) });
+      await onSaved(made);
+    });
+  };
+  return (
+    <Dialog onClose={onClose} labelledBy={`${uid}-title`}>
+      <form onSubmit={save}>
+        <div className="modal-head">
+          <h2 id={`${uid}-title`}>{t('channels.editTitle', { name: channel.name })}</h2>
+          <button type="button" className="btn" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+        </div>
+        <div className="modal-body stack">
+          <ErrorText>{action.error}</ErrorText>
+          <label className="field">
+            <span>{t('channels.col.name')}</span>
+            <input value={name} required maxLength={60} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>{t('channels.newUrl')}</span>
+            <input value={url} type="url" placeholder={t(`channels.url.${channel.kind}`)} aria-describedby={`${uid}-url-hint`} onChange={(e) => setUrl(e.target.value)} />
+          </label>
+          <p id={`${uid}-url-hint`} className="muted small">
+            {t('channels.newUrlHint', { host: channel.host })}
+          </p>
+          {channel.kind === 'webhook' && (
+            <label className="check">
+              <input type="checkbox" checked={newKey} onChange={(e) => setNewKey(e.target.checked)} />
+              <span>{t('channels.newKey')}</span>
+            </label>
+          )}
+          <div className="row">
+            <button type="submit" className="btn btn-primary" disabled={action.busy || !name.trim()}>
+              {t('common.save')}
+            </button>
+          </div>
+        </div>
+      </form>
+    </Dialog>
   );
 }

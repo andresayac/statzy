@@ -75,10 +75,12 @@ export function countedMailer(mailer: Mailer): Mailer {
 
 export function createSmtpMailer(options: { smtpUrl: string; from: string }): Mailer {
   // A mail server that does not answer gives up after 10 seconds, not nodemailer's two minutes:
-  // inviting someone waits for it.
+  // inviting someone waits for it. The emails of a delivery share a few connections
+  // instead of opening one each (pool=false in SMTP_URL turns that off).
   // (nodemailer reads these options from the address's query; settings already in SMTP_URL win.)
   const url = new URL(options.smtpUrl);
   for (const [key, value] of [
+    ['pool', 'true'],
     ['connectionTimeout', '10000'],
     ['greetingTimeout', '10000'],
     ['socketTimeout', '20000'],

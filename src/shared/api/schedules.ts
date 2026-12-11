@@ -40,7 +40,8 @@ export type AlertCondition =
   /** It holds when the two figures differ by more than the tolerance. */
   | (Notify & { kind: 'match'; figure: FigureRef; other: FigureRef; tolerance: number; unit: 'percent' | 'absolute' });
 
-export type FigureProblem = 'source_failed' | 'no_column' | 'no_value';
+/** mixed_currencies: the rows it adds up are in several currencies, so their sum means nothing (the page says "Mixed currencies"). */
+export type FigureProblem = 'source_failed' | 'no_column' | 'no_value' | 'mixed_currencies';
 
 /** A figure as a check read it; problem says why it has no value. */
 export interface FigureValue {

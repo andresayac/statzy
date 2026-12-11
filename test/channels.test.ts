@@ -122,7 +122,7 @@ describe('a team’s channels', () => {
 
   it('tries again when the other end fails for a moment', async () => {
     answer = 503;
-    const ok = await postToChannel(world.services, slack, { event: 'test', title: 't', lines: [], figures: [], url: 'https://x', open: 'Open', footer: 'f', team: 'demo/spain' }, { pauseMs: 1 });
+    const ok = await postToChannel(world.services, slack, { event: 'test', title: 't', lines: [], figures: [], url: 'https://x', open: 'Open', footer: 'f', team: 'demo/spain', team_name: 'Spain' }, { pauseMs: 1 });
     expect(ok).toBe(false);
     expect(posted).toHaveLength(3);
   });
@@ -146,6 +146,20 @@ describe('a delivery posted to channels', () => {
     const [row] = await world.db.query<{ last_status: string; last_error: string | null }>('SELECT last_status, last_error FROM dashboard_schedules WHERE id = $1', [made.id]);
     expect(row).toEqual({ last_status: 'sent', last_error: null });
     delivery = made.id;
+  });
+
+  it('keeps going to someone: without channels, by email to people listed', async () => {
+    const schedules = await martaSchedules();
+    const made = await schedules.create('sales', { frequency: 'daily', hour: 9, recipients: [], channels: [slack] });
+    try {
+      // Its people may be emptied while it posts to a channel.
+      expect((await schedules.update(made.id, { recipients: [] })).recipients).toEqual([]);
+      await expect(schedules.update(made.id, { channels: [] })).rejects.toMatchObject({ code: 'schedule.no_one' });
+      const moved = await schedules.update(made.id, { channels: [], recipients: ['marta@demo.com'] });
+      expect([moved.channels, moved.recipients.map((r) => r.email)]).toEqual([[], ['marta@demo.com']]);
+    } finally {
+      await schedules.remove(made.id);
+    }
   });
 
   it('posts to all its channels at once: a slow one holds up no other', async () => {
@@ -183,3 +197,124 @@ describe('a delivery posted to channels', () => {
 });
 
 let delivery = '';
+
+/** A notice as any delivery makes it. */
+const sample = { event: 'test' as const, title: 't', lines: [], figures: [], url: 'https://x', open: 'Open', footer: 'f', team: 'demo/spain', team_name: 'Spain' };
+const martaSchedules = async () =>
+  new Schedules(world.services, (await authenticate(world.db, (await createToken(world.db, { team: 'demo/spain', email: 'marta@demo.com' })).token))!, mailer);
+
+describe('what a channel gets', () => {
+  it('a test in the team’s language, naming the team by its reference and its name', async () => {
+    const [before] = await world.db.query<{ locale: string | null }>("SELECT locale FROM teams WHERE slug = 'spain'");
+    await world.db.query("UPDATE teams SET locale = 'es-ES' WHERE slug = 'spain'");
+    try {
+      expect((await ana.req('POST', `/api/admin/teams/demo/spain/channels/${hook}/test`)).json).toEqual({ ok: true });
+      const body = JSON.parse(posted[0]!.body);
+      expect(body).toMatchObject({ event: 'test', team: 'demo/spain', team_name: 'Spain', figures: [{ label: 'Ejemplo', value: '1234' }] });
+      expect(body.lines[0]).toMatch(/^Una prueba desde los ajustes del equipo/);
+    } finally {
+      await world.db.query("UPDATE teams SET locale = $1 WHERE slug = 'spain'", [before!.locale]);
+    }
+  });
+
+  it('in Slack, a text escaped as its blocks are', async () => {
+    expect(await postToChannel(world.services, slack, { ...sample, title: 'Q&A <!channel>' })).toBe(true);
+    expect(JSON.parse(posted[0]!.body).text).toBe('Q&amp;A &lt;!channel&gt;');
+  });
+
+  it('in Microsoft Teams, an Adaptive Card with the figures as facts and a button', async () => {
+    const made = await ana.req('POST', '/api/admin/teams/demo/spain/channels', { name: 'Ops', kind: 'teams', url: 'https://example.webhook.office.com/workflows/ops' });
+    expect(made.json).toMatchObject({ kind: 'teams', host: 'example.webhook.office.com' });
+    try {
+      const notice = { ...sample, event: 'delivery' as const, title: 'Sales · Last 7 days', figures: [{ label: 'Sales', value: '210', change: '▲ 5% vs previous period' }], url: 'https://statzy.example/d/sales', open: 'Open the dashboard' };
+      expect(await postToChannel(world.services, made.json.id, notice)).toBe(true);
+      const card = JSON.parse(posted[0]!.body);
+      expect(posted[0]!.url).toBe('https://example.webhook.office.com/workflows/ops');
+      expect(card.type).toBe('message');
+      expect(card.attachments[0].contentType).toBe('application/vnd.microsoft.card.adaptive');
+      const content = card.attachments[0].content;
+      expect(content.body[0]).toMatchObject({ type: 'TextBlock', text: 'Sales · Last 7 days' });
+      expect(content.body).toContainEqual({ type: 'FactSet', facts: [{ title: 'Sales', value: '210 (▲ 5% vs previous period)' }] });
+      expect(content.actions).toEqual([{ type: 'Action.OpenUrl', title: 'Open the dashboard', url: 'https://statzy.example/d/sales' }]);
+    } finally {
+      await ana.req('DELETE', `/api/admin/teams/demo/spain/channels/${made.json.id}`);
+    }
+  });
+
+  it('an alert when its condition starts to hold, as an alert of the team’s dashboard', async () => {
+    const schedules = await martaSchedules();
+    const made = await schedules.create('sales', {
+      frequency: 'hourly',
+      hour: 0,
+      filters: { period: 'today' },
+      recipients: [],
+      channels: [hook],
+      condition: { kind: 'threshold', figure: { source: 'sales', column: 'sales', aggregate: 'sum', label: 'Sales', format: 'num' }, op: 'at_least', value: 0 },
+    });
+    try {
+      await runDueSchedules(world.services, mailer, new Date(new Date(made.next_run_at!).getTime() + 60_000));
+      expect(posted).toHaveLength(1);
+      const body = JSON.parse(posted[0]!.body);
+      expect(body).toMatchObject({ event: 'alert.firing', team: 'demo/spain', team_name: 'Spain', dashboard: 'sales' });
+      expect(body.title).toMatch(/^⚠ Sales is at or above 0/);
+    } finally {
+      await schedules.remove(made.id);
+    }
+  });
+});
+
+describe('changing a channel', () => {
+  const path = (id: string) => `/api/admin/teams/demo/spain/channels/${id}`;
+
+  it('renames it and gives it a new address, not tried yet, keeping its id', async () => {
+    await world.db.query("UPDATE team_channels SET last_error = 'answered 404', last_ok_at = now() WHERE id = $1", [slack]);
+    expect((await ana.req('PUT', path(slack), { url: 'https://example.com/x' })).json.code).toBe('channel.slack_url');
+    expect((await ana.req('PUT', path(slack), { name: 'automation' })).json.code).toBe('channel.taken');
+    expect((await ana.req('PUT', path(slack), { new_key: true })).json.code).toBe('channel.no_key');
+    expect((await ana.req('PUT', path('00000000-0000-0000-0000-000000000000'), { name: 'X' })).status).toBe(404);
+    const changed = await ana.req('PUT', path(slack), { name: 'Sales floor', url: 'https://hooks.slack.com/services/T/B/other' });
+    expect(changed.json).toEqual({ id: slack, name: 'Sales floor', kind: 'slack', host: 'hooks.slack.com' });
+    const listed = (await ana.req('GET', '/api/admin/teams/demo/spain/channels')).json.channels.find((c: { id: string }) => c.id === slack);
+    expect(listed).toMatchObject({ name: 'Sales floor', last_error: null, last_ok_at: null });
+    expect(await postToChannel(world.services, slack, sample)).toBe(true);
+    expect(posted[0]!.url).toBe('https://hooks.slack.com/services/T/B/other');
+  });
+
+  it('gives a webhook a new signing key, shown once: the old one no longer signs its posts', async () => {
+    expect((await ana.req('PUT', path(hook), { name: 'Automation' })).json.signing_key).toBeUndefined();
+    const fresh = await ana.req('PUT', path(hook), { new_key: true });
+    const newKey = fresh.json.signing_key as string;
+    expect(newKey).toMatch(/^[\w-]{40,}$/);
+    expect(newKey).not.toBe(key);
+    expect((await ana.req('POST', `${path(hook)}/test`)).json).toEqual({ ok: true });
+    const sent = posted[0]!;
+    expect(sent.url).toBe('https://hooks.example.com/statzy');
+    const signature = sent.headers.get('x-statzy-signature')!;
+    const stamp = Number(signature.split(',')[0]!.slice(2));
+    expect(signature).toBe(webhookSignature(newKey, stamp, sent.body));
+    expect(signature).not.toBe(webhookSignature(key, stamp, sent.body));
+    // The activity log says a key changed, never which.
+    const log = await ana.req('GET', '/api/admin/teams/demo/spain/audit');
+    expect(log.json.entries.find((e: { action: string }) => e.action === 'channel.update')).toMatchObject({ details: { host: 'hooks.example.com', new_key: true } });
+    expect(JSON.stringify(log.json)).not.toContain(newKey);
+    key = newKey;
+  });
+
+  it('whose address can no longer be read posts nothing, says why, and takes its address again', async () => {
+    const made = await ana.req('POST', '/api/admin/teams/demo/spain/channels', { name: 'Old', kind: 'webhook', url: 'https://old.example.com/hook' });
+    const id = made.json.id as string;
+    try {
+      await world.db.query("UPDATE team_channels SET secret = 'sealed with another key' WHERE id = $1", [id]);
+      expect(await postToChannel(world.services, id, sample)).toBe(false);
+      expect(posted).toEqual([]);
+      expect((await ana.req('POST', `${path(id)}/test`)).json).toEqual({ ok: false, error: 'Its address can no longer be read: paste it again.' });
+      expect((await ana.req('PUT', path(id), { name: 'Older' })).json.code).toBe('channel.unreadable');
+      const again = await ana.req('PUT', path(id), { url: 'https://new.example.com/hook' });
+      expect(again.json).toMatchObject({ host: 'new.example.com', signing_key: expect.stringMatching(/^[\w-]{40,}$/) });
+      expect((await ana.req('POST', `${path(id)}/test`)).json).toEqual({ ok: true });
+      expect(posted[0]!.url).toBe('https://new.example.com/hook');
+    } finally {
+      await ana.req('DELETE', path(id));
+    }
+  });
+});

@@ -3,7 +3,7 @@ import type { BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/message
 import { z } from 'zod';
 import type { Db } from '../db.js';
 import { actionView, type ActionRow, type ActionView } from '../apps/calls.js';
-import { FREQUENCIES } from '../schedules/when.js';
+import type { Frequency } from '../shared/api/schedules.js';
 
 /**
  * What the assistant may set up for the person, never by itself: a question
@@ -25,8 +25,11 @@ export const PLATFORM_ACTIONS = new Set([PROPOSE_QUESTION, PROPOSE_DELIVERY, REM
 export const SCHEDULE_ACTIONS = new Set([PROPOSE_QUESTION, PROPOSE_DELIVERY]);
 export const MAX_PROPOSALS_PER_TURN = 3;
 
+/** What a proposal may be set to: every hour is for alerts, which the assistant does not propose. */
+export const PROPOSED_FREQUENCIES = ['daily', 'weekdays', 'weekly', 'monthly'] as const satisfies readonly Exclude<Frequency, 'hourly'>[];
+
 const when = {
-  frequency: z.enum(FREQUENCIES).describe('hourly (deliveries only), daily, weekdays (Monday to Friday), weekly or monthly.'),
+  frequency: z.enum(PROPOSED_FREQUENCIES).describe('daily, weekdays (Monday to Friday), weekly or monthly.'),
   weekday: z.number().int().min(1).max(7).optional().describe('For weekly: 1 (Monday) to 7 (Sunday).'),
   month_day: z.number().int().min(1).max(28).optional().describe('For monthly: 1 to 28.'),
   hour: z.number().int().min(0).max(23).describe("Hour of the day, in the team's time zone."),
@@ -91,7 +94,6 @@ export function parseProposal(tool: string, input: unknown): { args: Record<stri
   const a = parsed.data as { frequency: string; weekday?: number; month_day?: number };
   if (a.frequency === 'weekly' && !a.weekday) return { error: 'A weekly schedule needs weekday (1 Monday to 7 Sunday).' };
   if (a.frequency === 'monthly' && !a.month_day) return { error: 'A monthly schedule needs month_day (1 to 28).' };
-  if (tool === PROPOSE_QUESTION && a.frequency === 'hourly') return { error: 'A scheduled question runs at most once a day: daily, weekdays, weekly or monthly.' };
   return { args: parsed.data as Record<string, unknown> };
 }
 

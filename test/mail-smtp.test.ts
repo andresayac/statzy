@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:net';
+import { createServer, type Server, type Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSmtpMailer } from '../src/mail.js';
 
@@ -10,9 +10,12 @@ import { createSmtpMailer } from '../src/mail.js';
 let server: Server;
 let port = 0;
 const received: string[] = [];
+/** The connections the mailer opened. */
+const sockets: Socket[] = [];
 
 beforeAll(async () => {
   server = createServer((socket) => {
+    sockets.push(socket);
     let data = false;
     let buffer = '';
     let message = '';
@@ -45,6 +48,7 @@ beforeAll(async () => {
   port = (server.address() as { port: number }).port;
 });
 afterAll(() => {
+  for (const socket of sockets) socket.destroy();
   server?.close();
 });
 
@@ -65,5 +69,14 @@ describe('the SMTP mailer', () => {
     expect(raw).toMatch(/text\/plain/);
     expect(raw).toMatch(/text\/html/);
     expect(raw).toMatch(/filename=sales\.csv/);
+  });
+
+  it('sends a delivery’s emails over one connection, not one each', async () => {
+    const mailer = createSmtpMailer({ smtpUrl: `smtp://127.0.0.1:${port}?ignoreTLS=true`, from: 'Dashboards <dashboards@example.com>' });
+    const opened = sockets.length;
+    received.length = 0;
+    for (const to of ['ana@example.com', 'luis@example.com', 'eva@example.com']) await mailer.send({ to, subject: 'Sales', text: 'Sales: 210' });
+    expect(received).toHaveLength(3);
+    expect(sockets.length - opened).toBe(1);
   });
 });

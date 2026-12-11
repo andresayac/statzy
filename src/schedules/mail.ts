@@ -1,4 +1,5 @@
 import { dateLocale, mailLanguage, type MailAttachment, type MailLocale, type MailMessage } from '../mail.js';
+import type { ChannelNotice } from '../channels.js';
 import type { Language } from '../shared/languages.js';
 import type { Aggregate, DatePreset, DateRange } from '../shared/template.js';
 import type { AlertCondition, Check, FigureRef, FigureValue, Operator } from './alerts.js';
@@ -46,6 +47,8 @@ export interface Delivery {
   /** Data sources that could not be read. */
   failedSources: number;
   attachments: MailAttachment[];
+  /** Data files left out: together with the rest they would have made the email too large. */
+  filesLeftOut?: number | undefined;
   /** The format of the attached data, as people know it: CSV, or a plugin's (Excel). */
   dataFormat?: string | undefined;
   /** A test sent to the person who asked for it. */
@@ -62,7 +65,8 @@ export interface Delivery {
 
 type Lang = Language;
 
-const PRESETS: Record<Lang, Partial<Record<DatePreset, string>>> = {
+/** Each relative period by name. A custom range has none: its dates say it. */
+const PRESETS: Record<Lang, Record<Exclude<DatePreset, 'custom'>, string>> = {
   en: {
     today: 'Today',
     yesterday: 'Yesterday',
@@ -144,6 +148,7 @@ const EN = {
     csv: (format: string) => `The data is attached as ${format}.`,
     pdf: 'The dashboard is attached as PDF.',
     both: (format: string) => `The dashboard is attached as PDF, and its data as ${format}.`,
+    leftOut: (n: number) => `${n === 1 ? 'One data file was' : `${n} data files were`} left out: with the rest, the email would have been too large. Open the dashboard to download it.`,
   },
   tab: (label: string) => `Tab: ${label}`,
   why: (who: string, team: string, when: string) => `${when}, because ${who} scheduled it in ${team}. To change it, open the dashboard and go to Share.`,
@@ -171,7 +176,12 @@ const EN = {
     allowed: 'allowed',
     quiet: 'Right now this does not hold:',
     unknown: 'It could not be checked now:',
-    problem: { source_failed: 'its data could not be read', no_column: (c: string) => `its data has no column "${c}"`, no_value: 'nothing to work it out from' },
+    problem: {
+      source_failed: 'its data could not be read',
+      no_column: (c: string) => `its data has no column "${c}"`,
+      no_value: 'nothing to work it out from',
+      mixed_currencies: 'its rows are in several currencies',
+    },
     why: (who: string, team: string, when: string) => `Checked ${when}, because ${who} set this alert in ${team}. To change it, open the dashboard and go to Share.`,
     whyOutside: (who: string, team: string, when: string) => `Checked ${when}, because ${who} (${team}) added you to this alert.`,
     test: 'This is a test you asked for: the alert goes to the people chosen when its condition starts to hold.',
@@ -195,6 +205,7 @@ const TEXT: Record<Lang, typeof EN> = {
       csv: (format: string) => `Los datos van adjuntos en ${format}.`,
       pdf: 'El tablero va adjunto en PDF.',
       both: (format: string) => `El tablero va adjunto en PDF, y sus datos en ${format}.`,
+      leftOut: (n: number) => `${n === 1 ? 'Un archivo de datos se quedó' : `${n} archivos de datos se quedaron`} fuera: con el resto, el correo habría sido demasiado grande. Abre el tablero para descargarlo.`,
     },
     tab: (label: string) => `Pestaña: ${label}`,
     why: (who: string, team: string, when: string) => `${when}, porque ${who} lo programó en ${team}. Para cambiarlo, abre el tablero y ve a Compartir.`,
@@ -222,7 +233,12 @@ const TEXT: Record<Lang, typeof EN> = {
       allowed: 'permitida',
       quiet: 'Ahora mismo no se cumple:',
       unknown: 'No se pudo comprobar ahora:',
-      problem: { source_failed: 'sus datos no se pudieron leer', no_column: (c: string) => `sus datos no tienen la columna «${c}»`, no_value: 'no hay de qué calcularla' },
+      problem: {
+        source_failed: 'sus datos no se pudieron leer',
+        no_column: (c: string) => `sus datos no tienen la columna «${c}»`,
+        no_value: 'no hay de qué calcularla',
+        mixed_currencies: 'sus filas están en varias monedas',
+      },
       why: (who: string, team: string, when: string) => `Se comprueba ${when}, porque ${who} creó esta alerta en ${team}. Para cambiarla, abre el tablero y ve a Compartir.`,
       whyOutside: (who: string, team: string, when: string) => `Se comprueba ${when}, porque ${who} (${team}) te añadió a esta alerta.`,
       test: 'Es una prueba que pediste: la alerta llega a las personas elegidas cuando su condición empieza a cumplirse.',
@@ -243,6 +259,7 @@ const TEXT: Record<Lang, typeof EN> = {
       csv: (format: string) => `Os dados vão anexados em ${format}.`,
       pdf: 'O painel vai anexado em PDF.',
       both: (format: string) => `O painel vai anexado em PDF, e os dados em ${format}.`,
+      leftOut: (n: number) => `${n === 1 ? 'Um arquivo de dados ficou' : `${n} arquivos de dados ficaram`} de fora: com o resto, o e-mail ficaria grande demais. Abra o painel para baixá-lo.`,
     },
     tab: (label: string) => `Aba: ${label}`,
     why: (who: string, team: string, when: string) => `${when}, porque ${who} o programou em ${team}. Para alterar, abra o painel e vá em Compartilhar.`,
@@ -271,7 +288,12 @@ const TEXT: Record<Lang, typeof EN> = {
       allowed: 'permitida',
       quiet: 'Neste momento isto não acontece:',
       unknown: 'Não foi possível verificar agora:',
-      problem: { source_failed: 'os dados não puderam ser lidos', no_column: (c: string) => `os dados não têm a coluna "${c}"`, no_value: 'não há com o que calcular' },
+      problem: {
+        source_failed: 'os dados não puderam ser lidos',
+        no_column: (c: string) => `os dados não têm a coluna "${c}"`,
+        no_value: 'não há com o que calcular',
+        mixed_currencies: 'as linhas estão em várias moedas',
+      },
       why: (who: string, team: string, when: string) => `Verificado ${when}, porque ${who} criou este alerta em ${team}. Para alterar, abra o painel e vá em Compartilhar.`,
       whyOutside: (who: string, team: string, when: string) => `Verificado ${when}, porque ${who} (${team}) adicionou você a este alerta.`,
       test: 'Este é um teste que você pediu: o alerta chega às pessoas escolhidas quando a condição começa a acontecer.',
@@ -292,6 +314,7 @@ const TEXT: Record<Lang, typeof EN> = {
       csv: (format: string) => `Les données sont jointes au format ${format}.`,
       pdf: 'Le tableau de bord est joint en PDF.',
       both: (format: string) => `Le tableau de bord est joint en PDF, et ses données au format ${format}.`,
+      leftOut: (n: number) => `${n === 1 ? 'Un fichier de données a été laissé' : `${n} fichiers de données ont été laissés`} de côté : avec le reste, l’e-mail aurait été trop lourd. Ouvrez le tableau de bord pour le télécharger.`,
     },
     tab: (label: string) => `Onglet : ${label}`,
     why: (who: string, team: string, when: string) => `${when}, car ${who} l’a programmé dans ${team}. Pour le modifier, ouvrez le tableau de bord et allez dans Partager.`,
@@ -319,7 +342,12 @@ const TEXT: Record<Lang, typeof EN> = {
       allowed: 'autorisé',
       quiet: 'Pour l’instant, ce n’est pas le cas :',
       unknown: 'Vérification impossible pour l’instant :',
-      problem: { source_failed: 'ses données n’ont pas pu être lues', no_column: (c: string) => `ses données n’ont pas de colonne « ${c} »`, no_value: 'rien à partir de quoi le calculer' },
+      problem: {
+        source_failed: 'ses données n’ont pas pu être lues',
+        no_column: (c: string) => `ses données n’ont pas de colonne « ${c} »`,
+        no_value: 'rien à partir de quoi le calculer',
+        mixed_currencies: 'ses lignes sont en plusieurs devises',
+      },
       why: (who: string, team: string, when: string) => `Vérifiée ${when}, car ${who} a créé cette alerte dans ${team}. Pour la modifier, ouvrez le tableau de bord et allez dans Partager.`,
       whyOutside: (who: string, team: string, when: string) => `Vérifiée ${when}, car ${who} (${team}) vous a ajouté à cette alerte.`,
       test: 'Ceci est un test que vous avez demandé : l’alerte parvient aux personnes choisies quand sa condition commence à être remplie.',
@@ -360,11 +388,16 @@ function day(iso: string, locale: string): string {
   }
 }
 
-/** "Last 7 days · 28 Nov 2026 – 4 Dec 2026". */
+/** A period's name in the language, such as "Last 7 days"; null for a custom range, which its dates name. */
+function presetName(preset: DatePreset, lang: Lang): string | null {
+  return preset === 'custom' ? null : (PRESETS[lang][preset] ?? preset);
+}
+
+/** "Last 7 days · 28 Nov 2026 – 4 Dec 2026"; a custom range, its dates alone. */
 export function periodText(p: Delivery['periods'][number], l: MailLocale): string {
-  const name = PRESETS[mailLanguage(l)][p.preset] ?? p.preset;
+  const name = presetName(p.preset, mailLanguage(l));
   const dates = p.range.from === p.range.to ? day(p.range.from, dateLocale(l)) : `${day(p.range.from, dateLocale(l))} – ${day(p.range.to, dateLocale(l))}`;
-  return `${name} · ${dates}`;
+  return name ? `${name} · ${dates}` : dates;
 }
 
 function moment(date: Date, l: MailLocale, timeZone: string): string {
@@ -376,11 +409,12 @@ function moment(date: Date, l: MailLocale, timeZone: string): string {
 }
 
 /** What goes with the email, in words: the dashboard as PDF, its data as CSV (or a plugin's format), or both. */
-function attachedText(attachments: MailAttachment[], lang: Lang, format = 'CSV'): string {
+function attachedText(attachments: MailAttachment[], lang: Lang, format = 'CSV', leftOut = 0): string {
   const pdf = attachments.some((a) => a.contentType === 'application/pdf');
   const data = attachments.some((a) => a.contentType !== 'application/pdf');
   const said = TEXT[lang].attached;
-  return pdf && data ? said.both(format) : pdf ? said.pdf : data ? said.csv(format) : '';
+  const what = pdf && data ? said.both(format) : pdf ? said.pdf : data ? said.csv(format) : '';
+  return [what, leftOut ? said.leftOut(leftOut) : ''].filter(Boolean).join(' ');
 }
 
 /**
@@ -469,6 +503,33 @@ export function deliveryNotice(d: Omit<Delivery, 'to' | 'stopUrl' | 'outside'>, 
   };
 }
 
+const CHANNEL_TEST: Record<Lang, { line: string; example: string; open: string }> = {
+  en: { line: 'A test from the team’s settings: deliveries and alerts posted here look like this.', example: 'Example', open: 'Open the team’s channels' },
+  es: { line: 'Una prueba desde los ajustes del equipo: así se ven aquí los envíos y las alertas.', example: 'Ejemplo', open: 'Abrir los canales del equipo' },
+  pt: { line: 'Um teste das configurações da equipe: envios e alertas publicados aqui ficam assim.', example: 'Exemplo', open: 'Abrir os canais da equipe' },
+  fr: { line: 'Un test depuis les réglages de l’équipe : les envois et les alertes publiés ici ressemblent à ceci.', example: 'Exemple', open: 'Ouvrir les canaux de l’équipe' },
+};
+
+/** What a channel's test says, in the team's language: a delivery's look, with an example figure. */
+export function channelTestNotice(d: { team: string; teamName: string; by: string; url: string }, l: MailLocale): ChannelNotice {
+  const lang = mailLanguage(l);
+  const C = CHANNEL_TEST[lang];
+  const locale = dateLocale(l);
+  const value = new Intl.NumberFormat(locale).format(1234);
+  const change = new Intl.NumberFormat(locale, { style: 'percent' }).format(0.05);
+  return {
+    event: 'test',
+    title: `Statzy · ${d.teamName}`,
+    lines: [C.line],
+    figures: [{ label: C.example, value, change: `▲ ${change} ${TEXT[lang].previous}` }],
+    url: d.url,
+    open: C.open,
+    footer: d.by,
+    team: d.team,
+    team_name: d.teamName,
+  };
+}
+
 /** A figure's change as written for a reader: with its unit in their language when it is in percentage points. */
 const changeNumber = (c: NonNullable<Figure['change']>, T: { points: string }) => (c.points ? `${c.text} ${T.points}` : c.text);
 
@@ -480,7 +541,7 @@ export function deliveryMail(d: Delivery, l: MailLocale): MailMessage {
   const subject = `${d.test ? `[${T.testSubject}] ` : ''}${
     alert
       ? `${alert.event === 'firing' || alert.event === 'resolved' ? alertHeading(alert, l) : conditionSentence(alert, l)} · ${d.title}`
-      : `${d.title}${d.periods[0] ? ` · ${PRESETS[lang][d.periods[0].preset] ?? d.periods[0].preset}` : ''}`
+      : `${d.title}${d.periods[0] ? ` · ${presetName(d.periods[0].preset, lang) ?? periodText(d.periods[0], l)}` : ''}`
   }`;
   const asOf = `${T.asOf} ${moment(d.loadedAt, l, d.timeZone)}`;
   const shown = (f: Figure) => (f.failed ? T.failed : f.mixed ? T.mixed : f.value);
@@ -490,7 +551,7 @@ export function deliveryMail(d: Delivery, l: MailLocale): MailMessage {
   const why = d.test ? said.test : d.outside ? said.whyOutside(d.scheduledBy, d.team, said.when) : said.why(d.scheduledBy, d.team, said.when);
   const heading = alert ? alertHeading(alert, l) : '';
   const lines = alert ? alertLines(alert, l) : [];
-  const attached = attachedText(d.attachments, lang, d.dataFormat);
+  const attached = attachedText(d.attachments, lang, d.dataFormat, d.filesLeftOut);
   const noFigures = d.outside ? T.noFiguresOutside : T.noFigures;
   const someFailed = d.outside ? T.someFailedOutside : T.someFailed;
 

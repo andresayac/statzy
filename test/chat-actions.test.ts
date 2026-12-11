@@ -6,6 +6,7 @@ import { authenticate } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import type { ModelCall } from '../src/ai/agent.js';
 import { saveAiSettings } from '../src/ai/registry.js';
+import { parseProposal, PROPOSE_DELIVERY_TOOL, PROPOSE_QUESTION_TOOL } from '../src/ai/platform-actions.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';
 import { TestClient } from './support/http.js';
@@ -59,6 +60,16 @@ afterAll(async () => {
 const question = { question: 'Did returns go above 5 % last week?', frequency: 'weekly', weekday: 1, hour: 8, alert_when: 'only when returns go above 5 %' };
 
 describe('a schedule the assistant proposes', () => {
+  it('is offered every day, weekday, week or month: every hour is for alerts, which it does not propose', () => {
+    for (const tool of [PROPOSE_DELIVERY_TOOL, PROPOSE_QUESTION_TOOL]) {
+      const frequency = (tool.input_schema.properties as Record<string, { enum?: string[] }>)['frequency']!;
+      expect(frequency.enum).toEqual(['daily', 'weekdays', 'weekly', 'monthly']);
+    }
+    expect(parseProposal('propose_delivery', { dashboard: 'sales', frequency: 'hourly', hour: 8, recipients: ['ana@demo.com'] })).toHaveProperty('error');
+    expect(parseProposal('propose_question', { question: 'Sales?', frequency: 'hourly', hour: 8 })).toHaveProperty('error');
+  });
+
+
   it('is set up only when the person confirms it, as they would in the form', async () => {
     const ana = await signIn('ana@demo.com');
     const c = (await ana.req('POST', '/api/chat', {})).json.id as string;

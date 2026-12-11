@@ -167,6 +167,9 @@ function work(ref: FigureRef, data: Record<string, SourceData>, locale: string, 
   const value = ref.aggregate === 'sum' && raw === null ? 0 : toNumber(raw);
   if (value === null) return { ...none, problem: 'no_value' };
   const covered = ref.aggregate === 'first' ? rows.slice(0, 1) : ref.aggregate === 'last' ? rows.slice(-1) : rows;
+  // Amounts in several currencies added up: the page shows no number, and no condition is checked against one.
+  const spec = ref.format && !NOT_QUANTITIES.has(ref.format) ? ref.format : undefined;
+  if (spec && formatted(value, spec, covered, locale, currency) === null) return { ...none, problem: 'mixed_currencies' };
   return { label: ref.label, value, text: show(value, ref, covered, locale, currency), problem: null, covered };
 }
 

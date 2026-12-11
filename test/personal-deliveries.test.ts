@@ -3,7 +3,7 @@ import { createToken, createUser, setMember } from '../src/admin.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import type { Mailer, MailMessage } from '../src/mail.js';
-import { MAX_PERSONAL_PER_DASHBOARD, runDueSchedules, Schedules } from '../src/schedules/service.js';
+import { MAX_PERSONAL_PER_DASHBOARD, MAX_PERSONAL_PER_PERSON, runDueSchedules, Schedules } from '../src/schedules/service.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, sampleDashboard, type World } from './helpers.js';
 
@@ -120,5 +120,49 @@ describe('sending a dashboard to oneself', () => {
     await expect(schedules('marta').remove(mine!.id)).rejects.toThrow(/no such delivery/);
     expect(await schedules('luis').remove(mine!.id)).toMatchObject({ dashboard: 'sales' });
     expect((await schedules('luis').personalFor('sales')).deliveries).toHaveLength(2);
+  });
+
+  it('is the page, as when it was made: no data files nor summary when changed', async () => {
+    const [mine] = (await schedules('luis').personalFor('sales')).deliveries;
+    const changed = await schedules('luis').update(mine!.id, { attach_csv: true, summary: true });
+    expect(changed).toMatchObject({ attach_csv: false, summary: false });
+    const [row] = await world.db.query<{ attach_csv: boolean; summary: boolean; data_format: string | null }>('SELECT attach_csv, summary, data_format FROM dashboard_schedules WHERE id = $1', [mine!.id]);
+    expect(row).toEqual({ attach_csv: false, summary: false, data_format: null });
+  });
+
+  it('is stopped by the person even once they no longer see the dashboard', async () => {
+    const [mine] = (await schedules('luis').personalFor('sales')).deliveries;
+    const [anas] = (await schedules('ana').personalFor('sales')).deliveries;
+    const draft = await boards('marta').get('sales', 'draft');
+    await boards('marta').publish('sales', 'private', draft.draft_version);
+    try {
+      // Listed in Security, it is theirs to stop.
+      expect((await schedules('luis').personal()).map((d) => d.id)).toContain(mine!.id);
+      expect(await schedules('luis').remove(mine!.id)).toEqual({ id: mine!.id, dashboard: 'sales' });
+      // Nobody else's own delivery, though.
+      await expect(schedules('luis').remove(anas!.id)).rejects.toThrow();
+    } finally {
+      await boards('marta').publish('sales', 'team', draft.draft_version);
+    }
+  });
+
+  it(`keeps to ${MAX_PERSONAL_PER_PERSON} per person across the team’s dashboards, and the form says so`, async () => {
+    const [mine] = (await schedules('luis').personalFor('sales')).deliveries;
+    const [draft] = await world.db.query<{ id: string }>("SELECT id FROM dashboards WHERE slug = 'draft-only'");
+    // Copies of his on another dashboard of the team, up to the limit.
+    await world.db.query(
+      `INSERT INTO dashboard_schedules
+         SELECT (jsonb_populate_record(NULL::dashboard_schedules, to_jsonb(s) || jsonb_build_object('id', gen_random_uuid(), 'dashboard_id', $2::uuid))).*
+           FROM dashboard_schedules s, generate_series(1, $3) WHERE s.id = $1`,
+      [mine!.id, draft!.id, MAX_PERSONAL_PER_PERSON],
+    );
+    try {
+      const ranges = await schedules('luis').personalFor('ranges');
+      expect(ranges.deliveries).toEqual([]);
+      expect(ranges.can_create).toBe(false);
+      await expect(schedules('luis').createPersonal('ranges', daily)).rejects.toMatchObject({ code: 'schedule.too_many_personal' });
+    } finally {
+      await world.db.query('DELETE FROM dashboard_schedules WHERE dashboard_id = $1', [draft!.id]);
+    }
   });
 });

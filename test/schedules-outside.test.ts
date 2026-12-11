@@ -206,6 +206,15 @@ describe('the link to stop it', () => {
     expect(res.status).toBe(200);
     expect(await keys(id)).toEqual({});
   });
+
+  it('is remembered: whoever changes the delivery does not add them back', async () => {
+    await expect(schedules('marta').update(id, { recipients: ['bea@partner.com', 'marta@demo.com'] })).rejects.toMatchObject({
+      code: 'schedule.stopped_recipients',
+      params: { p1: 'bea@partner.com' },
+    });
+    await expect(schedules('marta').update(id, { recipients: ['ANA@demo.com'] })).rejects.toThrow(/ana@demo\.com/);
+    expect((await schedules('marta').update(id, { recipients: ['marta@demo.com'] })).recipients.map((r) => r.email)).toEqual(['marta@demo.com']);
+  });
 });
 
 describe('the approved domains', () => {

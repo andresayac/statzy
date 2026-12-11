@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createToken, createUser, removeMember, setMember } from '../src/admin.js';
 import { authenticate, type Principal } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
@@ -6,8 +6,8 @@ import type { DashboardDoc } from '../src/dashboards/validate.js';
 import type { Mailer, MailMessage } from '../src/mail.js';
 import { paperFor, type PdfPage, type PageRenderer } from '../src/render.js';
 import { figuresOf } from '../src/schedules/figures.js';
-import { deliveryMail } from '../src/schedules/mail.js';
-import { runDueSchedules, Schedules } from '../src/schedules/service.js';
+import { deliveryMail, periodText } from '../src/schedules/mail.js';
+import { MAX_ATTACHED_BYTES, MAX_SCHEDULES_PER_DASHBOARD, runDueSchedules, Schedules } from '../src/schedules/service.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, sampleDashboard, type World } from './helpers.js';
 
@@ -212,13 +212,15 @@ describe('the dashboard as a PDF', () => {
   const printed: PdfPage[] = [];
   let ready = true;
   let fails = false;
+  /** How large the printed PDF is; a few bytes unless a test asks for more. */
+  let pdfBytes = 0;
   /** Stands for the browser (pdf.test.ts prints with a real one): it keeps what it was asked to print. */
   const browser: PageRenderer = {
     available: async () => ready,
     pdf: async (page) => {
       printed.push(page);
       if (fails) throw new Error('The page could not be drawn');
-      return Buffer.from('%PDF-1.7 printed');
+      return pdfBytes ? Buffer.alloc(pdfBytes, 0x25) : Buffer.from('%PDF-1.7 printed');
     },
     screenshot: async () => {
       throw new Error('Not here');
@@ -291,6 +293,39 @@ describe('the dashboard as a PDF', () => {
     expect((await printing('pablo').update(s.id, { attach_pdf: false })).attach_pdf).toBe(false);
     await expect(printing('pablo').update(s.id, { attach_pdf: true })).rejects.toThrow(/cannot make PDF files/);
     ready = true;
+  });
+
+  it('counts in what one email carries: a data file past it is left out, and the email says so', async () => {
+    const s = await printing('pablo').create('sales', { ...weekly, hour: 11, attach_pdf: true });
+    pdfBytes = MAX_ATTACHED_BYTES - 100;
+    try {
+      outbox.length = 0;
+      expect(await runDueSchedules(world.services, mailer, at(s.next_run_at), browser)).toEqual({ sent: 1, failed: 0 });
+      expect(outbox).toHaveLength(2);
+      for (const m of outbox) {
+        expect(m.attachments!.map((a) => a.contentType)).toEqual(['application/pdf']);
+        expect(m.text).toContain('The dashboard is attached as PDF. One data file was left out: with the rest, the email would have been too large.');
+      }
+    } finally {
+      pdfBytes = 0;
+      await printing('pablo').remove(s.id);
+    }
+  });
+
+  it('are named after the team’s day, not the server’s', async () => {
+    const s = await printing('pablo').create('sales', { ...weekly, hour: 12, attach_pdf: true });
+    // The tests sent above count against a few in a row, in the database's time.
+    await world.db.query('DELETE FROM rate_limits');
+    // 23:30 in UTC is 00:30 the next day in Madrid.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-03-09T23:30:00Z') });
+    try {
+      outbox.length = 0;
+      expect(await printing('pablo').test(s.id)).toMatchObject({ sent: true });
+      expect(outbox[0]!.attachments!.map((a) => a.filename)).toEqual(['sales-2027-03-10.pdf', expect.stringMatching(/2027-03-10\.csv$/)]);
+    } finally {
+      vi.useRealTimers();
+      await printing('pablo').remove(s.id);
+    }
   });
 });
 
@@ -430,6 +465,16 @@ describe('the key figures of an email', () => {
   });
 });
 
+describe('the period of an email', () => {
+  it('is named, or for a custom range its dates alone', () => {
+    const l = { locale: 'en-US', timeZone: 'UTC' };
+    const range = (preset: 'custom' | 'last_month') => ({ label: 'Period', preset, range: { preset, from: '2026-11-01', to: '2026-11-30', previous_from: '', previous_to: '' } }) as never;
+    expect(periodText(range('last_month'), l)).toBe('Last month · Nov 1, 2026 – Nov 30, 2026');
+    expect(periodText(range('custom'), l)).toBe('Nov 1, 2026 – Nov 30, 2026');
+    expect(periodText(range('custom'), { ...l, language: 'es' })).not.toMatch(/custom/);
+  });
+});
+
 describe('many due at once', () => {
   it('go out side by side, not one after another', async () => {
     const made = [
@@ -452,5 +497,19 @@ describe('many due at once', () => {
     expect(await runDueSchedules(world.services, slow, new Date())).toEqual({ sent: 2, failed: 0 });
     expect(most).toBe(2);
     for (const m of made) await schedules('marta').remove(m.id);
+  });
+});
+
+describe('the deliveries of a dashboard', () => {
+  beforeAll(async () => {
+    await world.db.query('DELETE FROM dashboard_schedules');
+  });
+
+  it(`are ${MAX_SCHEDULES_PER_DASHBOARD} at most, and the form says so before the server does`, async () => {
+    for (let hour = 0; hour < MAX_SCHEDULES_PER_DASHBOARD; hour++) await schedules('marta').create('sales', { ...weekly, hour });
+    expect((await schedules('marta').forDashboard('sales')).can_create).toBe(false);
+    await expect(schedules('marta').create('sales', weekly)).rejects.toMatchObject({ code: 'schedule.too_many' });
+    // Someone's own deliveries count apart.
+    expect((await schedules('luis').createPersonal('sales', { frequency: 'daily', hour: 7 })).mine).toBe(true);
   });
 });

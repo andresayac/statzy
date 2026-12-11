@@ -1,7 +1,9 @@
 import { addAreaMember, createArea, deleteArea, findTeam, removeAreaMember, removeMember, renameArea, ROLES, setMember, setPluginEnabled, teamAdminView, type Role } from '../../../admin.js';
 import { canManageOrganization, createInvitation, listInvitations, renewInvitation, revokeInvitation } from '../../../access.js';
-import { channelsAllowed, createChannel, listChannels, postToChannel, removeChannel } from '../../../channels.js';
-import { removeScheduled, setScheduledPaused, teamScheduled } from '../../../scheduled.js';
+import { channelsAllowed, createChannel, listChannels, postToChannel, removeChannel, updateChannel } from '../../../channels.js';
+import { channelTestNotice } from '../../../schedules/mail.js';
+import { removeScheduled, retimeTeamSchedules, setScheduledPaused, teamScheduled } from '../../../scheduled.js';
+import { teamRegion } from '../../../workspace.js';
 import { teamUsage } from '../../../ai/settings.js';
 import { UserError } from '../../../errors.js';
 import { decideSuggestion, listSuggestions } from '../../../assistant-memory.js';
@@ -173,7 +175,11 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
       if (rawLocale !== null && !locale) {
         throw new UserError('Use a language and country code such as es-CO, es-ES or en-US.', 'invalid', 'team.locale_invalid');
       }
+      const before = (await teamRegion(services, team.id)).timeZone;
       await db.query('UPDATE teams SET currency = $2, time_zone = $3, locale = $4 WHERE id = $1', [team.id, currency, timeZone, locale]);
+      // What the team scheduled goes at its hour in the new zone from its next run on.
+      const after = (await teamRegion(services, team.id)).timeZone;
+      if (after !== before) await retimeTeamSchedules(db, team.id, after);
       return c.json({ currency, time_zone: timeZone, locale });
     }),
   );
@@ -624,6 +630,17 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
     }),
   );
 
+  // A new address or key, keeping the channel: the log keeps its host and whether its key changed, never either.
+  app.put(
+    '/api/admin/teams/:org/:team/channels/:id',
+    audited('channel.update', (r) => ({ details: { host: r['host'], new_key: Boolean(r['signing_key']) } })),
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      return c.json(await updateChannel(services, team.id, c.req.param('id') ?? '', { name: b['name'], url: b['url'], new_key: b['new_key'] }));
+    }),
+  );
+
   app.delete(
     '/api/admin/teams/:org/:team/channels/:id',
     audited('channel.delete'),
@@ -641,16 +658,11 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
       const team = await managedTeam(c, s.userId);
       const id = c.req.param('id') ?? '';
       if (!(await listChannels(db, team.id)).some((ch) => ch.id === id)) throw new UserError('There is no such channel in this team.', 'not_found', 'channel.not_found');
-      const ok = await postToChannel(services, id, {
-        event: 'test',
-        title: `Statzy · ${team.name}`,
-        lines: ['A test from the team’s settings: deliveries and alerts posted here look like this.'],
-        figures: [{ label: 'Example', value: '1,234', change: '▲ 5% vs previous period' }],
-        url: `${options.publicUrl}/admin/t/${teamRef(team)}?tab=channels`,
-        open: 'Open the team’s channels',
-        footer: s.name,
-        team: teamRef(team),
-      });
+      const ok = await postToChannel(
+        services,
+        id,
+        channelTestNotice({ team: teamRef(team), teamName: team.name, by: s.name, url: `${options.publicUrl}/admin/t/${teamRef(team)}?tab=channels` }, await teamRegion(services, team.id)),
+      );
       return c.json({ ok, ...(ok ? {} : { error: (await listChannels(db, team.id)).find((ch) => ch.id === id)?.last_error ?? null }) });
     }),
   );

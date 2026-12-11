@@ -125,7 +125,7 @@ describe('sealing again with the new key', () => {
       'apps/accounts.ts': 3, // apps.oauth_client, app_accounts.tokens, app_sign_ins.verifier
       'apps/apps.ts': 2, // apps.secret
       'audit-sink.ts': 1, // organization_audit_sinks.secret
-      'channels.ts': 1, // team_channels.secret
+      'channels.ts': 2, // team_channels.secret (made, changed)
       'connection-access.ts': 1, // connection_access.secret
       'file-sources.ts': 1, // file_tables.source_url
       'imports.ts': 1, // connections.secret (the files connection)

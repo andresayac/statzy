@@ -13,7 +13,7 @@ import { Limiter } from '../limiter.js';
 import { chosenLanguages, type MailAttachment, type Mailer, type MailMessage } from '../mail.js';
 import type { McpServices } from '../mcp.js';
 import { paperFor, type PageRenderer } from '../render.js';
-import { conditionColumns, DATE_PRESETS, type DatePreset, type DateRange } from '../shared/template.js';
+import { conditionColumns, DATE_PRESETS, todayIn, type DatePreset, type DateRange } from '../shared/template.js';
 import { numberRange, parameterValue } from '../shared/parameter.js';
 import { investigationStopLink } from '../investigations/service.js';
 import { teamRegion } from '../workspace.js';
@@ -95,6 +95,8 @@ interface ScheduleRow {
   alert_since: Date | string | null;
   alert_check: Check | null;
   alert_sent_at: Date | string | null;
+  /** Addresses (lower case) whose people stopped receiving it with their link: never added to it again. */
+  stopped_by: string[];
 }
 
 const SELECT = `SELECT s.*, d.slug, d.team_id, u.name AS created_by_name
@@ -283,6 +285,8 @@ async function compose(
     alert?: AlertMail;
     /** Start with what changed, in words (summary.ts); model replaces the organization's in tests. */
     summary?: { model?: ((apiKey: string) => ModelCall) | undefined } | null;
+    /** It is also posted to channels: their notice is in the team's language, which then needs its summary too. */
+    channels: boolean;
   },
   to: Addressee[],
   pdf: PageRenderer | undefined,
@@ -292,7 +296,8 @@ async function compose(
   const failedSources = sources.filter(([, s]) => 'error' in s).length;
   const periods = periodsOf(page.doc, result.filters);
   const loadedAt = new Date(result.loaded_at);
-  const today = new Date().toISOString().slice(0, 10);
+  // The day in the team's time zone: a delivery at 00:30 in Madrid is named after that day, not the one before in UTC.
+  const today = todayIn(region.timeZone);
   const attachments: MailAttachment[] = [];
   let pdfFailed = false;
   if (input.attachPdf) {
@@ -326,8 +331,10 @@ async function compose(
       pdfFailed = true;
     }
   }
+  // The PDF counts in what one email may carry: mail servers refuse the whole message past their limit.
+  let bytes = attachments.reduce((n, a) => n + (typeof a.content === 'string' ? Buffer.byteLength(a.content) : a.content.length), 0);
+  let filesLeftOut = 0;
   if (input.attachCsv) {
-    let bytes = 0;
     // A plugin's format when it still runs here; else CSV, so the data still arrives.
     const format = input.dataFormat ? services.serverPlugins?.format(input.dataFormat) : undefined;
     for (const [source, s] of sources) {
@@ -343,8 +350,13 @@ async function compose(
         }
       }
       file ??= { filename: csvFileName(input.slug, label, today), content: toCsv(s.columns, s.rows, region.locale), contentType: 'text/csv; charset=utf-8' };
-      bytes += typeof file.content === 'string' ? Buffer.byteLength(file.content) : file.content.length;
-      if (bytes > MAX_ATTACHED_BYTES) break;
+      const size = typeof file.content === 'string' ? Buffer.byteLength(file.content) : file.content.length;
+      // Past what one email carries, the file is left out, and the email says so.
+      if (bytes + size > MAX_ATTACHED_BYTES) {
+        filesLeftOut++;
+        continue;
+      }
+      bytes += size;
       attachments.push(file);
     }
   }
@@ -366,6 +378,7 @@ async function compose(
     timeZone: region.timeZone,
     failedSources,
     attachments,
+    filesLeftOut,
     // The data's format in words, when a plugin's wrote it: a file that fell back to CSV says CSV.
     ...(attachments.some((a) => a.contentType !== 'application/pdf' && !a.contentType.startsWith('text/csv')) && input.dataFormat
       ? { dataFormat: services.serverPlugins?.format(input.dataFormat)?.title }
@@ -376,10 +389,12 @@ async function compose(
   const languages = await chosenLanguages(services.db, to.map((r) => r.email));
   // The team's language: its channels', and a recipient's who chose none.
   const teamLanguage = toLanguage(region.locale.slice(0, 2)) ?? 'en';
-  // What changed, in words: written once per language read, each checked against the figures.
+  // What changed, in words: written once per language read, each checked against the figures (each is a paid call:
+  // the team's language only when a channel or someone reads it).
   const summaries = new Map<Language, string | null>();
   if (input.summary) {
-    for (const language of new Set<Language>([teamLanguage, ...to.map((r) => languages.get(r.email.toLowerCase()) ?? teamLanguage)])) {
+    const read = [...(input.channels ? [teamLanguage] : []), ...to.map((r) => languages.get(r.email.toLowerCase()) ?? teamLanguage)];
+    for (const language of new Set<Language>(read)) {
       const facts = deliveryNotice(content, { locale: region.locale, timeZone: region.timeZone, language });
       summaries.set(
         language,
@@ -404,7 +419,8 @@ async function compose(
   // What a channel gets: the same words, in the team's language, without the files.
   const notice = {
     ...deliveryNotice({ ...content, summary: summaries.get(teamLanguage) ?? null }, { locale: region.locale, timeZone: region.timeZone, language: teamLanguage }),
-    team: runAs.teamName,
+    team: `${runAs.organizationSlug}/${runAs.teamSlug}`,
+    team_name: runAs.teamName,
     dashboard: input.slug,
   };
   return { messages, failedSources, pdfFailed, notice };
@@ -539,13 +555,23 @@ export class Schedules {
    * else is outside the team: their address must be in a domain the
    * organization approves.
    */
-  async #recipients(name: string, input: unknown): Promise<Recipients> {
+  async #recipients(name: string, input: unknown, stopped: readonly string[] = []): Promise<Recipients> {
     if (!Array.isArray(input) || input.length === 0 || input.length > MAX_RECIPIENTS || !input.every((e) => typeof e === 'string')) {
       throw new UserError(`recipients must list 1 to ${MAX_RECIPIENTS} email addresses.`, 'invalid', 'schedule.bad_recipients', { p1: MAX_RECIPIENTS });
     }
     const emails = [...new Set((input as string[]).map((e) => e.trim().toLowerCase()).filter(Boolean))];
     const wrong = emails.filter((e) => !isEmail(e));
     if (wrong.length) throw new UserError(`These are not email addresses: ${wrong.join(', ')}.`, 'invalid', 'schedule.bad_email', { p1: wrong.join(', ') });
+    // Someone who stopped receiving it with their link is not put back on it by someone else.
+    const left = emails.filter((e) => stopped.includes(e));
+    if (left.length) {
+      throw new UserError(
+        `These people stopped receiving this delivery, so it is not sent to them again: ${left.join(', ')}.`,
+        'invalid',
+        'schedule.stopped_recipients',
+        { p1: left.join(', ') },
+      );
+    }
     const audience = new Map((await this.#dashboards().audience(name)).map((m) => [m.email.toLowerCase(), m.user_id]));
     const rest = emails.filter((e) => !audience.has(e));
     const blocked = rest.length
@@ -607,7 +633,8 @@ export class Schedules {
       pdf: Boolean(this.#mailer) && (await this.#canPrint()),
       published: d.published,
       time_zone: region.timeZone,
-      can_create: d.can_schedule && d.published && Boolean(this.#mailer),
+      // The form offers only what the server then takes: no new one past the limit.
+      can_create: d.can_schedule && d.published && Boolean(this.#mailer) && rows.length < MAX_SCHEDULES_PER_DASHBOARD,
       audience: d.published ? (await this.#dashboards().audience(name)).map(({ email, name: n }) => ({ email, name: n })) : [],
       // A what-if parameter keeps its default in a delivery, and a number range is open; or as the saved view it starts from.
       filters: (doc?.filters ?? []).filter((f) => f.type !== 'parameter' && f.type !== 'number_range').map((f) =>
@@ -636,12 +663,17 @@ export class Schedules {
     const region = await teamRegion(this.#s, this.#who.teamId);
     const rows = (await this.#rows(d.id)).filter((r) => r.personal && r.created_by === this.#who.userId);
     const people = await this.#peopleOf(rows.map((r) => r.id));
+    // And of every dashboard of the team: the form offers only what the server then takes.
+    const [{ all }] = (await this.#s.db.query<{ all: number }>(
+      'SELECT count(*)::int AS all FROM dashboard_schedules s JOIN dashboards d ON d.id = s.dashboard_id WHERE s.personal AND s.created_by = $1 AND d.team_id = $2',
+      [this.#who.userId, this.#who.teamId],
+    )) as [{ all: number }];
     return {
       mail: Boolean(this.#mailer),
       pdf: Boolean(this.#mailer) && (await this.#canPrint()),
       published: d.published,
       time_zone: region.timeZone,
-      can_create: d.published && Boolean(this.#mailer) && rows.length < MAX_PERSONAL_PER_DASHBOARD,
+      can_create: d.published && Boolean(this.#mailer) && rows.length < MAX_PERSONAL_PER_DASHBOARD && all < MAX_PERSONAL_PER_PERSON,
       deliveries: rows.map((r) => this.#view(r, people.get(r.id)!, false, [])),
     };
   }
@@ -811,12 +843,23 @@ export class Schedules {
     // keeps their keys in another order, and the same condition saved again is not a new one.
     const fresh = !sameJson(condition, r.condition) || !sameJson(filters, r.filters);
     const channels = input.channels !== undefined ? await teamChannelIds(this.#s.db, r.team_id, input.channels) : null;
+    // The channels it posts to once changed: those sent, or those it has.
+    const postsTo =
+      channels ?? (await this.#s.db.query<{ channel_id: string }>('SELECT channel_id FROM dashboard_schedule_channels WHERE schedule_id = $1', [id])).map((c) => c.channel_id);
     const recipients =
       input.recipients !== undefined
-        ? channels?.length && Array.isArray(input.recipients) && input.recipients.length === 0
+        ? postsTo.length && Array.isArray(input.recipients) && input.recipients.length === 0
           ? { members: [], outside: [] }
-          : await this.#recipients(r.slug, input.recipients)
+          : await this.#recipients(r.slug, input.recipients, r.stopped_by)
         : null;
+    // Posted to no channel, it goes by email: to someone (as when it is made).
+    if (!postsTo.length && !recipients) {
+      const [{ n }] = (await this.#s.db.query<{ n: number }>(
+        'SELECT (SELECT count(*) FROM dashboard_schedule_recipients WHERE schedule_id = $1) + (SELECT count(*) FROM dashboard_schedule_guests WHERE schedule_id = $1) AS n',
+        [id],
+      )) as [{ n: number }];
+      if (!Number(n)) throw new UserError('Without channels, a delivery goes to someone by email: list its recipients.', 'invalid', 'schedule.no_one');
+    }
     if (input.paused !== undefined && typeof input.paused !== 'boolean') throw new UserError('paused must be true or false.', 'invalid', 'schedule.bad_paused');
     const paused = input.paused ?? r.paused;
     // A new time, or a delivery started again, counts from now: what was missed meanwhile is not sent.
@@ -836,14 +879,15 @@ export class Schedules {
           when.month_day,
           when.hour,
           JSON.stringify(filters),
-          input.attach_csv === undefined ? r.attach_csv : input.attach_csv === true,
+          // A delivery to oneself is the page, as when it is made: no data files, no summary.
+          r.personal ? false : input.attach_csv === undefined ? r.attach_csv : input.attach_csv === true,
           paused,
           next,
           attachPdf,
           condition ? JSON.stringify(condition) : null,
           fresh,
-          this.#dataFormat(input.data_format, r.data_format),
-          input.summary === undefined ? r.summary : input.summary === true,
+          r.personal ? null : this.#dataFormat(input.data_format, r.data_format),
+          r.personal ? false : input.summary === undefined ? r.summary : input.summary === true,
           // Started again, as the team's administration does it: failures count from zero, and a later stop is told again.
           r.paused && !paused,
         ],
@@ -858,9 +902,20 @@ export class Schedules {
   }
 
   async remove(id: string) {
-    const { r } = await this.#changeable(id);
+    // A delivery to oneself stays one's own to stop, even once the dashboard is out of sight (it is paused then).
+    const slug = (await this.#ownPersonal(id)) ?? (await this.#changeable(id)).r.slug;
     await this.#s.db.query('DELETE FROM dashboard_schedules WHERE id = $1', [id]);
-    return { id, dashboard: r.slug };
+    return { id, dashboard: slug };
+  }
+
+  /** The dashboard of a delivery the person asking sends to themselves in this team; null for any other. */
+  async #ownPersonal(id: string): Promise<string | null> {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const [r] = await this.#s.db.query<{ slug: string }>(
+      'SELECT d.slug FROM dashboard_schedules s JOIN dashboards d ON d.id = s.dashboard_id WHERE s.id = $1 AND s.personal AND s.created_by = $2 AND d.team_id = $3',
+      [id, this.#who.userId, this.#who.teamId],
+    );
+    return r?.slug ?? null;
   }
 
   /** Sends a delivery now to the person asking only, read with their own permissions: to see how it looks. */
@@ -892,6 +947,8 @@ export class Schedules {
         test: true,
         ...(alert ? { alert } : {}),
         summary: r.summary ? {} : null,
+        // A test goes to the person asking only, never to a channel.
+        channels: false,
       },
       // As a member gets it, without a link to stop it: the person asking is not on its list.
       [{ email: this.#who.email, stop: null, outside: false }],
@@ -1059,6 +1116,7 @@ async function deliverOne(
         test: false,
         ...(alert ? { alert } : {}),
         summary: r.summary ? { model: ai.model } : null,
+        channels: channels.length > 0,
       },
       to,
       pdf,
@@ -1233,6 +1291,13 @@ export async function stopDelivery(services: McpServices, token: string): Promis
         ? await services.db.query('DELETE FROM dashboard_schedule_guests WHERE token = $1 RETURNING email', [token])
         : await services.db.query('DELETE FROM dashboard_schedule_recipients WHERE token = $1 RETURNING user_id', [token]);
   if (!gone.length) return false;
+  // Remembered, so nobody else adds them back to it.
+  if (found.kind === 'delivery') {
+    await services.db.query('UPDATE dashboard_schedules SET stopped_by = array_append(stopped_by, $2) WHERE id = $1 AND NOT ($2 = ANY(stopped_by))', [
+      found.schedule_id,
+      found.email.toLowerCase(),
+    ]);
+  }
   await audit(services.db, {
     organizationId: found.organization_id,
     teamId: found.team_id,

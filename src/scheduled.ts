@@ -57,6 +57,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     failing: 'failed its last {n} runs: {reason}',
     leads: 'You get this as a lead of the team: whoever scheduled it is no longer in it.',
     open: 'See what the team has scheduled',
+    openOwn: 'Open it',
     why: 'Sent once when a schedule stops or keeps failing.',
     owner_left: 'whoever scheduled it left the team',
     no_access: 'whoever scheduled it can no longer see or edit the dashboard',
@@ -82,6 +83,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     failing: 'ha fallado sus últimas {n} ejecuciones: {reason}',
     leads: 'Te llega como líder del equipo: quien lo programó ya no está en él.',
     open: 'Ver lo que el equipo tiene programado',
+    openOwn: 'Abrirlo',
     why: 'Se envía una vez cuando algo programado se detiene o sigue fallando.',
     owner_left: 'quien lo programó dejó el equipo',
     no_access: 'quien lo programó ya no puede ver o editar el tablero',
@@ -107,6 +109,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     failing: 'a échoué à ses {n} dernières exécutions : {reason}',
     leads: 'Vous le recevez comme responsable de l’équipe : la personne qui l’a programmé n’en fait plus partie.',
     open: 'Voir ce que l’équipe a programmé',
+    openOwn: 'L’ouvrir',
     why: 'Envoyé une fois quand une programmation s’arrête ou échoue encore.',
     owner_left: 'la personne qui l’a programmé a quitté l’équipe',
     no_access: 'la personne qui l’a programmé ne peut plus voir ni modifier le tableau de bord',
@@ -132,6 +135,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     failing: 'falhou nas últimas {n} execuções: {reason}',
     leads: 'Você recebe isto como líder da equipe: quem o programou não está mais nela.',
     open: 'Ver o que a equipe tem programado',
+    openOwn: 'Abrir',
     why: 'Enviado uma vez quando algo programado para ou continua falhando.',
     owner_left: 'quem o programou saiu da equipe',
     no_access: 'quem o programou não pode mais ver ou editar o painel',
@@ -162,15 +166,16 @@ export async function sendNotice(
   o: { kind: ScheduledKind; notice: Notice; id: string; error: string | null },
 ): Promise<void> {
   const db = services.db;
+  type Row = { team_id: string; created_by: string; name: string; team: string; slug: string | null; personal: boolean };
   const [row] =
     o.kind === 'delivery'
-      ? await db.query<{ team_id: string; created_by: string; name: string; team: string }>(
-          `SELECT d.team_id, s.created_by, d.title AS name, o.slug || '/' || t.slug AS team FROM dashboard_schedules s
+      ? await db.query<Row>(
+          `SELECT d.team_id, s.created_by, d.title AS name, o.slug || '/' || t.slug AS team, d.slug, s.personal FROM dashboard_schedules s
              JOIN dashboards d ON d.id = s.dashboard_id JOIN teams t ON t.id = d.team_id JOIN organizations o ON o.id = t.organization_id WHERE s.id = $1`,
           [o.id],
         )
-      : await db.query<{ team_id: string; created_by: string; name: string; team: string }>(
-          `SELECT s.team_id, s.created_by, left(s.question, 120) AS name, o.slug || '/' || t.slug AS team FROM analysis_schedules s
+      : await db.query<Row>(
+          `SELECT s.team_id, s.created_by, left(s.question, 120) AS name, o.slug || '/' || t.slug AS team, NULL AS slug, false AS personal FROM analysis_schedules s
              JOIN teams t ON t.id = s.team_id JOIN organizations o ON o.id = t.organization_id WHERE s.id = $1`,
           [o.id],
         );
@@ -180,19 +185,28 @@ export async function sendNotice(
     row.created_by,
   ]);
   const toLeads = author.length === 0;
+  // Where to look at it: the team's scheduled work for its leads; for its author, a page they can open (that
+  // one is for those who manage the team): their own deliveries in Security, the dashboard's Share, the analysis.
+  const href = toLeads
+    ? `/admin/t/${row.team}?tab=scheduled`
+    : row.personal
+      ? '/security'
+      : row.slug !== null
+        ? `/d/${encodeURIComponent(row.slug)}`
+        : '/analysis';
   // In the bell of whoever scheduled it (its leads when they left), even without email.
   await notify(db, {
     userIds: toLeads ? await teamLeads(db, row.team_id) : [row.created_by],
     teamId: row.team_id,
     kind: o.notice === 'paused' ? 'schedule.paused' : 'schedule.failing',
-    subject: { href: `/admin/t/${row.team}?tab=scheduled`, what: o.kind, title: row.name },
+    subject: { href, what: o.kind, title: row.name },
   });
   if (!mailer) return;
   const to = toLeads
     ? (await db.query<{ email: string }>("SELECT u.email FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND m.role = 'lead'", [row.team_id])).map((r) => r.email)
     : [author[0]!.email];
   const languages = await chosenLanguages(db, to);
-  const url = `${services.publicUrl}/admin/t/${row.team}?tab=scheduled`;
+  const url = `${services.publicUrl}${href}`;
   for (const email of to) {
     const T = TEXT[languages.get(email.toLowerCase()) ?? 'en'];
     const reason = T[o.error ?? 'failed'] ?? T['failed']!;
@@ -200,11 +214,12 @@ export async function sendNotice(
     const state = fill(T[o.notice]!, { reason, n: FAILING_AFTER });
     const subject = fill(T[o.notice === 'paused' ? 'pausedSubject' : 'failingSubject']!, { name: row.name });
     const lines = [`${what} ${state}.`, ...(toLeads ? [T['leads']!] : [])];
+    const open = T[toLeads ? 'open' : 'openOwn']!;
     await trySend(mailer, {
       to: email,
       subject,
-      text: `${lines.join('\n\n')}\n\n${T['open']}: ${url}\n\n${T['why']}\n`,
-      html: mailHtml({ lang: languages.get(email.toLowerCase()) ?? 'en', heading: subject, lines, action: { label: T['open']!, url }, footer: T['why']! }),
+      text: `${lines.join('\n\n')}\n\n${open}: ${url}\n\n${T['why']}\n`,
+      html: mailHtml({ lang: languages.get(email.toLowerCase()) ?? 'en', heading: subject, lines, action: { label: open, url }, footer: T['why']! }),
     });
   }
 }
@@ -299,6 +314,26 @@ export async function setScheduledPaused(services: McpServices, teamId: string, 
     [id, paused, nextRun(when, region.timeZone, new Date())],
   );
   return { id, paused };
+}
+
+/**
+ * After a team's time zone changes: each delivery and scheduled question of
+ * the team that is running goes next at its hour in the new zone, not once
+ * more at the old one. Returns how many moved.
+ */
+export async function retimeTeamSchedules(db: Db, teamId: string, timeZone: string, now = new Date()): Promise<number> {
+  const rows = await db.query<{ id: string; kind: ScheduledKind; frequency: string; weekday: number | null; month_day: number | null; hour: number }>(
+    `SELECT s.id, 'delivery' AS kind, s.frequency, s.weekday, s.month_day, s.hour FROM dashboard_schedules s JOIN dashboards d ON d.id = s.dashboard_id
+      WHERE d.team_id = $1 AND NOT s.paused
+     UNION ALL
+     SELECT id, 'investigation' AS kind, frequency, weekday, month_day, hour FROM analysis_schedules WHERE team_id = $1 AND NOT paused`,
+    [teamId],
+  );
+  for (const r of rows) {
+    const when: When = { frequency: r.frequency as When['frequency'], weekday: r.weekday, month_day: r.month_day, hour: r.hour };
+    await db.query(`UPDATE ${TABLE[r.kind]} SET next_run_at = $2 WHERE id = $1 AND NOT paused`, [r.id, nextRun(when, timeZone, now)]);
+  }
+  return rows.length;
 }
 
 /** Deletes a team's delivery or scheduled question. */
