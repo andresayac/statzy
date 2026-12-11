@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import mcpSource from '../../src/mcp.ts?raw';
 import { NOTICE_CODES } from '../../src/shared/chat';
@@ -436,6 +436,109 @@ describe('ChatPanel', () => {
     await waitFor(() => expect(within(log()).getByText(en['chat.notice.stopped'])).toBeTruthy());
     expect(server.to('POST /api/chat/c1/stop')).toHaveLength(1);
     expect(within(log()).getAllByText(en['chat.notice.stopped'])).toHaveLength(1);
+  });
+
+  it('after a stop on the server, offers to go on and keeps a message written meanwhile in the box; a double click on Send stops nothing', async () => {
+    let end: (() => void) | null = null;
+    const server = fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'POST /api/chat': () => ({ id: 'c1' }),
+      'POST /api/chat/c1/messages': () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              const enc = new TextEncoder();
+              controller.enqueue(enc.encode('data: {"type":"turn","turn":1,"conversation":"c1"}\n\ndata: {"type":"text","delta":"Half"}\n\n'));
+              end = () => {
+                controller.enqueue(enc.encode('data: {"type":"notice","code":"stopped","message":"Stopped."}\n\ndata: {"type":"done","turn":1,"stored":true}\n\n'));
+                controller.close();
+              };
+            },
+          }),
+        ),
+      'POST /api/chat/c1/stop': () => {
+        end?.();
+        return { ok: true, stopped: true };
+      },
+    });
+    render(<ChatPanel dashboard="sales" usage={usage} context={() => ({})} />);
+    const user = await ask('Build a big dashboard');
+    // Back in the box after sending; the second click of a double click on Send lands on Stop and stops nothing.
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    const stop = await screen.findByRole('button', { name: t('chat.stop') });
+    fireEvent.click(stop, { detail: 2 });
+    expect(server.to('POST /api/chat/c1/stop')).toHaveLength(0);
+    await user.type(screen.getByRole('textbox'), 'Then this{Enter}');
+    await user.click(stop);
+    await waitFor(() => expect(within(log()).getByText(en['chat.notice.stopped'])).toBeTruthy());
+    // An unfinished turn: it can be continued, and the message written meanwhile waits in the box, unsent.
+    expect(await screen.findByRole('button', { name: t('chat.retry.continue') })).toBeTruthy();
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Then this');
+    expect(server.to('POST /api/chat/c1/messages')).toHaveLength(1);
+  });
+
+  it('sends a message written during an answer with the files attached meanwhile, not those of the message before', async () => {
+    let finish: (() => void) | null = null;
+    let n = 0;
+    let f = 0;
+    const server = fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'POST /api/chat': () => ({ id: 'c1' }),
+      'POST /api/chat/c1/files': (r) => ({ id: `f${++f}`, name: r.query.get('name'), kind: 'text', size: 10 }),
+      'POST /api/chat/c1/messages': () => {
+        if (++n > 1) return eventStream([{ type: 'turn', turn: 2, conversation: 'c1' }, { type: 'done', turn: 2, stored: true }]);
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const enc = new TextEncoder();
+            controller.enqueue(enc.encode(`data: ${JSON.stringify({ type: 'turn', turn: 1, conversation: 'c1' })}\n\n`));
+            finish = () => {
+              controller.enqueue(enc.encode(`data: ${JSON.stringify({ type: 'done', turn: 1, stored: true })}\n\n`));
+              controller.close();
+            };
+          },
+        });
+        return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+    const { container } = render(<ChatPanel dashboard="sales" usage={usage} context={() => ({})} />);
+    const user = userEvent.setup({ delay: null });
+    const picker = container.querySelector('input[type=file]') as HTMLInputElement;
+    await user.upload(picker, new File(['a'], 'first.csv', { type: 'text/csv' }));
+    await waitFor(() => expect(server.to('POST /api/chat/c1/files')).toHaveLength(1));
+    await ask('First question');
+    await waitFor(() => expect(finish).not.toBeNull());
+    await user.upload(picker, new File(['b'], 'second.csv', { type: 'text/csv' }));
+    await waitFor(() => expect(server.to('POST /api/chat/c1/files')).toHaveLength(2));
+    await user.type(screen.getByRole('textbox'), 'Second question{Enter}');
+    finish!();
+    await waitFor(() => expect(server.to('POST /api/chat/c1/messages')).toHaveLength(2));
+    const sent = server.to('POST /api/chat/c1/messages').map((r) => r.body);
+    expect(sent[0]).toMatchObject({ text: 'First question', files: ['f1'] });
+    expect(sent[1]).toMatchObject({ text: 'Second question', files: ['f2'] });
+    await waitFor(() => expect(screen.queryByRole('list', { name: t('attach.title') })).toBeNull());
+  });
+
+  it('takes back the files waiting in the tray when another conversation opens', async () => {
+    const answer = { conclusion: 'The North fell.', findings: [], ruled_out: [], unverified: [], next_step: '', visuals: [] };
+    const conversation = (id: string, items: unknown[]) => ({ id, title: 'Sales', mode: 'analysis', dashboard: null, running: false, items });
+    const server = fakeServer({
+      'GET /api/chat': () => ({ conversations: [], next: null }),
+      'GET /api/chat/c7': () => conversation('c7', [{ kind: 'user', turn: 1, text: 'Why did sales drop?' }, { kind: 'analysis', turn: 1, answer }]),
+      'POST /api/chat/c7/files': () => ({ id: 'f1', name: 'notes.csv', kind: 'text', size: 5 }),
+      'DELETE /api/chat/c7/files/f1': () => ({ ok: true }),
+      'POST /api/chat/c7/fork': () => ({ id: 'c8' }),
+      'GET /api/chat/c8': () => conversation('c8', []),
+    });
+    const { container } = render(<ChatPanel conversation="c7" usage={usage} context={() => ({})} mode="analysis" />);
+    const user = userEvent.setup({ delay: null });
+    const branch = await screen.findByRole('button', { name: t('chat.fork.edit') });
+    await user.upload(container.querySelector('input[type=file]') as HTMLInputElement, new File(['n'], 'notes.csv', { type: 'text/csv' }));
+    await waitFor(() => expect(server.to('POST /api/chat/c7/files')).toHaveLength(1));
+    expect(screen.getByRole('list', { name: t('attach.title') })).toBeTruthy();
+    // A copy of the analysis: the file was uploaded to the one copied, which would refuse it with the copy's next message.
+    await user.click(branch);
+    await waitFor(() => expect(server.to('DELETE /api/chat/c7/files/f1')).toHaveLength(1));
+    expect(screen.queryByRole('list', { name: t('attach.title') })).toBeNull();
   });
 
   it('follows an answer again from where the connection broke', async () => {

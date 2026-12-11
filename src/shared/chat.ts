@@ -19,6 +19,9 @@ export const NOTICE_CODES = [
 
 export type NoticeCode = (typeof NOTICE_CODES)[number];
 
+/** Notices that end a turn before its answer is whole, and so say how it ended: the turn can be tried again or continued. */
+export const TURN_ENDINGS: ReadonlySet<string> = new Set(['stopped', 'limit', 'refusal', 'max_steps', 'budget', 'turn_budget', 'truncated', 'context_full']);
+
 export function isNoticeCode(code: string): code is NoticeCode {
   return (NOTICE_CODES as readonly string[]).includes(code);
 }

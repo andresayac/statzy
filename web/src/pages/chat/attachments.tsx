@@ -31,6 +31,8 @@ export function useAttachments(ensureConversation: () => Promise<string>) {
   const latest = useRef(pending);
   latest.current = pending;
   const conv = useRef<string | null>(null);
+  /** Counts the times the files were taken back: an upload that ends after that is taken back from its conversation too. */
+  const generation = useRef(0);
   const previews = useRef(new Set<string>());
   const change = (key: string, fields: Partial<Pending>) => setPending((now) => now.map((p) => (p.key === key ? { ...p, ...fields } : p)));
 
@@ -63,15 +65,19 @@ export function useAttachments(ensureConversation: () => Promise<string>) {
       const shown = [...added.map(({ file: _file, ...rest }) => rest), ...extra];
       latest.current = [...latest.current, ...shown];
       setPending((now) => [...now, ...shown]);
+      const at = generation.current;
       for (const p of added) {
         if (p.state !== 'uploading') continue;
         void (async () => {
           try {
-            conv.current = await ensureConversation();
-            const up = await chat.upload(conv.current, p.file);
+            const id = await ensureConversation();
+            conv.current = id;
+            const up = await chat.upload(id, p.file);
+            // Another conversation was opened meanwhile: this file was never going to be sent.
+            if (at !== generation.current) return void chat.removeFile(id, up.id).catch(() => undefined);
             change(p.key, { state: 'ready', id: up.id, kind: up.kind });
           } catch (err) {
-            change(p.key, { state: 'failed', error: errorText(err) });
+            if (at === generation.current) change(p.key, { state: 'failed', error: errorText(err) });
           }
         })();
       }
@@ -86,14 +92,17 @@ export function useAttachments(ensureConversation: () => Promise<string>) {
     setPending((now) => now.filter((p) => p.key !== key));
   }, []);
 
-  /** The message went: its files are part of the conversation now. */
-  const clear = useCallback(() => {
-    latest.current = [];
-    setPending([]);
+  /** The message went with these files: they are part of the conversation now. Files added since stay for the next one. */
+  const clear = useCallback((sent: readonly string[]) => {
+    const gone = new Set(sent);
+    const keep = (p: Pending) => p.state !== 'failed' && !(p.id && gone.has(p.id));
+    latest.current = latest.current.filter(keep);
+    setPending((now) => now.filter(keep));
   }, []);
 
   /** Another conversation starts: files uploaded for this one and not sent are taken back. */
   const discard = useCallback(() => {
+    generation.current += 1;
     for (const p of latest.current) if (p.id && conv.current) void chat.removeFile(conv.current, p.id).catch(() => undefined);
     latest.current = [];
     setPending([]);

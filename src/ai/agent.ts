@@ -178,7 +178,7 @@ export type ChatEvent =
   | { type: 'done'; turn: number; stored?: boolean };
 
 export type { NoticeCode } from '../shared/chat.js';
-import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT, type NoticeCode } from '../shared/chat.js';
+import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT, TURN_ENDINGS, type NoticeCode } from '../shared/chat.js';
 import { log } from '../log.js';
 
 export interface StreamHandlers {
@@ -556,12 +556,9 @@ interface TurnRecord {
   usd: number;
 }
 
-/** Notices that end a turn, and so say how it ended. */
-const ENDINGS = new Set(['stopped', 'limit', 'refusal', 'max_steps', 'budget', 'turn_budget', 'truncated', 'context_full']);
-
 function outcomeOf(record: TurnRecord): string {
   if (record.error) return 'error';
-  return record.notices.findLast((n) => ENDINGS.has(n.code))?.code ?? 'done';
+  return record.notices.findLast((n) => TURN_ENDINGS.has(n.code))?.code ?? 'done';
 }
 
 async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) => void, signal: AbortSignal, record: TurnRecord): Promise<void> {

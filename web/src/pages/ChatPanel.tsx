@@ -14,7 +14,7 @@ import {
   type ConversationUsage,
   type ModelChoices,
 } from '../api';
-import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT } from '../../../src/shared/chat';
+import { CONTEXT_SUMMARY_AT, CONTEXT_TRIM_AT, TURN_ENDINGS } from '../../../src/shared/chat';
 import { ModelPicker } from './chat/ModelPicker';
 import { AnalysisAnswer, AnswerActions, EvidenceChip, EvidenceDialog, VisualCard } from './AnalysisAnswer';
 import { applyItems, localized, nextCursor, unitsOf, type LiveItem } from './chat/events';
@@ -567,6 +567,8 @@ export function ChatPanel(props: ChatPanelProps) {
   latest.current = props;
   const convRef = useRef(conv);
   convRef.current = conv;
+  /** Takes back the files waiting in the tray (set below, once the tray exists). */
+  const discardFiles = useRef<() => void>(() => undefined);
 
   const refreshList = useCallback(async () => {
     const r = await chat.list({ dashboard: props.dashboard }).catch(() => null);
@@ -634,6 +636,8 @@ export function ChatPanel(props: ChatPanelProps) {
 
   const open = useCallback(async (id: string) => {
     const mine = ++loadSeq.current;
+    // Files waiting for a message belong to the conversation they were uploaded to, not to this one.
+    if (id !== convRef.current) discardFiles.current();
     setConv(id);
     setRetry(null);
     setLoading(true);
@@ -732,6 +736,7 @@ export function ChatPanel(props: ChatPanelProps) {
     return creating.current;
   }, [props.dashboard, props.mode, mode, chosen, navigate]);
   const attachments = useAttachments(ensureConversation);
+  discardFiles.current = attachments.discard;
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -818,9 +823,10 @@ export function ChatPanel(props: ChatPanelProps) {
     let seen = 0;
     const handle = (e: ChatEvent) => {
       seen += 1;
-      if (!heard) attachments.clear();
+      if (!heard) attachments.clear(files.map((f) => f.id));
       heard = true;
-      if (e.type === 'error') failed = true;
+      // A stop through the server, a limit or a cut ends the turn unfinished, as an error does.
+      if (e.type === 'error' || (e.type === 'notice' && TURN_ENDINGS.has(e.code))) failed = true;
       if (e.type === 'done') stored = e.stored ?? true;
       onEvent(e);
     };
@@ -865,9 +871,21 @@ export function ChatPanel(props: ChatPanelProps) {
       const waiting = queuedRef.current;
       setQueued(null);
       if (waiting && failed) setText((now) => (now ? now : waiting));
-      else if (waiting) setTimeout(() => void send(waiting), 0);
+      else if (waiting) setNext(waiting);
     }
   };
+
+  /**
+   * The message written meanwhile, sent once the answer ended and the panel was drawn again: by the send of that
+   * draw, so with the files in the tray then and the page as it is then, not those of the message before.
+   */
+  const [next, setNext] = useState<string | null>(null);
+  useEffect(() => {
+    if (next === null || running || loading || attachments.busy) return;
+    setNext(null);
+    void send(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [next, running, loading, attachments.busy]);
 
   /** A copy of this analysis before a turn: its question in the box to change it, or asked again at once. */
   const branch = async (before: number, question: string, again: boolean) => {
@@ -876,6 +894,8 @@ export function ChatPanel(props: ChatPanelProps) {
     setError('');
     try {
       const { id } = await chat.fork(from, before);
+      // Files waiting in the tray were uploaded to the conversation copied, not to the copy.
+      attachments.discard();
       // The next message goes to the copy.
       convRef.current = id;
       await open(id);
@@ -1055,6 +1075,8 @@ export function ChatPanel(props: ChatPanelProps) {
         onSubmit={(e) => {
           e.preventDefault();
           void send(text);
+          // Back to the box: the button pressed gives way to Stop, which a second press must not reach.
+          input.current?.focus();
         }}
         // Files dragged onto the box go with the next message.
         onDragOver={(e) => {
@@ -1184,12 +1206,21 @@ export function ChatPanel(props: ChatPanelProps) {
             <ModelPicker choices={choices} role={analysis ? 'analysis' : 'build'} value={chosen} onChange={choose} disabled={running} />
           </div>
           {running ? (
-            <button type="button" className="btn btn-small" title={t('chat.stopKey')} onClick={() => void stop()}>
+            <button
+              key="stop"
+              type="button"
+              className="btn btn-small"
+              title={t('chat.stopKey')}
+              // The second click of a double click on Send lands here: only a click of its own stops the answer.
+              onClick={(e) => {
+                if (e.detail <= 1) void stop();
+              }}
+            >
               <Icon icon={Square} />
               {t('chat.stop')}
             </button>
           ) : (
-            <button type="submit" className="btn btn-small btn-primary" disabled={!text.trim() || overLimit || loading || attachments.busy}>
+            <button key="send" type="submit" className="btn btn-small btn-primary" disabled={!text.trim() || overLimit || loading || attachments.busy}>
               <Icon icon={ArrowUp} />
               {t('chat.send')}
             </button>
