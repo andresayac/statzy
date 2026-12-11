@@ -210,6 +210,8 @@ export async function storePasswordHash(tx: Db, user: { id: string; email: strin
   await tx.query('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, hash]);
   await tx.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
   await tx.query('UPDATE api_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [user.id]);
+  // And the applications connected to their account (OAuth): they hold a refresh token of the old password's time.
+  await tx.query('UPDATE oauth_grants SET revoked_at = now(), refresh_hash = NULL WHERE user_id = $1 AND revoked_at IS NULL', [user.id]);
   await clearSignInBrake(tx, user.email);
 }
 
@@ -294,6 +296,7 @@ export async function removeMember(db: Db, input: { team: string; email: string;
       [userId, team.id],
     );
     await tx.query('UPDATE api_tokens SET revoked_at = now() WHERE user_id = $1 AND team_id = $2 AND revoked_at IS NULL', [userId, team.id]);
+    await tx.query('UPDATE oauth_grants SET revoked_at = now(), refresh_hash = NULL WHERE user_id = $1 AND team_id = $2 AND revoked_at IS NULL', [userId, team.id]);
     // Their own accounts in the team's applications are forgotten too: no token of theirs stays behind.
     await tx.query('DELETE FROM app_accounts WHERE user_id = $1 AND app_id IN (SELECT id FROM apps WHERE team_id = $2)', [userId, team.id]);
     await tx.query('DELETE FROM app_sign_ins WHERE user_id = $1 AND app_id IN (SELECT id FROM apps WHERE team_id = $2)', [userId, team.id]);
@@ -368,7 +371,7 @@ export async function issueToken(db: Db, input: { userId: string; teamId: string
 export async function listTokens(db: Db, input: { userId: string; teamId: string }) {
   return db.query<{ prefix: string; name: string; created_at: Date; last_used_at: Date | null; expires_at: Date | null; scope: TokenScope }>(
     `SELECT prefix, name, created_at, last_used_at, expires_at, scope FROM api_tokens
-      WHERE user_id = $1 AND team_id = $2 AND revoked_at IS NULL ORDER BY created_at DESC`,
+      WHERE user_id = $1 AND team_id = $2 AND revoked_at IS NULL AND grant_id IS NULL ORDER BY created_at DESC`,
     [input.userId, input.teamId],
   );
 }
@@ -505,7 +508,7 @@ export async function overview(db: Db) {
   const plugins = await db.query<{ team_id: string; plugin: string }>('SELECT team_id, plugin FROM team_plugins ORDER BY plugin');
   const tokens = await db.query<{ team_id: string; prefix: string; name: string; email: string; last_used_at: Date | null; revoked_at: Date | null }>(
     `SELECT k.team_id, k.prefix, k.name, u.email, k.last_used_at, k.revoked_at
-       FROM api_tokens k JOIN users u ON u.id = k.user_id ORDER BY k.created_at`,
+       FROM api_tokens k JOIN users u ON u.id = k.user_id WHERE k.grant_id IS NULL ORDER BY k.created_at`,
   );
   const people = await db.query<{ email: string; name: string; has_password: boolean }>(
     'SELECT email, name, password_hash IS NOT NULL AS has_password FROM users ORDER BY email',

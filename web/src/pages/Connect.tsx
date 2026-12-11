@@ -90,6 +90,23 @@ export function Connect({ team, mcpUrl }: { team: Me['teams'][number]; /** The p
         </div>
       </div>
 
+      {/* Each person signs in from their AI client (OAuth): no token to copy, their own access. */}
+      <section className="panel stack connect-oauth">
+        <h2>{t('connect.oauth.title')}</h2>
+        <p className="muted">{t('connect.oauth.how')}</p>
+        <div className="code-row">
+          <code>{mcpUrl}</code>
+          <CopyButton text={mcpUrl} />
+        </div>
+        <p className="muted small">{t('connect.oauth.code')}</p>
+        <div className="code-row">
+          <code>{`claude mcp add --transport http statzy ${mcpUrl}`}</code>
+          <CopyButton text={`claude mcp add --transport http statzy ${mcpUrl}`} />
+        </div>
+        <p className="muted small">{t('connect.oauth.reach')}</p>
+      </section>
+
+      <h2 className="connect-or">{t('connect.oauth.orToken')}</h2>
       <ol className="steps">
         <li className="panel">
           <h2>{t('connect.step1', { team: team.name })}</h2>

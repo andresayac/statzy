@@ -2546,6 +2546,13 @@ html[data-present] .edit-tips { display: none !important; }
 .present-actions { display: inline-flex; gap: 2px; }
 .present-dialog { width: min(440px, 100%); }
 
+/* Connecting an AI client with OAuth: the consent page (OAuthConsent.tsx) and the Connect page's first panel. */
+.oauth-consent .oauth-sent-to { display: flex; align-items: flex-start; gap: 6px; color: var(--warn); }
+.oauth-consent .oauth-sent-to > svg.lucide { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.oauth-consent .oauth-sent-to span { color: var(--ink); }
+.oauth-may { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.connect-or { font-size: 15px; margin: var(--space-4) 0 var(--space-2); }
+
 /* An alert's latest checks (SchedulePanel.tsx): a mark each, the signal colour where it held. */
 .check-strip { display: inline-flex; align-items: center; gap: 2px; color: var(--warn); }
 .check-strip > svg.lucide { width: 12px; height: 12px; margin-right: 4px; }

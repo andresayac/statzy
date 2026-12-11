@@ -60,6 +60,13 @@ export async function setSessionLimits(db: Db, organizationId: string, change: R
           [organizationId, tokens],
         );
         shortened = rows.length;
+        // Applications connected with OAuth end then too, at the latest.
+        await tx.query(
+          `UPDATE oauth_grants SET ends_at = least(coalesce(ends_at, created_at + make_interval(days => $2)), created_at + make_interval(days => $2)),
+                  expires_at = least(expires_at, created_at + make_interval(days => $2))
+            WHERE team_id IN (SELECT id FROM teams WHERE organization_id = $1) AND revoked_at IS NULL`,
+          [organizationId, tokens],
+        );
       }
     }
   });

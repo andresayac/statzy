@@ -55,6 +55,16 @@ export async function sweep(db: Db): Promise<Record<string, number>> {
     page_bundles: () => sweepBundles(db),
     // Background jobs finished more than KEEP_DAYS ago: their history.
     jobs: () => trimJobs(db),
+    // OAuth: requests nobody answered, codes past their minute, permissions ended a week ago (their tokens with
+    // them), access tokens of an hour that ended a day ago, and applications nobody used for 90 days.
+    oauth_requests: run('oauth_requests', `created_at < now() - interval '1 hour'`),
+    oauth_codes: run('oauth_codes', `created_at < now() - interval '1 hour'`),
+    oauth_grants: run('oauth_grants', `(revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days') OR expires_at < now() - interval '7 days' OR (refresh_hash IS NULL AND revoked_at IS NULL AND created_at < now() - interval '1 day')`),
+    oauth_tokens: run('api_tokens', `grant_id IS NOT NULL AND expires_at < now() - interval '1 day'`),
+    oauth_clients: run(
+      'oauth_clients',
+      `coalesce(last_used_at, created_at) < now() - interval '90 days' AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.id AND g.revoked_at IS NULL AND g.expires_at > now())`,
+    ),
     ...retentionSteps(db),
   };
   const deleted: Record<string, number> = {};

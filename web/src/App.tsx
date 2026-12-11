@@ -32,9 +32,11 @@ const pageFiles = {
   adminOrganization: () => import('./pages/AdminOrganization'),
   adminTeam: () => import('./pages/AdminTeam'),
   security: () => import('./pages/TwoFactor'),
+  consent: () => import('./pages/OAuthConsent'),
 };
 
 const Login = lazy(() => pageFiles.login().then((m) => ({ default: m.Login })));
+const OAuthConsent = lazy(() => pageFiles.consent().then((m) => ({ default: m.OAuthConsent })));
 const AcceptInvitation = lazy(() => pageFiles.account().then((m) => ({ default: m.AcceptInvitation })));
 const ForgotPassword = lazy(() => pageFiles.account().then((m) => ({ default: m.ForgotPassword })));
 const ResetPassword = lazy(() => pageFiles.account().then((m) => ({ default: m.ResetPassword })));
@@ -59,6 +61,7 @@ const pageAt: [match: (path: string) => boolean, file: () => Promise<unknown>][]
   [(p) => p.startsWith('/s/') || p.startsWith('/embed/') || p.startsWith('/from/'), pageFiles.shared],
   [(p) => p.startsWith('/invite/') || p.startsWith('/reset/') || p === '/forgot', pageFiles.account],
   [(p) => p === '/login', pageFiles.login],
+  [(p) => p === '/oauth/consent', pageFiles.consent],
   [(p) => p.startsWith('/d/'), pageFiles.dashboard],
   [(p) => p.startsWith('/admin/o/'), pageFiles.adminOrganization],
   [(p) => p.startsWith('/admin/t/'), pageFiles.adminTeam],
@@ -376,6 +379,8 @@ export function App({ first }: { first?: Promise<FirstMe> | undefined }) {
   }
   // Signed out, or the session ended: the sign-in page at this same address, which opens once signed in.
   if (me === null) return loaded(<Login onSignedIn={load} />);
+  // An AI client asking to connect to the person's account: its own page, with or without a team, before anything else.
+  if (path === '/oauth/consent') return loaded(<OAuthConsent request={query.get('request') ?? ''} />);
 
   const team = me.teams.find((x) => x.id === me.active_team) ?? null;
   const canAdmin = me.admin.installation || me.admin.organizations.length > 0 || me.admin.teams.length > 0;

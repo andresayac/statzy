@@ -79,7 +79,7 @@ With Docker the variables go in `deploy/.env` (see its `.env.example`); from the
 | Variable | Purpose |
 |---|---|
 | `HOST`, `PORT` | Where the server listens. Default `127.0.0.1:4000` |
-| `PUBLIC_URL` | Address people use, for links. Default `http://HOST:PORT` |
+| `PUBLIC_URL` | Address people use, for links, and the address AI clients connect to with OAuth (`PUBLIC_URL/mcp`; the issuer of its tokens is `PUBLIC_URL`, so changing it disconnects them). Default `http://HOST:PORT` |
 | `TRUST_PROXY` | Number of reverse proxies in front of the platform (nginx, a load balancer). Brakes on guessing count per visitor's address: with 0 (default) it is the connection's; behind proxies it is read from `X-Forwarded-For`, that many entries from the right. Set it to 1 behind one proxy; do not set it without a proxy, or visitors could write their own address |
 | `LOG_FORMAT` | `text` (default): readable lines. `json`: one JSON object per line (time, level, scope, message and fields), for a log collector; it adds a line per answered request. Every line of a request carries its id, which the answer gives in `X-Request-Id` and an unexpected error quotes as its reference |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn` or `error`: lines below it are left out. With `debug`, the readable log also has a line per answered request. Both are read from `.env` too |

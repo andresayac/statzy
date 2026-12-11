@@ -13,6 +13,8 @@ import { MAX_IMPORT_BYTES } from './imports.js';
 import { MAX_GUIDE_IMPORT_BYTES } from './guides.js';
 import { MAX_PAGE_UPLOAD_BYTES } from './pages.js';
 import { MAX_BUNDLE_BYTES, MAX_BUNDLE_UPLOAD_BYTES } from './dashboards/bundle.js';
+import { oauthRoutes } from './oauth/routes.js';
+import { resourceMetadataUrl } from './oauth/server.js';
 import { pageFileRoutes } from './http/pages.js';
 import { authenticate, type Principal } from './auth.js';
 import { apiRoutes, type ApiOptions } from './http/api.js';
@@ -213,14 +215,18 @@ export function createApp(input: McpServices, options: AppOptions) {
     return c.body(body, 200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8', 'cache-control': 'no-store' });
   });
 
+  // OAuth for the MCP endpoint: each person connects their AI client to their own account (oauth/server.ts).
+  oauthRoutes(app as unknown as Hono, services.db, services.publicUrl, { trustProxy: options.trustProxy });
+
   app.all('/mcp', async (c) => {
     const token = bearer(c.req.header('authorization'));
     const principal = token ? await authenticate(services.db, token) : null;
     if (!token || !principal) {
       return c.json(
-        { error: 'invalid_token', error_description: 'Missing, revoked or unknown personal token.' },
+        { error: 'invalid_token', error_description: 'Missing, revoked, expired or unknown token. Connect with OAuth, or send a personal token.' },
         401,
-        { 'WWW-Authenticate': 'Bearer realm="statzy"' },
+        // Where a client learns how to get a token (RFC 9728): the person signs in and allows it.
+        { 'WWW-Authenticate': `Bearer realm="statzy", resource_metadata="${resourceMetadataUrl(services.publicUrl)}"` },
       );
     }
     const authInfo: AuthInfo = { token, clientId: principal.userId, scopes: [principal.role], extra: { principal } };

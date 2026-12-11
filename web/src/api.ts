@@ -11,6 +11,7 @@ export * from './api/datasets';
 export * from './api/events';
 export * from './api/bundles';
 export * from './api/metrics';
+export * from './api/oauth';
 export * from './api/views';
 export * from './api/comments';
 export * from './api/schedules';
