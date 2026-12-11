@@ -50,7 +50,8 @@ export function skeletonPayload(dash: FramePage, theme: 'light' | 'dark', tab?: 
  * What the frame is asked to draw. Each new payload rebuilds the page and every
  * chart in the frame (and forgets how a table was sorted), so a new one is made
  * only when what is drawn changes: the page, its data, the theme, the marked
- * blocks. Waiting for data, or a reload that brings the same page, sends nothing.
+ * blocks. Waiting for data, or a reload that brings the same page or the same
+ * figures (a live page reads its data every few seconds), sends nothing.
  * Data read for another version than the page on screen is not drawn with it:
  * the frame keeps what it has until the matching data comes.
  */
@@ -77,7 +78,13 @@ export function useFramePayload(
   const currency = page?.currency ?? '';
   const lookKey = page?.doc.look ? JSON.stringify(page.doc.look) : '';
   const designKey = page?.design ? JSON.stringify(page.design.tokens) : '';
-  const current = data && (o.version === undefined || data.version === o.version) ? data : null;
+  const fresh = data && (o.version === undefined || data.version === o.version) ? data : null;
+  // Data read again with the same figures is the data drawn: the frame keeps how a table was sorted, searched or
+  // opened, and which lines a legend hid. Compared once per read, not per drawing of this page.
+  const freshKey = useMemo(() => (fresh ? JSON.stringify([fresh.data, fresh.filters, fresh.tab ?? null]) : ''), [fresh]);
+  const same = useRef<{ key: string; data: PageData } | null>(null);
+  if (fresh && same.current?.key !== freshKey) same.current = { key: freshKey, data: fresh };
+  const current = fresh ? (same.current?.data ?? fresh) : null;
   const highlightKey = (o.highlight ?? []).join('\n');
   const { theme, tab, rev } = o;
   // Only what a cell needs: the columns that name a row and the ones that change.

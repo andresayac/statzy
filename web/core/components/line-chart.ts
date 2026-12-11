@@ -127,7 +127,14 @@ function nextCategories(ctx, column, keys, n) {
   return out;
 }
 
+/** Two values added up, an empty one counting as nothing; both empty stay empty. */
+function plus(a, b) {
+  if (a === null || a === undefined) return b;
+  return b === null ? a : a + b;
+}
+
 define('pt-line-chart', {
+  charts: true,
   render: function (ctx) {
     const table = ctx.data();
     const x = ctx.attr('x');
@@ -249,9 +256,13 @@ define('pt-line-chart', {
     } else {
       // dashed="previous": columns drawn as dashed lines, such as the same days of the period before.
       const dashed = new Set(ctx.list('dashed'));
+      // Rows with the same x add up, as they do split into lines: data not added up first still shows its totals.
       ys.forEach(function (col, n) {
         const data = categories.map(function () { return null; });
-        table.rows.forEach(function (r) { data[index.get(keyOf(r))] = ctx.toNumber(r[col]); });
+        table.rows.forEach(function (r) {
+          const i = index.get(keyOf(r));
+          data[i] = plus(data[i], ctx.toNumber(r[col]));
+        });
         lines.push({ name: labels[n] || col, data: data, dashed: dashed.has(col) });
       });
     }
@@ -443,8 +454,21 @@ define('pt-line-chart', {
     directDrawn = lines.length >= 2 && lines.length <= 4 ? direct : null;
     describe(ctx, chart, 'chart.line', categories.map(function (_, i) { return labelAt(i); }), described, format);
     saidTarget(ctx, chart, format);
+    // The row a point stands for; rows with the same x stand as one, with the sums the line draws.
     const byCategory = new Map();
-    if (!split) table.rows.forEach(function (r) { if (!byCategory.has(keyOf(r))) byCategory.set(keyOf(r), r); });
+    if (!split) {
+      table.rows.forEach(function (r) {
+        const key = keyOf(r);
+        const seen = byCategory.get(key);
+        if (!seen) {
+          byCategory.set(key, r);
+          return;
+        }
+        const sum = Object.assign({}, seen);
+        ys.forEach(function (col) { sum[col] = plus(ctx.toNumber(seen[col]), ctx.toNumber(r[col])); });
+        byCategory.set(key, sum);
+      });
+    }
     pointsOnHover(ctx, chart, 'x', function (i) {
       const key = categories[i];
       if (key === undefined) return null;

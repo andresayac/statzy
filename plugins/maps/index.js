@@ -37,6 +37,7 @@
       'map.none': 'No country of the data is on the map: {list}. Write countries as ISO codes (ES, ESP) or by their names.',
       'map.aria': '{n} countries, from {low} to {high}; the highest {top} ({value})',
       'map.missing': 'Maps are not available in this frame.',
+      'map.country': 'Country',
     },
     es: {
       'map.kind': 'Mapa por países',
@@ -44,6 +45,7 @@
       'map.none': 'Ningún país de los datos está en el mapa: {list}. Escribe los países como códigos ISO (ES, ESP) o por su nombre.',
       'map.aria': '{n} países, de {low} a {high}; el más alto {top} ({value})',
       'map.missing': 'Los mapas no están disponibles en este marco.',
+      'map.country': 'País',
     },
     pt: {
       'map.kind': 'Mapa por países',
@@ -51,6 +53,7 @@
       'map.none': 'Nenhum país dos dados está no mapa: {list}. Escreva os países como códigos ISO (BR, BRA) ou pelo nome.',
       'map.aria': '{n} países, de {low} a {high}; o maior {top} ({value})',
       'map.missing': 'Os mapas não estão disponíveis neste quadro.',
+      'map.country': 'País',
     },
     fr: {
       'map.kind': 'Carte par pays',
@@ -58,6 +61,7 @@
       'map.none': 'Aucun pays des données n’est sur la carte : {list}. Écrivez les pays en codes ISO (FR, FRA) ou par leur nom.',
       'map.aria': '{n} pays, de {low} à {high} ; le plus élevé {top} ({value})',
       'map.missing': 'Les cartes ne sont pas disponibles dans ce cadre.',
+      'map.country': 'Pays',
     },
   };
 
@@ -197,7 +201,94 @@
     return function (v) { return ctx.format(v, axis); };
   }
 
+  /**
+   * The map's numbers for those who cannot use a drawing, as the core charts give them: a link under it that shows
+   * them as a table, and the map focusable, its countries one by one with the arrow keys (the tooltip follows).
+   * order: the indexes of the countries in the map's data, largest first.
+   */
+  function dataView(ctx, chart, host, data, order, nameOf, format) {
+    var bar = document.createElement('div');
+    bar.className = 'pt-data-view';
+    var toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'pt-link';
+    var box = document.createElement('div');
+    box.className = 'pt-data-table';
+    box.id = 'pt-map-data-' + ++viewIds;
+    box.hidden = true;
+    toggle.setAttribute('aria-controls', box.id);
+    bar.appendChild(toggle);
+    host.insertAdjacentElement('afterend', bar);
+    bar.insertAdjacentElement('afterend', box);
+    var open = false;
+    var label = function () {
+      toggle.textContent = ctx.t(open ? 'chart.hideTable' : 'chart.showTable');
+      toggle.setAttribute('aria-expanded', String(open));
+    };
+    toggle.addEventListener('click', function () {
+      open = !open;
+      label();
+      box.hidden = !open;
+      box.textContent = '';
+      if (!open) return;
+      var table = document.createElement('table');
+      table.className = 'pt-table';
+      var caption = document.createElement('caption');
+      caption.className = 'pt-sr-only';
+      caption.textContent = ctx.attr('title') || text(ctx, 'map.kind');
+      table.appendChild(caption);
+      var head = document.createElement('tr');
+      [text(ctx, 'map.country'), ctx.attr('label') || ctx.attr('value')].forEach(function (t, i) {
+        var th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = t;
+        if (i) th.className = 'num';
+        head.appendChild(th);
+      });
+      var thead = document.createElement('thead');
+      thead.appendChild(head);
+      table.appendChild(thead);
+      var body = document.createElement('tbody');
+      order.forEach(function (i) {
+        var tr = document.createElement('tr');
+        var th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = nameOf(data[i].name);
+        var td = document.createElement('td');
+        td.className = 'num';
+        td.textContent = ctx.format(data[i].value, format, data[i].rows);
+        tr.appendChild(th);
+        tr.appendChild(td);
+        body.appendChild(tr);
+      });
+      table.appendChild(body);
+      box.appendChild(table);
+    });
+    label();
+    var at = -1;
+    host.tabIndex = 0;
+    host.addEventListener('keydown', function (e) {
+      var n = order.length;
+      if (e.key === 'Escape') {
+        at = -1;
+        chart.dispatchAction({ type: 'hideTip' });
+        return;
+      }
+      var next = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? Math.min(n - 1, at + 1)
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? Math.max(0, at < 0 ? 0 : at - 1)
+        : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : null;
+      if (next === null || !n) return;
+      e.preventDefault();
+      at = next;
+      chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: order[at] });
+    });
+    host.addEventListener('blur', function () { chart.dispatchAction({ type: 'hideTip' }); });
+  }
+
+  var viewIds = 0;
+
   platform.defineComponent('pt-map', {
+    charts: true,
     render: function (ctx) {
       var echarts = ctx.libs.echarts;
       var table = ctx.data();
@@ -338,6 +429,8 @@
         }) + '.',
       );
       if (ctx.mark) ctx.mark(host, { label: title || text(ctx, 'map.kind') });
+      var order = data.map(function (_, i) { return i; }).sort(function (a, b) { return data[b].value - data[a].value; });
+      dataView(ctx, chart, host, data, order, function (key) { return countries.nameOf(key); }, format);
       if (unknown.length) {
         var note = document.createElement('div');
         note.className = 'pt-chart-note';

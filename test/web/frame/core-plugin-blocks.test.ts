@@ -328,6 +328,19 @@ describe('pt-waterfall', () => {
     expect(bars(el).map((b) => b[2])).toEqual(['', 'is-bad', 'is-good', '']);
   });
 
+  it('adds the steps past thirty into one, so the closing total counts every row', () => {
+    const many = source({ step: 'String', amount: 'Int32' }, Array.from({ length: 35 }, (_, i) => [`Step ${i + 1}`, i + 1]));
+    const el = show('<pt-waterfall data="many" x="step" value="amount"></pt-waterfall>', { many });
+    const shown = figures(el);
+    expect(shown).toHaveLength(31);
+    expect(shown[28]).toEqual(['Step 29', '+29']);
+    // Steps 30 to 35: 30 + 31 + 32 + 33 + 34 + 35.
+    expect(shown[29]).toEqual(['Other changes (6)', '+195']);
+    expect(shown[30]).toEqual(['Total', '630']);
+    // Nothing is left out, so nothing says so.
+    expect(el.querySelector('.pt-chart-note')).toBeNull();
+  });
+
   it('names its steps in the page’s words when they are dates, and its total in the page’s language', () => {
     const months = source({ month: 'Date', net: 'Int32' }, [['2026-10-01', 10], ['2026-11-01', -4]]);
     const el = show('<pt-waterfall data="months" x="month" value="net"></pt-waterfall>', { months }, { locale: 'es-ES' });

@@ -550,6 +550,20 @@ describe('useFramePayload', () => {
     expect(result.current).toBe(first);
   });
 
+  it('makes no new payload for the same figures read again, so the frame keeps how its tables were sorted', () => {
+    const data = { ...pageData(), version: 'draft:2' };
+    const { result, rerender } = mount({ page: page(), data, loading: false, version: 'draft:2' });
+    const first = result.current;
+    // A live page read again: a new object, the same figures.
+    rerender({ page: page(), data: structuredClone(data), loading: false, version: 'draft:2' });
+    expect(result.current).toBe(first);
+    const moved = structuredClone(data);
+    (moved.data['totals'] as { rows: unknown[][] }).rows[0]![0] = 999;
+    rerender({ page: page(), data: moved, loading: false, version: 'draft:2' });
+    expect(result.current).not.toBe(first);
+    expect(result.current?.data).toBe(moved.data);
+  });
+
   it('keeps what it drew until the data of the version on screen comes', () => {
     const data = { ...pageData(), version: 'draft:2' };
     const { result, rerender } = mount({ page: page(), data, loading: false, version: 'draft:2' });

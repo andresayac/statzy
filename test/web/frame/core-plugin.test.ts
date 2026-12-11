@@ -286,17 +286,25 @@ describe('pt-line-chart', () => {
     expect(option.xAxis.data).toEqual(['2026-11-05', '2026-11-06']);
     expect(option.xAxis.axisLabel.formatter('2026-11-05')).toBe(dateText({ day: 'numeric', month: 'short' }, 2026, 10, 5));
     expect(option.xAxis.axisPointer.label.formatter({ value: '2026-11-06' })).toBe(dateText({ day: 'numeric', month: 'short' }, 2026, 10, 6));
-    // The last row of a day gives its value.
+    // The rows of a day add up, as they do split by a series: none is dropped.
     expect(option.series.map((s: { name: string; data: unknown[] }) => [s.name, s.data])).toEqual([
-      ['Leads', [4, 1]],
-      ['Spend', [12, 2]],
+      ['Leads', [7, 6]],
+      ['Spend', [22, 10]],
     ]);
     expect(option.series[0].endLabel.show).toBe(true);
     // Room at the right for the longest name (40 to 120 px), and no legend repeating the names.
     expect(option.grid.right).toBeGreaterThanOrEqual(40);
     expect(option.grid.right).toBeLessThanOrEqual(120);
     expect(option.legend).toBeUndefined();
-    expect(dom.getAttribute('aria-label')).toMatch(/^Line chart: Daily\. 2 points, from .+\. Leads: first 4, last 1, lowest 1 \(.+\), highest 4 \(.+\)\. Spend: /);
+    expect(dom.getAttribute('aria-label')).toMatch(/^Line chart: Daily\. 2 points, from .+\. Leads: first 7, last 6, lowest 6 \(.+\), highest 7 \(.+\)\. Spend: /);
+  });
+
+  it('tells the frame the point under the pointer with the sums it draws', () => {
+    show('<pt-line-chart data="d" x="day" y="leads,spend" data-pt-node="4"></pt-line-chart>', { d: daily });
+    lastChart().fire('updateAxisPointer', { axesInfo: [{ axisDim: 'x', value: 0 }] });
+    send({ type: 'select-mode', on: true });
+    click(lastChart().dom);
+    expect(sent('select')[0]!['selection']).toMatchObject({ node: 4, point: { column: 'leads,spend', row: { day: '2026-11-05', leads: 7, spend: 22 } } });
   });
 
   it('fills the area under a single line, and shows a lone point as a dot', () => {
@@ -786,5 +794,78 @@ describe('charts for keyboards and screen readers', () => {
     host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(lastChart().actions.at(-1)).toEqual({ type: 'showTip', seriesIndex: 0, dataIndex: 1 });
+  });
+
+  it('give the items of scatters, histograms, heat maps, flows and treemaps the same way', () => {
+    /** Opens a chart's table, and steps to its item n (from 1) with the arrow keys: its rows, and where its tooltip went. */
+    const tour = (el: HTMLElement, n: number) => {
+      el.querySelector<HTMLButtonElement>('.pt-data-view button')!.click();
+      const host = el.querySelector<HTMLElement>('.pt-chart')!;
+      expect(host.tabIndex).toBe(0);
+      for (let i = 0; i < n; i++) host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      return { rows: cells(el, '.pt-data-table tbody tr'), tip: lastChart().actions.at(-1) };
+    };
+    const points = source({ name: 'String', spend: 'Int32', leads: 'Int32', team: 'String' }, [
+      ['North', 10, 3, 'A'],
+      ['South', 20, 5, 'B'],
+      ['East', 30, 4, 'A'],
+    ]);
+    // Group A first (it has more points), then B: the tooltip goes to the second group's first point.
+    expect(tour(show('<pt-scatter data="p" x="spend" y="leads" label="name" series="team"></pt-scatter>', { p: points }), 3)).toEqual({
+      rows: [
+        ['A · North', '10', '3'],
+        ['A · East', '30', '4'],
+        ['B · South', '20', '5'],
+      ],
+      tip: { type: 'showTip', seriesIndex: 1, dataIndex: 0 },
+    });
+    const values = source({ v: 'Int32' }, [[1], [2], [2], [9]]);
+    const histogram = tour(show('<pt-histogram data="v" value="v" bins="2"></pt-histogram>', { v: values }), 1);
+    expect(histogram.rows.map((r) => r[1])).toEqual(['3', '1']);
+    expect(histogram.tip).toEqual({ type: 'showTip', seriesIndex: 0, dataIndex: 0 });
+    const grid = source({ day: 'String', hour: 'String', calls: 'Int32' }, [
+      ['Tue', '10', 4],
+      ['Mon', '10', 2],
+      ['Mon', '09', 1],
+    ]);
+    // Row by row, as drawn (text in the order it came); the tooltip goes to the cell's place in the chart's data.
+    expect(tour(show('<pt-heatmap data="g" x="hour" y="day" value="calls"></pt-heatmap>', { g: grid }), 1)).toEqual({
+      rows: [
+        ['Tue · 10', '4'],
+        ['Mon · 10', '2'],
+        ['Mon · 09', '1'],
+      ],
+      tip: { type: 'showTip', seriesIndex: 0, dataIndex: 0 },
+    });
+    const flows = source({ a: 'String', b: 'String', n: 'Int32' }, [
+      ['Visit', 'Lead', 50],
+      ['Lead', 'Sale', 10],
+      ['Visit', 'Gone', 40],
+    ]);
+    expect(tour(show('<pt-sankey data="f" from="a" to="b" value="n"></pt-sankey>', { f: flows }), 2)).toEqual({
+      rows: [
+        ['Visit', '–', '90'],
+        ['Lead', '50', '10'],
+        ['Gone', '40', '–'],
+        ['Sale', '10', '–'],
+      ],
+      tip: { type: 'showTip', seriesIndex: 0, dataIndex: 1 },
+    });
+    const parts = source({ region: 'String', city: 'String', n: 'Int32' }, [
+      ['North', 'Oslo', 6],
+      ['North', 'Bergen', 2],
+      ['South', 'Rome', 4],
+    ]);
+    // Each region before its cities; the chart counts its own root first.
+    expect(tour(show('<pt-treemap data="t" parent="region" group="city" value="n"></pt-treemap>', { t: parts }), 3)).toEqual({
+      rows: [
+        ['North', '8', '66.7%'],
+        ['North · Oslo', '6', '50.0%'],
+        ['North · Bergen', '2', '16.7%'],
+        ['South', '4', '33.3%'],
+        ['South · Rome', '4', '33.3%'],
+      ],
+      tip: { type: 'showTip', seriesIndex: 0, dataIndex: 3 },
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { define } from '../define';
-import { baseOption, chartText, itemsOnHover, startChart } from '../shared/chart';
+import { baseOption, chartText, dataView, itemsOnHover, startChart } from '../shared/chart';
 import { scaleOf, shadeScale, textOn } from '../shared/colour';
 import { addTitle, empty, esc, nameOf, note, said, truncatedNote } from '../shared/dom';
 import { fixFormat, mixedCurrencies } from '../shared/format';
@@ -36,6 +36,7 @@ const HEAT_Y = 40;
 const HEAT_LABELS = 160;
 
 define('pt-heatmap', {
+  charts: true,
   render: function (ctx) {
     const table = ctx.data();
     const x = ctx.attr('x');
@@ -147,6 +148,16 @@ define('pt-heatmap', {
       high: ctx.format(high, format),
       at: showY(ys[top.value[1]]) + ' · ' + showX(xs[top.value[0]]),
     }) + '.');
+    // Each cell, row by row, as a table and one by one with the arrow keys.
+    const order = data.map(function (_, i) { return i; }).sort(function (a, b) { return data[a].value[1] - data[b].value[1] || data[a].value[0] - data[b].value[0]; });
+    dataView(
+      ctx,
+      chart,
+      order.map(function (i) { return showY(ys[data[i].value[1]]) + ' · ' + showX(xs[data[i].value[0]]); }),
+      [{ name: ctx.attr('label') || valueCol, data: order.map(function (i) { return data[i].value[2]; }) }],
+      format,
+      function (i) { return { seriesIndex: 0, dataIndex: order[i] }; },
+    );
     if (xs.length < xsAll.length || ys.length < ysAll.length) {
       note(ctx, ctx.t('heatmap.limited', { x: ctx.format(xs.length, 'int'), xs: ctx.format(xsAll.length, 'int'), y: ctx.format(ys.length, 'int'), ys: ctx.format(ysAll.length, 'int') }));
     }

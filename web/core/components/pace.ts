@@ -23,6 +23,7 @@ function dayAttr(ctx, name) {
 }
 
 define('pt-pace', {
+  charts: true,
   render: function (ctx) {
     const table = ctx.data();
     const xCol = ctx.attr('x');

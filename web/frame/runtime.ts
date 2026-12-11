@@ -47,6 +47,9 @@ import { countUp, finishCounting, present, type Presenter } from './present.js';
 import type { ColumnKind, ComponentContext, ComponentImpl, ComponentSize, DownloadView, SelectionPoint, Table, Theme } from '../../src/shared/component-context.js';
 import { ALLOWED_TAGS, TEXT_TAGS, WIDTH_ORDER } from '../../src/shared/blocks.js';
 import { linkHost, linkTarget } from '../../src/shared/links.js';
+import { MESSAGES } from './messages.js';
+import { pictureOf, SNAPSHOT_MAX_ELEMENTS, SNAPSHOT_MAX_SIDE, styledCopy } from './snapshot.js';
+import { chartsLater, loadCharts, needsCharts } from './charts.js';
 export type { ColumnKind, ComponentContext, ComponentImpl, ComponentSize, DownloadView, SelectionPoint, Table, Theme };
 
 type Column = { name: string; type: string };
@@ -70,974 +73,6 @@ declare global {
 const TEMPLATE_ATTRS = new Set(['data-each', 'data-if', 'data-when', 'data-when-style', 'data-block', 'data-width', 'data-tab', 'data-description', 'data-if-off', 'data-when-off']);
 /** The class the frame gives every component element (it is not part of the page). */
 const COMPONENT_CLASS = 'pt-component';
-
-/** Text of the components' own controls, by language. */
-const MESSAGES: Record<string, Record<string, string>> = {
-  en: {
-    'data.empty': 'No data for this selection.',
-    'image.missing': 'No image yet: upload one in the block’s settings.',
-    'data.missing': 'No data source named “{name}” is loaded.',
-    'block.changed': 'Changed by the assistant',
-    'block.otherEditing': '{names} editing',
-    'block.note': 'About this block',
-    'edit.block': 'Block {name}',
-    'edit.drag': 'Drag to move',
-    'edit.up': 'Move up',
-    'edit.down': 'Move down',
-    'edit.width': 'Width',
-    'edit.duplicate': 'Duplicate',
-    'edit.remove': 'Remove',
-    'width.full': 'Full width',
-    'width.two-thirds': 'Two thirds',
-    'width.half': 'Half',
-    'width.third': 'One third',
-    'width.quarter': 'One quarter',
-    'data.truncated': 'Showing the first {n} rows; the data source returned more.',
-    'data.truncatedTotal': 'Computed from the first {n} rows only; the data source returned more.',
-    'loop.capped': 'Showing the first {n} of {total} rows.',
-    'loop.cappedMore': 'Showing the first {n} of {total} rows; the data source returned more.',
-    'table.search': 'Search',
-    'table.searchLabel': 'Search the table',
-    'table.noMatch': 'No rows match the search.',
-    'table.shown': 'Showing {shown} of {total} rows.',
-    'table.showMore': 'Show {n} more',
-    'table.capped': 'Showing the first {shown} of {total} rows. Download the CSV to see them all.',
-    'table.download': 'Download data',
-    'table.total': 'Total ({n} {n|row|rows})',
-    'table.name': 'Table',
-    'table.highlighted': 'Highlighted',
-    'table.scrolls': '{title}, scrolls sideways',
-    'table.sortedUp': 'Sorted by {column}, ascending',
-    'table.sortedDown': 'Sorted by {column}, descending',
-    'table.matches': 'Rows that match: {n}',
-    'money.mixed': 'Mixed currencies',
-    'money.mixedChart': 'These amounts are in several currencies, so they are not drawn together. Show each currency apart, or convert them to one in the dataset.',
-    'tree.expandAll': 'Expand all',
-    'tree.collapseAll': 'Collapse all',
-    'tree.expand': 'Expand {label}',
-    'tree.collapse': 'Collapse {label}',
-    'tree.rowLevel': 'Level {n}',
-    'tree.level': 'Level',
-    'tree.value': 'Value',
-    'tree.pctTotal': '% of total',
-    'tree.pctParent': '% of parent',
-    'chart.unavailable': 'Charts are not available in this frame.',
-    'chart.other': 'Other',
-    'chart.limited': 'Showing the first {n} of {total} categories.',
-    'chart.line': 'Line chart',
-    'chart.bar': 'Bar chart',
-    'chart.points': '{n} {n|point|points}, from {from} to {to}',
-    'chart.categories': '{n} {n|category|categories}, from {from} to {to}',
-    'chart.onePoint': 'One point, {at}',
-    'chart.oneCategory': 'One category, {at}',
-    'chart.series': '{name}: first {first}, last {last}, lowest {min} ({minAt}), highest {max} ({maxAt})',
-    'chart.showTable': 'Show the data as a table',
-    'chart.hideTable': 'Hide the table',
-    'delta.up': 'Up {value}',
-    'delta.down': 'Down {value}',
-    'delta.same': 'No change',
-    'delta.better': 'better',
-    'delta.worse': 'worse',
-    'delta.was': 'Before: {value}',
-    'kpi.previous': 'vs previous period',
-    'chart.combo': 'Bar and line chart',
-    'spark.since': 'since {from}',
-    'spark.aria': '{label}: {n} {n|point|points}, from {first} to {last}',
-    'progress.of': '{value} of {goal}',
-    'progress.left': '{value} to go',
-    'progress.reached': 'Goal reached',
-    'progress.over': '{value} over',
-    'progress.limitLeft': '{value} left',
-    'progress.limitOver': 'Over the limit by {value}',
-    'progress.aria': '{pct} of the goal',
-    'progress.noGoal': 'Set goal (a column of the data) or target (a number).',
-    'progress.noGoalValue': 'No goal',
-    'progress.limited': 'Showing {n} of {total} groups.',
-    'pivot.total': 'Total',
-    'pivot.columnsLimited': 'Showing {n} of {total} columns; the totals count them all.',
-    'pivot.rowsLimited': 'Showing {n} of {total} rows.',
-    'drill.hint': 'Show the rows behind this figure',
-    'link.hint': 'Filter the page by this',
-    'link.opens': 'Opens {host} in a new tab',
-    'edit.cell': 'Change {column}: {value}',
-    'edit.saving': 'Saving…',
-    'edit.failed': 'It could not be saved. Try again.',
-    'edit.notAllowed': 'This page does not let you change that.',
-    'component.missing': 'The component <{tag}> is not available.',
-    'component.failed': 'This component failed to draw: {message}',
-    'attr.column': '{attribute}: "{column}" is not a column of the data source.',
-    'attr.format': '{attribute}: "{format}" is not a format.',
-    'attr.ratio': 'ratios: "{item}" is not valid. Write name=numerator/denominator with columns from totals, e.g. ctr=clicks/impressions*100.',
-    'attr.compare': 'compare: "{item}" is not valid. Write column:previous_column:better, with better up, down or none.',
-    'attr.pair': '{attribute}: "{item}" is not valid. Write pairs separated by a colon, e.g. {example}.',
-    'snapshot.empty': 'Nothing is drawn yet.',
-    'snapshot.tooBig': 'This page has too many parts ({n}) to save as an image. Save it as PDF, or download its data as CSV.',
-    'snapshot.tooTall': 'This page is too long to save as an image. Save it as PDF.',
-    'snapshot.noCanvas': 'The browser cannot draw the image.',
-    'chart.treemap': 'Treemap',
-    'chart.sankey': 'Flow between stages',
-    'chart.scatter': 'Scatter chart',
-    'chart.histogram': 'Histogram',
-    'chart.heatmap': 'Heat map',
-    'chart.calendar': 'Calendar',
-    'chart.timeline': 'Timeline',
-    'chart.largest': '{n} {n|group|groups}; the largest: {list}',
-    'treemap.leftOut': 'Groups with a total of zero or less, not shown: {n}.',
-    'sankey.aria': '{n} {n|stage|stages}; the largest flows: {list}',
-    'sankey.loop': 'Some flows go back to an earlier stage ({from} → {to}), so they cannot be drawn as stages. Name the stages so each appears once.',
-    'sankey.tooMany': 'Too many stages to draw ({n}); at most {max}. Group the smaller ones in the dataset.',
-    'chart.percentNegative': 'Shares of 100 % need values of zero or more; {column} has negative ones. Draw it stacked without percent instead.',
-    'scatter.aria': '{n} {n|point|points} of {y} against {x}',
-    'scatter.limited': 'Showing the first {n} of {total} points.',
-    'histogram.range': '{from} – {to}',
-    'histogram.rows': '{n} {n|row|rows}',
-    'histogram.aria': '{n} {n|value|values} in {bins} {bins|range|ranges}, from {from} to {to}; most in {top} ({count})',
-    'heatmap.aria': '{y} rows by {x} columns, from {low} to {high}; the highest in {at}',
-    'heatmap.limited': 'Showing {x} of {xs} columns and {y} of {ys} rows.',
-    'calendar.aria': '{n} {n|day|days} from {from} to {to}; the highest on {top} ({value})',
-    'calendar.limited': 'Showing the last 53 weeks of the data.',
-    'timeline.aria': '{n} {n|item|items} of {people} {people|person|people}, from {from} to {to}',
-    'timeline.limited': 'Showing {n} of {total} people.',
-    'profile.limited': 'Showing {n} of {total}.',
-    'pivot.subtotal': 'Subtotal {name}',
-    'light.good': 'On target',
-    'light.warn': 'Watch',
-    'light.bad': 'Off target',
-    'attr.lights': 'lights: "{item}" is not valid. Write column:better:good:warn, with better up or down and two numbers, e.g. margin:up:0.3:0.15.',
-    'table.splitColors': 'split-colors: give one colour per part ({parts} parts, {colors} colours).',
-    'table.splitColor': 'split-colors: "{item}" is not a colour. Use s1 to s8 (the palette), neutral, accent, good, bad or warn.',
-    'table.splitAfter': 'split-after: "{column}" is not one of the columns shown.',
-    'delta.points': '{value} pts',
-    'table.split': 'Split',
-    'table.splitOne': 'split: name two columns or more. One column alone is a bar: use bars.',
-    'pace.neededWork': 'From now on it needs {value} a working day.',
-    'pace.leftWork': '{value} a working day left to stay within it.',
-    'pace.weekdays': 'Counts Monday to Friday.',
-    'pace.monSat': 'Counts Monday to Saturday.',
-    'pace.holidaysOut': 'Leaves out {n} {n|holiday|holidays}.',
-    'pace.holiday': 'holidays: "{value}" is not a day. Write YYYY-MM-DD.',
-    'forecast.noteWeekday': 'Forecast: each day is the average of the same weekday over the last {n} weeks; the band is where 8 values in 10 would fall.',
-    'forecast.daily': 'forecast-by="weekday" needs one point a day, on consecutive days, and at least a week of them.',
-    'histogram.mark': 'marks: "{item}" is not a mark. Write median, mean or a percentile such as p90.',
-    'histogram.over': '{share} of the rows ({n}) are over {limit}.',
-    'histogram.under': '{share} of the rows ({n}) are under {limit}.',
-    'timeline.today': 'today: "{value}" is not a day. Write YYYY-MM-DD or now.',
-    'timeline.todayLine': 'Today',
-    'timeline.done': '{pct} done',
-    'timeline.lateOne': 'Past its end and not done',
-    'timeline.late': 'Past their end and not done ({n}): {list}.',
-    'month.previous': 'Previous month',
-    'month.next': 'Next month',
-    'month.events': '{n} {n|event|events}',
-    'month.none': 'Nothing this day.',
-    'month.month': 'month: "{value}" is not a month. Write YYYY-MM or a date.',
-    'scenario.reaches': '{name} gets there by {at}.',
-    'scenario.misses': '{name} does not get there by {at}.',
-    'scenario.note': 'Scenarios, each growing by the same share every point from the last value: {list}.',
-    'abtest.pBelow': 'p < {p}',
-    'abtest.control': 'Control',
-    'abtest.of': '{x} of {n}',
-    'abtest.n': 'n = {n}',
-    'abtest.points': '{n} pts',
-    'abtest.range': '{low} to {high}',
-    'abtest.better': '{name} does better than {control}: {lift} ({range}, {level} % interval).',
-    'abtest.worse': '{name} does worse than {control}: {lift} ({range}, {level} % interval).',
-    'abtest.unclear': 'No clear difference between {name} and {control} yet: the {level} % interval ({range}) takes in no change.',
-    'abtest.p': 'p = {p}',
-    'abtest.few': 'Few cases in {list}: the intervals are only a rough guide.',
-    'abtest.key': 'Each bar is the {level} % interval of the change against the control: when it does not cross the middle line, the difference is unlikely to be chance.',
-    'abtest.measure': 'Name conversions (with visitors), or mean and sd.',
-    'abtest.twice': '{name} has more than one row: with mean and sd, give one row per variant.',
-    'abtest.counts': '{name} has more conversions than visitors, or a negative count.',
-    'abtest.noControl': 'control: no variant is called "{name}".',
-    'abtest.one': 'Only one variant: an A/B test needs two or more.',
-    'forecast.name': 'Forecast',
-    'forecast.note': 'Forecast: a straight line through the {n} points; the band is where 8 values in 10 would fall.',
-    'diverging.net': 'Net change',
-    'diverging.gain': 'Biggest gain: {name} ({value}).',
-    'diverging.drop': 'Biggest drop: {name} ({value}).',
-    'chart.target': 'Target',
-    'chart.limit': 'Limit',
-    'chart.targetAria': 'A line at {name}: {value}.',
-    'chart.pace': 'Pace toward a target',
-    'pace.sofar': 'So far',
-    'pace.through': 'through {date}',
-    'pace.projected': 'At this pace',
-    'pace.atEnd': 'by {date}',
-    'pace.even': 'Even pace',
-    'pace.reaches': 'At this pace it reaches the target on {date}.',
-    'pace.short': 'At this pace it ends {value} short of the target.',
-    'pace.reached': 'Target reached on {date}.',
-    'pace.needed': 'From now on it needs {value} a day.',
-    'pace.over': 'At this pace it goes over on {date}, ending {value} over.',
-    'pace.overSince': 'Over the limit since {date}.',
-    'pace.under': 'At this pace it ends {value} under.',
-    'pace.left': '{value} a day left to stay within it.',
-    'pace.range': 'end is before start.',
-    'pace.outside': 'Days outside {from} – {to} are left out: {n}.',
-    'board.items': '{n} {n|item|items}',
-    'board.days': '{n} {n|day|days}',
-    'board.more': '+{n} more',
-    'board.stagesLimited': 'Showing {n} of {total} stages.',
-    'scatter.mean': 'mean',
-    'scatter.line': '{attribute}: "{value}" is not valid. Write a number, median or mean.',
-    'scatter.cut': 'a line at {name} {value}',
-    'status.strip': '{n} {n|day|days}, {from} to {to}: {list}',
-    'status.share': 'Share of days: {statuses}',
-    'status.none': 'No data',
-    'cohort.size': 'Size',
-    'cohort.average': 'Average',
-    'cohort.limited': 'Showing the last {n} of {total} cohorts.',
-    'cohort.periodsLimited': 'Showing the first {n} of {total} periods.',
-    'box.median': 'median',
-    'box.aria': 'from {low} to {high}; half of them between {q1} and {q3}',
-    'box.far': '{n} {n|value|values} far from the rest',
-    'box.key': 'Each box holds the middle half of the values, with a line at the median. The whiskers reach the rest; dots are values far from the others.',
-    'chart.breakdown': 'Parts of a whole',
-    'breakdown.total': 'Total',
-    'breakdown.negative': 'Parts of a whole need values of zero or more; {column} has negative ones. Draw it as a bar chart instead.',
-    'leader.all': 'Show all {n}',
-    'leader.less': 'Show fewer',
-    'leader.up': 'Up {n} {n|place|places}',
-    'leader.down': 'Down {n} {n|place|places}',
-    'leader.same': 'Same place as before',
-    'leader.new': 'New',
-    'dumbbell.from': 'Before',
-    'dumbbell.to': 'After',
-    'waterfall.total': 'Total',
-    'waterfall.running': 'running total {total}',
-    'short.label': 'Animated summary',
-    'short.play': 'Play',
-    'short.pause': 'Pause',
-    'short.replay': 'Play again',
-    'short.previous': 'Previous scene',
-    'short.next': 'Next scene',
-    'short.scene': 'Scene {n} of {total}',
-  },
-  es: {
-    'data.empty': 'No hay datos para esta selección.',
-    'image.missing': 'Aún no hay imagen: súbela en los ajustes del bloque.',
-    'data.missing': 'No hay ninguna fuente de datos «{name}» cargada.',
-    'block.changed': 'Cambiado por el asistente',
-    'block.otherEditing': '{names} lo edita',
-    'block.note': 'Sobre este bloque',
-    'edit.block': 'Bloque {name}',
-    'edit.drag': 'Arrastra para mover',
-    'edit.up': 'Subir',
-    'edit.down': 'Bajar',
-    'edit.width': 'Ancho',
-    'edit.duplicate': 'Duplicar',
-    'edit.remove': 'Quitar',
-    'width.full': 'Ancho completo',
-    'width.two-thirds': 'Dos tercios',
-    'width.half': 'Mitad',
-    'width.third': 'Un tercio',
-    'width.quarter': 'Un cuarto',
-    'data.truncated': 'Se muestran las primeras {n} filas; hay más.',
-    'data.truncatedTotal': 'Calculado solo con las primeras {n} filas; hay más.',
-    'loop.capped': 'Se muestran las primeras {n} de {total} filas.',
-    'loop.cappedMore': 'Se muestran las primeras {n} de {total} filas; hay más.',
-    'table.search': 'Buscar',
-    'table.searchLabel': 'Buscar en la tabla',
-    'table.noMatch': 'Ninguna fila coincide con la búsqueda.',
-    'table.shown': 'Se muestran {shown} de {total} filas.',
-    'table.showMore': 'Ver {n} más',
-    'table.capped': 'Se muestran las primeras {shown} de {total} filas. Descarga el CSV para verlas todas.',
-    'table.download': 'Descargar datos',
-    'table.total': 'Total ({n} {n|fila|filas})',
-    'table.name': 'Tabla',
-    'table.highlighted': 'Destacada',
-    'table.scrolls': '{title}, se desplaza de lado',
-    'table.sortedUp': 'Ordenada por {column}, de menor a mayor',
-    'table.sortedDown': 'Ordenada por {column}, de mayor a menor',
-    'table.matches': 'Filas que coinciden: {n}',
-    'money.mixed': 'Varias monedas',
-    'money.mixedChart': 'Estos importes están en varias monedas, así que no se dibujan juntos. Muestra cada moneda por separado o conviértelas a una en el dataset.',
-    'tree.expandAll': 'Desplegar todo',
-    'tree.collapseAll': 'Plegar todo',
-    'tree.expand': 'Desplegar {label}',
-    'tree.collapse': 'Plegar {label}',
-    'tree.rowLevel': 'Nivel {n}',
-    'tree.level': 'Nivel',
-    'tree.value': 'Valor',
-    'tree.pctTotal': '% del total',
-    'tree.pctParent': '% del nivel',
-    'chart.unavailable': 'Los gráficos no están disponibles en este marco.',
-    'chart.other': 'Otros',
-    'chart.limited': 'Se muestran las primeras {n} de {total} categorías.',
-    'chart.line': 'Gráfico de líneas',
-    'chart.bar': 'Gráfico de barras',
-    'chart.points': '{n} {n|punto|puntos}, de {from} a {to}',
-    'chart.categories': '{n} {n|categoría|categorías}, de {from} a {to}',
-    'chart.onePoint': 'Un punto, {at}',
-    'chart.oneCategory': 'Una categoría, {at}',
-    'chart.series': '{name}: primero {first}, último {last}, mínimo {min} ({minAt}), máximo {max} ({maxAt})',
-    'chart.showTable': 'Ver los datos como tabla',
-    'chart.hideTable': 'Ocultar la tabla',
-    'delta.up': 'Sube {value}',
-    'delta.down': 'Baja {value}',
-    'delta.same': 'Sin cambio',
-    'delta.better': 'mejor',
-    'delta.worse': 'peor',
-    'delta.was': 'Antes: {value}',
-    'kpi.previous': 'frente al periodo anterior',
-    'chart.combo': 'Gráfico de barras y líneas',
-    'spark.since': 'desde {from}',
-    'spark.aria': '{label}: {n} {n|punto|puntos}, de {first} a {last}',
-    'progress.of': '{value} de {goal}',
-    'progress.left': 'faltan {value}',
-    'progress.reached': 'Objetivo alcanzado',
-    'progress.over': '{value} por encima',
-    'progress.limitLeft': 'quedan {value}',
-    'progress.limitOver': 'Supera el límite en {value}',
-    'progress.aria': '{pct} del objetivo',
-    'progress.noGoal': 'Indica goal (una columna de los datos) o target (un número).',
-    'progress.noGoalValue': 'Sin objetivo',
-    'progress.limited': 'Se muestran {n} de {total} grupos.',
-    'pivot.total': 'Total',
-    'pivot.columnsLimited': 'Se muestran {n} de {total} columnas; los totales las cuentan todas.',
-    'pivot.rowsLimited': 'Se muestran {n} de {total} filas.',
-    'drill.hint': 'Ver las filas que hay detrás de esta cifra',
-    'link.hint': 'Filtrar el tablero por esto',
-    'link.opens': 'Abre {host} en otra pestaña',
-    'edit.cell': 'Cambiar {column}: {value}',
-    'edit.saving': 'Guardando…',
-    'edit.failed': 'No se pudo guardar. Inténtalo de nuevo.',
-    'edit.notAllowed': 'Esta página no te deja cambiar eso.',
-    'component.missing': 'El componente <{tag}> no está disponible.',
-    'component.failed': 'Este componente no se pudo dibujar: {message}',
-    'attr.column': '{attribute}: "{column}" no es una columna de los datos.',
-    'attr.format': '{attribute}: "{format}" no es un formato.',
-    'attr.ratio': 'ratios: "{item}" no es válido. Escribe nombre=numerador/denominador con columnas de totals, p. ej. ctr=clicks/impressions*100.',
-    'attr.compare': 'compare: "{item}" no es válido. Escribe columna:columna_anterior:mejor, con mejor up, down o none.',
-    'attr.pair': '{attribute}: "{item}" no es válido. Escribe pares separados por dos puntos, p. ej. {example}.',
-    'snapshot.empty': 'Todavía no hay nada dibujado.',
-    'snapshot.tooBig': 'Esta página tiene demasiadas partes ({n}) para guardarla como imagen. Guárdala como PDF o descarga sus datos en CSV.',
-    'snapshot.tooTall': 'Esta página es demasiado larga para guardarla como imagen. Guárdala como PDF.',
-    'snapshot.noCanvas': 'El navegador no puede dibujar la imagen.',
-    'chart.treemap': 'Mapa de rectángulos',
-    'chart.sankey': 'Flujo entre etapas',
-    'chart.scatter': 'Gráfico de dispersión',
-    'chart.histogram': 'Histograma',
-    'chart.heatmap': 'Mapa de calor',
-    'chart.calendar': 'Calendario',
-    'chart.timeline': 'Línea de tiempo',
-    'chart.largest': '{n} {n|grupo|grupos}; los mayores: {list}',
-    'treemap.leftOut': 'Grupos con un total de cero o menos, sin mostrar: {n}.',
-    'sankey.aria': '{n} {n|etapa|etapas}; los mayores flujos: {list}',
-    'sankey.loop': 'Algunos flujos vuelven a una etapa anterior ({from} → {to}), así que no se pueden dibujar como etapas. Nombra las etapas para que cada una aparezca una sola vez.',
-    'sankey.tooMany': 'Demasiadas etapas para dibujar ({n}); como mucho {max}. Agrupa las menores en el dataset.',
-    'chart.percentNegative': 'Las partes de un 100 % necesitan valores de cero o más; {column} tiene negativos. Dibújalo apilado sin porcentaje.',
-    'scatter.aria': '{n} {n|punto|puntos} de {y} frente a {x}',
-    'scatter.limited': 'Se muestran los primeros {n} de {total} puntos.',
-    'histogram.range': '{from} – {to}',
-    'histogram.rows': '{n} {n|fila|filas}',
-    'histogram.aria': '{n} {n|valor|valores} en {bins} {bins|tramo|tramos}, de {from} a {to}; la mayoría en {top} ({count})',
-    'heatmap.aria': '{y} filas por {x} columnas, de {low} a {high}; el más alto en {at}',
-    'heatmap.limited': 'Se muestran {x} de {xs} columnas y {y} de {ys} filas.',
-    'calendar.aria': '{n} {n|día|días} del {from} al {to}; el más alto el {top} ({value})',
-    'calendar.limited': 'Se muestran las últimas 53 semanas de los datos.',
-    'timeline.aria': '{n} {n|elemento|elementos} de {people} {people|persona|personas}, del {from} al {to}',
-    'timeline.limited': 'Se muestran {n} de {total} personas.',
-    'profile.limited': 'Se muestran {n} de {total}.',
-    'pivot.subtotal': 'Subtotal {name}',
-    'light.good': 'En objetivo',
-    'light.warn': 'Vigilar',
-    'light.bad': 'Fuera de objetivo',
-    'attr.lights': 'lights: «{item}» no es válido. Escribe columna:mejor:bueno:aviso, con mejor up o down y dos números, p. ej. margin:up:0.3:0.15.',
-    'table.splitColors': 'split-colors: indica un color por parte ({parts} partes, {colors} colores).',
-    'table.splitColor': 'split-colors: «{item}» no es un color. Usa s1 a s8 (la paleta), neutral, accent, good, bad o warn.',
-    'table.splitAfter': 'split-after: «{column}» no es una de las columnas que se muestran.',
-    'delta.points': '{value} p. p.',
-    'table.split': 'Reparto',
-    'table.splitOne': 'split: indica dos columnas o más. Una sola es una barra: usa bars.',
-    'pace.neededWork': 'Desde hoy necesita {value} por día laborable.',
-    'pace.leftWork': 'Quedan {value} por día laborable para no pasarse.',
-    'pace.weekdays': 'Cuenta de lunes a viernes.',
-    'pace.monSat': 'Cuenta de lunes a sábado.',
-    'pace.holidaysOut': 'Deja fuera {n} {n|festivo|festivos}.',
-    'pace.holiday': 'holidays: «{value}» no es un día. Escribe AAAA-MM-DD.',
-    'forecast.noteWeekday': 'Previsión: cada día es la media del mismo día de la semana de las últimas {n} semanas; la banda es donde caerían 8 de cada 10 valores.',
-    'forecast.daily': 'forecast-by="weekday" necesita un punto por día, en días seguidos, y al menos una semana.',
-    'histogram.mark': 'marks: «{item}» no es una marca. Escribe median, mean o un percentil como p90.',
-    'histogram.over': 'El {share} de las filas ({n}) supera {limit}.',
-    'histogram.under': 'El {share} de las filas ({n}) está por debajo de {limit}.',
-    'timeline.today': 'today: «{value}» no es un día. Escribe AAAA-MM-DD o now.',
-    'timeline.todayLine': 'Hoy',
-    'timeline.done': '{pct} hecho',
-    'timeline.lateOne': 'Pasada su fecha de fin y sin terminar',
-    'timeline.late': 'Pasada su fecha de fin y sin terminar ({n}): {list}.',
-    'month.previous': 'Mes anterior',
-    'month.next': 'Mes siguiente',
-    'month.events': '{n} {n|evento|eventos}',
-    'month.none': 'Nada este día.',
-    'month.month': 'month: «{value}» no es un mes. Escribe AAAA-MM o una fecha.',
-    'scenario.reaches': '{name} llega en {at}.',
-    'scenario.misses': '{name} no llega antes de {at}.',
-    'scenario.note': 'Escenarios, cada uno creciendo la misma parte en cada punto desde el último valor: {list}.',
-    'abtest.pBelow': 'p < {p}',
-    'abtest.control': 'Control',
-    'abtest.of': '{x} de {n}',
-    'abtest.n': 'n = {n}',
-    'abtest.points': '{n} p. p.',
-    'abtest.range': 'de {low} a {high}',
-    'abtest.better': '{name} funciona mejor que {control}: {lift} ({range}, intervalo del {level} %).',
-    'abtest.worse': '{name} funciona peor que {control}: {lift} ({range}, intervalo del {level} %).',
-    'abtest.unclear': 'Aún no hay una diferencia clara entre {name} y {control}: el intervalo del {level} % ({range}) incluye que no cambie nada.',
-    'abtest.p': 'p = {p}',
-    'abtest.few': 'Pocos casos en {list}: los intervalos son solo orientativos.',
-    'abtest.key': 'Cada barra es el intervalo del {level} % del cambio frente al control: si no cruza la línea del medio, es poco probable que la diferencia sea casualidad.',
-    'abtest.measure': 'Indica conversions (con visitors), o mean y sd.',
-    'abtest.twice': '{name} tiene más de una fila: con mean y sd, da una fila por variante.',
-    'abtest.counts': '{name} tiene más conversiones que visitantes, o un recuento negativo.',
-    'abtest.noControl': 'control: ninguna variante se llama «{name}».',
-    'abtest.one': 'Solo hay una variante: un test A/B necesita dos o más.',
-    'forecast.name': 'Previsión',
-    'forecast.note': 'Previsión: una línea recta por los {n} puntos; la banda es donde caerían 8 de cada 10 valores.',
-    'diverging.net': 'Cambio neto',
-    'diverging.gain': 'Mayor subida: {name} ({value}).',
-    'diverging.drop': 'Mayor bajada: {name} ({value}).',
-    'chart.target': 'Objetivo',
-    'chart.limit': 'Límite',
-    'chart.targetAria': 'Una línea en {name}: {value}.',
-    'chart.pace': 'Ritmo hacia un objetivo',
-    'pace.sofar': 'Hasta ahora',
-    'pace.through': 'hasta el {date}',
-    'pace.projected': 'A este ritmo',
-    'pace.atEnd': 'al {date}',
-    'pace.even': 'Ritmo constante',
-    'pace.reaches': 'A este ritmo llega al objetivo el {date}.',
-    'pace.short': 'A este ritmo se queda a {value} del objetivo.',
-    'pace.reached': 'Objetivo alcanzado el {date}.',
-    'pace.needed': 'Desde hoy necesita {value} al día.',
-    'pace.over': 'A este ritmo lo supera el {date} y acaba {value} por encima.',
-    'pace.overSince': 'Por encima del límite desde el {date}.',
-    'pace.under': 'A este ritmo acaba {value} por debajo.',
-    'pace.left': 'Quedan {value} al día para no pasarse.',
-    'pace.range': 'end es anterior a start.',
-    'pace.outside': 'Se dejan fuera los días que no están entre {from} y {to}: {n}.',
-    'board.items': '{n} {n|elemento|elementos}',
-    'board.days': '{n} {n|día|días}',
-    'board.more': '+{n} más',
-    'board.stagesLimited': 'Se muestran {n} de {total} etapas.',
-    'scatter.mean': 'media',
-    'scatter.line': '{attribute}: «{value}» no es válido. Escribe un número, median o mean.',
-    'scatter.cut': 'una línea en {name} {value}',
-    'status.strip': '{n} {n|día|días}, del {from} al {to}: {list}',
-    'status.share': 'Parte de los días: {statuses}',
-    'status.none': 'Sin datos',
-    'cohort.size': 'Tamaño',
-    'cohort.average': 'Media',
-    'cohort.limited': 'Se muestran las últimas {n} de {total} cohortes.',
-    'cohort.periodsLimited': 'Se muestran los primeros {n} de {total} periodos.',
-    'box.median': 'mediana',
-    'box.aria': 'de {low} a {high}; la mitad entre {q1} y {q3}',
-    'box.far': '{n} {n|valor|valores} lejos del resto',
-    'box.key': 'Cada caja contiene la mitad central de los valores, con una línea en la mediana. Los bigotes llegan al resto; los puntos son valores alejados de los demás.',
-    'chart.breakdown': 'Partes de un todo',
-    'breakdown.total': 'Total',
-    'breakdown.negative': 'Las partes de un todo necesitan valores de cero o más; {column} tiene negativos. Dibújalo como gráfico de barras.',
-    'leader.all': 'Ver todos ({n})',
-    'leader.less': 'Ver menos',
-    'leader.up': 'Sube {n} {n|puesto|puestos}',
-    'leader.down': 'Baja {n} {n|puesto|puestos}',
-    'leader.same': 'Mismo puesto que antes',
-    'leader.new': 'Nuevo',
-    'dumbbell.from': 'Antes',
-    'dumbbell.to': 'Después',
-    'waterfall.total': 'Total',
-    'waterfall.running': 'acumulado {total}',
-    'short.label': 'Resumen animado',
-    'short.play': 'Reproducir',
-    'short.pause': 'Pausar',
-    'short.replay': 'Volver a ver',
-    'short.previous': 'Escena anterior',
-    'short.next': 'Escena siguiente',
-    'short.scene': 'Escena {n} de {total}',
-  },
-  pt: {
-    'data.empty': 'Não há dados para esta seleção.',
-    'image.missing': 'Ainda não há imagem: envie uma nas configurações do bloco.',
-    'data.missing': 'Nenhuma fonte de dados «{name}» está carregada.',
-    'block.changed': 'Alterado pelo assistente',
-    'block.otherEditing': '{names} editando',
-    'block.note': 'Sobre este bloco',
-    'edit.block': 'Bloco {name}',
-    'edit.drag': 'Arraste para mover',
-    'edit.up': 'Mover para cima',
-    'edit.down': 'Mover para baixo',
-    'edit.width': 'Largura',
-    'edit.duplicate': 'Duplicar',
-    'edit.remove': 'Remover',
-    'width.full': 'Largura inteira',
-    'width.two-thirds': 'Dois terços',
-    'width.half': 'Metade',
-    'width.third': 'Um terço',
-    'width.quarter': 'Um quarto',
-    'data.truncated': 'Mostrando as primeiras {n} linhas; a fonte de dados retornou mais.',
-    'data.truncatedTotal': 'Calculado só com as primeiras {n} linhas; a fonte de dados retornou mais.',
-    'loop.capped': 'Mostrando as primeiras {n} de {total} linhas.',
-    'loop.cappedMore': 'Mostrando as primeiras {n} de {total} linhas; a fonte de dados retornou mais.',
-    'table.search': 'Buscar',
-    'table.searchLabel': 'Buscar na tabela',
-    'table.noMatch': 'Nenhuma linha corresponde à busca.',
-    'table.shown': 'Mostrando {shown} de {total} linhas.',
-    'table.showMore': 'Mostrar mais {n}',
-    'table.capped': 'Mostrando as primeiras {shown} de {total} linhas. Baixe o CSV para ver todas.',
-    'table.download': 'Baixar dados',
-    'table.total': 'Total ({n} {n|linha|linhas})',
-    'table.name': 'Tabela',
-    'table.highlighted': 'Destacada',
-    'table.scrolls': '{title}, rola para os lados',
-    'table.sortedUp': 'Ordenada por {column}, crescente',
-    'table.sortedDown': 'Ordenada por {column}, decrescente',
-    'table.matches': 'Linhas que correspondem: {n}',
-    'money.mixed': 'Moedas diferentes',
-    'money.mixedChart': 'Estes valores estão em várias moedas, então não são desenhados juntos. Mostre cada moeda à parte, ou converta-as para uma só no dataset.',
-    'tree.expandAll': 'Expandir tudo',
-    'tree.collapseAll': 'Recolher tudo',
-    'tree.expand': 'Expandir {label}',
-    'tree.collapse': 'Recolher {label}',
-    'tree.rowLevel': 'Nível {n}',
-    'tree.level': 'Nível',
-    'tree.value': 'Valor',
-    'tree.pctTotal': '% do total',
-    'tree.pctParent': '% do nível',
-    'chart.unavailable': 'Os gráficos não estão disponíveis neste quadro.',
-    'chart.other': 'Outros',
-    'chart.limited': 'Mostrando as primeiras {n} de {total} categorias.',
-    'chart.line': 'Gráfico de linhas',
-    'chart.bar': 'Gráfico de barras',
-    'chart.points': '{n} {n|ponto|pontos}, de {from} a {to}',
-    'chart.categories': '{n} {n|categoria|categorias}, de {from} a {to}',
-    'chart.onePoint': 'Um ponto, {at}',
-    'chart.oneCategory': 'Uma categoria, {at}',
-    'chart.series': '{name}: primeiro {first}, último {last}, menor {min} ({minAt}), maior {max} ({maxAt})',
-    'chart.showTable': 'Mostrar os dados como tabela',
-    'chart.hideTable': 'Ocultar a tabela',
-    'delta.up': 'Subiu {value}',
-    'delta.down': 'Caiu {value}',
-    'delta.same': 'Sem mudança',
-    'delta.better': 'melhor',
-    'delta.worse': 'pior',
-    'delta.was': 'Antes: {value}',
-    'kpi.previous': 'vs período anterior',
-    'chart.combo': 'Gráfico de barras e linhas',
-    'spark.since': 'desde {from}',
-    'spark.aria': '{label}: {n} {n|ponto|pontos}, de {first} a {last}',
-    'progress.of': '{value} de {goal}',
-    'progress.left': 'faltam {value}',
-    'progress.reached': 'Meta atingida',
-    'progress.over': '{value} acima',
-    'progress.limitLeft': 'restam {value}',
-    'progress.limitOver': 'Passou do limite em {value}',
-    'progress.aria': '{pct} da meta',
-    'progress.noGoal': 'Defina goal (uma coluna dos dados) ou target (um número).',
-    'progress.noGoalValue': 'Sem meta',
-    'progress.limited': 'Mostrando {n} de {total} grupos.',
-    'pivot.total': 'Total',
-    'pivot.columnsLimited': 'Mostrando {n} de {total} colunas; os totais contam todas.',
-    'pivot.rowsLimited': 'Mostrando {n} de {total} linhas.',
-    'drill.hint': 'Ver as linhas por trás deste número',
-    'link.hint': 'Filtrar a página por isto',
-    'link.opens': 'Abre {host} em outra aba',
-    'edit.cell': 'Alterar {column}: {value}',
-    'edit.saving': 'Salvando…',
-    'edit.failed': 'Não foi possível salvar. Tente de novo.',
-    'edit.notAllowed': 'Esta página não deixa você alterar isso.',
-    'component.missing': 'O componente <{tag}> não está disponível.',
-    'component.failed': 'Este componente não pôde ser desenhado: {message}',
-    'attr.column': '{attribute}: "{column}" não é uma coluna da fonte de dados.',
-    'attr.format': '{attribute}: "{format}" não é um formato.',
-    'attr.ratio': 'ratios: "{item}" não é válido. Escreva nome=numerador/denominador com colunas de totals, ex.: ctr=clicks/impressions*100.',
-    'attr.compare': 'compare: "{item}" não é válido. Escreva coluna:coluna_anterior:melhor, com melhor up, down ou none.',
-    'attr.pair': '{attribute}: "{item}" não é válido. Escreva pares separados por dois-pontos, ex.: {example}.',
-    'snapshot.empty': 'Ainda não há nada desenhado.',
-    'snapshot.tooBig': 'Esta página tem partes demais ({n}) para salvar como imagem. Salve-a como PDF, ou baixe os dados em CSV.',
-    'snapshot.tooTall': 'Esta página é longa demais para salvar como imagem. Salve-a como PDF.',
-    'snapshot.noCanvas': 'O navegador não consegue desenhar a imagem.',
-    'chart.treemap': 'Treemap',
-    'chart.sankey': 'Fluxo entre etapas',
-    'chart.scatter': 'Gráfico de dispersão',
-    'chart.histogram': 'Histograma',
-    'chart.heatmap': 'Mapa de calor',
-    'chart.calendar': 'Calendário',
-    'chart.timeline': 'Linha do tempo',
-    'chart.largest': '{n} {n|grupo|grupos}; os maiores: {list}',
-    'treemap.leftOut': 'Grupos com total zero ou menor, não mostrados: {n}.',
-    'sankey.aria': '{n} {n|etapa|etapas}; os maiores fluxos: {list}',
-    'sankey.loop': 'Alguns fluxos voltam a uma etapa anterior ({from} → {to}), então não podem ser desenhados como etapas. Dê nome às etapas para que cada uma apareça uma só vez.',
-    'sankey.tooMany': 'Etapas demais para desenhar ({n}); no máximo {max}. Agrupe as menores no dataset.',
-    'chart.percentNegative': 'Partes de 100 % precisam de valores zero ou maiores; {column} tem negativos. Desenhe-o empilhado sem porcentagem.',
-    'scatter.aria': '{n} {n|ponto|pontos} de {y} contra {x}',
-    'scatter.limited': 'Mostrando os primeiros {n} de {total} pontos.',
-    'histogram.range': '{from} – {to}',
-    'histogram.rows': '{n} {n|linha|linhas}',
-    'histogram.aria': '{n} {n|valor|valores} em {bins} {bins|faixa|faixas}, de {from} a {to}; a maioria em {top} ({count})',
-    'heatmap.aria': '{y} linhas por {x} colunas, de {low} a {high}; o maior em {at}',
-    'heatmap.limited': 'Mostrando {x} de {xs} colunas e {y} de {ys} linhas.',
-    'calendar.aria': '{n} {n|dia|dias} de {from} a {to}; o maior em {top} ({value})',
-    'calendar.limited': 'Mostrando as últimas 53 semanas dos dados.',
-    'timeline.aria': '{n} {n|item|itens} de {people} {people|pessoa|pessoas}, de {from} a {to}',
-    'timeline.limited': 'Mostrando {n} de {total} pessoas.',
-    'profile.limited': 'Mostrando {n} de {total}.',
-    'pivot.subtotal': 'Subtotal {name}',
-    'light.good': 'Na meta',
-    'light.warn': 'Atenção',
-    'light.bad': 'Fora da meta',
-    'attr.lights': 'lights: «{item}» não é válido. Escreva coluna:melhor:bom:aviso, com melhor up ou down e dois números, ex.: margin:up:0.3:0.15.',
-    'table.splitColors': 'split-colors: indique uma cor por parte ({parts} partes, {colors} cores).',
-    'table.splitColor': 'split-colors: «{item}» não é uma cor. Use s1 a s8 (a paleta), neutral, accent, good, bad ou warn.',
-    'table.splitAfter': 'split-after: «{column}» não é uma das colunas mostradas.',
-    'delta.points': '{value} p.p.',
-    'table.split': 'Distribuição',
-    'table.splitOne': 'split: indique duas colunas ou mais. Uma só é uma barra: use bars.',
-    'pace.neededWork': 'A partir de hoje precisa de {value} por dia útil.',
-    'pace.leftWork': 'Restam {value} por dia útil para não passar.',
-    'pace.weekdays': 'Conta de segunda a sexta.',
-    'pace.monSat': 'Conta de segunda a sábado.',
-    'pace.holidaysOut': 'Deixa de fora {n} {n|feriado|feriados}.',
-    'pace.holiday': 'holidays: «{value}» não é um dia. Escreva AAAA-MM-DD.',
-    'forecast.noteWeekday': 'Previsão: cada dia é a média do mesmo dia da semana das últimas {n} semanas; a faixa é onde cairiam 8 de cada 10 valores.',
-    'forecast.daily': 'forecast-by="weekday" precisa de um ponto por dia, em dias seguidos, e de pelo menos uma semana.',
-    'histogram.mark': 'marks: «{item}» não é uma marca. Escreva median, mean ou um percentil como p90.',
-    'histogram.over': '{share} das linhas ({n}) passam de {limit}.',
-    'histogram.under': '{share} das linhas ({n}) ficam abaixo de {limit}.',
-    'timeline.today': 'today: «{value}» não é um dia. Escreva AAAA-MM-DD ou now.',
-    'timeline.todayLine': 'Hoje',
-    'timeline.done': '{pct} feito',
-    'timeline.lateOne': 'Passou do fim e não terminou',
-    'timeline.late': 'Passaram do fim e não terminaram ({n}): {list}.',
-    'month.previous': 'Mês anterior',
-    'month.next': 'Próximo mês',
-    'month.events': '{n} {n|evento|eventos}',
-    'month.none': 'Nada neste dia.',
-    'month.month': 'month: «{value}» não é um mês. Escreva AAAA-MM ou uma data.',
-    'scenario.reaches': '{name} chega em {at}.',
-    'scenario.misses': '{name} não chega até {at}.',
-    'scenario.note': 'Cenários, cada um crescendo a mesma parte a cada ponto desde o último valor: {list}.',
-    'abtest.pBelow': 'p < {p}',
-    'abtest.control': 'Controle',
-    'abtest.of': '{x} de {n}',
-    'abtest.n': 'n = {n}',
-    'abtest.points': '{n} p.p.',
-    'abtest.range': 'de {low} a {high}',
-    'abtest.better': '{name} funciona melhor que {control}: {lift} ({range}, intervalo de {level} %).',
-    'abtest.worse': '{name} funciona pior que {control}: {lift} ({range}, intervalo de {level} %).',
-    'abtest.unclear': 'Ainda não há uma diferença clara entre {name} e {control}: o intervalo de {level} % ({range}) inclui nenhuma mudança.',
-    'abtest.p': 'p = {p}',
-    'abtest.few': 'Poucos casos em {list}: os intervalos são apenas indicativos.',
-    'abtest.key': 'Cada barra é o intervalo de {level} % da mudança em relação ao controle: se não cruza a linha do meio, é pouco provável que a diferença seja acaso.',
-    'abtest.measure': 'Indique conversions (com visitors), ou mean e sd.',
-    'abtest.twice': '{name} tem mais de uma linha: com mean e sd, dê uma linha por variante.',
-    'abtest.counts': '{name} tem mais conversões que visitantes, ou uma contagem negativa.',
-    'abtest.noControl': 'control: nenhuma variante se chama «{name}».',
-    'abtest.one': 'Só há uma variante: um teste A/B precisa de duas ou mais.',
-    'forecast.name': 'Previsão',
-    'forecast.note': 'Previsão: uma linha reta pelos {n} pontos; a faixa é onde cairiam 8 de cada 10 valores.',
-    'diverging.net': 'Variação líquida',
-    'diverging.gain': 'Maior alta: {name} ({value}).',
-    'diverging.drop': 'Maior queda: {name} ({value}).',
-    'chart.target': 'Meta',
-    'chart.limit': 'Limite',
-    'chart.targetAria': 'Uma linha em {name}: {value}.',
-    'chart.pace': 'Ritmo em direção à meta',
-    'pace.sofar': 'Até agora',
-    'pace.through': 'até {date}',
-    'pace.projected': 'Neste ritmo',
-    'pace.atEnd': 'em {date}',
-    'pace.even': 'Ritmo constante',
-    'pace.reaches': 'Neste ritmo atinge a meta em {date}.',
-    'pace.short': 'Neste ritmo fica {value} abaixo da meta.',
-    'pace.reached': 'Meta atingida em {date}.',
-    'pace.needed': 'A partir de hoje precisa de {value} por dia.',
-    'pace.over': 'Neste ritmo ultrapassa em {date} e termina {value} acima.',
-    'pace.overSince': 'Acima do limite desde {date}.',
-    'pace.under': 'Neste ritmo termina {value} abaixo.',
-    'pace.left': 'Restam {value} por dia para não passar.',
-    'pace.range': 'end é anterior a start.',
-    'pace.outside': 'Os dias fora de {from} – {to} ficam de fora: {n}.',
-    'board.items': '{n} {n|item|itens}',
-    'board.days': '{n} {n|dia|dias}',
-    'board.more': '+{n} mais',
-    'board.stagesLimited': 'Mostrando {n} de {total} etapas.',
-    'scatter.mean': 'média',
-    'scatter.line': '{attribute}: «{value}» não é válido. Escreva um número, median ou mean.',
-    'scatter.cut': 'uma linha em {name} {value}',
-    'status.strip': '{n} {n|dia|dias}, de {from} a {to}: {list}',
-    'status.share': 'Parte dos dias: {statuses}',
-    'status.none': 'Sem dados',
-    'cohort.size': 'Tamanho',
-    'cohort.average': 'Média',
-    'cohort.limited': 'Mostrando as últimas {n} de {total} coortes.',
-    'cohort.periodsLimited': 'Mostrando os primeiros {n} de {total} períodos.',
-    'box.median': 'mediana',
-    'box.aria': 'de {low} a {high}; metade entre {q1} e {q3}',
-    'box.far': '{n} {n|valor|valores} longe dos demais',
-    'box.key': 'Cada caixa contém a metade central dos valores, com uma linha na mediana. Os bigodes alcançam o restante; os pontos são valores distantes dos demais.',
-    'chart.breakdown': 'Partes de um todo',
-    'breakdown.total': 'Total',
-    'breakdown.negative': 'As partes de um todo precisam de valores de zero ou mais; {column} tem negativos. Desenhe como gráfico de barras.',
-    'leader.all': 'Ver todos ({n})',
-    'leader.less': 'Ver menos',
-    'leader.up': 'Sobe {n} {n|posição|posições}',
-    'leader.down': 'Desce {n} {n|posição|posições}',
-    'leader.same': 'Mesma posição de antes',
-    'leader.new': 'Novo',
-    'dumbbell.from': 'Antes',
-    'dumbbell.to': 'Depois',
-    'waterfall.total': 'Total',
-    'waterfall.running': 'acumulado {total}',
-    'short.label': 'Resumo animado',
-    'short.play': 'Reproduzir',
-    'short.pause': 'Pausar',
-    'short.replay': 'Ver de novo',
-    'short.previous': 'Cena anterior',
-    'short.next': 'Próxima cena',
-    'short.scene': 'Cena {n} de {total}',
-  },
-  fr: {
-    'data.empty': 'Aucune donnée pour cette sélection.',
-    'image.missing': 'Pas encore d’image : chargez-en une dans les réglages du bloc.',
-    'data.missing': 'Aucune source de données « {name} » n’est chargée.',
-    'block.changed': 'Modifié par l’assistant',
-    'block.otherEditing': '{names} en cours de modification',
-    'block.note': 'À propos de ce bloc',
-    'edit.block': 'Bloc {name}',
-    'edit.drag': 'Faites glisser pour déplacer',
-    'edit.up': 'Monter',
-    'edit.down': 'Descendre',
-    'edit.width': 'Largeur',
-    'edit.duplicate': 'Dupliquer',
-    'edit.remove': 'Retirer',
-    'width.full': 'Pleine largeur',
-    'width.two-thirds': 'Deux tiers',
-    'width.half': 'Moitié',
-    'width.third': 'Un tiers',
-    'width.quarter': 'Un quart',
-    'data.truncated': 'Affichage des {n} premières lignes ; la source de données en a renvoyé davantage.',
-    'data.truncatedTotal': 'Calculé uniquement sur les {n} premières lignes ; la source de données en a renvoyé davantage.',
-    'loop.capped': 'Affichage des {n} premières lignes sur {total}.',
-    'loop.cappedMore': 'Affichage des {n} premières lignes sur {total} ; la source de données en a renvoyé davantage.',
-    'table.search': 'Rechercher',
-    'table.searchLabel': 'Rechercher dans le tableau',
-    'table.noMatch': 'Aucune ligne ne correspond à la recherche.',
-    'table.shown': 'Affichage de {shown} lignes sur {total}.',
-    'table.showMore': 'Afficher {n} de plus',
-    'table.capped': 'Affichage des {shown} premières lignes sur {total}. Téléchargez le CSV pour toutes les voir.',
-    'table.download': 'Télécharger les données',
-    'table.total': 'Total ({n} {n|ligne|lignes})',
-    'table.name': 'Tableau',
-    'table.highlighted': 'Mise en évidence',
-    'table.scrolls': '{title}, défile horizontalement',
-    'table.sortedUp': 'Trié par {column}, croissant',
-    'table.sortedDown': 'Trié par {column}, décroissant',
-    'table.matches': 'Lignes correspondantes : {n}',
-    'money.mixed': 'Devises multiples',
-    'money.mixedChart': 'Ces montants sont dans plusieurs devises : ils ne sont donc pas dessinés ensemble. Affichez chaque devise à part, ou convertissez-les en une seule dans le jeu de données.',
-    'tree.expandAll': 'Tout déplier',
-    'tree.collapseAll': 'Tout replier',
-    'tree.expand': 'Déplier {label}',
-    'tree.collapse': 'Replier {label}',
-    'tree.rowLevel': 'Niveau {n}',
-    'tree.level': 'Niveau',
-    'tree.value': 'Valeur',
-    'tree.pctTotal': '% du total',
-    'tree.pctParent': '% du niveau',
-    'chart.unavailable': 'Les graphiques ne sont pas disponibles dans ce cadre.',
-    'chart.other': 'Autres',
-    'chart.limited': 'Affichage des {n} premières catégories sur {total}.',
-    'chart.line': 'Graphique en courbes',
-    'chart.bar': 'Graphique à barres',
-    'chart.points': '{n} {n|point|points}, de {from} à {to}',
-    'chart.categories': '{n} {n|catégorie|catégories}, de {from} à {to}',
-    'chart.onePoint': 'Un point, {at}',
-    'chart.oneCategory': 'Une catégorie, {at}',
-    'chart.series': '{name} : premier {first}, dernier {last}, minimum {min} ({minAt}), maximum {max} ({maxAt})',
-    'chart.showTable': 'Afficher les données sous forme de tableau',
-    'chart.hideTable': 'Masquer le tableau',
-    'delta.up': 'En hausse de {value}',
-    'delta.down': 'En baisse de {value}',
-    'delta.same': 'Sans changement',
-    'delta.better': 'mieux',
-    'delta.worse': 'moins bien',
-    'delta.was': 'Avant : {value}',
-    'kpi.previous': 'vs période précédente',
-    'chart.combo': 'Graphique à barres et courbes',
-    'spark.since': 'depuis {from}',
-    'spark.aria': '{label} : {n} {n|point|points}, de {first} à {last}',
-    'progress.of': '{value} sur {goal}',
-    'progress.left': 'reste {value}',
-    'progress.reached': 'Objectif atteint',
-    'progress.over': '{value} au-delà',
-    'progress.limitLeft': 'reste {value}',
-    'progress.limitOver': 'Dépasse la limite de {value}',
-    'progress.aria': '{pct} de l’objectif',
-    'progress.noGoal': 'Indiquez goal (une colonne des données) ou target (un nombre).',
-    'progress.noGoalValue': 'Pas d’objectif',
-    'progress.limited': 'Affichage de {n} groupes sur {total}.',
-    'pivot.total': 'Total',
-    'pivot.columnsLimited': 'Affichage de {n} colonnes sur {total} ; les totaux les comptent toutes.',
-    'pivot.rowsLimited': 'Affichage de {n} lignes sur {total}.',
-    'drill.hint': 'Voir les lignes derrière ce chiffre',
-    'link.hint': 'Filtrer la page selon ceci',
-    'link.opens': 'Ouvre {host} dans un nouvel onglet',
-    'edit.cell': 'Modifier {column} : {value}',
-    'edit.saving': 'Enregistrement…',
-    'edit.failed': 'L’enregistrement a échoué. Réessayez.',
-    'edit.notAllowed': 'Cette page ne vous permet pas de modifier cela.',
-    'component.missing': 'Le composant <{tag}> n’est pas disponible.',
-    'component.failed': 'Ce composant n’a pas pu être dessiné : {message}',
-    'attr.column': '{attribute} : « {column} » n’est pas une colonne de la source de données.',
-    'attr.format': '{attribute} : « {format} » n’est pas un format.',
-    'attr.ratio': 'ratios : « {item} » n’est pas valide. Écrivez nom=numérateur/dénominateur avec des colonnes de totals, par ex. ctr=clicks/impressions*100.',
-    'attr.compare': 'compare : « {item} » n’est pas valide. Écrivez colonne:colonne_précédente:meilleur, avec meilleur up, down ou none.',
-    'attr.pair': '{attribute} : « {item} » n’est pas valide. Écrivez des paires séparées par deux-points, par ex. {example}.',
-    'snapshot.empty': 'Rien n’est encore dessiné.',
-    'snapshot.tooBig': 'Cette page compte trop d’éléments ({n}) pour être enregistrée en image. Enregistrez-la en PDF, ou téléchargez ses données en CSV.',
-    'snapshot.tooTall': 'Cette page est trop longue pour être enregistrée en image. Enregistrez-la en PDF.',
-    'snapshot.noCanvas': 'Le navigateur ne peut pas dessiner l’image.',
-    'chart.treemap': 'Treemap',
-    'chart.sankey': 'Flux entre étapes',
-    'chart.scatter': 'Nuage de points',
-    'chart.histogram': 'Histogramme',
-    'chart.heatmap': 'Carte de chaleur',
-    'chart.calendar': 'Calendrier',
-    'chart.timeline': 'Frise chronologique',
-    'chart.largest': '{n} {n|groupe|groupes} ; les plus grands : {list}',
-    'treemap.leftOut': 'Groupes dont le total est nul ou négatif, non affichés : {n}.',
-    'sankey.aria': '{n} {n|étape|étapes} ; les plus grands flux : {list}',
-    'sankey.loop': 'Certains flux reviennent à une étape antérieure ({from} → {to}) : ils ne peuvent donc pas être dessinés en étapes. Nommez les étapes pour que chacune n’apparaisse qu’une fois.',
-    'sankey.tooMany': 'Trop d’étapes à dessiner ({n}) ; {max} au maximum. Regroupez les plus petites dans le jeu de données.',
-    'chart.percentNegative': 'Les parts de 100 % exigent des valeurs nulles ou positives ; {column} en a des négatives. Dessinez-le plutôt empilé sans pourcentage.',
-    'scatter.aria': '{n} {n|point|points} de {y} par rapport à {x}',
-    'scatter.limited': 'Affichage des {n} premiers points sur {total}.',
-    'histogram.range': '{from} – {to}',
-    'histogram.rows': '{n} {n|ligne|lignes}',
-    'histogram.aria': '{n} {n|valeur|valeurs} en {bins} {bins|intervalle|intervalles}, de {from} à {to} ; la plupart dans {top} ({count})',
-    'heatmap.aria': '{y} lignes par {x} colonnes, de {low} à {high} ; le plus élevé en {at}',
-    'heatmap.limited': 'Affichage de {x} colonnes sur {xs} et de {y} lignes sur {ys}.',
-    'calendar.aria': '{n} {n|jour|jours} du {from} au {to} ; le plus élevé le {top} ({value})',
-    'calendar.limited': 'Affichage des 53 dernières semaines des données.',
-    'timeline.aria': '{n} {n|élément|éléments} de {people} {people|personne|personnes}, du {from} au {to}',
-    'timeline.limited': 'Affichage de {n} personnes sur {total}.',
-    'profile.limited': 'Affichage de {n} sur {total}.',
-    'pivot.subtotal': 'Sous-total {name}',
-    'light.good': 'Dans l’objectif',
-    'light.warn': 'À surveiller',
-    'light.bad': 'Hors objectif',
-    'attr.lights': 'lights : « {item} » n’est pas valide. Écrivez colonne:meilleur:bon:alerte, avec meilleur up ou down et deux nombres, par ex. margin:up:0.3:0.15.',
-    'table.splitColors': 'split-colors : indiquez une couleur par partie ({parts} parties, {colors} couleurs).',
-    'table.splitColor': 'split-colors : « {item} » n’est pas une couleur. Utilisez s1 à s8 (la palette), neutral, accent, good, bad ou warn.',
-    'table.splitAfter': 'split-after : « {column} » n’est pas une des colonnes affichées.',
-    'delta.points': '{value} pts',
-    'table.split': 'Répartition',
-    'table.splitOne': 'split : indiquez deux colonnes ou plus. Une seule est une barre : utilisez bars.',
-    'pace.neededWork': 'Désormais, il faut {value} par jour ouvré.',
-    'pace.leftWork': 'Il reste {value} par jour ouvré pour rester dans la limite.',
-    'pace.weekdays': 'Compte du lundi au vendredi.',
-    'pace.monSat': 'Compte du lundi au samedi.',
-    'pace.holidaysOut': 'Sans {n} {n|jour férié|jours fériés}.',
-    'pace.holiday': 'holidays : « {value} » n’est pas un jour. Écrivez AAAA-MM-JJ.',
-    'forecast.noteWeekday': 'Prévision : chaque jour est la moyenne du même jour de la semaine sur les {n} dernières semaines ; la bande est là où tomberaient 8 valeurs sur 10.',
-    'forecast.daily': 'forecast-by="weekday" demande un point par jour, sur des jours consécutifs, et au moins une semaine.',
-    'histogram.mark': 'marks : « {item} » n’est pas un repère. Écrivez median, mean ou un centile comme p90.',
-    'histogram.over': '{share} des lignes ({n}) dépassent {limit}.',
-    'histogram.under': '{share} des lignes ({n}) sont sous {limit}.',
-    'timeline.today': 'today : « {value} » n’est pas un jour. Écrivez AAAA-MM-JJ ou now.',
-    'timeline.todayLine': 'Aujourd’hui',
-    'timeline.done': '{pct} fait',
-    'timeline.lateOne': 'Échéance passée, pas terminé',
-    'timeline.late': 'Échéance passée, pas terminés ({n}) : {list}.',
-    'month.previous': 'Mois précédent',
-    'month.next': 'Mois suivant',
-    'month.events': '{n} {n|événement|événements}',
-    'month.none': 'Rien ce jour-là.',
-    'month.month': 'month : « {value} » n’est pas un mois. Écrivez AAAA-MM ou une date.',
-    'scenario.reaches': '{name} y arrive en {at}.',
-    'scenario.misses': '{name} n’y arrive pas avant {at}.',
-    'scenario.note': 'Scénarios, chacun croissant de la même part à chaque point depuis la dernière valeur : {list}.',
-    'abtest.pBelow': 'p < {p}',
-    'abtest.control': 'Contrôle',
-    'abtest.of': '{x} sur {n}',
-    'abtest.n': 'n = {n}',
-    'abtest.points': '{n} pts',
-    'abtest.range': 'de {low} à {high}',
-    'abtest.better': '{name} fait mieux que {control} : {lift} ({range}, intervalle à {level} %).',
-    'abtest.worse': '{name} fait moins bien que {control} : {lift} ({range}, intervalle à {level} %).',
-    'abtest.unclear': 'Pas encore de différence nette entre {name} et {control} : l’intervalle à {level} % ({range}) inclut l’absence de changement.',
-    'abtest.p': 'p = {p}',
-    'abtest.few': 'Peu de cas dans {list} : les intervalles ne sont qu’indicatifs.',
-    'abtest.key': 'Chaque barre est l’intervalle à {level} % du changement par rapport au contrôle : si elle ne traverse pas la ligne du milieu, la différence a peu de chances d’être due au hasard.',
-    'abtest.measure': 'Indiquez conversions (avec visitors), ou mean et sd.',
-    'abtest.twice': '{name} a plus d’une ligne : avec mean et sd, donnez une ligne par variante.',
-    'abtest.counts': '{name} a plus de conversions que de visiteurs, ou un nombre négatif.',
-    'abtest.noControl': 'control : aucune variante ne s’appelle « {name} ».',
-    'abtest.one': 'Une seule variante : un test A/B en demande deux ou plus.',
-    'forecast.name': 'Prévision',
-    'forecast.note': 'Prévision : une droite passant par les {n} points ; la bande est là où tomberaient 8 valeurs sur 10.',
-    'diverging.net': 'Variation nette',
-    'diverging.gain': 'Plus forte hausse : {name} ({value}).',
-    'diverging.drop': 'Plus forte baisse : {name} ({value}).',
-    'chart.target': 'Objectif',
-    'chart.limit': 'Limite',
-    'chart.targetAria': 'Une ligne à {name} : {value}.',
-    'chart.pace': 'Rythme vers un objectif',
-    'pace.sofar': 'Jusqu’ici',
-    'pace.through': 'au {date}',
-    'pace.projected': 'À ce rythme',
-    'pace.atEnd': 'au {date}',
-    'pace.even': 'Rythme régulier',
-    'pace.reaches': 'À ce rythme, l’objectif est atteint le {date}.',
-    'pace.short': 'À ce rythme, il manque {value} pour l’objectif.',
-    'pace.reached': 'Objectif atteint le {date}.',
-    'pace.needed': 'Désormais, il faut {value} par jour.',
-    'pace.over': 'À ce rythme, la limite est dépassée le {date}, de {value} à la fin.',
-    'pace.overSince': 'Au-dessus de la limite depuis le {date}.',
-    'pace.under': 'À ce rythme, il reste {value} de marge à la fin.',
-    'pace.left': 'Il reste {value} par jour pour rester dans la limite.',
-    'pace.range': 'end est avant start.',
-    'pace.outside': 'Les jours hors de {from} – {to} sont laissés de côté : {n}.',
-    'board.items': '{n} {n|élément|éléments}',
-    'board.days': '{n} {n|jour|jours}',
-    'board.more': '+{n} de plus',
-    'board.stagesLimited': 'Affichage de {n} étapes sur {total}.',
-    'scatter.mean': 'moyenne',
-    'scatter.line': '{attribute} : « {value} » n’est pas valide. Écrivez un nombre, median ou mean.',
-    'scatter.cut': 'une ligne à {name} {value}',
-    'status.strip': '{n} {n|jour|jours}, du {from} au {to} : {list}',
-    'status.share': 'Part des jours : {statuses}',
-    'status.none': 'Pas de données',
-    'cohort.size': 'Taille',
-    'cohort.average': 'Moyenne',
-    'cohort.limited': 'Affichage des {n} dernières cohortes sur {total}.',
-    'cohort.periodsLimited': 'Affichage des {n} premières périodes sur {total}.',
-    'box.median': 'médiane',
-    'box.aria': 'de {low} à {high} ; la moitié entre {q1} et {q3}',
-    'box.far': '{n} {n|valeur|valeurs} loin des autres',
-    'box.key': 'Chaque boîte contient la moitié centrale des valeurs, avec un trait à la médiane. Les moustaches atteignent le reste ; les points sont des valeurs éloignées des autres.',
-    'chart.breakdown': 'Parties d’un tout',
-    'breakdown.total': 'Total',
-    'breakdown.negative': 'Les parties d’un tout demandent des valeurs de zéro ou plus ; {column} en a de négatives. Dessinez-le en barres.',
-    'leader.all': 'Tout afficher ({n})',
-    'leader.less': 'Afficher moins',
-    'leader.up': 'Monte de {n} {n|place|places}',
-    'leader.down': 'Descend de {n} {n|place|places}',
-    'leader.same': 'Même place qu’avant',
-    'leader.new': 'Nouveau',
-    'dumbbell.from': 'Avant',
-    'dumbbell.to': 'Après',
-    'waterfall.total': 'Total',
-    'waterfall.running': 'cumul {total}',
-    'short.label': 'Résumé animé',
-    'short.play': 'Lecture',
-    'short.pause': 'Pause',
-    'short.replay': 'Revoir',
-    'short.previous': 'Scène précédente',
-    'short.next': 'Scène suivante',
-    'short.scene': 'Scène {n} sur {total}',
-  },
-};
 
 /** The number in a value a message gets (a count, maybe already written as "1,234" or "1.234"). */
 function countOf(value: string | number | undefined): number | null {
@@ -1170,7 +205,58 @@ window.platform = {
   },
 };
 
-let tables = new Map<string, Table>();
+/**
+ * What one drawing of the page knows: its data, and what each element and component was drawn from. render()
+ * starts a new one for every page it draws, so nothing of the page before it stays.
+ */
+interface PageState {
+  /** The page's data sources, by name. */
+  tables: Map<string, Table>;
+  /** What each drawn component asked to be undone before it is drawn again (its chart, its observers). */
+  cleanups: Map<HTMLElement, (() => void)[]>;
+  /** The components of the page, in its order, waiting to be drawn. */
+  pending: HTMLElement[];
+  /** What each column holds, per data source. */
+  kinds: WeakMap<Table, Map<string, ColumnKind>>;
+  /**
+   * The currency codes in a column of some rows (or of one row), worked out once
+   * per rows array: checking a code builds an Intl.NumberFormat, and a money
+   * column would otherwise check every row each time a cell is formatted.
+   */
+  codeCache: WeakMap<object, Map<string, string[]>>;
+  /** A data source with only the rows a where lets through, worked out once per source and condition. */
+  filteredCache: WeakMap<Table, Map<string, Table>>;
+  /** Data source of each row object. */
+  rowSource: WeakMap<object, string>;
+  /** The loop rows (outermost first) a drawn element was made with. */
+  drawnRows: WeakMap<Element, Record<string, unknown>[]>;
+  /** The template element a drawn element was made from. */
+  templateOf: WeakMap<Element, Element>;
+  /** Parts of components that show one data point. */
+  marks: WeakMap<Element, SelectionPoint>;
+  /** The data point under the pointer, per component. */
+  hovered: WeakMap<Element, SelectionPoint | null>;
+}
+
+function newPageState(tables = new Map<string, Table>()): PageState {
+  const rowSource = new WeakMap<object, string>();
+  for (const [name, table] of tables) for (const row of table.rows) rowSource.set(row, name);
+  return {
+    tables,
+    cleanups: new Map(),
+    pending: [],
+    kinds: new WeakMap(),
+    codeCache: new WeakMap(),
+    filteredCache: new WeakMap(),
+    rowSource,
+    drawnRows: new WeakMap(),
+    templateOf: new WeakMap(),
+    marks: new WeakMap(),
+    hovered: new WeakMap(),
+  };
+}
+
+let pageState = newPageState();
 /** The page's filters: date and number ranges by their fields, and what-if parameters as numbers (lists and searches feed the data only). */
 let filters: Record<string, DateRange | { from: number | null; to: number | null } | number> = {};
 /** The images the page shows (pt-image), as data: addresses by their id. */
@@ -1184,8 +270,6 @@ let edits: Record<string, EditableTable> = {};
 const editsWaiting = new Map<number, { resolve: () => void; reject: (err: Error) => void }>();
 let editCount = 0;
 let currency = DEFAULT_CURRENCY;
-/** What each drawn component asked to be undone before it is drawn again (its chart, its observers). */
-let cleanups = new Map<HTMLElement, (() => void)[]>();
 
 function runCleanups(list: (() => void)[] | undefined) {
   for (const fn of list ?? []) {
@@ -1199,12 +283,11 @@ function runCleanups(list: (() => void)[] | undefined) {
 
 // ---- column kinds ---------------------------------------------------------------
 
-let kinds = new WeakMap<Table, Map<string, ColumnKind>>();
 
 /** What a column holds: by its type, or, when the type names none of the kinds, by its first value. */
 function columnKind(table: Table, column: string): ColumnKind {
-  let known = kinds.get(table);
-  if (!known) kinds.set(table, (known = new Map()));
+  let known = pageState.kinds.get(table);
+  if (!known) pageState.kinds.set(table, (known = new Map()));
   let kind = known.get(column);
   if (kind) return kind;
   kind = kindOfType(table.columns.find((c) => c.name === column)?.type ?? '') ?? 'text';
@@ -1234,7 +317,7 @@ function lookup(path: string[], scope: Scope, agg?: string): unknown {
   }
   const row = scope.get(head);
   if (row) return own(row, rest[0] ?? '');
-  const table = tables.get(head);
+  const table = pageState.tables.get(head);
   if (!table || table.error) return undefined;
   const column = rest[0] ?? '';
   if (agg) return aggregate(table.rows.map((r) => own(r, column)), agg as Parameters<typeof aggregate>[1]);
@@ -1292,7 +375,7 @@ function partialSource(expr: string, pipes: string, scope: Scope): Table | null 
     if (!ref.aggregate || ref.aggregate === 'first') continue;
     const head = ref.path[0] ?? '';
     if (head === 'filters' || scope.has(head)) continue;
-    const table = tables.get(head);
+    const table = pageState.tables.get(head);
     if (table && !table.error && table.truncated) return table;
   }
   return null;
@@ -1342,7 +425,7 @@ function bindingCurrencies(path: string[], scope: Scope, aggregated: string | un
   const [head, column] = path as [string, string];
   const row = scope.get(head);
   if (row) return codesOf(row, column);
-  const table = tables.get(head);
+  const table = pageState.tables.get(head);
   if (!table || table.error) return [];
   const rows = aggregated === head ? table.rows : table.rows[0];
   return rows ? codesOf(rows, column) : [];
@@ -1364,16 +447,9 @@ function specOf(format: unknown): FormatSpec | null {
   return spec;
 }
 
-/**
- * The currency codes in a column of some rows (or of one row), worked out once
- * per rows array: checking a code builds an Intl.NumberFormat, and a money
- * column would otherwise check every row each time a cell is formatted.
- */
-let codeCache = new WeakMap<object, Map<string, string[]>>();
-
 function codesOf(rows: Row | Row[], column: string): string[] {
-  let byColumn = codeCache.get(rows);
-  if (!byColumn) codeCache.set(rows, (byColumn = new Map()));
+  let byColumn = pageState.codeCache.get(rows);
+  if (!byColumn) pageState.codeCache.set(rows, (byColumn = new Map()));
   let codes = byColumn.get(column);
   if (!codes) {
     codes = currencyCodes(Array.isArray(rows) ? rows : [rows], column);
@@ -1408,20 +484,8 @@ function test(condition: string | null, scope: Scope): boolean {
   return compare(lookup(c.left, scope), c.op, right);
 }
 
-const pending: HTMLElement[] = [];
-
 // ---- what each drawn element came from, for selections -----------------------
 
-/** Data source of each row object, set when the data arrives. */
-let rowSource = new WeakMap<object, string>();
-/** The loop rows (outermost first) a drawn element was made with. */
-let drawnRows = new WeakMap<Element, Record<string, unknown>[]>();
-/** The template element a drawn element was made from. */
-let templateOf = new WeakMap<Element, Element>();
-/** Parts of components that show one data point. */
-let marks = new WeakMap<Element, SelectionPoint>();
-/** The data point under the pointer, per component. */
-let hovered = new WeakMap<Element, SelectionPoint | null>();
 
 /** A loop draws at most this many rows (the page could hold thousands); a note says what is left out. */
 const MAX_LOOP_ROWS = 500;
@@ -1458,7 +522,7 @@ function renderNode(node: Node, scope: Scope): Node[] {
   const each = src.getAttribute('data-each');
   if (each) {
     const m = EACH.exec(each);
-    const table = m ? tables.get(m[2]!) : undefined;
+    const table = m ? pageState.tables.get(m[2]!) : undefined;
     if (!m || !table || table.error) return [];
     const rows = table.rows.length > MAX_LOOP_ROWS ? table.rows.slice(0, MAX_LOOP_ROWS) : table.rows;
     const out = rows.flatMap((row) => renderElement(src, new Map(scope).set(m[1]!, row)));
@@ -1479,8 +543,8 @@ function renderElement(src: Element, scope: Scope): Node[] {
   const isComponent = tag.startsWith('pt-');
   if (!isComponent && !ALLOWED_TAGS.has(tag)) return [];
   const el = document.createElement(tag);
-  templateOf.set(el, src);
-  if (scope.size) drawnRows.set(el, [...scope.values()]);
+  pageState.templateOf.set(el, src);
+  if (scope.size) pageState.drawnRows.set(el, [...scope.values()]);
   let style = '';
   const drill: { name?: string; title?: string; inputs: Record<string, string> } = { inputs: {} };
   // data-filter-NAME="{{r.column}}" and data-open-tab="TAB": a click sets the page's filters and opens a tab.
@@ -1524,7 +588,7 @@ function renderElement(src: Element, scope: Scope): Node[] {
   if (isComponent) {
     // Every component is a block, whatever plugin it comes from: the style sheet targets this class.
     el.classList.add(COMPONENT_CLASS);
-    pending.push(el);
+    pageState.pending.push(el);
     return [el];
   }
   for (const child of Array.from(src.childNodes)) for (const n of renderNode(child, scope)) el.appendChild(n);
@@ -1599,12 +663,10 @@ function missingBox(el: HTMLElement, name: string) {
   el.appendChild(box);
 }
 
-/** A data source with only the rows a where lets through, worked out once per source and condition. */
-let filteredCache = new WeakMap<Table, Map<string, Table>>();
 
 function filtered(table: Table, where: string): Table {
-  let byWhere = filteredCache.get(table);
-  if (!byWhere) filteredCache.set(table, (byWhere = new Map()));
+  let byWhere = pageState.filteredCache.get(table);
+  if (!byWhere) pageState.filteredCache.set(table, (byWhere = new Map()));
   let out = byWhere.get(where);
   if (!out) {
     out = { ...table, rows: table.rows.filter(rowFilter(where)) };
@@ -1621,7 +683,7 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     return;
   }
   const undo: (() => void)[] = [];
-  cleanups.set(el, undo);
+  pageState.cleanups.set(el, undo);
   const dataName = (attribute = 'data') => el.getAttribute(attribute) ?? undefined;
   const ctx: ComponentContext = {
     el,
@@ -1642,7 +704,7 @@ function drawComponent(el: HTMLElement, theme: Theme) {
         .filter(Boolean),
     data: (attribute) => {
       const name = dataName(attribute);
-      const table = name ? tables.get(name) : undefined;
+      const table = name ? pageState.tables.get(name) : undefined;
       // where="is_total == 0": the component's data is only the rows that match, whatever the component.
       const where = el.getAttribute('where');
       if (!table || table.error || !where || (attribute !== undefined && attribute !== 'data')) return table;
@@ -1650,7 +712,7 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     },
     kind: (column, attribute) => {
       const name = dataName(attribute);
-      const table = name ? tables.get(name) : undefined;
+      const table = name ? pageState.tables.get(name) : undefined;
       return table && typeof column === 'string' ? columnKind(table, column) : 'text';
     },
     toNumber,
@@ -1717,12 +779,12 @@ function drawComponent(el: HTMLElement, theme: Theme) {
     asset: (id) => (typeof id === 'string' && Object.hasOwn(assets, id) ? assets[id]! : null),
     t: translate,
     mark: (part, point) => {
-      if (part instanceof Element && point && typeof point === 'object') marks.set(part, point);
+      if (part instanceof Element && point && typeof point === 'object') pageState.marks.set(part, point);
     },
-    hover: (point) => hovered.set(el, point && typeof point === 'object' ? point : null),
+    hover: (point) => pageState.hovered.set(el, point && typeof point === 'object' ? point : null),
   };
   const named = el.getAttribute('data');
-  if (named && !tables.has(named)) {
+  if (named && !pageState.tables.has(named)) {
     missingBox(el, named);
     return;
   }
@@ -1905,10 +967,10 @@ function pick(target: EventTarget | null): { el: HTMLElement; part: Element | nu
   const el = start?.closest<HTMLElement>(`[${NODE}]`) ?? null;
   if (!el) return null;
   for (let e: Element | null = start; e && e !== el.parentElement; e = e.parentElement) {
-    const point = marks.get(e);
+    const point = pageState.marks.get(e);
     if (point) return { el, part: e, point };
   }
-  const point = el.tagName.toLowerCase().startsWith('pt-') ? (hovered.get(el) ?? null) : null;
+  const point = el.tagName.toLowerCase().startsWith('pt-') ? (pageState.hovered.get(el) ?? null) : null;
   return { el, part: null, point };
 }
 
@@ -1924,18 +986,18 @@ function plainRow(row: Record<string, unknown> | undefined): Record<string, unkn
 /** Data sources an element reads: its loops, its component attributes and the bindings in its template. */
 function sourcesOf(el: HTMLElement): string[] {
   const out = new Set<string>();
-  for (const row of drawnRows.get(el) ?? []) {
-    const s = rowSource.get(row);
+  for (const row of pageState.drawnRows.get(el) ?? []) {
+    const s = pageState.rowSource.get(row);
     if (s) out.add(s);
   }
-  for (const attr of Array.from(el.attributes)) if (tables.has(attr.value)) out.add(attr.value);
-  const src = templateOf.get(el);
+  for (const attr of Array.from(el.attributes)) if (pageState.tables.has(attr.value)) out.add(attr.value);
+  const src = pageState.templateOf.get(el);
   if (src) {
     BINDING.lastIndex = 0;
     for (const m of src.outerHTML.matchAll(BINDING)) {
       const b = parseBinding(m[1] ?? '', m[2] ?? '');
       if (typeof b === 'string') continue;
-      for (const head of bindingHeads(b)) if (tables.has(head)) out.add(head);
+      for (const head of bindingHeads(b)) if (pageState.tables.has(head)) out.add(head);
     }
   }
   return [...out];
@@ -1972,7 +1034,7 @@ function sendSelection() {
       block: block?.getAttribute('data-block') ?? '',
       tag: el.tagName.toLowerCase(),
       text: text.slice(0, 300),
-      rows: (drawnRows.get(el) ?? []).map((r) => plainRow(r)),
+      rows: (pageState.drawnRows.get(el) ?? []).map((r) => plainRow(r)),
       sources: sourcesOf(el),
       attributes: el.tagName.toLowerCase().startsWith('pt-') ? pageAttributes(el) : {},
       ...(point ? { point: { ...point.point, row: plainRow(point.point.row) } } : {}),
@@ -2101,8 +1163,8 @@ function sendEdit(edit: Record<string, unknown>) {
 
 /** Fixed text: no data in it, no other elements, not repeated by a loop. */
 function canType(el: Element): el is HTMLElement {
-  if (!(el instanceof HTMLElement) || !el.hasAttribute(NODE) || !TEXT_TAGS.has(el.tagName.toLowerCase()) || drawnRows.has(el)) return false;
-  const src = templateOf.get(el);
+  if (!(el instanceof HTMLElement) || !el.hasAttribute(NODE) || !TEXT_TAGS.has(el.tagName.toLowerCase()) || pageState.drawnRows.has(el)) return false;
+  const src = pageState.templateOf.get(el);
   if (!src || !src.childNodes.length) return false;
   return Array.from(src.childNodes).every((n) => n.nodeType === Node.TEXT_NODE) && !(src.textContent ?? '').includes('{{');
 }
@@ -2490,8 +1552,8 @@ window.addEventListener('afterprint', () => {
 
 /** Draws one component again, in another theme: its own cleanups first. */
 function redraw(el: HTMLElement, theme: Theme) {
-  runCleanups(cleanups.get(el));
-  cleanups.delete(el);
+  runCleanups(pageState.cleanups.get(el));
+  pageState.cleanups.delete(el);
   el.textContent = '';
   drawComponent(el, theme);
 }
@@ -2561,9 +1623,7 @@ function render(msg: RenderMessage) {
   presenter?.stop();
   presenter = null;
   finishCounting();
-  for (const list of cleanups.values()) runCleanups(list);
-  cleanups = new Map();
-  pending.length = 0;
+  for (const list of pageState.cleanups.values()) runCleanups(list);
   drawn = [];
   printing = false;
   locale = msg.locale || 'en-US';
@@ -2583,16 +1643,7 @@ function render(msg: RenderMessage) {
       if (typeof url === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(url)) assets[id] = url;
     }
   }
-  tables = new Map(Object.entries(msg.data ?? {}).map(([k, v]) => [k, toTable(v)]));
-  kinds = new WeakMap();
-  codeCache = new WeakMap();
-  filteredCache = new WeakMap();
-  rowSource = new WeakMap();
-  for (const [name, table] of tables) for (const row of table.rows) rowSource.set(row, name);
-  drawnRows = new WeakMap();
-  templateOf = new WeakMap();
-  marks = new WeakMap();
-  hovered = new WeakMap();
+  pageState = newPageState(new Map(Object.entries(msg.data ?? {}).map(([k, v]) => [k, toTable(v)])));
   // A new drawing has new elements: an earlier selection no longer points at anything.
   if (chain.length) clearSelection(true);
   hoverBox = null;
@@ -2642,13 +1693,13 @@ function render(msg: RenderMessage) {
   }
   document.body.replaceChildren(page);
   if (msg.skeleton) {
-    for (const el of pending) drawSkeleton(el);
+    for (const el of pageState.pending) drawSkeleton(el);
     startPresenter(page, msg, true);
     reportHeight();
     return;
   }
   const theme = readTheme(mode);
-  drawn = pending.slice();
+  drawn = pageState.pending.slice();
   for (const el of drawn) drawComponent(el, theme);
   startPresenter(page, msg, false);
   if (editing) markTypeable();
@@ -2677,106 +1728,7 @@ function blockNote(text: string): HTMLElement {
   return details;
 }
 
-/** The image copies the style of every element: past these, it is refused with a reason rather than left to fail. */
-const SNAPSHOT_MAX_ELEMENTS = 20_000;
-/** Browsers do not draw a canvas much taller than this. */
-const SNAPSHOT_MAX_SIDE = 32_000;
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-/** Properties every browser passes from an element to its children: a child that has its parent's value needs none of its own. */
-const INHERITED = new Set([
-  'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-variant', 'font-variant-ligatures',
-  'font-variant-caps', 'font-variant-numeric', 'font-variant-east-asian', 'font-variant-alternates', 'font-variant-position',
-  'font-feature-settings', 'font-kerning', 'font-optical-sizing', 'font-variation-settings', 'font-size-adjust', 'font-palette',
-  'font-synthesis', 'font-synthesis-weight', 'font-synthesis-style', 'font-synthesis-small-caps', 'line-height', 'letter-spacing',
-  'word-spacing', 'text-align', 'text-align-last', 'text-indent', 'text-transform', 'text-rendering', 'text-shadow', 'white-space',
-  'white-space-collapse', 'text-wrap', 'text-wrap-mode', 'text-wrap-style', 'word-break', 'overflow-wrap', 'word-wrap', 'hyphens',
-  'line-break', 'direction', 'writing-mode', 'text-orientation', 'visibility', 'cursor', 'pointer-events', 'caret-color',
-  'accent-color', 'color-scheme', 'list-style-type', 'list-style-position', 'list-style-image', 'border-collapse', 'border-spacing',
-  'caption-side', 'empty-cells', 'quotes', 'tab-size', 'orphans', 'widows', 'image-rendering', 'print-color-adjust',
-  '-webkit-print-color-adjust', '-webkit-font-smoothing', '-webkit-text-fill-color', '-webkit-text-stroke-color',
-  '-webkit-text-stroke-width', '-webkit-locale', 'text-underline-position', 'text-decoration-skip-ink', 'text-emphasis-color',
-  'text-emphasis-position', 'text-emphasis-style', 'ruby-position', 'paint-order', 'fill', 'fill-opacity', 'fill-rule', 'stroke',
-  'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin',
-  'stroke-miterlimit', 'text-anchor', 'clip-rule', 'color-interpolation', 'color-interpolation-filters', 'shape-rendering',
-  'marker-start', 'marker-mid', 'marker-end',
-]);
-
-/**
- * What each tag looks like with none of the page's styles: elements in a shadow
- * root (the page's style sheet does not reach it) under a host that resets
- * what they inherit, as the image's own document will.
- */
-function styleBaselines() {
-  const host = document.createElement('div');
-  host.style.cssText = 'all: initial; position: absolute; left: -100000px; top: 0; width: 1000px;';
-  const root = host.attachShadow({ mode: 'open' });
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  root.appendChild(svg);
-  document.body.appendChild(host);
-  const known = new Map<string, CSSStyleDeclaration>();
-  return {
-    of(el: Element): CSSStyleDeclaration {
-      const inSvg = el.namespaceURI === SVG_NS;
-      const key = `${inSvg ? 'svg:' : ''}${el.localName}`;
-      let css = known.get(key);
-      if (!css) {
-        const probe = inSvg ? document.createElementNS(SVG_NS, el.localName) : document.createElement(el.localName);
-        (inSvg && el.localName !== 'svg' ? svg : root).appendChild(probe);
-        css = getComputedStyle(probe);
-        known.set(key, css);
-      }
-      return css;
-    },
-    remove: () => host.remove(),
-  };
-}
-
-type Baselines = ReturnType<typeof styleBaselines>;
-
-/**
- * Writes the properties the copy would not get by itself: those that differ from
- * what it inherits (for inherited ones) or from its tag's plain look (for the rest).
- * Writing all of them, on every element, made the image too heavy to draw.
- */
-function writeStyles(css: CSSStyleDeclaration, to: CSSStyleDeclaration, base: CSSStyleDeclaration, parent: CSSStyleDeclaration | null) {
-  for (let i = 0; i < css.length; i++) {
-    const prop = css.item(i);
-    if (prop === 'content') continue;
-    const value = css.getPropertyValue(prop);
-    const inherits = parent ? parent.getPropertyValue(prop) : base.getPropertyValue(prop);
-    if (INHERITED.has(prop) ? value === inherits : value === inherits && value === base.getPropertyValue(prop)) continue;
-    to.setProperty(prop, value);
-  }
-}
-
-function copyStyles(from: Element, to: Element, parent: CSSStyleDeclaration | null, baselines: Baselines) {
-  const css = getComputedStyle(from);
-  const style = (to as HTMLElement | SVGElement).style;
-  if (style) writeStyles(css, style, baselines.of(from), parent);
-  for (let i = 0; i < from.children.length; i++) {
-    const b = to.children[i];
-    if (b) copyStyles(from.children[i]!, b, css, baselines);
-  }
-  // Text the style sheet adds (the warning sign before a note) is not in the page: the copy gets it as text.
-  if (!(from instanceof HTMLElement)) return;
-  for (const which of ['::before', '::after'] as const) {
-    const pseudo = getComputedStyle(from, which);
-    const m = /^"((?:[^"\\]|\\.)*)"/.exec(pseudo.content);
-    if (!m) continue;
-    const span = document.createElement('span');
-    span.textContent = m[1]!.replace(/\\(.)/g, '$1');
-    writeStyles(pseudo, span.style, baselines.of(span), css);
-    if (which === '::before') to.insertBefore(span, to.firstChild);
-    else to.appendChild(span);
-  }
-}
-
-/**
- * The page as a PNG image: a copy of it with its computed styles written in,
- * drawn through an SVG on a canvas. Nothing leaves the frame but the image.
- * The frame cannot load anything, so text uses the system's fonts.
- */
+/** The page as a PNG image (snapshot.ts), or a reason in the page's language why it cannot be made. */
 async function snapshot(copied: () => void = () => undefined): Promise<string> {
   const page = document.querySelector<HTMLElement>('.pt-page');
   if (!page) throw new Error(translate('snapshot.empty'));
@@ -2786,39 +1738,15 @@ async function snapshot(copied: () => void = () => undefined): Promise<string> {
   const width = Math.ceil(document.documentElement.clientWidth);
   const height = contentHeight();
   if (height > SNAPSHOT_MAX_SIDE || width > SNAPSHOT_MAX_SIDE) throw new Error(translate('snapshot.tooTall'));
-  const clone = page.cloneNode(true) as HTMLElement;
-  const baselines = styleBaselines();
+  let clone: HTMLElement;
   try {
-    copyStyles(page, clone, null, baselines);
+    clone = styledCopy(page);
   } finally {
-    baselines.remove();
-    // The copy has every style it needs: the page on screen may move again.
     copied();
   }
-  // Controls only for the screen (selection boxes, edit bars) are left out of the image.
-  clone.querySelectorAll('.pt-select-hover, .pt-select-select, .pt-edit-bar, .pt-drop-line, .pt-player').forEach((n) => n.remove());
-  const background = getComputedStyle(document.body).backgroundColor;
-  const xml = new XMLSerializer().serializeToString(clone);
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
-    `<foreignObject x="0" y="0" width="100%" height="100%">` +
-    `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;background:${background};padding:0;margin:0">${xml}</div>` +
-    `</foreignObject></svg>`;
-  const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await image.decode();
-  // Twice the resolution, within what browsers allow for one canvas.
-  const scale = Math.max(1, Math.min(2, 16_000 / height, 16_000 / width));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error(translate('snapshot.noCanvas'));
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.scale(scale, scale);
-  ctx.drawImage(image, 0, 0);
-  return canvas.toDataURL('image/png');
+  const url = await pictureOf(clone, width, height);
+  if (!url) throw new Error(translate('snapshot.noCanvas'));
+  return url;
 }
 
 /** The parent never makes the frame taller than this; a longer page scrolls inside the frame. */
@@ -2839,7 +1767,7 @@ function reportHeight() {
   // Nothing drawn yet: the parent keeps its placeholder height.
   if (!document.querySelector('.pt-page')) return;
   const height = contentHeight();
-  document.documentElement.classList.toggle('pt-scroll', height > scrollPast);
+  document.documentElement.classList.toggle('pt-doc-scroll', height > scrollPast);
   if (height !== lastHeight) {
     lastHeight = height;
     toParent({ type: 'height', height });
@@ -2929,7 +1857,29 @@ window.addEventListener('message', (event: MessageEvent) => {
   applyRender(msg);
 });
 
+let chartsAsked = false;
+/** The page that waits for the chart library, the latest one sent. */
+let chartsWaiting: RenderMessage | null = null;
+
 function applyRender(msg: RenderMessage) {
+  // A page with charts waits for the chart library, asked for once; meanwhile the latest page sent is the one drawn.
+  if (!window.echarts && !chartsAsked && needsCharts(msg.html, registry)) {
+    const file = chartsLater();
+    if (file) {
+      chartsAsked = true;
+      chartsWaiting = msg;
+      void loadCharts(file).then(() => {
+        const waiting = chartsWaiting;
+        chartsWaiting = null;
+        if (waiting) applyRender(waiting);
+      });
+      return;
+    }
+  }
+  if (chartsWaiting) {
+    chartsWaiting = msg;
+    return;
+  }
   try {
     render(msg);
     window.parent.postMessage({ type: 'rendered' }, '*');

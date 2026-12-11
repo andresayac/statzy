@@ -12,6 +12,7 @@ function width0(chart) {
 }
 
 define('pt-bar-chart', {
+  charts: true,
   render: function (ctx) {
     const table = ctx.data();
     const x = ctx.attr('x');

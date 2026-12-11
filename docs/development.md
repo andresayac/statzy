@@ -115,7 +115,7 @@ Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run
 | `web/src/` | Web app (React) |
 | `web/src/api/` | The web app's calls to the server, one file per part (`client.ts` holds the session, errors and downloads); `web/src/api.ts` gathers them |
 | `web/src/pages/dashboard/` | The dashboard page's hooks and components |
-| `web/frame/` | Script that draws dashboards inside the frame |
+| `web/frame/` | Script that draws dashboards inside the frame (`runtime.ts`), with its texts (`messages.ts`), the page as a picture (`snapshot.ts`) and the chart library loaded when a page has charts (`charts.ts`) |
 | `test/`, `test/web/` | Tests of the server; unit tests of the web app, the frame and the plugins |
 | `e2e/` | End-to-end suite (Playwright) and its server with a scripted assistant |
 | `plugins/` | Plugins that ship with the platform: `core` (the dashboard components), connectors, themes, formats |

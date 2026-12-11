@@ -125,6 +125,11 @@ export type ComponentSize = 'xs' | 'sm' | 'md' | 'lg';
 export interface ComponentImpl {
   /** Draws the component. May return a cleanup function. */
   render(ctx: ComponentContext): void | (() => void);
+  /**
+   * Whether it draws with ctx.libs.echarts. A page whose components all say false starts without the chart library
+   * (about a megabyte to read); left out, the frame loads it before drawing a page with this component.
+   */
+  charts?: boolean;
 }
 
 /** What a component shows of a data source, to download as it is: column names, their headers, and the rows. */

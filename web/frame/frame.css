@@ -75,7 +75,7 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
 /* The parent page sizes the frame to its content, so the frame itself never scrolls…
    …unless the page is taller than the parent lets the frame be (30,000 px). */
 html { overflow: hidden; }
-html.pt-scroll { overflow-y: auto; }
+html.pt-doc-scroll { overflow-y: auto; }
 body { font-family: var(--font); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
 /* A dashboard's host takes back 8 px around the frame: the room for the rings and tabs drawn around blocks. */
 :root.pt-bleed body { padding: 8px; }
@@ -1029,7 +1029,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   }
   /* Printed on its own (the PDF of a scheduled delivery), the page runs over as many
      sheets as it needs, and a block that fits on one sheet is not cut in two. */
-  html, html.pt-scroll { overflow: visible; }
+  html, html.pt-doc-scroll { overflow: visible; }
   .pt-block { break-inside: avoid; }
   /* A table's search box and download button do nothing on paper. */
   .pt-table-tools { display: none; }

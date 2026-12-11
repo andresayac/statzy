@@ -32,6 +32,26 @@ const sales = source({ country: 'String', revenue: 'Int32' }, [
 ]);
 
 describe('pt-map', () => {
+  it('offers its countries as a table, largest first, and one by one with the arrow keys', () => {
+    const el = show('<pt-map data="sales" region="country" value="revenue" format="int"></pt-map>', { sales });
+    const toggle = el.querySelector<HTMLButtonElement>('.pt-data-view button')!;
+    expect(text(toggle)).toBe('Show the data as a table');
+    toggle.click();
+    expect(Array.from(el.querySelectorAll('.pt-data-table tr')).map((tr) => Array.from(tr.children).map(text))).toEqual([
+      ['Country', 'revenue'],
+      ['Spain', '150'],
+      ['Colombia', '80'],
+      ['Mexico', '30'],
+    ]);
+    const host = el.querySelector<HTMLElement>('.pt-chart')!;
+    expect(host.tabIndex).toBe(0);
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(lastChart().actions.at(-1)).toEqual({ type: 'showTip', seriesIndex: 0, dataIndex: 1 });
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(lastChart().actions.at(-1)).toEqual({ type: 'hideTip' });
+  });
+
   it('finds countries by code or by name, adds up each one, and names those it cannot find', () => {
     const el = show('<pt-map data="sales" region="country" value="revenue" format="int" title="Revenue"></pt-map>', { sales }, 'es-ES');
     const world = maps.get('pt-world');

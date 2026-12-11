@@ -1,5 +1,5 @@
 import { define } from '../define';
-import { addTitle, empty, join, make, note, spoken, truncatedNote } from '../shared/dom';
+import { addTitle, empty, join, make, spoken, truncatedNote } from '../shared/dom';
 import { fixFormat, mixedCurrencies } from '../shared/format';
 import { categoryLabels } from '../shared/rows';
 
@@ -20,7 +20,9 @@ define('pt-waterfall', {
     // Amounts in several currencies do not add up to a total.
     const format = fixFormat(ctx, ctx.attr('format'), table.rows);
     if (format === null) return mixedCurrencies(ctx);
-    const rows = all.slice(0, WATERFALL_LIMIT);
+    // Past the limit, the rest are one step: the closing total still counts every row.
+    const rows = all.length > WATERFALL_LIMIT ? all.slice(0, WATERFALL_LIMIT - 1) : all;
+    const rest = all.slice(rows.length);
     const names = categoryLabels(ctx, xCol, rows);
     const steps = [];
     let running = 0;
@@ -32,6 +34,11 @@ define('pt-waterfall', {
       steps.push({ row: r, name: names[i], value: v, from: first ? 0 : running, to: to, total: first });
       running = to;
     });
+    if (rest.length) {
+      const v = rest.reduce(function (sum, r) { return sum + ctx.toNumber(r[valueCol]); }, 0);
+      steps.push({ row: null, name: ctx.t('waterfall.others', { n: ctx.format(rest.length, 'int') }), value: v, from: running, to: running + v, total: false });
+      running += v;
+    }
     // The closing total is worked out here, from the steps above it.
     steps.push({ row: null, name: ctx.attr('end-label') || ctx.t('waterfall.total'), value: running, from: 0, to: running, total: true });
     let lo = 0;
@@ -65,7 +72,7 @@ define('pt-waterfall', {
         track.appendChild(link);
       }
       li.appendChild(track);
-      const figure = s.total ? ctx.format(s.value, format, table.rows) : (s.value > 0 ? '+' : '') + ctx.format(s.value, format, s.row);
+      const figure = s.total ? ctx.format(s.value, format, table.rows) : (s.value > 0 ? '+' : '') + ctx.format(s.value, format, s.row ?? table.rows);
       join(li, [make('span', 'pt-waterfall-value', figure)]);
       if (!s.total) {
         const sofar = ctx.t('waterfall.running', { total: ctx.format(s.to, format, table.rows) });
@@ -76,7 +83,6 @@ define('pt-waterfall', {
       list.appendChild(li);
     });
     ctx.el.appendChild(list);
-    if (all.length > rows.length) note(ctx, ctx.t('loop.capped', { n: ctx.format(rows.length, 'int'), total: ctx.format(all.length, 'int') }));
     truncatedNote(ctx, table, true);
   },
 });

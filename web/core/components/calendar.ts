@@ -9,6 +9,7 @@ import { DAY_MS, parseDate } from '../shared/rows';
 const CALENDAR_DAYS = 371;
 
 define('pt-calendar', {
+  charts: true,
   render: function (ctx) {
     const table = ctx.data();
     const dateCol = ctx.attr('date');

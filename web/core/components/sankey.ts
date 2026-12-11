@@ -1,5 +1,5 @@
 import { define, fail } from '../define';
-import { baseOption, chartText, startChart } from '../shared/chart';
+import { baseOption, chartText, dataView, startChart } from '../shared/chart';
 import { seriesColors } from '../shared/colour';
 import { addTitle, empty, esc, nameOf, said, truncatedNote } from '../shared/dom';
 import { fixFormat, mixedCurrencies } from '../shared/format';
@@ -9,6 +9,7 @@ import { fixFormat, mixedCurrencies } from '../shared/format';
 const SANKEY_NODES = 60;
 
 define('pt-sankey', {
+  charts: true,
   render: function (ctx) {
     const table = ctx.data();
     const fromCol = ctx.attr('from');
@@ -50,9 +51,12 @@ define('pt-sankey', {
       out.get(l.source).push(l);
     });
     const ready = names.filter(function (n) { return into.get(n) === 0; });
+    /** The stages from the first to the last, as the flows go. */
+    const ordered = [];
     let placed = 0;
     while (ready.length) {
       const n = ready.shift();
+      ordered.push(n);
       placed++;
       out.get(n).forEach(function (l) {
         into.set(l.target, into.get(l.target) - 1);
@@ -105,6 +109,20 @@ define('pt-sankey', {
       n: ctx.format(names.length, 'int'),
       list: biggest.map(function (l) { return l.source + ' → ' + l.target + ' ' + ctx.format(l.value, format); }).join(', '),
     }) + '.');
+    // Each stage, from the first to the last, with what flows into it and out of it: a table, and the arrow keys.
+    const sum = function (n, side) {
+      let total = null;
+      links.forEach(function (l) { if (l[side] === n) total = (total || 0) + l.value; });
+      return total;
+    };
+    dataView(
+      ctx,
+      chart,
+      ordered,
+      [{ name: ctx.t('sankey.in'), data: ordered.map(function (n) { return sum(n, 'target'); }) }, { name: ctx.t('sankey.out'), data: ordered.map(function (n) { return sum(n, 'source'); }) }],
+      format,
+      function (i) { return { seriesIndex: 0, dataIndex: names.indexOf(ordered[i]) }; },
+    );
     truncatedNote(ctx, table, true);
     return function () { chart.dispose(); };
   },

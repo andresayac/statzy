@@ -437,8 +437,8 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
     const embeddedIn = embed && c.req.query('embed') ? await embed.ofPrefix(c.req.query('embed')!) : [];
     const names = [...new Set(['core', ...requested])].filter((n) => plugins.get(n)?.entry);
     const origin = new URL(c.req.url).origin;
+    // The chart library comes last and apart: the frame asks for it only when a page it draws has charts.
     const files = [
-      { src: '/static/vendor/echarts.min.js', file: echarts },
       { src: '/static/frame/frame.js', file: join(WEB_DIR, 'frame', 'frame.js') },
       ...names.map((n) => ({ src: `/plugins/${n}/${plugins.get(n)!.entry!}`, file: plugins.file(n, plugins.get(n)!.entry!) })),
     ];
@@ -461,9 +461,14 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
       const sha256 = ownHash.replace(/-/g, '+').replace(/_/g, '/').replace(/=?$/, '=');
       scripts.push({ src: own, v: ownHash.slice(0, 16), sha256 });
     }
+    const chartsFile = await load(echarts);
+    const charts = chartsFile
+      ? { src: '/static/vendor/echarts.min.js', v: chartsFile.sha256.slice(0, 16).replace(/\+/g, '-').replace(/\//g, '_'), sha256: chartsFile.sha256 }
+      : { src: '/static/vendor/echarts.min.js', v: 'missing', sha256: null };
+    const allowed = [...scripts, charts];
     const csp = [
       "default-src 'none'",
-      `script-src '${BOOT_HASH}' ${scripts.flatMap((x) => (x.sha256 ? [`'sha256-${x.sha256}'`] : [])).join(' ')} ${scripts.map((x) => origin + x.src).join(' ')}`,
+      `script-src '${BOOT_HASH}' ${allowed.flatMap((x) => (x.sha256 ? [`'sha256-${x.sha256}'`] : [])).join(' ')} ${allowed.map((x) => origin + x.src).join(' ')}`,
       `style-src 'unsafe-inline' ${origin}`,
       `font-src ${origin}`,
       'img-src data: blob:',
@@ -477,6 +482,7 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
     const stylesheet = await load(join(WEB_DIR, 'frame', 'frame.css'));
     const boot = JSON.stringify({
       scripts: scripts.map(({ src, v }) => ({ src, v })),
+      charts: { src: charts.src, v: charts.v },
       style: stylesheet ? { src: '/static/frame/frame.css', v: stylesheet.sha256.slice(0, 16).replace(/\+/g, '-').replace(/\//g, '_') } : null,
       fonts: stylesheet ? await frameFonts(stylesheet) : [],
     }).replace(/</g, '\\u003c');

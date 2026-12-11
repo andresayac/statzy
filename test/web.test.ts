@@ -202,10 +202,10 @@ describe('frame and plugin files', () => {
     const sources = /script-src ([^;]*)/.exec(csp)?.[1]?.split(' ') ?? [];
     const addresses = sources.filter((s) => s.startsWith('http'));
     expect(addresses.map((s) => new URL(s).pathname)).toEqual([
-      '/static/vendor/echarts.min.js',
       '/static/frame/frame.js',
       '/plugins/core/index.js',
       '/plugins/funnel/index.js',
+      '/static/vendor/echarts.min.js',
     ]);
     expect(sources.every((s) => s.startsWith('http') || /^'sha256-[A-Za-z0-9+/=]+'$/.test(s))).toBe(true);
     expect(csp).not.toContain('nonce-');
@@ -218,9 +218,13 @@ describe('frame and plugin files', () => {
     // address is kept for good, and its text has the hash the policy allows.
     const boot = JSON.parse(/<script type="application\/json" id="pt-boot">([^<]*)<\/script>/.exec(res.text)![1]!) as {
       scripts: { src: string; v: string }[];
+      charts: { src: string; v: string };
       fonts: { src: string; eager: boolean; family: string; unicodeRange: string }[];
     };
-    const echarts = boot.scripts.find((x) => x.src === '/static/vendor/echarts.min.js')!;
+    // The chart library is listed apart: the frame asks for it only for a page that draws charts.
+    expect(boot.scripts.map((x) => x.src)).toEqual(['/static/frame/frame.js', '/plugins/core/index.js', '/plugins/funnel/index.js']);
+    const echarts = boot.charts;
+    expect(echarts.src).toBe('/static/vendor/echarts.min.js');
     const served = await new Browser().req('GET', `${echarts.src}?v=${echarts.v}`);
     expect(served.headers.get('cache-control')).toContain('immutable');
     expect(sources).toContain(`'sha256-${createHash('sha256').update(served.text).digest('base64')}'`);

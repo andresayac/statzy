@@ -4,7 +4,7 @@ import type { ComponentManifest } from './types.js';
 export const lineChart: ComponentManifest = {
   tag: 'pt-line-chart',
   title: 'Line chart',
-  description: 'Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows. dashed draws some columns as dashed lines (the period before); target draws a line across at a goal. forecast carries one line on with a straight-line forecast and its range. scenarios carries it on under several rates of growth. forecast-by="weekday" forecasts daily data with a weekly rhythm.',
+  description: 'Shows how values change over time or another ordered axis. Either several y columns (one line each), or one y column split into lines by a series column (long format: one row per date and series). Dates and numbers are put in order, whatever the order of the rows; rows with the same x add up. dashed draws some columns as dashed lines (the period before); target draws a line across at a goal. forecast carries one line on with a straight-line forecast and its range. scenarios carries it on under several rates of growth. forecast-by="weekday" forecasts daily data with a weekly rhythm.',
   attributes: {
     data: dataAttr('ordered by x'),
     x: {

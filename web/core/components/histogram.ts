@@ -1,5 +1,5 @@
 import { define, fail } from '../define';
-import { baseOption, chartText, startChart } from '../shared/chart';
+import { baseOption, chartText, dataView, startChart } from '../shared/chart';
 import { addTitle, empty, esc, make, said, truncatedNote } from '../shared/dom';
 import { fixFormat, mixedCurrencies } from '../shared/format';
 import { niceStep, quantile } from '../shared/rows';
@@ -7,6 +7,7 @@ import { niceStep, quantile } from '../shared/rows';
 // ---- pt-histogram ----------------------------------------------------------
 
 define('pt-histogram', {
+  charts: true,
   render: function (ctx) {
     const table = ctx.data();
     const col = ctx.attr('value');
@@ -138,6 +139,8 @@ define('pt-histogram', {
       top: labels[top],
       count: ctx.format(counts[top], 'int'),
     }) + marks.map(function (k) { return '; ' + k.text; }).join('') + '.');
+    // Each range and its rows, as a table and one by one with the arrow keys.
+    dataView(ctx, chart, labels, [{ name: ctx.t('histogram.rows', { n: '' }).trim(), data: counts, format: 'int' }], format);
     truncatedNote(ctx, table, true);
     return function () { chart.dispose(); };
   },

@@ -146,8 +146,11 @@ const VIEW_ROWS = 400;
 /**
  * The chart's numbers for those who cannot use a drawing: a "Show the data as a table" link under it,
  * and the chart itself focusable, its points one by one with the arrow keys (the tooltip follows).
+ * labels name the rows, in the order the keys go through them; each line is a column ({ name, data, format? }).
+ * tip(i) is where the tooltip of row i is (seriesIndex and dataIndex), for charts whose rows are not the
+ * points of their first series (a scatter's groups, a treemap's boxes).
  */
-function dataView(ctx, chart, labels, lines, format) {
+export function dataView(ctx, chart, labels, lines, format, tip?) {
   const host = chart.getDom();
   let view = views.get(host);
   if (!view) {
@@ -191,11 +194,12 @@ function dataView(ctx, chart, labels, lines, format) {
       if (next === null) return;
       e.preventDefault();
       view.at = next;
-      chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: next });
+      chart.dispatchAction(Object.assign({ type: 'showTip' }, view.tip ? view.tip(next) : { seriesIndex: 0, dataIndex: next }));
     });
     host.addEventListener('blur', function () { chart.dispatchAction({ type: 'hideTip' }); });
   }
   view.labels = labels;
+  view.tip = tip || null;
   view.lines = lines.slice(0, MAX_LINES);
   view.format = format;
   view.at = -1;

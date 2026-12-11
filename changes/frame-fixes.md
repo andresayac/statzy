@@ -1,0 +1,5 @@
+---
+section: Dashboards
+upgrade: false
+---
+A page taller than the room its host gives it (the block library, an answer of the assistant, the admin preview) no longer draws its tables as sideways-scroll boxes, with wide cells and a sticky first column. A bridge between totals with more than 30 steps adds the rest into one step, so its closing total counts every row. A line chart with several rows for the same date adds them up, as it does split into series, instead of drawing the last one; the point under the pointer carries those sums. A live dashboard read again with the same figures is not drawn again, so a table keeps its sort, search and opened rows, and a legend the lines it hid. The chart library (about a megabyte) is loaded only for a page with charts: a page of tables and figures starts without it. Scatter charts, histograms, heat maps, flows between stages, treemaps and maps offer their numbers as a table and their items one by one with the arrow keys, as bar and line charts do.

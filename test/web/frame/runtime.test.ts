@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../web/frame/runtime';
 import { sizeOf, type ComponentContext } from '../../../web/frame/runtime';
@@ -146,7 +147,24 @@ describe('messages from the parent', () => {
     height = 40_000;
     draw('<section data-block="a"></section>');
     expect(sent('height').at(-1)).toEqual({ type: 'height', height: 40_000 });
-    expect(document.documentElement.classList.contains('pt-scroll')).toBe(true);
+    expect(document.documentElement.classList.contains('pt-doc-scroll')).toBe(true);
+  });
+
+  it('scrolls a page past its cap without restyling the tables in it as a scroll box', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync('web/frame/frame.css', 'utf8');
+    document.head.append(style);
+    try {
+      vi.spyOn(document.body, 'getBoundingClientRect').mockImplementation(() => ({ height: 40_000 }) as DOMRect);
+      draw('<section data-block="a"><table class="table"><tbody><tr><td>North</td><td class="num">12</td></tr></tbody></table></section>');
+      expect(document.documentElement.classList.contains('pt-doc-scroll')).toBe(true);
+      // The scroll box of a core table is another thing: its rules (sticky first column, wide table) stay its own.
+      expect(document.documentElement.matches('.pt-scroll')).toBe(false);
+      expect(getComputedStyle(document.querySelector('td')!).position).not.toBe('sticky');
+      expect(getComputedStyle(document.querySelector('table')!).width).not.toBe('max-content');
+    } finally {
+      style.remove();
+    }
   });
 
   it('says why it cannot draw a picture of a page that is not there', async () => {

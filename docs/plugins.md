@@ -235,6 +235,7 @@ Plain JavaScript (no modules, no imports, no build step), calling once:
 
 ```js
 platform.defineComponent('pt-x-cohort-grid', {
+  charts: false,                         // it never draws with ctx.libs.echarts (see below)
   render(ctx) {
     const table = ctx.data();            // { columns: [{ name, type }], rows: [ { column: value } ], truncated }
     if (!table.rows.length) { ctx.el.textContent = ctx.t('data.empty'); return; }
@@ -254,7 +255,7 @@ What render(ctx) gets:
 - ctx.format(value, format, rows?): a value as the page shows it, in its language and currency. ctx.isFormat(format) to refuse a wrong one.
 - ctx.compact(value, format, rows?): the same value in its short form ($1.2M, 12.3K), for a figure too wide for its box.
 - ctx.theme: { mode, color: { ink, muted, line, surface, sunken, accent, accentSoft, good, bad, warn, bg }, series: [colors in order], single, font }. Draw in these colors, never fixed ones: the page may be dark, or in another design system.
-- ctx.libs.echarts: the chart library (ECharts 6), for charts. Use renderer 'svg', ctx.theme's colors, and dispose it in the cleanup. ctx.onResize(callback) redraws when the frame's width changes.
+- ctx.libs.echarts: the chart library (ECharts 6), for charts. Use renderer 'svg', ctx.theme's colors, and dispose it in the cleanup. The frame loads the library only for a page that needs it: a definition with `charts: false` (next to render) says the component never uses it, and one with `charts: true`, or without the key, has it loaded before the page is drawn. ctx.onResize(callback) redraws when the frame's width changes.
 - ctx.showError(message): replaces the drawing with an error box. Throwing does the same.
 - ctx.width() and ctx.size: the component's width now, in pixels and as 'xs' (under 320), 'sm' (under 480), 'md' (under 720) or 'lg'. Read them again in ctx.onResize to change what is drawn when the room changes (labels, columns); for styles, each block is a size container, so "@container block (width < 480px) { … }" works in a plugin's style sheet.
 - ctx.t(key, vars, fallback): text in the viewer's language ('data.empty' is "No data for this selection."), which may differ from ctx.locale, the region numbers and dates are written in. In a fallback or a platform message, {name|one|other} picks the word that agrees with the number in vars.name ("{n} {n|row|rows}").

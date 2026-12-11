@@ -30,6 +30,7 @@ export function define(tag: string, impl: ComponentImpl) {
   if (!platform) return;
   const attributes = COLUMN_ATTRIBUTES[tag] || [];
   platform.defineComponent(tag, {
+    charts: impl.charts === true,
     render: function (ctx) {
       const table = ctx.data();
       if (table && !table.error && attributes.length) {

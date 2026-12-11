@@ -4,7 +4,7 @@ import type { ComponentManifest } from './types.js';
 export const waterfall: ComponentManifest = {
   tag: 'pt-waterfall',
   title: 'Bridge between totals',
-  description: 'How a total came to be, step by step: each row adds to or takes from a running total, drawn as a bar that starts where the one before ended, and the closing total is worked out at the end (revenue down to profit, recurring revenue from the start to the end of a month, what moved a figure between two periods). One row per step, in order, with a signed amount.',
+  description: 'How a total came to be, step by step: each row adds to or takes from a running total, drawn as a bar that starts where the one before ended, and the closing total is worked out at the end (revenue down to profit, recurring revenue from the start to the end of a month, what moved a figure between two periods). One row per step, in order, with a signed amount. Up to 30 steps are drawn: past that, the last ones are added together into one step, and the closing total counts every row.',
   attributes: {
     data: dataAttr('one row per step, in order'),
     x: {

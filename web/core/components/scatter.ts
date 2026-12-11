@@ -1,5 +1,5 @@
 import { define, fail } from '../define';
-import { MAX_LINES, baseOption, chartText, itemsOnHover, legend, startChart } from '../shared/chart';
+import { MAX_LINES, baseOption, chartText, dataView, itemsOnHover, legend, startChart } from '../shared/chart';
 import { addTitle, empty, esc, nameOf, note, said, truncatedNote } from '../shared/dom';
 import { axisFormat, fixFormat, mixedCurrencies } from '../shared/format';
 import { quantile } from '../shared/rows';
@@ -9,6 +9,7 @@ import { quantile } from '../shared/rows';
 const SCATTER_LIMIT = 3000;
 
 define('pt-scatter', {
+  charts: true,
   render: function (ctx) {
     const table = ctx.data();
     const x = ctx.attr('x');
@@ -132,6 +133,23 @@ define('pt-scatter', {
       x: ctx.attr('x-label') || x,
       y: ctx.attr('y-label') || y,
     }) + cuts.map(function (k) { return '; ' + k.said; }).join('') + '.');
+    // Each point, group by group, as a table and one by one with the arrow keys.
+    const points = [];
+    series.forEach(function (s, si) {
+      s.rows.forEach(function (r, di) {
+        const name = labelCol ? nameOf(r[labelCol]) : ctx.format(r[x], xFormat, r);
+        points.push({ name: split ? s.name + ' · ' + name : name, row: r, at: { seriesIndex: si, dataIndex: di } });
+      });
+    });
+    const column = function (col, label, fmt) { return { name: label, data: points.map(function (p) { return ctx.toNumber(p.row[col]); }), format: fmt }; };
+    dataView(
+      ctx,
+      chart,
+      points.map(function (p) { return p.name; }),
+      [column(x, ctx.attr('x-label') || x, xFormat), column(y, ctx.attr('y-label') || y, format)].concat(sizeCol ? [column(sizeCol, ctx.attr('size-label') || sizeCol, ctx.attr('size-format'))] : []),
+      format,
+      function (i) { return points[i].at; },
+    );
     if (allPoints > rows.length) note(ctx, ctx.t('scatter.limited', { n: ctx.format(rows.length, 'int'), total: ctx.format(allPoints, 'int') }));
     truncatedNote(ctx, table);
     return function () { chart.dispose(); };

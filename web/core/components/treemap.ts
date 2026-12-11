@@ -1,5 +1,5 @@
 import { define } from '../define';
-import { baseOption, chartText, startChart } from '../shared/chart';
+import { baseOption, chartText, dataView, startChart } from '../shared/chart';
 import { seriesColors, textOn } from '../shared/colour';
 import { addTitle, empty, esc, nameOf, note, said, truncatedNote } from '../shared/dom';
 import { fixFormat, mixedCurrencies } from '../shared/format';
@@ -10,6 +10,7 @@ import { keepLargest } from '../shared/rows';
 const TREEMAP_LIMIT = 30;
 
 define('pt-treemap', {
+  charts: true,
   render: function (ctx) {
     const table = ctx.data();
     const groupCol = ctx.attr('group');
@@ -121,6 +122,25 @@ define('pt-treemap', {
       n: ctx.format(nodes.length, 'int'),
       list: nodes.slice(0, 5).map(function (n) { return n.name + ' ' + ctx.format(n.value, format) + ' (' + ctx.format(total ? n.value / total : 0, 'ratio') + ')'; }).join(', '),
     }) + '.');
+    // Every box, each group before its parts, as a table and one by one with the arrow keys. The chart numbers its
+    // boxes the same way, after the root it adds above them.
+    const boxes = [];
+    const walk = function (list, path) {
+      list.forEach(function (n) {
+        const name = path ? path + ' · ' + n.name : n.name;
+        boxes.push({ name: name, value: n.value });
+        if (n.children) walk(n.children, name);
+      });
+    };
+    walk(nodes, '');
+    dataView(
+      ctx,
+      chart,
+      boxes.map(function (b) { return b.name; }),
+      [{ name: ctx.attr('label') || valueCol, data: boxes.map(function (b) { return b.value; }) }, { name: ctx.t('treemap.share'), data: boxes.map(function (b) { return total ? b.value / total : 0; }), format: 'ratio' }],
+      format,
+      function (i) { return { seriesIndex: 0, dataIndex: i + 1 }; },
+    );
     if (leftOut) note(ctx, ctx.t('treemap.leftOut', { n: ctx.format(leftOut, 'int') }));
     truncatedNote(ctx, table, true);
     return function () { chart.dispose(); };
