@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Principal } from './auth.js';
+import { checkTableUnused } from './catalog.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
 import { DEC, DEC_COMMA, type FormulaCounts } from './file-reading.js';
@@ -310,6 +311,8 @@ export async function deleteImport(db: Db, store: FileStore, who: Principal, tab
   if (who.role === 'viewer') throw new UserError('Viewers cannot delete imported files.', 'forbidden', 'import.viewer');
   const rows = await db.query('SELECT 1 FROM file_tables WHERE team_id = $1 AND name = $2', [who.teamId, table]);
   if (!rows.length) throw new UserError(`There is no imported table "${table}".`, 'not_found', 'import.not_found', { p1: table });
+  // Datasets that read the table would stop working: they go first.
+  await checkTableUnused(db, who.teamId, table);
   await store.use(who.teamId, (conn) => conn.run(`DROP TABLE IF EXISTS ${quote(table)}`));
   await db.query('DELETE FROM file_tables WHERE team_id = $1 AND name = $2', [who.teamId, table]);
   await db.query("UPDATE connections SET updated_at = now() WHERE team_id = $1 AND kind = 'files'", [who.teamId]);

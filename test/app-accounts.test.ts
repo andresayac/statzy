@@ -223,6 +223,20 @@ describe('an application of each person’s account', () => {
     );
   });
 
+  it('records a connection in the application’s team, even when the person switched team on the way', async () => {
+    const ana = browsers['ana']!;
+    const connects = async () =>
+      (await world.db.query<{ n: number }>("SELECT count(*)::int AS n FROM audit_log WHERE action = 'app.account_connect' AND team_id = $1", [who['ana']!.teamId]))[0]!.n;
+    const before = await connects();
+    const started = await ana.req('POST', '/api/me/apps/crm/sign-in');
+    const back = new URL((await fetch(`${started.json.url as string}&as=ana`, { redirect: 'manual' })).headers.get('location')!);
+    // Another window switches to Colombia while the application's sign-in page is open.
+    expect((await ana.req('POST', '/api/me/team', { team: 'demo/colombia' })).status).toBe(200);
+    expect((await ana.req('GET', `${back.pathname}${back.search}`)).location).toBe('/security?app=crm#apps');
+    expect((await ana.req('POST', '/api/me/team', { team: 'demo/spain' })).status).toBe(200);
+    expect(await connects()).toBe(before + 1);
+  });
+
   it('forgets every account when the application moves to another address', async () => {
     const ana = browsers['ana']!;
     const other = await startFakeApp(0, { oauth: { people: { ana: ['C-1'] } } });

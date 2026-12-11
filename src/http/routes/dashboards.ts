@@ -86,9 +86,12 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
   app.get('/api/templates', async (c) => {
     const ctx = withTeam(c);
     const shares = new TeamShares(services, ctx.session.principal!);
+    const received = (await shares.received()).filter((s) => s.mode === 'template');
+    // Each template is read at once, not one after another.
+    const templates = await Promise.all(received.map((r) => shares.template(r.id).catch(() => null)));
     const shared = [];
-    for (const r of (await shares.received()).filter((s) => s.mode === 'template')) {
-      const tpl = await shares.template(r.id).catch(() => null);
+    for (const [i, r] of received.entries()) {
+      const tpl = templates[i];
       if (!tpl) continue;
       shared.push({
         id: r.id,
@@ -175,33 +178,43 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
   app.get('/api/dashboards/:name', async (c) => {
     const ctx = withTeam(c);
     const dashboard = await ctx.dashboards.get(c.req.param('name'), versionOf(c.req.query('version')));
-    // Opening it in the app is kept with the person: their recents (a visit counts once in half an hour).
-    await ctx.dashboards.opened(c.req.param('name'));
-    const region = await ctx.dashboards.regionOf(dashboard.doc);
+    const who = ctx.session.principal!;
+    // What the answer needs besides the dashboard does not depend on itself: it is read at once.
+    const [, region, pluginScripts, design, components, comments, assets, page] = await Promise.all([
+      // Opening it in the app is kept with the person: their recents (a visit counts once in half an hour).
+      ctx.dashboards.opened(c.req.param('name')),
+      ctx.dashboards.regionOf(dashboard.doc),
+      ctx.dashboards.pluginScripts(),
+      ctx.dashboards.designOf(dashboard.doc),
+      ctx.dashboards.ownComponents(dashboard.version.kind, '/api/components/own/{mode}.js'),
+      openComments(who.teamId, c.req.param('name')),
+      ctx.dashboards.assetsOf(c.req.param('name'), dashboard.doc.html),
+      pageView(db, services.pool.box, dashboard.doc, {
+        teamId: who.teamId,
+        ...(dashboard.can_edit || who.role === 'lead' ? { detail: { lead: who.role === 'lead' } } : {}),
+      }),
+    ]);
     return c.json({
       ...dashboard,
       // The page as the frame draws it: every element numbered, so a selection can name it.
       frame_html: numberNodes(dashboard.doc.html),
-      frame_plugins: await ctx.dashboards.pluginScripts(),
+      frame_plugins: pluginScripts,
       // Data the page lets people change (its "edits"): any member but a viewer.
-      can_change_data: ctx.session.principal!.role !== 'viewer',
+      can_change_data: who.role !== 'viewer',
       filter_deps: followedFilters(dashboard.doc),
       // Numbers, dates and money as the team reads them.
       locale: region.locale,
       currency: region.currency,
       // Colors, type and styles: the design system its look names, else the team's; null for the platform's look.
-      design: await ctx.dashboards.designOf(dashboard.doc),
+      design,
       // The team's own components, as this version draws them: the frame's script, by its address and hash.
-      frame_components: await ctx.dashboards.ownComponents(dashboard.version.kind, '/api/components/own/{mode}.js'),
+      frame_components: components,
       // Threads of comments on its blocks still open.
-      open_comments: await openComments(ctx.session.principal!.teamId, c.req.param('name')),
+      open_comments: comments,
       // The images its page shows (pt-image), as data: addresses: the frame loads nothing from anywhere.
-      assets: await ctx.dashboards.assetsOf(c.req.param('name'), dashboard.doc.html),
+      assets,
       // A page made outside the platform: where its files are, and for editors what they are.
-      page: await pageView(db, services.pool.box, dashboard.doc, {
-        teamId: ctx.session.principal!.teamId,
-        ...(dashboard.can_edit || ctx.session.principal!.role === 'lead' ? { detail: { lead: ctx.session.principal!.role === 'lead' } } : {}),
-      }),
+      page,
     });
   });
 
@@ -307,7 +320,7 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
     const b = await body(c);
     const edit = TouchEditSchema.safeParse(b['edit']);
     const base = b['base_version'];
-    if (!edit.success || typeof base !== 'number' || !Number.isInteger(base)) return c.json({ error: 'Send an edit and the draft version it applies to.' }, 400);
+    if (!edit.success || typeof base !== 'number' || !Number.isInteger(base)) return c.json({ error: 'Send an edit and the draft version it applies to.', code: 'edit.bad_request', params: {} }, 400);
     const label = str(b, 'copy_label')?.trim().slice(0, 20) || 'copy';
     // force: made over a change someone else made to the same block meanwhile, once the person chose to keep theirs.
     const saved = await ctx.dashboards.touch(c.req.param('name'), edit.data, base, label, b['force'] === true);
@@ -323,7 +336,7 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
     const ctx = withTeam(c);
     const b = await body(c);
     const client = str(b, 'client');
-    if (!client || !/^[\w-]{8,64}$/.test(client)) return c.json({ error: "Send the window's id as client." }, 400);
+    if (!client || !/^[\w-]{8,64}$/.test(client)) return c.json({ error: "Send the window's id as client.", code: 'presence.client', params: {} }, 400);
     return c.json(
       await ctx.dashboards.presence(c.req.param('name'), {
         client,
@@ -341,7 +354,7 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
     const version = b['version'];
     const base = b['base_version'];
     if (typeof version !== 'number' || !Number.isInteger(version) || (base !== undefined && (typeof base !== 'number' || !Number.isInteger(base)))) {
-      return c.json({ error: 'Send the version to go back to.' }, 400);
+      return c.json({ error: 'Send the version to go back to.', code: 'revert.version', params: {} }, 400);
     }
     const saved = await ctx.dashboards.revert(c.req.param('name'), version, base as number | undefined);
     return c.json({ version: saved.version });
@@ -353,9 +366,9 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
     const visibility = b['visibility'];
     // The draft version the person reviewed: a newer draft is not published in its place.
     const version = b['version'];
-    if (visibility !== 'private' && visibility !== 'area' && visibility !== 'team') return c.json({ error: 'visibility must be private, area or team.' }, 400);
+    if (visibility !== 'private' && visibility !== 'area' && visibility !== 'team') return c.json({ error: 'visibility must be private, area or team.', code: 'publish.visibility', params: {} }, 400);
     if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
-      return c.json({ error: 'Send the draft version you reviewed.' }, 400);
+      return c.json({ error: 'Send the draft version you reviewed.', code: 'publish.version', params: {} }, 400);
     }
     const done = await ctx.dashboards.publish(c.req.param('name'), visibility as Visibility, version);
     const who = ctx.session.principal!;

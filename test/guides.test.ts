@@ -94,6 +94,23 @@ describe('guides in the team administration, MCP and the assistant', () => {
     expect((await req('DELETE', '/api/admin/teams/demo/spain/guides/leads-drop', undefined, ana)).status).toBe(404);
   });
 
+  it('lets a lead import a guide from a folder, recorded with what came in', async () => {
+    const files = [
+      { path: 'churn/SKILL.md', text: '---\nname: churn\ndescription: When someone asks why customers leave\n---\n1. Read cancellations by month.' },
+      { path: 'churn/reference/glossary.md', text: '# Glossary\nChurn: customers who left.' },
+    ];
+    const imported = await req('POST', '/api/admin/teams/demo/spain/guides/import', { files }, ana);
+    expect(imported).toMatchObject({ status: 200, json: { name: 'churn', files: 1 } });
+    expect((await req('GET', '/api/admin/teams/demo/spain/guides/churn', undefined, ana)).json).toMatchObject({ name: 'churn' });
+    const [entry] = await world.db.query<{ target: string; details: Record<string, unknown> }>("SELECT target, details FROM audit_log WHERE action = 'guide.import'");
+    expect(entry).toMatchObject({ target: 'churn', details: { replace: false, files: 1, skipped: 0 } });
+    // Without a SKILL.md there is nothing to import; a viewer cannot import.
+    expect(await req('POST', '/api/admin/teams/demo/spain/guides/import', { files: [files[1]] }, ana)).toMatchObject({ status: 400, json: { code: 'guide.no_skill_file' } });
+    const luis = await signIn('luis@demo.com');
+    expect((await req('POST', '/api/admin/teams/demo/spain/guides/import', { files }, luis)).status).toBe(404);
+    expect((await req('DELETE', '/api/admin/teams/demo/spain/guides/churn', undefined, ana)).status).toBe(200);
+  });
+
   it('keeps guides to the team leads: viewers, editors and other teams cannot manage them', async () => {
     const luis = await signIn('luis@demo.com');
     expect((await req('GET', '/api/admin/teams/demo/spain/guides/sales-drop', undefined, luis)).status).toBe(404);

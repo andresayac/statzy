@@ -3,10 +3,10 @@ import { log, errorText } from './log.js';
 import { createRemoteJWKSet, customFetch, errors as joseErrors, jwtVerify, type JWTPayload } from 'jose';
 import { isEmail, MAX_NAME_LENGTH, removeMember, ROLES, type Role } from './admin.js';
 import { audit } from './audit.js';
-import type { SecretBox } from './crypto.js';
+import { hashToken, type SecretBox } from './crypto.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
-import { outboundFetch } from './outbound.js';
+import { outboundFetch, textWithin } from './outbound.js';
 import { certificateInfo, checkSamlResponse, claimedIssuer, fetchIdpMetadata, newRequestId, readCertificates, readIdpMetadata, samlSignInUrl, serviceProvider, type CertificateInfo, type SamlProvider, type ServiceProvider } from './saml.js';
 import { parseDomains } from './schedules/outside.js';
 import { verifiedDomains } from './domains.js';
@@ -85,7 +85,7 @@ export interface SsoView {
   updated_at: string;
 }
 
-const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+const sha = hashToken;
 const random = () => randomBytes(32).toString('base64url');
 const fail = (message: string, code: string, params?: Record<string, string | number>) => new UserError(message, 'invalid', code, params);
 
@@ -126,8 +126,9 @@ async function readJson(url: URL | string, init: RequestInit = {}): Promise<Reco
   } catch (err) {
     throw fail(`The identity provider could not be reached (${err instanceof Error ? err.message : String(err)}).`, 'sso.unreachable');
   }
-  const text = await res.text();
-  if (text.length > MAX_DOCUMENT_BYTES) throw fail('The identity provider answered with a document too large to be one of its own.', 'sso.bad_answer');
+  // Read no further than the size: a document larger than a provider's own is not read whole.
+  const text = await textWithin(res, MAX_DOCUMENT_BYTES);
+  if (text === null) throw fail('The identity provider answered with a document too large to be one of its own.', 'sso.bad_answer');
   let json: unknown;
   try {
     json = JSON.parse(text);

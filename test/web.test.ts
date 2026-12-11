@@ -201,12 +201,14 @@ describe('frame and plugin files', () => {
     // code in the frame cannot add a script from anywhere else.
     const sources = /script-src ([^;]*)/.exec(csp)?.[1]?.split(' ') ?? [];
     const addresses = sources.filter((s) => s.startsWith('http'));
-    expect(addresses.map((s) => new URL(s).pathname)).toEqual([
+    // Each at the address the page was asked at and at the public one (a proxy may serve either).
+    expect([...new Set(addresses.map((s) => new URL(s).pathname))]).toEqual([
       '/static/frame/frame.js',
       '/plugins/core/index.js',
       '/plugins/funnel/index.js',
       '/static/vendor/echarts.min.js',
     ]);
+    expect(new Set(addresses.map((s) => new URL(s).origin)).size).toBe(2);
     expect(sources.every((s) => s.startsWith('http') || /^'sha256-[A-Za-z0-9+/=]+'$/.test(s))).toBe(true);
     expect(csp).not.toContain('nonce-');
     expect(/script-src[^;]*'unsafe-inline'/.test(csp)).toBe(false);

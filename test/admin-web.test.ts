@@ -395,5 +395,10 @@ describe('password recovery', () => {
     expect((await browser().req('GET', `/api/auth/reset/${token}`)).json.email).toBe('luis@demo.com');
     const ana = await signedIn('ana@demo.com');
     expect((await ana.req('POST', '/api/admin/people/reset-link', { email: 'luis@demo.com' })).status).toBe(404);
+    // A link for someone in no organization (another installation admin) is recorded where its maker works.
+    await createUser(world.db, { email: 'root@demo.com', name: 'Root' });
+    expect((await eva.req('POST', '/api/admin/people/reset-link', { email: 'root@demo.com' })).status).toBe(200);
+    const entries = await world.db.query<{ organization_id: string }>("SELECT organization_id FROM audit_log WHERE action = 'person.reset_link' AND target = 'root@demo.com'");
+    expect(entries.length).toBeGreaterThan(0);
   });
 });

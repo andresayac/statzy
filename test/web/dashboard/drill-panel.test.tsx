@@ -76,7 +76,7 @@ describe('a long detail list', () => {
       truncated: true,
     });
     const fetchMock = vi.fn(async (input: string) => {
-      const offset = Number(new URL(input, 'http://localhost').searchParams.get('offset') ?? 0);
+      const offset = Number(new URL(input, 'http://localhost').searchParams.get('page.offset') ?? 0);
       return new Response(JSON.stringify(page(offset)), { status: 200, headers: { 'content-type': 'application/json' } });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -87,7 +87,7 @@ describe('a long detail list', () => {
     expect((screen.getByRole('button', { name: 'Previous' }) as HTMLButtonElement).disabled).toBe(true);
     screen.getByRole('button', { name: 'Next' }).click();
     await waitFor(() => expect(screen.getByText('lead_100')).toBeTruthy());
-    expect(String((fetchMock.mock.calls.at(-1) as unknown[])[0])).toContain('offset=100&limit=100');
+    expect(String((fetchMock.mock.calls.at(-1) as unknown[])[0])).toContain('page.offset=100&page.limit=100');
     expect(screen.getByText('Rows 101–200 of 5,000')).toBeTruthy();
   });
 });

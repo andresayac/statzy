@@ -1,6 +1,7 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { beyondOrganization, isEmail, MAX_NAME_LENGTH, removeMember } from './admin.js';
 import { audit } from './audit.js';
+import { hashToken } from './crypto.js';
 import type { Db } from './db.js';
 import { applyTeams, teamsFor, type SsoRule } from './sso.js';
 
@@ -28,6 +29,10 @@ const PATCH_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 export const ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error';
 /** Resources in one page of a list, at most. */
 const MAX_PAGE = 200;
+/** The furthest a list starts: past every organization's people, and an integer the database reads. */
+const MAX_START = 1_000_000_000;
+/** An id as the platform gives them: anything else is not one of ours, and would not reach the query. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_MEMBERS = 5_000;
 
 /** A failure as SCIM tells it: an HTTP status, and for some a scimType. */
@@ -41,7 +46,7 @@ export class ScimError extends Error {
   }
 }
 
-const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+const sha = hashToken;
 
 // ------------------------------------------------------------------ the token
 
@@ -64,7 +69,13 @@ export async function removeScimToken(db: Db, organizationId: string): Promise<v
 /** The organization a directory's token is for, or null. */
 export async function scimOrganization(db: Db, bearer: string | undefined): Promise<string | null> {
   if (!bearer || !bearer.startsWith('scim_')) return null;
-  const rows = await db.query<{ organization_id: string }>('UPDATE scim_tokens SET last_used_at = now() WHERE token_hash = $1 RETURNING organization_id', [sha(bearer)]);
+  // When it was last used is written once a minute at most, as for personal tokens: a directory sends requests in bursts.
+  const rows = await db.query<{ organization_id: string }>(
+    `WITH touched AS (
+       UPDATE scim_tokens SET last_used_at = now() WHERE token_hash = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute'))
+     SELECT organization_id FROM scim_tokens WHERE token_hash = $1`,
+    [sha(bearer)],
+  );
   return rows[0]?.organization_id ?? null;
 }
 
@@ -160,18 +171,15 @@ const PERSON = `SELECT s.user_id, u.email, u.name, s.user_name, s.external_id, s
                   FROM scim_users s JOIN users u ON u.id = s.user_id`;
 
 async function person(db: Db, organizationId: string, id: string): Promise<PersonRow> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ScimError(404, `There is no person ${id}.`);
+  if (!UUID.test(id)) throw new ScimError(404, `There is no person ${id}.`);
   const row = (await db.query<PersonRow>(`${PERSON} WHERE s.organization_id = $1 AND s.user_id = $2 AND s.deleted_at IS NULL`, [organizationId, id]))[0];
   if (!row) throw new ScimError(404, `There is no person ${id}.`);
   return row;
 }
 
 /** A person as SCIM shows them. */
-async function userResource(db: Db, organizationId: string, p: PersonRow, base: string) {
-  const groups = await db.query<{ id: string; display_name: string }>(
-    'SELECT g.id, g.display_name FROM scim_groups g JOIN scim_group_members m ON m.group_id = g.id WHERE g.organization_id = $1 AND m.user_id = $2 ORDER BY g.display_name',
-    [organizationId, p.user_id],
-  );
+async function userResource(db: Db, organizationId: string, p: PersonRow, base: string, read?: Map<string, { id: string; display_name: string }[]>) {
+  const groups = read ? (read.get(p.user_id) ?? []) : ((await groupsOfPeople(db, organizationId, [p.user_id])).get(p.user_id) ?? []);
   const [given, ...family] = p.name.split(' ');
   return {
     schemas: [USER_SCHEMA],
@@ -187,18 +195,44 @@ async function userResource(db: Db, organizationId: string, p: PersonRow, base: 
   };
 }
 
+/** The organization's groups of each of these people, by name, in one query. */
+async function groupsOfPeople(db: Db, organizationId: string, userIds: string[]): Promise<Map<string, { id: string; display_name: string; external_id: string | null }[]>> {
+  const out = new Map<string, { id: string; display_name: string; external_id: string | null }[]>();
+  if (!userIds.length) return out;
+  const rows = await db.query<{ user_id: string; id: string; display_name: string; external_id: string | null }>(
+    'SELECT m.user_id, g.id, g.display_name, g.external_id FROM scim_groups g JOIN scim_group_members m ON m.group_id = g.id WHERE g.organization_id = $1 AND m.user_id = ANY($2::uuid[]) ORDER BY g.display_name',
+    [organizationId, userIds],
+  );
+  for (const { user_id, ...g } of rows) out.set(user_id, [...(out.get(user_id) ?? []), g]);
+  return out;
+}
+
+/**
+ * The teams each person's groups give, applied (only to those active). Who they
+ * are and their groups are read in two queries for all of them; the teams are
+ * then applied person by person.
+ */
+async function recomputeMany(db: Db, organizationId: string, userIds: string[], settings?: Settings): Promise<Map<string, { added: string[]; changed: string[]; removed: string[] }>> {
+  const out = new Map<string, { added: string[]; changed: string[]; removed: string[] }>();
+  if (!userIds.length) return out;
+  const people = await db.query<{ user_id: string; email: string }>(
+    'SELECT s.user_id, u.email FROM scim_users s JOIN users u ON u.id = s.user_id WHERE s.organization_id = $1 AND s.user_id = ANY($2::uuid[]) AND s.active',
+    [organizationId, userIds],
+  );
+  if (!people.length) return out;
+  const { rules } = settings ?? (await settingsOf(db, organizationId));
+  const groups = await groupsOfPeople(db, organizationId, people.map((p) => p.user_id));
+  for (const p of people) {
+    // A rule names a group as the provider's sign-in does: by its name or by its id (Entra sends ids).
+    const names = (groups.get(p.user_id) ?? []).flatMap((g) => [g.display_name, ...(g.external_id ? [g.external_id] : [])]);
+    out.set(p.user_id, await applyTeams(db, organizationId, p.user_id, p.email, teamsFor(rules, names)));
+  }
+  return out;
+}
+
 /** The teams a person's groups give, applied (only while active). */
 async function recompute(db: Db, organizationId: string, userId: string, settings?: Settings): Promise<{ added: string[]; changed: string[]; removed: string[] } | null> {
-  const p = (await db.query<{ email: string; active: boolean }>('SELECT u.email, s.active FROM scim_users s JOIN users u ON u.id = s.user_id WHERE s.organization_id = $1 AND s.user_id = $2', [organizationId, userId]))[0];
-  if (!p?.active) return null;
-  const { rules } = settings ?? (await settingsOf(db, organizationId));
-  const groups = await db.query<{ display_name: string; external_id: string | null }>(
-    'SELECT g.display_name, g.external_id FROM scim_groups g JOIN scim_group_members m ON m.group_id = g.id WHERE g.organization_id = $1 AND m.user_id = $2',
-    [organizationId, userId],
-  );
-  // A rule names a group as the provider's sign-in does: by its name or by its id (Entra sends ids).
-  const names = groups.flatMap((g) => [g.display_name, ...(g.external_id ? [g.external_id] : [])]);
-  return applyTeams(db, organizationId, userId, p.email, teamsFor(rules, names));
+  return (await recomputeMany(db, organizationId, [userId], settings)).get(userId) ?? null;
 }
 
 /** The teams a change added, changed or removed, for the activity log: only what happened. */
@@ -319,6 +353,13 @@ async function changeUser(db: Db, organizationId: string, p: PersonRow, change: 
       WHERE organization_id = $1 AND user_id = $2`,
     [organizationId, p.user_id, change.userName ?? null, change.externalId !== undefined, change.externalId ?? null],
   );
+  // In the activity log: the email is how they sign in and recover their password, so it says from what to what.
+  const changed: Record<string, unknown> = {};
+  if (change.email && change.email !== p.email) changed['email'] = { from: p.email, to: change.email };
+  if (change.userName && change.userName !== p.user_name) changed['user_name'] = { from: p.user_name, to: change.userName };
+  if (change.name && change.name.slice(0, MAX_NAME_LENGTH) !== p.name) changed['name'] = true;
+  if (change.externalId !== undefined && change.externalId !== p.external_id) changed['external_id'] = true;
+  if (Object.keys(changed).length) await audit(db, { organizationId, action: 'scim.update', target: change.email ?? p.email, details: changed });
   if (change.active !== undefined) await setActive(db, organizationId, { ...p, email: change.email ?? p.email }, change.active);
 }
 
@@ -415,7 +456,8 @@ function filterOf(filter: string | undefined, allowed: Record<string, string>): 
 }
 
 function page(startIndex: string | undefined, count: string | undefined): { offset: number; limit: number; start: number } {
-  const start = Math.max(1, Number.parseInt(startIndex ?? '1', 10) || 1);
+  // Clamped: a huge startIndex would otherwise reach the query as 1e+21.
+  const start = Math.min(MAX_START, Math.max(1, Number.parseInt(startIndex ?? '1', 10) || 1));
   const limit = Math.min(MAX_PAGE, Math.max(0, Number.parseInt(count ?? String(MAX_PAGE), 10) || 0) || (count === '0' ? 0 : MAX_PAGE));
   return { offset: start - 1, limit, start };
 }
@@ -427,8 +469,9 @@ export async function listUsers(db: Db, organizationId: string, q: { filter?: st
   const params = f ? [organizationId, f.value] : [organizationId];
   const total = (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM scim_users s JOIN users u ON u.id = s.user_id WHERE ${where}`, params))[0]!.n;
   const rows = await db.query<PersonRow>(`${PERSON} WHERE ${where} ORDER BY s.created_at, s.user_id LIMIT ${limit} OFFSET ${offset}`, params);
+  const groups = await groupsOfPeople(db, organizationId, rows.map((r) => r.user_id));
   const resources = [];
-  for (const r of rows) resources.push(await userResource(db, organizationId, r, base));
+  for (const r of rows) resources.push(await userResource(db, organizationId, r, base, groups));
   return { schemas: [LIST_SCHEMA], totalResults: total, startIndex: start, itemsPerPage: resources.length, Resources: resources };
 }
 
@@ -443,16 +486,26 @@ interface GroupRow {
 }
 
 async function group(db: Db, organizationId: string, id: string): Promise<GroupRow> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ScimError(404, `There is no group ${id}.`);
+  if (!UUID.test(id)) throw new ScimError(404, `There is no group ${id}.`);
   const row = (await db.query<GroupRow>('SELECT * FROM scim_groups WHERE organization_id = $1 AND id = $2', [organizationId, id]))[0];
   if (!row) throw new ScimError(404, `There is no group ${id}.`);
   return row;
 }
 
-async function groupResource(db: Db, g: GroupRow, base: string, withMembers = true) {
-  const members = withMembers
-    ? await db.query<{ user_id: string; name: string }>('SELECT m.user_id, u.name FROM scim_group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = $1 ORDER BY u.name', [g.id])
-    : [];
+/** The members of each of these groups, by name, in one query. */
+async function membersOfGroups(db: Db, groupIds: string[]): Promise<Map<string, { user_id: string; name: string }[]>> {
+  const out = new Map<string, { user_id: string; name: string }[]>();
+  if (!groupIds.length) return out;
+  const rows = await db.query<{ group_id: string; user_id: string; name: string }>(
+    'SELECT m.group_id, m.user_id, u.name FROM scim_group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ANY($1::uuid[]) ORDER BY u.name',
+    [groupIds],
+  );
+  for (const { group_id, ...m } of rows) out.set(group_id, [...(out.get(group_id) ?? []), m]);
+  return out;
+}
+
+async function groupResource(db: Db, g: GroupRow, base: string, withMembers = true, read?: Map<string, { user_id: string; name: string }[]>) {
+  const members = withMembers ? ((read ?? (await membersOfGroups(db, [g.id]))).get(g.id) ?? []) : [];
   return {
     schemas: [GROUP_SCHEMA],
     id: g.id,
@@ -467,7 +520,7 @@ async function groupResource(db: Db, g: GroupRow, base: string, withMembers = tr
 async function knownMembers(db: Db, organizationId: string, value: unknown): Promise<string[]> {
   const ids = (Array.isArray(value) ? value : value ? [value] : [])
     .map((m) => (typeof m === 'object' && m ? (m as { value?: unknown }).value : m))
-    .filter((v): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v))
+    .filter((v): v is string => typeof v === 'string' && UUID.test(v))
     .slice(0, MAX_MEMBERS);
   if (!ids.length) return [];
   const rows = await db.query<{ user_id: string }>('SELECT user_id FROM scim_users WHERE organization_id = $1 AND user_id = ANY($2::uuid[]) AND deleted_at IS NULL', [
@@ -479,8 +532,7 @@ async function knownMembers(db: Db, organizationId: string, value: unknown): Pro
 
 /** The people whose groups changed get the teams their groups give now. */
 async function recomputeAll(db: Db, organizationId: string, userIds: Iterable<string>) {
-  const settings = await settingsOf(db, organizationId);
-  for (const id of new Set(userIds)) await recompute(db, organizationId, id, settings);
+  await recomputeMany(db, organizationId, [...new Set(userIds)]);
 }
 
 export async function createGroup(db: Db, organizationId: string, input: { displayName?: unknown; externalId?: unknown; members?: unknown }, base: string) {
@@ -513,8 +565,9 @@ export async function listGroups(db: Db, organizationId: string, q: { filter?: s
   const total = (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM scim_groups WHERE ${where}`, params))[0]!.n;
   const rows = await db.query<GroupRow>(`SELECT * FROM scim_groups WHERE ${where} ORDER BY created_at, id LIMIT ${limit} OFFSET ${offset}`, params);
   const withMembers = !/\bmembers\b/i.test(q.excludedAttributes ?? '');
+  const members = withMembers ? await membersOfGroups(db, rows.map((r) => r.id)) : undefined;
   const resources = [];
-  for (const r of rows) resources.push(await groupResource(db, r, base, withMembers));
+  for (const r of rows) resources.push(await groupResource(db, r, base, withMembers, members));
   return { schemas: [LIST_SCHEMA], totalResults: total, startIndex: start, itemsPerPage: resources.length, Resources: resources };
 }
 
@@ -557,24 +610,34 @@ async function renameGroup(db: Db, organizationId: string, g: GroupRow, name: st
 export async function patchGroup(db: Db, organizationId: string, id: string, body: unknown, base: string) {
   const g = await group(db, organizationId, id);
   let changed = 0;
+  let name = g.display_name;
   for (const o of operationsOf(body)) {
     const op = text(o.op).toLowerCase();
     const path = text(o.path);
     const one = /^members\[\s*value\s+eq\s+"([^"]+)"\s*\]$/i.exec(path);
     if (op === 'add' && /^members$/i.test(path)) changed += await setMembers(db, organizationId, g, { add: await knownMembers(db, organizationId, o.value) });
-    else if (op === 'remove' && one) changed += await setMembers(db, organizationId, g, { remove: [one[1]!] });
+    else if (op === 'remove' && one) changed += await setMembers(db, organizationId, g, { remove: UUID.test(one[1]!) ? [one[1]!] : [] });
     else if (op === 'remove' && /^members$/i.test(path)) {
       const ids = o.value === undefined ? undefined : await knownMembers(db, organizationId, o.value);
       changed += await setMembers(db, organizationId, g, ids ? { remove: ids } : { set: [] });
     } else if (op === 'replace' && /^members$/i.test(path)) changed += await setMembers(db, organizationId, g, { set: await knownMembers(db, organizationId, o.value) });
-    else if ((op === 'replace' || op === 'add') && /^displayname$/i.test(path)) await renameGroup(db, organizationId, g, text(o.value, 200) || g.display_name);
+    else if ((op === 'replace' || op === 'add') && /^displayname$/i.test(path)) {
+      name = text(o.value, 200) || g.display_name;
+      await renameGroup(db, organizationId, g, name);
+    }
     else if ((op === 'replace' || op === 'add') && !path && o.value && typeof o.value === 'object') {
       const v = o.value as { displayName?: unknown; members?: unknown; externalId?: unknown };
-      if (v.displayName !== undefined || v.externalId !== undefined) await renameGroup(db, organizationId, g, text(v.displayName, 200) || g.display_name, text(v.externalId) || null);
+      if (v.displayName !== undefined || v.externalId !== undefined) {
+        name = text(v.displayName, 200) || g.display_name;
+        await renameGroup(db, organizationId, g, name, text(v.externalId) || null);
+      }
       if (v.members !== undefined) changed += await setMembers(db, organizationId, g, op === 'add' ? { add: await knownMembers(db, organizationId, v.members) } : { set: await knownMembers(db, organizationId, v.members) });
     } else if (!['add', 'replace', 'remove'].includes(op)) throw new ScimError(400, `Unknown operation "${text(o.op)}".`, 'invalidSyntax');
   }
-  if (changed) await audit(db, { organizationId, action: 'scim.group', target: g.display_name, details: { changed } });
+  // A new name counts: a team rule may name the group, so its members' teams follow it.
+  if (changed || name !== g.display_name) {
+    await audit(db, { organizationId, action: 'scim.group', target: name, details: { changed, ...(name !== g.display_name ? { renamed_from: g.display_name } : {}) } });
+  }
   return getGroup(db, organizationId, id, base);
 }
 

@@ -74,6 +74,11 @@ describe('calls', () => {
       await run();
       expect(call().headers['x-team']).toBeUndefined();
     }
+    // The person's applications and deliveries are the team's: the window names it there too.
+    for (const run of [() => api.myApps(), () => api.myDeliveries()]) {
+      await run();
+      expect(call().headers['x-team']).toBe('acme/sales');
+    }
   });
 
   it('send files as they are, and the key of an unlocked share link in a header', async () => {

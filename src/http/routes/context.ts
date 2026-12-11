@@ -18,7 +18,7 @@ import { filterDependencies, type DashboardDoc } from '../../dashboards/validate
 
 /** A frame's script of the team's own components; none when the team has none. Never cached: approvals change it. */
 export function script(c: Ctx, code: string | null): Response {
-  if (code === null) return c.json({ error: 'This team has no components of its own.' }, 404);
+  if (code === null) return c.json({ error: 'This team has no components of its own.', code: 'components.none', params: {} }, 404);
   return new Response(code, {
     headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' },
   });
@@ -138,6 +138,8 @@ export function routeContext(services: McpServices, options: ApiOptions) {
     const inputs: Record<string, string> = {};
     for (const [key, list] of Object.entries(rest)) {
       if (key.startsWith('in.')) inputs[key.slice(3)] = list[0] ?? '';
+      // A detail list's paging (page.offset, page.limit): dotted, so no filter's name can be the same.
+      else if (key.startsWith('page.')) continue;
       // The request's own options (a download's format, a share key) are never a filter's value.
       else if (!isReservedQueryName(key)) values[key] = list;
     }
@@ -155,7 +157,7 @@ export function routeContext(services: McpServices, options: ApiOptions) {
    * request names (?format=xlsx). The name is made of its parts and the day.
    */
   /**
-   * A page of a detail list's rows (?offset=, ?limit=): the rows are read once,
+   * A page of a detail list's rows (?page.offset=, ?page.limit=): the rows are read once,
    * up to DRILL_ROW_LIMIT, and sliced here, so every page and the download
    * share one query. total is what was read; truncated, that the data has more.
    */
@@ -167,8 +169,8 @@ export function routeContext(services: McpServices, options: ApiOptions) {
       const n = Number(v);
       return v !== undefined && Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : fallback;
     };
-    const limit = number(c.req.query('limit'), 1, DRILL_PAGE_MAX, DRILL_PAGE);
-    const offset = number(c.req.query('offset'), 0, Math.max(0, r.rows.length - 1), 0);
+    const limit = number(c.req.query('page.limit'), 1, DRILL_PAGE_MAX, DRILL_PAGE);
+    const offset = number(c.req.query('page.offset'), 0, Math.max(0, r.rows.length - 1), 0);
     return {
       label: r.label,
       columns: r.columns.map(({ name, type }) => ({ name, type, title: r.headers[name] ?? name })),

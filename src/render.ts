@@ -563,7 +563,7 @@ export function createPageRenderer(
     const folder = '/page/drawn/';
     // The policy the web serves the page's files with, closed: its own files only, in an opaque origin.
     const headers = {
-      'content-security-policy': pageCsp({ folder: `${ORIGIN}${folder}`, open: false, sites: [], ancestors: [] }),
+      'content-security-policy': pageCsp({ folders: [`${ORIGIN}${folder}`], open: false, sites: [], ancestors: [] }),
       'access-control-allow-origin': '*',
       'x-content-type-options': 'nosniff',
     };

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CreatedLink } from '../../web/src/api';
 import { t } from '../../web/src/i18n';
 import { embedCode, SharePanel } from '../../web/src/pages/SharePanel';
+import { ConfirmHost } from '../../web/src/ui';
 import { SharedView } from '../../web/src/pages/SharedView';
 import { Fail, fakeServer } from './fake-server';
 import { EMBED_SCRIPT } from '../../src/embed-script';
@@ -153,6 +154,29 @@ describe('SharePanel, for other sites', () => {
     expect(document.querySelector('.share-code')?.textContent).toContain('new SignJWT({ params: { region: "…" } })');
     await user.click(screen.getByRole('button', { name: t('share.createdDone') }));
     expect(screen.queryByRole('textbox', { name: t('share.secret') })).toBeNull();
+  });
+});
+
+describe('SharePanel of an archived dashboard', () => {
+  it('lists its links to revoke them, says they open again on restoring it, and makes no new one', async () => {
+    const link = { prefix: 'sl_abcdefgh', label: 'Leaked', created_by: 'Ana', created_at: new Date().toISOString(), expires_at: null, password: false, last_used_at: null, uses: 3, status: 'active', embed_sites: [], signed: false };
+    const server = fakeServer({
+      'GET /api/dashboards/sales/links': () => ({ enabled: true, url_base: 'https://dash.example.org/s/', embed_base: 'https://dash.example.org/embed/', links: [link] }),
+      'DELETE /api/dashboards/sales/links/sl_abcdefgh': () => ({ ok: true }),
+    });
+    render(
+      <>
+        <ConfirmHost />
+        <SharePanel name="sales" title="Sales" filters={[]} published archived created={null} onCreated={() => {}} onDismiss={() => {}} />
+      </>,
+    );
+    const user = userEvent.setup({ delay: null });
+    await screen.findByText('Leaked');
+    expect(screen.getByText(t('share.archived'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('share.create') })).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('share.revoke') }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('share.revoke') }));
+    await waitFor(() => expect(server.to('DELETE /api/dashboards/sales/links/sl_abcdefgh')).toHaveLength(1));
   });
 });
 

@@ -502,7 +502,7 @@ export interface GuideRead {
  */
 export async function readGuideForAssistant(db: Db, teamId: string, input: GuideRead) {
   const guide = await readGuide(db, teamId, input.name);
-  if (input.section !== undefined && input.lines !== undefined) throw new UserError('Ask for a section or for lines, not both.', 'invalid');
+  if (input.section !== undefined && input.lines !== undefined) throw new UserError('Ask for a section or for lines, not both.', 'invalid', 'guide.section_or_lines');
   const path = input.file === undefined ? '' : cleanGuidePath(input.file).replace(/^\/+|\/+$/g, '');
   if (!path && input.section === undefined && input.lines === undefined) {
     const files = await fileEntries(db, teamId, guide.name);

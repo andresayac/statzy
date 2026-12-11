@@ -42,6 +42,9 @@ export const TOKEN_MAX_CHOICES = [30, 90, 365, null] as const;
 /** A file for the assistant: at most this large; a picture smaller still, the most the model's API reads. */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Longest message a person can send the assistant: the server refuses more, the box takes no more. */
+export const MAX_MESSAGE_CHARS = 20_000;
+
 /** Files attached to one message, and kept in one conversation, at most. */
 export const MAX_FILES_PER_MESSAGE = 3;
 export const MAX_FILES_PER_CONVERSATION = 12;

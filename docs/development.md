@@ -100,7 +100,7 @@ Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run
 | `src/catalog.ts` | The team's datasets as leads review them: where each is used, certification |
 | `src/shared/` | Code both the server and the browsers run: the template language (`template.ts`), limits and choices (`limits.ts`), design tokens, languages |
 | `src/shared/api/` | The HTTP API's contract, written once: what the server sends and the web app reads (`Me`, chat events, alerts, roles…). The server's modules and `web/src/api` re-export these types under their usual names; where the server keeps a richer type of its own (a Zod schema), `test/wire-contract.test.ts` checks it still fits |
-| `src/http/` | Web API (including the assistant's streamed chat), static files and the sandboxed frame |
+| `src/http/` | The web API (`api.ts`, one file per part in `routes/`, what they share in `kit.ts`; the assistant's chat is streamed), the read API (`v1.ts`), the directory (`scim.ts`), database agents (`agent.ts`), the files of pages made outside the platform (`pages.ts`), the page to stop deliveries (`unsubscribe.ts`), and static files with the sandboxed frame (`static.ts`) |
 | `src/connectors/` | Data connectors: ClickHouse, PostgreSQL, MySQL and MariaDB, and the file store of imported files (DuckDB); the pool and the limits on queries at once (`pool.ts`, `slots.ts`). `kernel.ts` is what every connection to a database does the same way (its turns here and across processes, a database not answering told at once, the time limit and its words, the rows and bytes kept); a database's own code is a `Driver` of it: how values are bound, how one statement runs and is stopped, how its rows and errors read. The plugins' connectors are drivers too (`src/server-plugins.ts`) |
 | `src/sql-guard.ts` | The read-only checks of every query, per SQL dialect, and the second check of the query as ClickHouse or PostgreSQL parse it |
 | `src/results.ts` | Dashboard results kept between requests: in memory, or in the platform's database when processes share it |
@@ -123,3 +123,12 @@ Before committing: `pnpm lint`, `pnpm run typecheck`, `pnpm test`, and `pnpm run
 | `gallery/` | The project's plugin gallery: its index, zips and sources |
 | `docs/` | Guides for using, running and extending the platform, and the project's requirements (`requirements.md`) |
 | `Dockerfile`, `deploy/` | Image and Docker Compose installation |
+
+## Routes of the web API
+
+- **Guards say who may call.** A route starts with one: `sessionOf(c)` (signed in), `memberOf(c)` or the context's `withTeam(c)` (signed in, with an active team), and in the administration `managedTeam`, `managedOrganization` or `needInstallationAdmin`. They throw a `Refusal` (401, 403) with a code the web app translates.
+- **Handlers throw, they do not catch.** A person's mistake is a `UserError` with a kind and a code (`'invalid'` 400, `'forbidden'` 403, `'not_found'` 404); the app's error handler (`fail` in `kit.ts`) answers it, and anything else as a 500 with a reference in the log. A route has no try/catch of its own.
+- **Administration refuses with 404.** Something a person cannot manage answers as if it did not exist (`admin.not_found`), so the API does not reveal which organizations, teams or people there are.
+- **Every change in the administration is in the activity log.** A changing admin route has `audited('action')`, which records it once it worked, or `unaudited('why')`; `test/audit.test.ts` fails when it has neither.
+- **The body is read with `body(c)`.** The API's middleware parses a JSON body once and refuses one that is not JSON (`request.bad_json`); `body(c)` and the audit read it from the context.
+- **Each error code is translated.** `test/web/error-codes.test.ts` fails when a code a person can meet is missing from a language's catalog (`web/src/locales`).

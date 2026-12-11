@@ -240,7 +240,7 @@ export function createApp(input: McpServices, options: AppOptions) {
   agentRoutes(app, services.db, services.pool.relay);
   // Share links embedded in other sites: the sites their pages, and the frames in them, may be shown in.
   // Files of pages made outside the platform, each in a sandbox of its own (before the web app's catch-all).
-  pageFileRoutes(app, services.db, services.pool.box);
+  pageFileRoutes(app, services.db, services.pool.box, services.publicUrl);
   staticRoutes(
     app,
     services.plugins,

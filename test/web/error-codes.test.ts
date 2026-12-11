@@ -21,19 +21,47 @@ function sources(dir: string): string[] {
   });
 }
 
-/** Every code written as a literal: the one after a UserError's kind, and `code: '…'` in an answer. */
+/** Every code written as a literal: the one after a UserError's kind, `code: '…'` in an answer, and a Refusal's. */
 function serverCodes(): Map<string, string> {
   const codes = new Map<string, string>();
   for (const file of sources('src')) {
     const text = readFileSync(file, 'utf8');
     for (const m of text.matchAll(/'(?:invalid|forbidden|not_found)',\s*'([a-z_]+(?:\.[a-z0-9_]+)+)'/g)) codes.set(m[1]!, file);
     for (const m of text.matchAll(/\bcode:\s*'([a-z_]+(?:\.[a-z0-9_]+)+)'/g)) codes.set(m[1]!, file);
+    for (const m of text.matchAll(/new Refusal\(\d+,\s*'[^']*',\s*'([a-z_]+(?:\.[a-z0-9_]+)+)'/g)) codes.set(m[1]!, file);
   }
   return codes;
 }
 
+/** Answers of the web API's routes written as { error: '…' } without a code: the web app could only show the English. */
+function uncoded(): string[] {
+  return sources(join('src', 'http'))
+    // The database agents' answers go to a program, not a person.
+    .filter((file) => !file.endsWith('agent.ts'))
+    .flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .flatMap((line, i) => (/json\(\{ error: /.test(line) && !/\bcode:/.test(line) ? [`${file}:${i + 1}`] : [])),
+    );
+}
+
+/** A person's mistake thrown with its kind and no code: the web app could only show the English. */
+function kindWithoutCode(): string[] {
+  return sources('src').flatMap((file) =>
+    [...readFileSync(file, 'utf8').matchAll(/new UserError\([^;]*?, '(?:invalid|forbidden|not_found)'\)/g)].map((m) => `${file}: ${m[0].slice(0, 80)}`),
+  );
+}
+
 describe('error codes', () => {
   const codes = serverCodes();
+
+  it('come with every mistake thrown with its kind', () => {
+    expect(kindWithoutCode()).toEqual([]);
+  });
+
+  it('come with every refusal a route answers itself', () => {
+    expect(uncoded()).toEqual([]);
+  });
 
   it('are found in the server code', () => {
     expect(codes.size).toBeGreaterThan(300);

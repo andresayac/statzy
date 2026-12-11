@@ -44,12 +44,16 @@ describe('a detail list of many rows', () => {
     expect(first.json).toMatchObject({ label: 'Every lead', offset: 0, total: 5000, truncated: true });
     expect(first.json.rows).toHaveLength(100);
     expect(first.json.rows[0]).toEqual(['lead_0', 0]);
-    const later = await ana.req('GET', '/api/dashboards/leads/drill/list?version=draft&offset=4900&limit=500');
+    const later = await ana.req('GET', '/api/dashboards/leads/drill/list?version=draft&page.offset=4900&page.limit=500');
     expect(later.json.rows).toHaveLength(100);
     expect(later.json.rows[0]).toEqual(['lead_4900', 4900]);
     // Past the end: the last page there is; a page too big: at most 500.
-    expect((await ana.req('GET', '/api/dashboards/leads/drill/list?version=draft&offset=99999')).json.offset).toBe(4999);
-    expect((await ana.req('GET', '/api/dashboards/leads/drill/list?version=draft&limit=5000')).json.rows).toHaveLength(500);
+    expect((await ana.req('GET', '/api/dashboards/leads/drill/list?version=draft&page.offset=99999')).json.offset).toBe(4999);
+    expect((await ana.req('GET', '/api/dashboards/leads/drill/list?version=draft&page.limit=5000')).json.rows).toHaveLength(500);
+    // offset and limit are names a filter may have: its values, never the paging.
+    const named = await ana.req('GET', '/api/dashboards/leads/drill/list?version=draft&offset=4900&limit=5');
+    expect(named.json).toMatchObject({ offset: 0 });
+    expect(named.json.rows).toHaveLength(100);
     // Every page, and the download, come from one query.
     const csv = await ana.req('GET', '/api/dashboards/leads/drill/list/csv?version=draft');
     expect(world.calls).toHaveLength(1);

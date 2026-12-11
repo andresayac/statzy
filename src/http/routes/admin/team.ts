@@ -32,33 +32,42 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
     '/api/admin/teams/:org/:team',
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
-      const org = await db.query<{ name: string }>('SELECT name FROM organizations WHERE id = $1', [team.organizationId]);
+      // Read at once: none of these depends on another.
+      const [org, canManage, view, ai, guides, datasets, invitations, [region], design, ownComponents, appsWaiting, pagesWaiting] = await Promise.all([
+        db.query<{ name: string }>('SELECT name FROM organizations WHERE id = $1', [team.organizationId]),
+        canManageOrganization(db, s.userId, team.organizationId),
+        teamAdminView(db, services.plugins, team.id),
+        teamUsage(db, { teamId: team.id, timeZone: services.timeZone }),
+        listGuidesForAdmin(db, team.id),
+        teamDatasets(db, team.id),
+        listInvitations(db, { teamId: team.id }),
+        db.query<{ currency: string | null; time_zone: string | null; locale: string | null }>('SELECT currency, time_zone, locale FROM teams WHERE id = $1', [team.id]),
+        teamDesignChoices(db, team.id),
+        new TeamComponents(db, team.id).list(),
+        toolsWaiting(db, team.id),
+        pendingPages(db, team.id),
+      ]);
       return c.json({
         id: teamRef(team),
         name: team.name,
         organization: { id: team.organizationSlug, name: org[0]?.name ?? team.organizationSlug },
-        can_manage_organization: await canManageOrganization(db, s.userId, team.organizationId),
-        ...(await teamAdminView(db, services.plugins, team.id)),
-        ai: await teamUsage(db, { teamId: team.id, timeZone: services.timeZone }),
-        guides: await listGuidesForAdmin(db, team.id),
-        datasets: await teamDatasets(db, team.id),
-        invitations: await listInvitations(db, { teamId: team.id }),
+        can_manage_organization: canManage,
+        ...view,
+        ai,
+        guides,
+        datasets,
+        invitations,
         mail: Boolean(options.mailer),
-        region: (
-          await db.query<{ currency: string | null; time_zone: string | null; locale: string | null }>(
-            'SELECT currency, time_zone, locale FROM teams WHERE id = $1',
-            [team.id],
-          )
-        )[0] ?? { currency: null, time_zone: null, locale: null },
+        region: region ?? { currency: null, time_zone: null, locale: null },
         region_defaults: { currency: services.currency ?? DEFAULT_CURRENCY, time_zone: services.timeZone, locale: options.locale },
         // The organization's design systems, and the one the team's dashboards use unless they pick another.
-        design: await teamDesignChoices(db, team.id),
+        design,
         // The team's own components and their review.
-        own_components: await new TeamComponents(db, team.id).list(),
+        own_components: ownComponents,
         // Tools of the team's applications waiting for a lead: new or changed.
-        apps_waiting: await toolsWaiting(db, team.id),
+        apps_waiting: appsWaiting,
         // Pages made outside the platform waiting for a lead to allow them.
-        pages_waiting: (await pendingPages(db, team.id)).length,
+        pages_waiting: pagesWaiting.length,
       });
     }),
   );
@@ -181,7 +190,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
       const org = await managedOrganization(c, s.userId);
       const teamParam = c.req.query('team');
       const team = teamParam ? await findTeam(db, `${org.slug}/${teamParam}`).catch(() => null) : null;
-      if (teamParam && !team) throw new UserError(NOT_FOUND, 'not_found');
+      if (teamParam && !team) throw new UserError(NOT_FOUND, 'not_found', 'admin.not_found');
       return c.json(await listAudit(db, { organizationId: org.id, teamId: team?.id, before: auditQuery(c), ...auditFilters((n) => c.req.query(n)) }));
     }),
   );
@@ -233,7 +242,7 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
       const org = await managedOrganization(c, s.userId);
       const teamParam = c.req.query('team');
       const team = teamParam ? await findTeam(db, `${org.slug}/${teamParam}`).catch(() => null) : null;
-      if (teamParam && !team) throw new UserError(NOT_FOUND, 'not_found');
+      if (teamParam && !team) throw new UserError(NOT_FOUND, 'not_found', 'admin.not_found');
       return auditCsv(c, s.userId, { organizationId: org.id, teamId: team?.id, name: [org.slug, ...(team ? [team.slug] : [])] });
     }),
   );

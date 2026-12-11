@@ -1,5 +1,4 @@
 import { audit } from '../../audit.js';
-import { checkTableUnused } from '../../catalog.js';
 import { UserError } from '../../errors.js';
 import {
   columnNames,
@@ -59,7 +58,8 @@ export function filesRoutes(app: ApiApp, services: McpServices) {
   app.post('/api/files/url', async (c) => {
     const who = editor(c);
     const body = (await c.req.json().catch(() => ({}))) as { url?: unknown; table?: unknown; replace?: unknown; every_minutes?: unknown };
-    if (!(await FETCHES.take(db, who.userId))) return c.json(tooMany, 429);
+    const wait = await FETCHES.wait(db, who.userId);
+    if (wait !== null) return c.json(tooMany, 429, { 'retry-after': String(wait) });
     const saved = await importFromAddress(
       { ...services, files: store() },
       who,
@@ -82,7 +82,8 @@ export function filesRoutes(app: ApiApp, services: McpServices) {
     const who = editor(c);
     const table = c.req.param('table');
     if (!(await hasSource(db, who.teamId, table))) throw new UserError(`"${table}" is not read from an address.`, 'not_found', 'file_source.none', { p1: table });
-    if (!(await FETCHES.take(db, who.userId))) return c.json(tooMany, 429);
+    const wait = await FETCHES.wait(db, who.userId);
+    if (wait !== null) return c.json(tooMany, 429, { 'retry-after': String(wait) });
     const r = await refreshSource({ ...services, files: store() }, who.teamId, table, { by: who, signal: c.req.raw.signal });
     await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'file.refresh', target: table, details: { ok: !r.error, rows: r.imported?.rows ?? null } });
     // The error itself, in the person's language; the source keeps it too.
@@ -153,9 +154,6 @@ export function filesRoutes(app: ApiApp, services: McpServices) {
     const ctx = memberOf(c);
     const who = ctx.who;
     const table = c.req.param('table');
-    if (who.role === 'viewer') throw new UserError('Viewers cannot delete imported files.', 'forbidden', 'import.viewer');
-    // Datasets that read the table would stop working: they go first.
-    await checkTableUnused(db, who.teamId, table);
     await deleteImport(db, store(), who, table);
     await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'file.delete', target: table });
     return c.json({ ok: true });

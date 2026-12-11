@@ -58,7 +58,8 @@ export async function pageView(
   };
 }
 
-export function pageFileRoutes(app: Hono, db: Db, box: SecretBox) {
+export function pageFileRoutes(app: Hono, db: Db, box: SecretBox, publicUrl?: string) {
+  const publicOrigin = publicUrl ? new URL(publicUrl).origin : null;
   /**
    * A file of a page. The address grants it (signed, for a day); nothing else
    * does, so a share link or an embedded page gets it without a session. The
@@ -78,10 +79,11 @@ export function pageFileRoutes(app: Hono, db: Db, box: SecretBox) {
     } catch {
       return c.text('Not found', 404, plain);
     }
-    const folder = `${new URL(c.req.url).origin}/page/${token}/`;
+    // Behind a proxy that does not pass the public Host, the browser asks at the public address, not the request's.
+    const folders = [new URL(c.req.url).origin, ...(publicOrigin ? [publicOrigin] : [])].map((o) => `${o}/page/${token}/`);
     const ancestors = grant.link ? await embedSitesByPrefix(db, grant.link) : [];
     const headers: Record<string, string> = {
-      'content-security-policy': pageCsp({ folder, open: info.approved, sites: info.sites, ancestors }),
+      'content-security-policy': pageCsp({ folders, open: info.approved, sites: info.sites, ancestors }),
       'permissions-policy': PERMISSIONS_POLICY,
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',

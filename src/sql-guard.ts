@@ -1634,6 +1634,69 @@ export function checkFileSql(sql: string): string {
   return text;
 }
 
+/** Words that end the tables of a FROM: a comma after them is no longer another table. */
+const AFTER_TABLES = new Set(['WHERE', 'GROUP', 'ORDER', 'HAVING', 'LIMIT', 'OFFSET', 'FETCH', 'QUALIFY', 'WINDOW', 'UNION', 'EXCEPT', 'INTERSECT', 'SELECT', 'RETURNING', 'USING']);
+
+/**
+ * The tables a query reads, by name in lower case (without their schema): what
+ * follows FROM and JOIN, and each table of a list after FROM, in subqueries too.
+ * Strings, comments, columns, aliases and table functions are not tables. A
+ * reader, not a check: a query it cannot follow gives the names it could place.
+ * A WITH's names count as tables, so a check that a table is unused errs on the
+ * side of keeping it.
+ */
+export function tablesReadIn(sql: string, dialect: SqlDialect = 'duckdb'): Set<string> {
+  const t = lex(sql, dialect);
+  const read = new Set<string>();
+  /** Per parenthesis: its function, whether a SELECT came, whether a comma there starts another table. */
+  const frames: { fn: string; select: boolean; tables: boolean }[] = [{ fn: '', select: false, tables: false }];
+  const at = new Set<number>();
+  for (let i = 0; i < t.length; i++) {
+    const tok = t[i]!;
+    const frame = frames.at(-1)!;
+    const prev = t[i - 1];
+    if (at.has(i)) {
+      let j = i;
+      // LATERAL (…), ONLY t: the table comes after the word.
+      if (isWord(t[j], 'LATERAL', 'ONLY') && !isSymbol(t[j + 1], '.') && !isSymbol(t[j + 1], ',')) j += 1;
+      if (isSymbol(t[j], '(')) {
+        // (a JOIN b ON …) holds tables; (SELECT …) is a subquery, read as any other.
+        if (!isWord(t[j + 1], 'SELECT', 'WITH', 'FROM', 'VALUES', 'TABLE')) at.add(j + 1);
+      } else if (isName(t[j])) {
+        let k = j;
+        while (isSymbol(t[k + 1], '.') && isName(t[k + 2])) k += 2;
+        if (!isSymbol(t[k + 1], '(')) read.add(t[k]!.value.toLowerCase());
+      }
+    }
+    if (tok.kind === 'symbol') {
+      if (tok.text === '(') {
+        const tables = at.has(i + 1);
+        frames.push({ fn: isName(prev) && !isSymbol(t[i - 2], '.') ? prev.value.toUpperCase() : '', select: false, tables });
+      } else if (tok.text === ')') {
+        if (frames.length > 1) frames.pop();
+      } else if (tok.text === ',' && frame.tables) {
+        at.add(i + 1);
+      }
+      continue;
+    }
+    if (tok.kind !== 'word' || isSymbol(prev, '.') || isWord(prev, 'AS')) continue;
+    const w = upper(tok);
+    if (w === 'SELECT') frame.select = true;
+    if (AFTER_TABLES.has(w)) frame.tables = false;
+    if (w === 'FROM') {
+      // IS DISTINCT FROM, and EXTRACT(x FROM y) and its kind, take no table.
+      if (isWord(prev, 'DISTINCT') && (isWord(t[i - 2], 'IS') || (isWord(t[i - 2], 'NOT') && isWord(t[i - 3], 'IS')))) continue;
+      if (FROM_SYNTAX_FN.has(frame.fn) && !frame.select) continue;
+      frame.tables = true;
+      at.add(i + 1);
+    } else if (w === 'JOIN') {
+      frame.tables = true;
+      at.add(i + 1);
+    }
+  }
+  return read;
+}
+
 /**
  * What a read in PostgreSQL or MySQL must not hold even inside it: a change in
  * a WITH or a subquery (WITH d AS (DELETE …)), or a read that locks rows

@@ -54,8 +54,12 @@ function hostOf(url: string): string {
 export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
   const { services, db, pool, guarded, managedTeam, teamRef, audited } = k;
 
-  /** Lists the databases a credential reaches, directly or through an agent, without saving anything. */
+  /**
+   * Lists the databases a credential reaches, directly or through an agent, without saving anything. Its address is
+   * checked first, every time: one saved before an address was refused (a link-local one) is not reached by a test.
+   */
   const reachable = async (settings: { url: string; username: string }, password: string, agentId?: string | null): Promise<string[]> => {
+    await checkConnectionHost(settings.url);
     const probe = pool.probe(
       connectionKind(settings.url),
       { url: settings.url, username: settings.username, timeoutMs: 20_000, maxRows: CONNECTION_DEFAULTS.maxRows, maxConcurrent: 1 },
@@ -161,7 +165,6 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
       const url = connectionUrl(str(b, 'url') ?? '');
-      await checkConnectionHost(url);
       const credentials = usesCredentials(connectionKind(url));
       const username = credentials ? (str(b, 'username') ?? '').trim() : '';
       const password = credentials ? (str(b, 'password') ?? '') : '';

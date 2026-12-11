@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asSubquery, checkBigQuerySql, checkMysqlSql, checkPostgresPlan, checkPostgresSql, checkSnowflakeSql, checkTsqlSql, findPlaceholders } from '../src/sql-guard.js';
+import { asSubquery, checkBigQuerySql, checkMysqlSql, checkPostgresPlan, checkPostgresSql, checkSnowflakeSql, checkTsqlSql, findPlaceholders, tablesReadIn } from '../src/sql-guard.js';
 
 /**
  * The read-only checks for PostgreSQL, MySQL and SQL Server connections: the queries a
@@ -462,5 +462,24 @@ describe('Snowflake queries', () => {
 
   it('finds placeholders outside strings, comments and quoted names', () => {
     expect([...findPlaceholders("SELECT {a:Date}, '{b:Date}', \"{c:Date}\" // {d:Date}\n, $${e:Date}$$, {f:Int64}", 'snowflake').keys()]).toEqual(['a', 'f']);
+  });
+});
+
+describe('the tables a query reads', () => {
+  const tables = (sql: string) => [...tablesReadIn(sql)].sort();
+
+  it('are what follows FROM and JOIN, in lists and subqueries, without their schema', () => {
+    expect(tables('SELECT region, sum(total) FROM orders GROUP BY region')).toEqual(['orders']);
+    expect(tables('SELECT * FROM main.orders o, "Region" r JOIN stock s ON s.id = o.id')).toEqual(['orders', 'region', 'stock']);
+    expect(tables('SELECT * FROM (SELECT a FROM inner_t) x WHERE a IN (SELECT a FROM other) AND EXISTS (SELECT 1 FROM third)')).toEqual(['inner_t', 'other', 'third']);
+    expect(tables('FROM orders SELECT count(*)')).toEqual(['orders']);
+    expect(tables('SELECT * FROM (a JOIN b USING (id))')).toEqual(['a', 'b']);
+    expect(tables('WITH w AS (SELECT * FROM base) SELECT * FROM w')).toEqual(['base', 'w']);
+  });
+
+  it('leave out columns, aliases, strings, comments, table functions and FROM inside functions', () => {
+    expect(tables("SELECT orders AS region, 'stock' FROM t /* FROM hidden */ -- JOIN gone")).toEqual(['t']);
+    expect(tables("SELECT extract(year FROM day), x IS DISTINCT FROM y FROM read_csv('a.csv')")).toEqual([]);
+    expect(tables('SELECT a, b FROM t WHERE x = 1 GROUP BY a, b ORDER BY a, b')).toEqual(['t']);
   });
 });

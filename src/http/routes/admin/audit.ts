@@ -26,7 +26,7 @@ export interface AuditEntry {
   /** Its details, in place of the request's body without its secrets. */
   details?: Record<string, unknown>;
 }
-export type AuditHow = (answer: Record<string, unknown>, body: Record<string, unknown>) => AuditEntry | Promise<AuditEntry>;
+export type AuditHow = (answer: Record<string, unknown>, body: Record<string, unknown>, actorId: string) => AuditEntry | Promise<AuditEntry>;
 
 /** What a route's path names: its organization, its team, and the rest of its parameters in order (what it acts on). */
 function namesOf(c: Ctx): { org: string | null; team: string | null; target: string } {
@@ -73,7 +73,7 @@ export function auditing(db: Db) {
           .clone()
           .json()
           .catch(() => ({}))) as Record<string, unknown>;
-        const more = await how(answer && typeof answer === 'object' ? answer : {}, b);
+        const more = await how(answer && typeof answer === 'object' ? answer : {}, b, s.userId);
         if (more.organizations) organizationIds = more.organizations;
         if (more.target !== undefined) {
           target = '';

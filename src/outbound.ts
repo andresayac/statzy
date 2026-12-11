@@ -242,3 +242,41 @@ export async function outboundFetch(input: string | URL | Request, init: Request
     url = next;
   }
 }
+
+/**
+ * A response's body, read in pieces up to a size: null, and the rest not read,
+ * when the server sends more (whatever its content-length said).
+ */
+export async function bodyWithin(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+  if (Number(res.headers.get('content-length') ?? 0) > maxBytes) {
+    await res.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const reader = res.body?.getReader();
+  if (!reader) return new Uint8Array(0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
+  }
+  return bytes;
+}
+
+/** A response's text, read up to a size in bytes: null when it is larger. */
+export async function textWithin(res: Response, maxBytes: number): Promise<string | null> {
+  const bytes = await bodyWithin(res, maxBytes);
+  return bytes && new TextDecoder('utf-8').decode(bytes);
+}

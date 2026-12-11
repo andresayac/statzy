@@ -75,6 +75,9 @@ describe('a schedule the assistant proposes', () => {
     expect(decided.json.action).toMatchObject({ status: 'done' });
     const set = await world.db.query<{ question: string; alert_when: string; frequency: string }>('SELECT question, alert_when, frequency FROM analysis_schedules');
     expect(set).toEqual([{ question: question.question, alert_when: question.alert_when, frequency: 'weekly' }]);
+    // The activity log records it as a scheduled question made in the form is, and where it was proposed.
+    const logged = await world.db.query<{ details: Record<string, unknown> }>("SELECT details FROM audit_log WHERE action = 'investigation.create'");
+    expect(logged).toEqual([{ details: expect.objectContaining({ question: question.question, frequency: 'weekly', recipients: 1, proposed_in: c }) }]);
     // The assistant learns it with the next message.
     const note = await world.db.query<{ pending_note: string }>('SELECT pending_note FROM conversations WHERE id = $1', [c]);
     expect(note[0]!.pending_note).toContain('it is set up');

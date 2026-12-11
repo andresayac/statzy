@@ -48,8 +48,9 @@ export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
   async function exportAll(c: Ctx, ctx: ReturnType<typeof withTeam>, name: string, source: string, q: ReturnType<typeof dataQuery>): Promise<Response> {
     const who = ctx.session.principal!;
     const exp = await ctx.dashboards.exportSource(name, q.kind, q.values, source, c.req.raw.signal);
-    if (exporting >= EXPORTS_AT_ONCE) return c.json({ error: 'Other exports are being written now. Try again in a minute.', code: 'export.busy' }, 429);
-    if (!(await EXPORTS.take(db, who.userId))) return c.json({ error: 'Too many exports in a few minutes. Try again in a while.', code: 'export.too_many' }, 429);
+    if (exporting >= EXPORTS_AT_ONCE) return c.json({ error: 'Other exports are being written now. Try again in a minute.', code: 'export.busy' }, 429, { 'retry-after': '60' });
+    const wait = await EXPORTS.wait(db, who.userId);
+    if (wait !== null) return c.json({ error: 'Too many exports in a few minutes. Try again in a while.', code: 'export.too_many' }, 429, { 'retry-after': String(wait) });
     const { locale } = await ctx.dashboards.regionOf({});
     const line = csvLine(locale);
     const encoder = new TextEncoder();
@@ -126,7 +127,8 @@ export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
     const renderer = services.renderer;
     if (!renderer || !(await renderer.available())) return c.json({ error: 'This server has no browser to print with.', code: 'pdf.unavailable' }, 503);
     const who = ctx.session.principal!;
-    if (!(await PDF_PRINTS.take(db, who.userId))) return c.json({ error: 'Too many PDFs in a few minutes. Try again in a while.', code: 'pdf.too_many' }, 429);
+    const wait = await PDF_PRINTS.wait(db, who.userId);
+    if (wait !== null) return c.json({ error: 'Too many PDFs in a few minutes. Try again in a while.', code: 'pdf.too_many' }, 429, { 'retry-after': String(wait) });
     const name = c.req.param('name');
     const file = await printDashboard(services, who, renderer, { name, version: q.kind, values: q.values, tab: q.tab, signal: c.req.raw.signal });
     const day = new Date().toISOString().slice(0, 10);

@@ -98,6 +98,10 @@ beforeAll(async () => {
     if (req.url === '/metadata') {
       res.writeHead(200, { 'content-type': 'application/samlmetadata+xml' });
       res.end(idp.metadata());
+    } else if (req.url === '/huge') {
+      // Larger than any provider's, without saying so.
+      res.writeHead(200, { 'content-type': 'application/samlmetadata+xml' });
+      res.end(idp.metadata() + '<!--' + 'x'.repeat(1_100_000) + '-->');
     } else {
       res.writeHead(404).end();
     }
@@ -143,6 +147,7 @@ describe('setting up SAML', () => {
     const code = async (over: Record<string, unknown>) => (await admin.req('PUT', '/api/admin/orgs/demo/sso', config({ metadata_xml: '', ...over }))).json.code;
     expect(await code({ metadata_xml: '<html>not metadata</html>' })).toBe('sso.saml_metadata');
     expect(await code({ metadata_xml: idp.metadata({ withoutRedirect: true }) })).toBe('sso.saml_metadata');
+    expect(await code({ metadata_url: metadataUrl.replace('/metadata', '/huge') })).toBe('sso.saml_metadata');
     expect(await code({ metadata_xml: `<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>${idp.metadata()}` })).toBe('sso.saml_metadata');
     expect(await code({ metadata_url: 'http://127.0.0.1:1/metadata' })).toBe('sso.unreachable');
     expect(await code({ metadata_url: 'http://idp.internal/metadata' })).toBe('sso.saml_bad_url');
@@ -291,6 +296,15 @@ describe('what a SAML answer says', () => {
     expect(readIdpMetadata(idp.metadata({ certificates: [idp.certificate, second] })).certificates).toHaveLength(2);
     const expired = selfSigned(generateKeyPairSync('rsa', { modulusLength: 2048 }), 'Old key', 1, new Date('2020-01-01'));
     expect(() => readCertificates(expired)).not.toThrow();
+  });
+
+  it('reads a federation’s metadata by the entity that signs people in', () => {
+    const own = idp.metadata().replace(/^<\?xml[^>]*>\s*/, '');
+    const federation = `<md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata">
+  <md:EntityDescriptor entityID="https://sp.elsewhere.example/"><md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/></md:EntityDescriptor>
+  ${own}
+</md:EntitiesDescriptor>`;
+    expect(readIdpMetadata(federation)).toMatchObject({ entityId: idp.entityId, ssoUrl: idp.ssoUrl });
   });
 
   it('refuses metadata that nests its elements deeper than any provider does', () => {

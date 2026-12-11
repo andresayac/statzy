@@ -119,6 +119,18 @@ describe('certified datasets', () => {
     expect(colombia.n).toBe(0);
   });
 
+  it('shows a lead how a dataset has been running, and nobody else', async () => {
+    await world.db.query(
+      `INSERT INTO query_log (team_id, user_id, connection_id, dataset_id, source, sql, row_count, duration_ms, error)
+       SELECT d.team_id, d.updated_by, d.connection_id, d.id, 'dashboard', 'SELECT 1', 7, 30, NULL FROM datasets d WHERE d.name = 'all_orders'`,
+    );
+    const runs = await req('GET', '/api/admin/teams/demo/spain/datasets/all_orders/runs', undefined, ana);
+    expect(runs).toMatchObject({ status: 200, json: { day: { runs: 1, failed: 0 }, runs: [{ by: 'Ana', source: 'dashboard', rows: 7, error: null }] } });
+    expect(await req('GET', '/api/admin/teams/demo/spain/datasets/nope/runs', undefined, ana)).toMatchObject({ status: 404, json: { code: 'dataset.not_found' } });
+    const luis = await signIn('luis@demo.com');
+    expect(await req('GET', '/api/admin/teams/demo/spain/datasets/all_orders/runs', undefined, luis)).toMatchObject({ status: 404, json: { code: 'admin.not_found' } });
+  });
+
   it('only lets the team leads certify', async () => {
     const luis = await signIn('luis@demo.com');
     expect((await req('PUT', '/api/admin/teams/demo/spain/datasets/all_orders/certified', undefined, luis)).status).toBe(404);

@@ -50,14 +50,14 @@ export class Refusal extends Error {
 /** The caller's session; refuses when there is none. */
 export function sessionOf(c: Ctx): Session {
   const s = c.get('session');
-  if (!s) throw new Refusal(401, 'Not signed in.');
+  if (!s) throw new Refusal(401, 'Not signed in.', 'auth.required');
   return s;
 }
 
 /** The caller's session and the team they work in; refuses when they are in none. */
 export function memberOf(c: Ctx): { session: Session; who: Principal } {
   const session = sessionOf(c);
-  if (!session.principal) throw new Refusal(403, 'You are not a member of any team yet.');
+  if (!session.principal) throw new Refusal(403, 'You are not a member of any team yet.', 'team.none');
   return { session, who: session.principal };
 }
 

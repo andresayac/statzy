@@ -5,41 +5,53 @@ import { Investigations } from '../../investigations/service.js';
 import { body, type ApiApp } from '../kit.js';
 import type { RouteContext } from './context.js';
 
+/** What a delivery says in the activity log: when it goes, to how many, with which filters. */
+export const scheduleDetails = (s: {
+  frequency: string;
+  weekday: number | null;
+  month_day: number | null;
+  hour: number;
+  filters: unknown;
+  recipients: unknown[];
+  outside: { email: string }[];
+  attach_pdf: boolean;
+  attach_csv: boolean;
+  data_format: string;
+  paused: boolean;
+  condition: unknown;
+}) => ({
+  frequency: s.frequency,
+  ...(s.weekday ? { weekday: s.weekday } : {}),
+  ...(s.month_day ? { month_day: s.month_day } : {}),
+  hour: s.hour,
+  filters: s.filters,
+  recipients: s.recipients.length,
+  // Addresses outside the team are named: the team's data goes to them.
+  ...(s.outside.length ? { outside: s.outside.map((o) => o.email) } : {}),
+  // Files with the team's data that leave the platform by email.
+  ...(s.attach_pdf || s.attach_csv ? { attachments: [...(s.attach_pdf ? ['pdf'] : []), ...(s.attach_csv ? [s.data_format] : [])] } : {}),
+  paused: s.paused,
+  // An alert: what it checks.
+  ...(s.condition ? { condition: s.condition } : {}),
+});
+
+/** What an investigation says in the activity log: what it asks, when, to how many, and when it sends. */
+export const investigationDetails = (i: { question: string; alert_when: string | null; frequency: string; weekday: number | null; month_day: number | null; hour: number; recipients: unknown[]; paused: boolean }) => ({
+  question: i.question.slice(0, 200),
+  ...(i.alert_when ? { alert_when: i.alert_when } : {}),
+  frequency: i.frequency,
+  ...(i.weekday ? { weekday: i.weekday } : {}),
+  ...(i.month_day ? { month_day: i.month_day } : {}),
+  hour: i.hour,
+  recipients: i.recipients.length,
+  paused: i.paused,
+});
+
 /** Scheduled deliveries, alerts and investigations. */
 export function scheduleRoutes(app: ApiApp, k: RouteContext) {
   const { services, options, db, withTeam } = k;
 
   const schedulesOf = (who: Principal) => new Schedules(services, who, options.mailer, options.pdf);
-
-  /** What a delivery says in the activity log: when it goes, to how many, with which filters. */
-  const scheduleDetails = (s: {
-    frequency: string;
-    weekday: number | null;
-    month_day: number | null;
-    hour: number;
-    filters: unknown;
-    recipients: unknown[];
-    outside: { email: string }[];
-    attach_pdf: boolean;
-    attach_csv: boolean;
-    data_format: string;
-    paused: boolean;
-    condition: unknown;
-  }) => ({
-    frequency: s.frequency,
-    ...(s.weekday ? { weekday: s.weekday } : {}),
-    ...(s.month_day ? { month_day: s.month_day } : {}),
-    hour: s.hour,
-    filters: s.filters,
-    recipients: s.recipients.length,
-    // Addresses outside the team are named: the team's data goes to them.
-    ...(s.outside.length ? { outside: s.outside.map((o) => o.email) } : {}),
-    // Files with the team's data that leave the platform by email.
-    ...(s.attach_pdf || s.attach_csv ? { attachments: [...(s.attach_pdf ? ['pdf'] : []), ...(s.attach_csv ? [s.data_format] : [])] } : {}),
-    paused: s.paused,
-    // An alert: what it checks.
-    ...(s.condition ? { condition: s.condition } : {}),
-  });
 
   const scheduleAudit = async (who: Principal, action: string, target: string, details: Record<string, unknown>) =>
     audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action, target, details });
@@ -102,18 +114,6 @@ export function scheduleRoutes(app: ApiApp, k: RouteContext) {
   // ---- scheduled investigations: a question for the analysis assistant, asked again on a schedule ----
 
   const investigationsOf = (who: Principal) => new Investigations(services, who, options.mailer);
-
-  /** What an investigation says in the activity log: what it asks, when, to how many, and when it sends. */
-  const investigationDetails = (i: { question: string; alert_when: string | null; frequency: string; weekday: number | null; month_day: number | null; hour: number; recipients: unknown[]; paused: boolean }) => ({
-    question: i.question.slice(0, 200),
-    ...(i.alert_when ? { alert_when: i.alert_when } : {}),
-    frequency: i.frequency,
-    ...(i.weekday ? { weekday: i.weekday } : {}),
-    ...(i.month_day ? { month_day: i.month_day } : {}),
-    hour: i.hour,
-    recipients: i.recipients.length,
-    paused: i.paused,
-  });
 
   app.get('/api/investigations', async (c) => {
     const ctx = withTeam(c);

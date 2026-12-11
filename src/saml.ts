@@ -5,7 +5,7 @@ import { isTag, type ChildNode, type Element } from 'domhandler';
 import { isEmail, MAX_NAME_LENGTH } from './admin.js';
 import { MarkupTooDeep, parseMarkup } from './markup.js';
 import { UserError } from './errors.js';
-import { outboundFetch } from './outbound.js';
+import { outboundFetch, textWithin } from './outbound.js';
 import type { ServiceProvider } from './shared/api/access.js';
 export type { ServiceProvider } from './shared/api/access.js';
 
@@ -130,9 +130,11 @@ export function readIdpMetadata(xml: string): SamlProvider {
     if (err instanceof MarkupTooDeep) throw fail('The metadata nests its elements far deeper than a provider’s metadata does.', 'sso.saml_metadata');
     throw err;
   }
+  // The entity that has the identity provider's descriptor: a federation's file names many entities, and the id must be its own.
   const all = [...elements(doc.children)];
-  const entity = all.find((e) => localName(e) === 'EntityDescriptor');
-  const idp = all.find((e) => localName(e) === 'IDPSSODescriptor');
+  const idpOf = (e: Element) => e.children.find((c): c is Element => isTag(c) && localName(c) === 'IDPSSODescriptor');
+  const entity = all.find((e) => localName(e) === 'EntityDescriptor' && idpOf(e));
+  const idp = entity && idpOf(entity);
   if (!entity || !idp) {
     throw fail('This is not a SAML identity provider’s metadata: it has no EntityDescriptor with an IDPSSODescriptor.', 'sso.saml_metadata');
   }
@@ -163,7 +165,8 @@ export async function fetchIdpMetadata(url: URL): Promise<SamlProvider> {
     throw fail(`The identity provider could not be reached (${err instanceof Error ? err.message : String(err)}).`, 'sso.unreachable');
   }
   if (!res.ok) throw fail(`The identity provider answered ${res.status}.`, 'sso.provider_error', { p1: res.status, p2: '' });
-  const xml = await res.text();
+  const xml = await textWithin(res, MAX_METADATA_BYTES);
+  if (xml === null) throw fail('The metadata is too large to be a provider’s.', 'sso.saml_metadata');
   return readIdpMetadata(xml);
 }
 

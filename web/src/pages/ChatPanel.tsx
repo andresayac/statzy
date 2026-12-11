@@ -34,7 +34,7 @@ import { ErrorText, formatDate, formatUsd, Icon, Popover } from '../ui';
 import { AssistantNotes } from './chat/AssistantNotes';
 import { ConversationList } from './chat/ConversationList';
 import { AttachmentTray, useAttachments } from './chat/attachments';
-import { ACCEPTED_FILES } from '../../../src/shared/limits';
+import { ACCEPTED_FILES, MAX_MESSAGE_CHARS } from '../../../src/shared/limits';
 import { draftChatHref, pageChatHref } from './chat/links';
 
 /** How often a conversation whose answer runs in another server process is read again. */
@@ -1179,7 +1179,7 @@ export function ChatPanel(props: ChatPanelProps) {
             attachments.add(pasted);
           }}
           disabled={overLimit}
-          maxLength={20000}
+          maxLength={MAX_MESSAGE_CHARS}
         />
         <div className="chat-foot">
           <div className="chat-foot-start">

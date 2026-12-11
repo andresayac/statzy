@@ -165,9 +165,11 @@ export function accountRoutes(app: ApiApp, k: RouteContext) {
     if (q['error']) return back({ app_error: String(q['error_description'] ?? q['error']).slice(0, 200) });
     try {
       const row = await finishSignIn(accountServices(), { state: q['state'] ?? '', code: q['code'] ?? '', userId: s.userId });
+      // In the application's team, whichever team the person switched to during the round trip.
+      const [team] = await db.query<{ organization_id: string }>('SELECT organization_id FROM teams WHERE id = $1', [row.team_id]);
+      if (team) await audit(db, { organizationId: team.organization_id, teamId: row.team_id, actorId: s.userId, action: 'app.account_connect', target: row.name });
       const p = s.principal;
       if (p && p.teamId === row.team_id) {
-        await audit(db, { organizationId: p.organizationId, teamId: p.teamId, actorId: p.userId, action: 'app.account_connect', target: row.name });
         const tools = await db.query('SELECT 1 FROM app_tools WHERE app_id = $1 LIMIT 1', [row.id]);
         if (p.role === 'lead' && !tools.length) {
           await refreshApp(db, services.pool.box, p.teamId, row.name, (r) => endpointFor(accountServices(), r, p.userId)).catch((err: unknown) =>
@@ -274,7 +276,7 @@ export function accountRoutes(app: ApiApp, k: RouteContext) {
   app.post('/api/me/team', async (c) => {
     const s = sessionOf(c);
     const team = (await body(c))['team'];
-    if (typeof team !== 'string' || !(await switchTeam(db, s, team))) return c.json({ error: 'You are not a member of that team.' }, 400);
+    if (typeof team !== 'string' || !(await switchTeam(db, s, team))) return c.json({ error: 'You are not a member of that team.', code: 'team.not_member', params: {} }, 400);
     return c.json({ ok: true });
   });
 

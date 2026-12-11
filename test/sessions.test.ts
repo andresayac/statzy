@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomBytes, scryptSync } from 'node:crypto';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
-import { deviceOf } from '../src/sessions.js';
+import { deviceOf, verifyPassword } from '../src/sessions.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 
 /**
@@ -108,5 +109,32 @@ describe('the browser a session was opened in', () => {
     expect(deviceOf(`${CHROME} Edg/131.0.0.0`)).toBe('Edge · Windows');
     expect(deviceOf('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36')).toBe('Chrome · Android');
     expect(deviceOf('curl/8.4.0')).toBe('');
+  });
+});
+
+describe('passwords as they are kept', () => {
+  /** A hash as the platform writes them, made with other parameters. */
+  const hashWith = (password: string, N: number, r: number, p: number, keyLength = 64) => {
+    const salt = randomBytes(16);
+    return ['scrypt', N, r, p, salt.toString('base64'), scryptSync(password, salt, keyLength, { N, r, p }).toString('base64')].join('$');
+  };
+
+  it('a hash made with older parameters is made again at the next sign-in', async () => {
+    await world.db.query("UPDATE users SET password_hash = $1 WHERE email = 'ana@demo.com'", [hashWith(PASSWORD, 1024, 8, 1)]);
+    expect((await new Browser(CHROME).login('ana@demo.com')).status).toBe(200);
+    const [row] = await world.db.query<{ password_hash: string }>("SELECT password_hash FROM users WHERE email = 'ana@demo.com'");
+    expect(row!.password_hash).toMatch(/^scrypt\$16384\$8\$5\$/);
+    expect(await verifyPassword(PASSWORD, row!.password_hash)).toBe(true);
+  });
+
+  it('a flood of checks waits in a bounded line; past it, the server says it is busy', async () => {
+    const cheap = hashWith('x', 16, 1, 1, 16);
+    // Two at once and two hundred waiting: the next one is refused, before any is checked.
+    const all = await Promise.allSettled(Array.from({ length: 203 }, () => verifyPassword('x', cheap)));
+    const refused = all.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(refused.map((r) => (r.reason as { code?: string }).code)).toEqual(['auth.busy']);
+    expect(all.filter((r) => r.status === 'fulfilled' && r.value)).toHaveLength(202);
+    // The line empties: the next check runs.
+    expect(await verifyPassword('x', cheap)).toBe(true);
   });
 });

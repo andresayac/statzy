@@ -152,23 +152,24 @@ export function installationAdminRoutes(app: ApiApp, k: AdminContext) {
   /** A one-time link to set a new password, for installations without email. */
   app.post(
     '/api/admin/people/reset-link',
-    // A reset link is installation-wide; it is recorded in every organization the person belongs to.
-    audited('person.reset_link', async (_r, b) =>
-      typeof b['email'] === 'string'
-        ? {
-            organizations: (
-              await db.query<{ id: string }>(
-                `SELECT DISTINCT o.id FROM users u
-                   JOIN organizations o ON o.id IN (
-                     SELECT t.organization_id FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = u.id
-                     UNION SELECT a.organization_id FROM organization_admins a WHERE a.user_id = u.id)
-                  WHERE u.email = $1`,
-                [b['email'].trim().toLowerCase()],
-              )
-            ).map((o) => o.id),
-          }
-        : {},
-    ),
+    // A reset link is installation-wide; it is recorded in every organization the person belongs to. For someone
+    // in none (another installation admin), in those of the admin who made it: the link lets them set that password.
+    audited('person.reset_link', async (_r, b, actorId) => {
+      if (typeof b['email'] !== 'string') return {};
+      const organizationsOf = async (where: string, value: string) =>
+        (
+          await db.query<{ id: string }>(
+            `SELECT DISTINCT o.id FROM users u
+               JOIN organizations o ON o.id IN (
+                 SELECT t.organization_id FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = u.id
+                 UNION SELECT a.organization_id FROM organization_admins a WHERE a.user_id = u.id)
+              WHERE ${where} = $1`,
+            [value],
+          )
+        ).map((o) => o.id);
+      const ofPerson = await organizationsOf('u.email', b['email'].trim().toLowerCase());
+      return { organizations: ofPerson.length ? ofPerson : await organizationsOf('u.id', actorId) };
+    }),
     guarded(async (c, s) => {
       await needInstallationAdmin(s.userId);
       const email = str(await body(c), 'email') ?? '';

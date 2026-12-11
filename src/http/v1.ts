@@ -65,7 +65,8 @@ export function v1Routes(app: Hono, services: McpServices, options: { locale: st
         'WWW-Authenticate': 'Bearer realm="statzy-api"',
       });
     }
-    if (!(await CALLS.take(db, `${who.userId}:${who.teamId}`))) return c.json({ error: 'Too many calls in a minute. Wait a moment.', code: 'api.too_many' }, 429, { 'retry-after': '60' });
+    const wait = await CALLS.wait(db, `${who.userId}:${who.teamId}`);
+    if (wait !== null) return c.json({ error: 'Too many calls in a minute. Wait a moment.', code: 'api.too_many' }, 429, { 'retry-after': String(wait) });
     return who;
   }
 
@@ -148,7 +149,8 @@ export function v1Routes(app: Hono, services: McpServices, options: { locale: st
     route(async (c, who) => {
       const renderer = services.renderer;
       if (!renderer || !(await renderer.available())) return c.json({ error: 'This server has no browser to print with.', code: 'pdf.unavailable' }, 503);
-      if (!(await PDFS.take(db, who.userId))) return c.json({ error: 'Too many PDFs in a few minutes. Try again in a while.', code: 'pdf.too_many' }, 429);
+      const wait = await PDFS.wait(db, who.userId);
+      if (wait !== null) return c.json({ error: 'Too many PDFs in a few minutes. Try again in a while.', code: 'pdf.too_many' }, 429, { 'retry-after': String(wait) });
       const name = c.req.param('name')!;
       const file = await printDashboard(services, who, renderer, { name, version: undefined, values: valuesOf(c, ['tab']), tab: c.req.query('tab'), signal: c.req.raw.signal });
       return c.body(new Uint8Array(file), 200, {

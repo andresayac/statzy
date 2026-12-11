@@ -211,7 +211,9 @@ export async function confirmSetup(db: Db, box: SecretBox, userId: string, code:
 async function enable(db: Db, box: SecretBox, userId: string, secret: Buffer, sealed: string, code: string) {
   const step = matchCode(secret, code);
   if (step === null) throw new UserError('That code does not match. Type the one the app shows now.', 'invalid', 'two_factor.wrong_code');
-  await db.query('UPDATE users SET totp_secret = $2, totp_enabled_at = now(), totp_last_step = $3 WHERE id = $1', [userId, sealed, step]);
+  // Only while it is off: a sign-in ticket made before the person set it up elsewhere must not replace what they set up.
+  const turned = await db.query('UPDATE users SET totp_secret = $2, totp_enabled_at = now(), totp_last_step = $3 WHERE id = $1 AND totp_enabled_at IS NULL RETURNING id', [userId, sealed, step]);
+  if (!turned.length) throw new UserError('Two-step sign-in is already on.', 'invalid', 'two_factor.on');
   return { recovery_codes: await saveRecoveryCodes(db, box, userId) };
 }
 

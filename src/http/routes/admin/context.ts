@@ -41,6 +41,12 @@ export function int(value: unknown, name: string, min: number, max: number): num
   return n;
 }
 
+/** A setting that is on or off: true or false, nothing else. A typo or "true" would otherwise turn it off. */
+export function flag(value: unknown, name: string): boolean {
+  if (typeof value !== 'boolean') throw new UserError(`${name} must be true or false.`, 'invalid', 'setting.boolean', { p1: name });
+  return value;
+}
+
 /** What the administration's route files share: who may manage what, and invitations. */
 export function adminContext(services: McpServices, options: AdminApiOptions) {
   const db = services.db;

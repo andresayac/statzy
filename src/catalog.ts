@@ -1,6 +1,7 @@
 import type { Db } from './db.js';
 import type { DashboardDoc } from './dashboards/validate.js';
 import { UserError } from './errors.js';
+import { tablesReadIn } from './sql-guard.js';
 import type { ParamDef } from './params.js';
 import { DATASET_NAME } from './workspace.js';
 
@@ -82,14 +83,16 @@ export async function pinnedVersions(db: Db, teamId: string) {
  * published dashboards whose earlier versions read it. Before an imported table or an extract's table goes.
  */
 export async function checkTableUnused(db: Db, teamId: string, table: string): Promise<void> {
-  const word = new RegExp(`(^|[^A-Za-z0-9_])"?${table.replace(/[^a-z0-9_]/g, '')}"?($|[^A-Za-z0-9_])`, 'i');
+  // The tables each query reads, not the word anywhere: a column, an alias or a string of the same name does not count.
+  const name = table.toLowerCase();
+  const reads = (sql: string) => tablesReadIn(sql, 'duckdb').has(name);
   const files = await db.query<{ id: string }>("SELECT id FROM connections WHERE team_id = $1 AND kind = 'files'", [teamId]);
   const current = await db.query<{ name: string; sql: string }>(
     "SELECT d.name, d.sql FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE d.team_id = $1 AND c.kind = 'files' ORDER BY d.name",
     [teamId],
   );
   const pinned = (await pinnedVersions(db, teamId)).filter((p) => files.some((f) => f.id === p.connection_id));
-  const users = [...new Set([...current, ...pinned].filter((d) => word.test(d.sql)).map((d) => d.name))].sort();
+  const users = [...new Set([...current, ...pinned].filter((d) => reads(d.sql)).map((d) => d.name))].sort();
   if (users.length) {
     const names = users.slice(0, 5).join(', ') + (users.length > 5 ? '…' : '');
     throw new UserError(

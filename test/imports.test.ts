@@ -306,6 +306,20 @@ describe('the team file store', () => {
     expect((await listImports(world.db, eva.teamId)).map((t) => t.name)).not.toContain('orphan');
   });
 
+  it('keeps a table a dataset reads, and deletes one whose name is only a column, an alias or a string there', async () => {
+    const make = (table: string, header: string[], row: string[]) =>
+      importTable(world.db, world.files, world.services.pool, eva, { table, fileName: `${table}.csv`, header, rows: [row], commaDecimals: false, replace: false });
+    await make('orders', ['region', 'total'], ['north', '3']);
+    await make('region', ['code'], ['north']);
+    await make('note', ['text'], ['x']);
+    const ws = new Workspace(world.services, eva);
+    await ws.saveDataset({ name: 'orders_by_region', connection: 'files', description: 'Orders by region.', sql: "SELECT region, sum(total) AS note FROM orders /* region */ WHERE region <> 'note' GROUP BY region" });
+    await expect(deleteImport(world.db, world.files, eva, 'orders')).rejects.toMatchObject({ code: 'import.in_use' });
+    await deleteImport(world.db, world.files, eva, 'region');
+    await deleteImport(world.db, world.files, eva, 'note');
+    expect((await listImports(world.db, eva.teamId)).map((t) => t.name)).toContain('orders');
+  });
+
   it('drops tables of an import that never finished when a store opens, and closes stores nobody uses', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'platform-left-'));
     const team = '00000000-0000-4000-8000-000000000001';

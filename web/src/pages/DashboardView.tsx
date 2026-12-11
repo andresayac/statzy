@@ -570,6 +570,9 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
         </button>
       </InspectorEmpty>
     );
+  } else if (shown === 'share' && dash.archived) {
+    // Archived: its links are closed until it is restored, and open again then; they can be revoked meanwhile.
+    body = <SharePanel name={name} title={dash.doc.title} filters={[]} published={dash.published} archived created={null} onCreated={setSharedLink} onDismiss={() => setSharedLink(null)} />;
   } else if (shown === 'share') {
     body = (
       <SectionJump>
@@ -732,7 +735,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
             onMove={move}
             onArchive={() => void archive()}
             onComments={dash.version.kind !== 'history' && !outside && !studio ? () => setPanel('comments') : undefined}
-            onShare={dash.can_edit && !dash.archived && !studio ? () => setPanel('share') : undefined}
+            onShare={dash.can_edit && !studio ? () => setPanel('share') : undefined}
             onPresent={dash.published && !studio ? () => setPresenting(true) : undefined}
           />
           <PublishPopover

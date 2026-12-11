@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
+import { scimRoutes } from '../src/http/scim.js';
 import { addOrganizationAdmin } from '../src/access.js';
 import { createOrganization, createTeam, createUser, listPeople, setMember, setPassword } from '../src/admin.js';
 import { createApp } from '../src/app.js';
@@ -84,6 +85,7 @@ const teamsOf = async (email: string) =>
 
 let admin: Browser;
 let scim: ReturnType<typeof directory>;
+let scimToken = '';
 const ids: Record<string, string> = {};
 
 beforeAll(async () => {
@@ -110,6 +112,7 @@ describe('the directory’s token', () => {
     expect(created.json.token).toMatch(/^scim_[\w-]{40,}$/);
     expect(created.json.token.startsWith(created.json.prefix)).toBe(true);
     scim = directory(created.json.token);
+    scimToken = created.json.token;
 
     const after = await admin.req('GET', '/api/admin/orgs/demo');
     expect(after.json.scim.token).toMatchObject({ prefix: created.json.prefix, last_used_at: null });
@@ -137,6 +140,34 @@ describe('the directory’s token', () => {
     expect((await scim('GET', '/Nothing')).status).toBe(404);
     const org = await admin.req('GET', '/api/admin/orgs/demo');
     expect(org.json.scim.token.last_used_at).not.toBeNull();
+  });
+
+  it('notes when the token was used once a minute at most, and answers a failure as SCIM does, without its cause', async () => {
+    const used = async () => (await world.db.query<{ last_used_at: Date }>('SELECT last_used_at FROM scim_tokens'))[0]!.last_used_at;
+    await world.db.query("UPDATE scim_tokens SET last_used_at = now() - interval '30 seconds'");
+    const recent = await used();
+    await scim('GET', '/ServiceProviderConfig');
+    expect(await used()).toEqual(recent);
+    await world.db.query("UPDATE scim_tokens SET last_used_at = now() - interval '2 minutes'");
+    await scim('GET', '/ServiceProviderConfig');
+    expect((await used()).getTime()).toBeGreaterThan(Date.now() - 60_000);
+
+    // The database fails behind the token check: a SCIM error, the cause only in the server's log.
+    const failing = new Proxy(world.db, {
+      get(target, key) {
+        if (key === 'query') return (sql: string, params?: unknown[]) => (/scim_tokens/.test(sql) ? target.query(sql, params) : Promise.reject(new Error('the database went away')));
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    const broken = new Hono();
+    scimRoutes(broken, failing, 'http://127.0.0.1:4000');
+    const res = await broken.request(`${ORIGIN}/scim/v2/Users`, { headers: { host: 'localhost', authorization: `Bearer ${scimToken}` } });
+    expect(res.status).toBe(500);
+    expect(res.headers.get('content-type')).toContain('application/scim+json');
+    const answer = await res.text();
+    expect(JSON.parse(answer)).toMatchObject({ schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: '500' });
+    expect(answer).not.toContain('went away');
   });
 
   it('works only once the organization has single sign-on, within its domains', async () => {
@@ -225,6 +256,15 @@ describe('people', () => {
     expect((await scim('PATCH', `/Users/${ids.marta}`, { Operations: 'nope' })).json).toMatchObject({ status: '400', scimType: 'invalidSyntax' });
     // Attributes the platform does not keep are left alone.
     expect((await scim('PATCH', `/Users/${ids.marta}`, patch({ op: 'add', path: 'title', value: 'Analyst' }))).status).toBe(200);
+    // The activity log says what changed: an email and a userName from what to what.
+    const log = await world.db.query<{ details: Record<string, unknown> }>("SELECT details FROM audit_log WHERE action = 'scim.update' ORDER BY id");
+    expect(log.map((e) => e.details)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: true }),
+        { email: { from: 'marta@demo.com', to: 'marta.ruiz@demo.com' } },
+        expect.objectContaining({ user_name: { from: 'marta@demo.com', to: 'marta.upn@corp.demo.com' } }),
+      ]),
+    );
   });
 });
 
@@ -261,6 +301,12 @@ describe('groups', () => {
     expect(await teamsOf('marta.ruiz@demo.com')).toEqual(['spain:lead:sso']);
     await scim('PATCH', `/Groups/${ids.sales}`, patch({ op: 'replace', path: 'displayName', value: 'Sales Spain' }));
     expect(await teamsOf('marta.ruiz@demo.com')).toEqual(['spain:editor:sso']);
+    // A rename is in the activity log, with the old name.
+    const renames = await world.db.query<{ target: string; details: { renamed_from?: string } }>("SELECT target, details FROM audit_log WHERE action = 'scim.group' AND details ? 'renamed_from' ORDER BY id");
+    expect(renames.map((e) => [e.details.renamed_from, e.target])).toEqual([
+      ['Sales Spain', 'Spain leads'],
+      ['Spain leads', 'Sales Spain'],
+    ]);
 
     const list = await scim('GET', `/Groups?filter=${encodeURIComponent('displayName eq "sales spain"')}&excludedAttributes=members`);
     expect(list.json.totalResults).toBe(1);
@@ -277,6 +323,30 @@ describe('groups', () => {
     const put = await scim('PUT', `/Groups/${ids.colombia}`, { displayName: 'Colombia', members: [{ value: ids.marta }] });
     expect(put.json.members).toHaveLength(1);
     expect(await teamsOf('marta.ruiz@demo.com')).toEqual(['colombia:viewer:sso', 'spain:editor:sso']);
+  });
+
+  it('lists each group with its own members, and each person with their own groups', async () => {
+    const groups = (await scim('GET', '/Groups')).json.Resources as { id: string; members: unknown[] }[];
+    expect(groups.length).toBeGreaterThan(1);
+    for (const g of groups) expect(g.members).toEqual((await scim('GET', `/Groups/${g.id}`)).json.members);
+    const people = (await scim('GET', '/Users')).json.Resources as { id: string; groups: unknown[] }[];
+    expect(people.some((p) => p.groups.length)).toBe(true);
+    for (const p of people) expect(p.groups).toEqual((await scim('GET', `/Users/${p.id}`)).json.groups);
+  });
+
+  it('answers ids and pages that are not ours as SCIM does, not with a failure', async () => {
+    const before = (await scim('GET', `/Groups/${ids.colombia}`)).json.members;
+    for (const bad of ['not-an-id', '-'.repeat(36)]) {
+      const res = await scim('PATCH', `/Groups/${ids.colombia}`, patch({ op: 'remove', path: `members[value eq "${bad}"]` }));
+      expect(res.status).toBe(200);
+      expect(res.json.members).toEqual(before);
+      expect((await scim('GET', `/Users/${bad}`)).status).toBe(404);
+      expect((await scim('GET', `/Groups/${bad}`)).status).toBe(404);
+    }
+    const far = await scim('GET', '/Users?startIndex=99999999999999999999999');
+    expect(far.status).toBe(200);
+    expect(far.json).toMatchObject({ Resources: [], startIndex: 1_000_000_000 });
+    expect((await scim('GET', '/Groups?startIndex=1e30&count=1e30')).status).toBe(200);
   });
 });
 

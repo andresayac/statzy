@@ -57,7 +57,7 @@ describe('a route of the web API that throws', () => {
     for (const path of ['/api/areas', '/api/chat', '/api/files', '/api/admin/orgs/demo/ai', '/api/me/sessions']) {
       const res = await get(path);
       expect(res.status, path).toBe(401);
-      expect(await res.json(), path).toEqual({ error: 'Not signed in.' });
+      expect(await res.json(), path).toEqual({ error: 'Not signed in.', code: 'auth.required', params: {} });
     }
   });
 });

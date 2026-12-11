@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -6,9 +6,11 @@ import { appCsp, WEB_DIR } from '../src/http/static.js';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { createToken, createUser, isEmail, removeMember, setMember, setPassword, slugify } from '../src/admin.js';
-import { allowResetRequest, createInvitation, acceptInvitation } from '../src/access.js';
+import { addOrganizationAdmin, allowResetRequest, createInvitation, acceptInvitation } from '../src/access.js';
 import { authenticate } from '../src/auth.js';
 import { loadConfig } from '../src/config.js';
+import type { Ctx } from '../src/http/kit.js';
+import { log } from '../src/log.js';
 import { connectionProblem } from '../src/http/routes/admin/data.js';
 import { toCsv } from '../src/shared/csv.js';
 import { readUpload } from '../src/files.js';
@@ -225,6 +227,16 @@ describe('brakes on guessing', () => {
     expect((await world.db.query('SELECT 1 FROM rate_limits WHERE key_hash = ANY($1)', [keys])).length).toBe(0);
   });
 
+  it('says how long until a used-up window ends', async () => {
+    const limiter = new Limiter('test-wait', 2, 90_000);
+    expect(await limiter.wait(world.db, 'k')).toBeNull();
+    expect(await limiter.wait(world.db, 'k')).toBeNull();
+    const wait = await limiter.wait(world.db, 'k');
+    expect(wait).toBeGreaterThan(80);
+    expect(wait).toBeLessThanOrEqual(90);
+    expect(await limiter.take(world.db, 'k')).toBe(false);
+  });
+
   it('counts share-link guesses sent all at once', async () => {
     const boards = new Dashboards(world.services, (await authenticate(world.db, world.tokens.anaSpain))!);
     await new Workspace(world.services, (await authenticate(world.db, world.tokens.anaSpain))!).saveDataset(DATASET);
@@ -293,6 +305,75 @@ describe('the web API', () => {
     expect(r).toMatchObject({ status: 400, json: { code: 'request.bad_json' } });
   });
 
+  it('refuses a body that is not JSON on any route, not only the administration', async () => {
+    const cookie = await cookieOf('ana@demo.com');
+    expect(await req('POST', '/api/dashboards', { raw: '{"title": ', cookie })).toMatchObject({ status: 400, json: { code: 'request.bad_json' } });
+  });
+
+  it('answers who may not call a route with a code the web app translates', async () => {
+    expect(await req('GET', '/api/dashboards')).toMatchObject({ status: 401, json: { code: 'auth.required' } });
+    // A state change that names no page it comes from is refused, signed in or not.
+    const cookie = await cookieOf('ana@demo.com');
+    const bare = await app.request(`${ORIGIN}/api/auth/logout`, { method: 'POST', headers: { host: 'localhost', cookie } });
+    expect(bare.status).toBe(403);
+    expect(await bare.json()).toMatchObject({ code: 'request.cross_site' });
+    expect(await req('GET', '/api/components/own/draft.js', { cookie })).toMatchObject({ status: 404, json: { code: 'components.none' } });
+    await createUser(world.db, { email: 'teamless@demo.com', name: 'Teamless' });
+    await setPassword(world.db, { email: 'teamless@demo.com', password: PASSWORD });
+    const teamless = await cookieOf('teamless@demo.com');
+    expect(await req('GET', '/api/dashboards', { cookie: teamless })).toMatchObject({ status: 403, json: { code: 'team.none' } });
+  });
+
+  it('parses a JSON body once, for the route and its audit to read', async () => {
+    const probe = createApp(world.services, { host: '127.0.0.1', locale: 'en-US' }).app;
+    probe.post('/api/probe', (c) => c.json({ parsed: (c as unknown as Ctx).get('parsedBody') ?? null }));
+    const r = await probe.request(`${ORIGIN}/api/probe`, { method: 'POST', headers: { host: 'localhost', origin: ORIGIN, 'content-type': 'application/json' }, body: '{"a":1}' });
+    expect(await r.json()).toEqual({ parsed: { a: 1 } });
+  });
+
+  it('says once that visitors come through a proxy it was not told about', async () => {
+    const warn = vi.spyOn(log, 'warn');
+    try {
+      const hinted = createApp(world.services, { host: '127.0.0.1', locale: 'en-US' }).app;
+      const signIn = () =>
+        hinted.request(`${ORIGIN}/api/auth/login`, {
+          method: 'POST',
+          headers: { host: 'localhost', origin: ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9' },
+          body: JSON.stringify({ email: 'ana@demo.com', password: PASSWORD }),
+        });
+      await signIn();
+      await signIn();
+      expect(warn.mock.calls.filter(([, m]) => String(m).includes('TRUST_PROXY')).length).toBe(1);
+      warn.mockClear();
+      const trusted = createApp(world.services, { host: '127.0.0.1', locale: 'en-US', trustProxy: 1 }).app;
+      await trusted.request(`${ORIGIN}/api/auth/login`, {
+        method: 'POST',
+        headers: { host: 'localhost', origin: ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9' },
+        body: JSON.stringify({ email: 'ana@demo.com', password: PASSWORD }),
+      });
+      expect(warn.mock.calls.filter(([, m]) => String(m).includes('TRUST_PROXY'))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('refuses an on/off setting that is not true or false, instead of turning it off', async () => {
+    await addOrganizationAdmin(world.db, { organization: 'demo', email: 'ana@demo.com' });
+    const cookie = await cookieOf('ana@demo.com');
+    for (const [path, key] of [
+      ['share-links', 'enabled'],
+      ['channels', 'allowed'],
+      ['usage-names', 'on'],
+      ['two-factor', 'required'],
+    ] as const) {
+      for (const body of [{}, { [key]: 'true' }, { [`${key}d`]: true }]) {
+        expect(await req('PUT', `/api/admin/orgs/demo/${path}`, { body, cookie }), `${path} ${JSON.stringify(body)}`).toMatchObject({ status: 400, json: { code: 'setting.boolean' } });
+      }
+    }
+    expect((await req('GET', '/api/admin/orgs/demo', { cookie })).json).toMatchObject({ share_links: true });
+    await world.db.query("DELETE FROM organization_admins WHERE user_id = (SELECT id FROM users WHERE email = 'ana@demo.com')");
+  });
+
   it('treats a missing link duration as invalid, not as "until revoked"', async () => {
     const cookie = await cookieOf('ana@demo.com');
     expect((await req('POST', '/api/me/team', { body: { team: 'demo/spain' }, cookie })).status).toBe(200);
@@ -306,8 +387,15 @@ describe('the web API', () => {
     expect((await req('GET', '/api/dashboards', { cookie, headers: { 'x-team': active } })).status).toBe(200);
     const other = active === 'demo/spain' ? 'demo/colombia' : 'demo/spain';
     expect(await req('GET', '/api/dashboards', { cookie, headers: { 'x-team': other } })).toMatchObject({ status: 409, json: { code: 'team.changed' } });
-    // Reading who you are works whatever the window shows.
+    // Reading who you are works whatever the window shows, and so does what is the person's own.
     expect((await req('GET', '/api/me', { cookie, headers: { 'x-team': other } })).status).toBe(200);
+    expect((await req('GET', '/api/me/sessions', { cookie, headers: { 'x-team': other } })).status).toBe(200);
+    // Their applications and deliveries are the active team's: a window showing another team is told.
+    for (const path of ['/api/me/apps', '/api/me/subscriptions']) {
+      expect(await req('GET', path, { cookie, headers: { 'x-team': other } })).toMatchObject({ status: 409, json: { code: 'team.changed' } });
+      expect((await req('GET', path, { cookie, headers: { 'x-team': active } })).status).toBe(200);
+    }
+    expect((await req('DELETE', '/api/me/apps/crm', { cookie, headers: { 'x-team': other } })).status).toBe(409);
   });
 
   it('does not send a stored password to a new address', async () => {
@@ -322,6 +410,22 @@ describe('the web API', () => {
     // Link-local addresses (cloud metadata) are refused.
     const meta = await req('POST', '/api/admin/teams/demo/spain/connections/check', { body: { url: 'http://169.254.169.254', username: 'x', password: 'y' }, cookie });
     expect(meta).toMatchObject({ status: 400, json: { code: 'connection.url_reserved' } });
+  });
+
+  it('checks a saved connection’s address again when it is tested', async () => {
+    const cookie = await cookieOf('ana@demo.com');
+    const where = "name = 'replica' AND team_id = (SELECT t.id FROM teams t JOIN organizations o ON o.id = t.organization_id WHERE o.slug = 'demo' AND t.slug = 'spain')";
+    const [saved] = await world.db.query<{ settings: Record<string, unknown> }>(`SELECT settings FROM connections WHERE ${where}`);
+    // Saved before link-local addresses were refused, say.
+    await world.db.query(`UPDATE connections SET settings = $1 WHERE ${where}`, [JSON.stringify({ ...saved!.settings, url: 'http://169.254.169.254:8123' })]);
+    try {
+      const before = world.calls.length;
+      const r = await req('POST', '/api/admin/teams/demo/spain/connections/replica/test', { cookie });
+      expect(r).toMatchObject({ status: 400, json: { code: 'connection.url_reserved' } });
+      expect(world.calls.length).toBe(before);
+    } finally {
+      await world.db.query(`UPDATE connections SET settings = $1 WHERE ${where}`, [JSON.stringify(saved!.settings)]);
+    }
   });
 
   it('sets up a first organization and team in one step, whatever the team is called', async () => {
@@ -418,6 +522,15 @@ describe('downloads and files', () => {
     );
     // Plain http: no HSTS, which only an https address may ask for.
     expect(me.headers.get('strict-transport-security')).toBeNull();
+  });
+
+  it('lets the frame load its files from the public address too, behind a proxy that does not pass it', async () => {
+    // The request comes to http://localhost; the public address is http://127.0.0.1:4000.
+    const csp = (await req('GET', '/frame?plugins=core')).headers.get('content-security-policy')!;
+    expect(csp).toContain('http://localhost/static/frame/frame.js');
+    expect(csp).toContain('http://127.0.0.1:4000/static/frame/frame.js');
+    expect(csp).toContain("style-src 'unsafe-inline' http://localhost http://127.0.0.1:4000");
+    expect(csp).toContain('font-src http://localhost http://127.0.0.1:4000');
   });
 
   it('asks browsers to keep to https when the platform is served over it', async () => {

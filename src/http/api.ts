@@ -25,8 +25,12 @@ import { scheduleRoutes } from './routes/schedules.js';
 import { datasetRoutes } from './routes/datasets.js';
 import { viewRoutes } from './routes/views.js';
 
-/** Routes that do not act on the active team, so a window showing another team may call them. */
-const TEAM_FREE_PATH = /^\/api\/(auth|shared|me|invitations|setup|admin)(\/|$)/;
+/**
+ * Routes that do not act on the active team, so a window showing another team may call them: of /api/me, the
+ * person's own (who they are, their language, two-step sign-in, sessions, password, switching team). Their
+ * applications and deliveries are the active team's, so those are checked.
+ */
+const TEAM_FREE_PATH = /^\/api\/(auth|shared|invitations|setup|admin)(\/|$)|^\/api\/me(\/(language|two-factor|sessions|password|team)(\/|$)|$)/;
 
 export type { ApiOptions };
 
@@ -46,15 +50,16 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
       const origin = c.req.header('origin');
       const own = new URL(c.req.url).origin;
       if (!origin || (origin !== own && !allowedOrigins.has(origin))) {
-        return c.json({ error: 'Cross-site request refused.' }, 403);
+        return c.json({ error: 'Cross-site request refused.', code: 'request.cross_site', params: {} }, 403);
       }
       // A body that says it is JSON and is not is refused, instead of being read as
       // empty: a cut-off request must not turn settings off or clear them.
       if ((c.req.header('content-type') ?? '').includes('application/json')) {
         const text = await c.req.text();
         if (text.trim()) {
+          // Parsed once here: body() and the admin audit read it from the context instead of parsing it again.
           try {
-            JSON.parse(text);
+            c.set('parsedBody', JSON.parse(text) as unknown);
           } catch {
             return c.json({ error: 'The request body is not valid JSON.', code: 'request.bad_json' }, 400);
           }

@@ -186,6 +186,9 @@ describe('an organization that requires it', () => {
     expect((await luis.req('PUT', '/api/admin/orgs/demo/two-factor', { required: true })).status).toBe(404);
     expect((await ana.req('PUT', '/api/admin/orgs/demo/two-factor', { required: true })).json).toEqual({ required: true });
     expect((await ana.req('GET', '/api/admin/orgs/demo')).json.require_two_factor).toBe(true);
+    // A session opened with the password alone ends; the admin's own goes on.
+    expect((await luis.req('GET', '/api/me')).status).toBe(401);
+    expect((await ana.req('GET', '/api/me')).status).toBe(200);
     const logged = await world.db.query<{ details: Record<string, unknown> }>("SELECT details FROM audit_log WHERE action = 'org.two_factor'");
     expect(logged[0]!.details).toEqual({ required: true });
   });
@@ -209,6 +212,8 @@ describe('an organization that requires it', () => {
   });
 
   it('lets an organization admin take it off a member who lost their phone', async () => {
+    const ticket = (await luis.login('luis@demo.com')).json.ticket;
+    expect((await luis.req('POST', '/api/auth/two-factor', { ticket, code: code(secret, 1) })).json).toEqual({ ok: true });
     const team = await ana.req('GET', '/api/admin/teams/demo/spain');
     expect(team.json.members.find((m: { email: string }) => m.email === 'luis@demo.com').two_factor).toBe(true);
     expect((await luis.req('DELETE', '/api/admin/teams/demo/spain/members/ana@demo.com/two-factor')).status).toBe(404);
@@ -218,6 +223,21 @@ describe('an organization that requires it', () => {
     expect(logged[0]!.target).toBe('luis@demo.com');
     // Still required: the next sign-in sets it up again.
     expect((await new Browser().login('luis@demo.com')).json.two_factor).toBe('enroll');
+  });
+
+  it('keeps what the person set up from being replaced by an older sign-in ticket', async () => {
+    const older = new Browser();
+    const olderTicket = (await older.login('luis@demo.com')).json.ticket;
+    const olderSecret = (await older.req('POST', '/api/auth/two-factor/setup', { ticket: olderTicket })).json.secret as string;
+    // Meanwhile, in another browser, Luis sets it up and signs in.
+    const newer = new Browser();
+    const newerTicket = (await newer.login('luis@demo.com')).json.ticket;
+    const newerSecret = (await newer.req('POST', '/api/auth/two-factor/setup', { ticket: newerTicket })).json.secret as string;
+    expect((await newer.req('POST', '/api/auth/two-factor/setup/confirm', { ticket: newerTicket, code: code(newerSecret) })).status).toBe(200);
+    const kept = await world.db.query<{ totp_secret: string }>("SELECT totp_secret FROM users WHERE email = 'luis@demo.com'");
+    expect(await older.req('POST', '/api/auth/two-factor/setup/confirm', { ticket: olderTicket, code: code(olderSecret) })).toMatchObject({ status: 400, json: { code: 'two_factor.on' } });
+    expect(await world.db.query("SELECT totp_secret FROM users WHERE email = 'luis@demo.com'")).toEqual(kept);
+    expect((await older.req('GET', '/api/me')).status).toBe(401);
   });
 
   it('leaves it to an installation admin for someone who also belongs to another organization', async () => {

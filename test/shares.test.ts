@@ -162,7 +162,11 @@ describe('opening a link', () => {
     // As if this visitor had already sent the window's six hundred.
     await world.db.query('UPDATE rate_limits SET count = 600 WHERE key_hash = $1', [SHARE_QUERIES.keyHash(`${link!.id}\nunknown`)]);
     for (const path of ['data?period=last_7_days', 'csv/sales', 'drill/x', 'drill/x/csv']) {
-      expect(await req('GET', `/api/shared/${t}/${path}`, undefined, ''), path).toMatchObject({ status: 429, json: { code: 'share.too_many' } });
+      const braked = await req('GET', `/api/shared/${t}/${path}`, undefined, '');
+      expect(braked, path).toMatchObject({ status: 429, json: { code: 'share.too_many' } });
+      // How long until the window of ten minutes ends.
+      expect(Number(braked.headers.get('retry-after'))).toBeGreaterThan(500);
+      expect(Number(braked.headers.get('retry-after'))).toBeLessThanOrEqual(600);
     }
     // The page itself still opens, and another link is not braked.
     expect((await req('GET', `/api/shared/${t}`, undefined, '')).status).toBe(200);
@@ -214,5 +218,19 @@ describe('a link stops working', () => {
     const log = await req('GET', '/api/admin/orgs/demo/audit', undefined, ana);
     const actions = log.json.entries.map((e: { action: string }) => e.action);
     for (const a of ['share.create', 'share.revoke', 'org.share_links']) expect(actions).toContain(a);
+  });
+
+  it('when revoked while the dashboard is archived, and stays closed once it is restored', async () => {
+    const created = await req('POST', '/api/dashboards/sales/links', { expires_days: 7 }, ana);
+    const t = tokenOf(created.json.url);
+    expect((await req('POST', '/api/dashboards/sales/archive', undefined, ana)).status).toBe(200);
+    // Its links are listed and revoked; no new one is made.
+    const listed = await req('GET', '/api/dashboards/sales/links', undefined, ana);
+    expect(listed.status).toBe(200);
+    expect(listed.json.links.map((l: { prefix: string }) => l.prefix)).toContain(created.json.prefix);
+    expect((await req('DELETE', `/api/dashboards/sales/links/${created.json.prefix}`, undefined, ana)).status).toBe(200);
+    expect(await req('POST', '/api/dashboards/sales/links', { expires_days: 7 }, ana)).toMatchObject({ status: 400, json: { code: 'dashboard.archived' } });
+    expect((await req('POST', '/api/dashboards/sales/restore', undefined, ana)).status).toBe(200);
+    expect((await req('GET', `/api/shared/${t}`, undefined, '')).status).toBe(404);
   });
 });

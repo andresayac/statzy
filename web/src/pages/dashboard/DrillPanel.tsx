@@ -42,7 +42,7 @@ export function DrillPanel(props: {
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    getJson<DrillRows>(`${base}/drill/${encodeURIComponent(request.name)}?${qs}&offset=${offset}&limit=${PAGE}`, shareKey, controller.signal).then(
+    getJson<DrillRows>(`${base}/drill/${encodeURIComponent(request.name)}?${qs}&page.offset=${offset}&page.limit=${PAGE}`, shareKey, controller.signal).then(
       (r) => !controller.signal.aborted && setRows(r),
       (err: unknown) => !controller.signal.aborted && setError(errorText(err)),
     );

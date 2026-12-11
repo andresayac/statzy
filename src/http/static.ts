@@ -436,7 +436,8 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
     // Inside an embedded link's page, the sites that show that page are this frame's ancestors too.
     const embeddedIn = embed && c.req.query('embed') ? await embed.ofPrefix(c.req.query('embed')!) : [];
     const names = [...new Set(['core', ...requested])].filter((n) => plugins.get(n)?.entry);
-    const origin = new URL(c.req.url).origin;
+    // The browser asks at the public address, which is not the request's behind a proxy that does not pass the public Host.
+    const origins = [...new Set(appOrigins(c))];
     // The chart library comes last and apart: the frame asks for it only when a page it draws has charts.
     const files = [
       { src: '/static/frame/frame.js', file: join(WEB_DIR, 'frame', 'frame.js') },
@@ -468,9 +469,9 @@ export function staticRoutes(app: Hono, plugins: PluginRegistry, embed?: EmbedSi
     const allowed = [...scripts, charts];
     const csp = [
       "default-src 'none'",
-      `script-src '${BOOT_HASH}' ${allowed.flatMap((x) => (x.sha256 ? [`'sha256-${x.sha256}'`] : [])).join(' ')} ${allowed.map((x) => origin + x.src).join(' ')}`,
-      `style-src 'unsafe-inline' ${origin}`,
-      `font-src ${origin}`,
+      `script-src '${BOOT_HASH}' ${allowed.flatMap((x) => (x.sha256 ? [`'sha256-${x.sha256}'`] : [])).join(' ')} ${allowed.flatMap((x) => origins.map((o) => o + x.src)).join(' ')}`,
+      `style-src 'unsafe-inline' ${origins.join(' ')}`,
+      `font-src ${origins.join(' ')}`,
       'img-src data: blob:',
       "connect-src 'none'",
       "base-uri 'none'",

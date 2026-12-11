@@ -118,7 +118,7 @@ describe('a page’s address and policy', () => {
   });
 
   it('sandboxes the page: closed, its own files only; allowed, its sites and links too', () => {
-    const closed = pageCsp({ folder: 'http://h/page/t/', open: false, sites: ['https://cdn.jsdelivr.net'], ancestors: [] });
+    const closed = pageCsp({ folders: ['http://h/page/t/'], open: false, sites: ['https://cdn.jsdelivr.net'], ancestors: [] });
     expect(closed).toContain("script-src http://h/page/t/ 'unsafe-inline' 'unsafe-eval'");
     expect(closed).toContain('connect-src http://h/page/t/');
     expect(closed).not.toContain('cdn.jsdelivr.net');
@@ -127,7 +127,7 @@ describe('a page’s address and policy', () => {
     expect(closed).not.toContain('allow-same-origin');
     expect(closed).toContain("form-action 'none'");
     expect(closed).toContain("frame-ancestors 'self'");
-    const open = pageCsp({ folder: 'http://h/page/t/', open: true, sites: ['https://cdn.jsdelivr.net'], ancestors: ['https://intranet.example.com'] });
+    const open = pageCsp({ folders: ['http://h/page/t/'], open: true, sites: ['https://cdn.jsdelivr.net'], ancestors: ['https://intranet.example.com'] });
     expect(open).toContain('connect-src http://h/page/t/ https://cdn.jsdelivr.net');
     expect(open).toContain('allow-popups allow-popups-to-escape-sandbox');
     expect(open).toContain("frame-ancestors 'self' https://intranet.example.com");
@@ -275,7 +275,8 @@ describe('uploading a page', () => {
     expect(html.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(html.text).toContain(`<head><script src="${folder}__platform.js"></script><title>`);
     const csp = html.headers.get('content-security-policy')!;
-    expect(csp).toContain(`script-src ${ORIGIN}${folder} 'unsafe-inline' 'unsafe-eval'`);
+    // The folder at the request's origin and at the public address: a proxy may not pass the public Host.
+    expect(csp).toContain(`script-src ${ORIGIN}${folder} http://127.0.0.1:4000${folder} 'unsafe-inline' 'unsafe-eval'`);
     expect(csp).toContain('sandbox allow-scripts allow-downloads');
     expect(csp).not.toContain('cdn.jsdelivr.net');
     expect(html.headers.get('x-content-type-options')).toBe('nosniff');

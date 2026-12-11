@@ -28,7 +28,7 @@ export function sharingRoutes(app: ApiApp, k: RouteContext) {
   /** Links of a dashboard, for those who can edit it; whether its organization allows them. */
   app.get('/api/dashboards/:name/links', async (c) => {
     const ctx = withTeam(c);
-    const d = await ctx.dashboards.forSharing(c.req.param('name'));
+    const d = await ctx.dashboards.forLinks(c.req.param('name'));
     const who = ctx.session.principal!;
     return c.json({
       enabled: await shareLinksEnabled(db, who.organizationId),
@@ -87,7 +87,7 @@ export function sharingRoutes(app: ApiApp, k: RouteContext) {
 
   app.delete('/api/dashboards/:name/links/:prefix', async (c) => {
     const ctx = withTeam(c);
-    const d = await ctx.dashboards.forSharing(c.req.param('name'));
+    const d = await ctx.dashboards.forLinks(c.req.param('name'));
     const who = ctx.session.principal!;
     await revokeShareLink(db, d.id, c.req.param('prefix'));
     await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'share.revoke', target: d.name, details: { link: c.req.param('prefix') } });
@@ -131,8 +131,9 @@ export function sharingRoutes(app: ApiApp, k: RouteContext) {
     // anyone holding the link could otherwise send query after query, each with other filters past the cache.
     if (QUERYING_SHARE_PATH.test(c.req.path)) {
       const from = addressOf(c);
-      if (!(await SHARE_QUERIES.take(db, `${opened.link.id}\n${(from && addressKey(from)) ?? 'unknown'}`))) {
-        return c.json({ error: 'Too many requests for these figures from here. Wait a few minutes and try again.', code: 'share.too_many' }, 429);
+      const wait = await SHARE_QUERIES.wait(db, `${opened.link.id}\n${(from && addressKey(from)) ?? 'unknown'}`);
+      if (wait !== null) {
+        return c.json({ error: 'Too many requests for these figures from here. Wait a few minutes and try again.', code: 'share.too_many' }, 429, { 'retry-after': String(wait) });
       }
     }
     c.header('cache-control', 'no-store');

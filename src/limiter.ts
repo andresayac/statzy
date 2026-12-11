@@ -26,17 +26,26 @@ export class Limiter {
    * about it at once.
    */
   async take(db: Db, key: string, subject?: string): Promise<boolean> {
-    const rows = await db.query<{ count: number }>(
+    return (await this.wait(db, key, subject)) === null;
+  }
+
+  /**
+   * Counts one attempt as take does: null when it counts, or else the seconds
+   * until the key's window ends (an answer's Retry-After).
+   */
+  async wait(db: Db, key: string, subject?: string): Promise<number | null> {
+    const rows = await db.query<{ count: number; wait: number }>(
       `INSERT INTO rate_limits AS r (key_hash, subject_hash, window_start, window_end, count)
        VALUES ($1, $2, now(), now() + $3::double precision * interval '1 millisecond', 1)
        ON CONFLICT (key_hash) DO UPDATE SET
          window_start = CASE WHEN r.window_end <= now() THEN now() ELSE r.window_start END,
          window_end = CASE WHEN r.window_end <= now() THEN EXCLUDED.window_end ELSE r.window_end END,
          count = CASE WHEN r.window_end <= now() THEN 1 ELSE LEAST(r.count, $4::integer) + 1 END
-       RETURNING count`,
+       RETURNING count, ceil(extract(epoch FROM r.window_end - now()))::integer AS wait`,
       [this.keyHash(key), subject === undefined ? null : hashToken(subject), this.windowMs, this.max],
     );
-    return rows[0]!.count <= this.max;
+    const row = rows[0]!;
+    return row.count <= this.max ? null : Math.max(1, Number(row.wait));
   }
 
   /** Gives back an attempt that turned out right, so right ones do not use up a window others share. */

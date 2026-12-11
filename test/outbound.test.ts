@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { checkConnectionHost, connectionUrl } from '../src/admin.js';
 import { checkBaseUrl } from '../src/ai/settings.js';
 import { appUrl } from '../src/apps/apps.js';
-import { checkAddress, checkHost, outboundFetch, outboundLookup, privateAddress, reservedAddress, reservedHost, setOutboundPolicy } from '../src/outbound.js';
+import { checkAddress, checkHost, outboundFetch, outboundLookup, privateAddress, reservedAddress, reservedHost, setOutboundPolicy, textWithin } from '../src/outbound.js';
 
 /**
  * Addresses people set never reach the machine's metadata service (its cloud
@@ -83,6 +83,23 @@ describe('requests to addresses people set', () => {
       if (req.url === '/hop') return to('/end', 307);
       if (req.url === '/see-other') return to('/end', 303);
       if (req.url === '/loop') return to('/loop');
+      // More than it says: no content-length, sent in pieces.
+      if (req.url === '/endless') {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        let sent = 0;
+        const more = (): void => {
+          while (sent < 64) {
+            sent++;
+            if (!res.write('x'.repeat(16_384))) return void res.once('drain', more);
+          }
+          res.end();
+        };
+        return more();
+      }
+      if (req.url === '/declared') {
+        res.writeHead(200, { 'content-type': 'text/plain', 'content-length': '5000000' });
+        return res.end();
+      }
       let body = '';
       req.on('data', (c) => (body += c));
       req.on('end', () => res.end(JSON.stringify({ method: req.method, body })));
@@ -91,6 +108,13 @@ describe('requests to addresses people set', () => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  it('reads a body no further than a size, whatever its content-length says', async () => {
+    expect(await textWithin(await outboundFetch(`${base}/end`), 1_000)).toBe('{"method":"GET","body":""}');
+    expect(await textWithin(await outboundFetch(`${base}/endless`), 100_000)).toBeNull();
+    expect(await textWithin(await outboundFetch(`${base}/endless`), 2_000_000)).toHaveLength(64 * 16_384);
+    expect(await textWithin(await outboundFetch(`${base}/declared`), 1_000)).toBeNull();
+  });
 
   it('refuses a redirect to the metadata service, in any form, before connecting to it', async () => {
     await expect(outboundFetch(`${base}/to-metadata`)).rejects.toThrow(/reserved for the machine itself/);

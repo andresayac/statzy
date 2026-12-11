@@ -54,6 +54,7 @@ export function SharePanel({
   title,
   filters,
   published,
+  archived = false,
   created,
   onCreated,
   onDismiss,
@@ -64,6 +65,8 @@ export function SharePanel({
   /** Its filters' names: the example of signing fixes the first. */
   filters: string[];
   published: boolean;
+  /** Archived: its links are listed to revoke them, and no new one is made. */
+  archived?: boolean;
   created: CreatedLink | null;
   onCreated: (link: CreatedLink) => void;
   onDismiss: () => void;
@@ -162,7 +165,12 @@ export function SharePanel({
           <p>{t('share.unpublished')}</p>
         </Notice>
       )}
-      {published && !enabled && (
+      {archived && (
+        <Notice live={false}>
+          <p>{t('share.archived')}</p>
+        </Notice>
+      )}
+      {published && !enabled && !archived && (
         <Notice live={false}>
           <p>{t('share.disabled')}</p>
         </Notice>
@@ -227,7 +235,7 @@ export function SharePanel({
         </div>
       )}
 
-      {published && enabled && (
+      {published && enabled && !archived && (
         <form className="stack" onSubmit={(e) => void create(e)}>
           <label className="field">
             <span>{t('share.expires')}</span>

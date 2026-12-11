@@ -75,7 +75,7 @@ export function announceChange(method: string, path: string) {
 const outsideSession = (path: string) => path.startsWith('/api/auth/') || path.startsWith('/api/shared/');
 
 /** Reading who is signed in, and switching team, are how a window learns its team: they do not name one. */
-const learnsTeam = (path: string) => path === '/api/me' || path.startsWith('/api/me/');
+const learnsTeam = (path: string) => path === '/api/me' || path === '/api/me/team';
 
 interface CallOptions {
   /** JSON to send, or a file sent as it is (its type in headers). */

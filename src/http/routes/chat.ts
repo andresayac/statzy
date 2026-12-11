@@ -30,8 +30,9 @@ import { Schedules } from '../../schedules/service.js';
 import { chosenLanguages, type Mailer } from '../../mail.js';
 import type { PageRenderer } from '../../render.js';
 import { decideAction } from '../../apps/actions.js';
-import { MAX_FILES_PER_CONVERSATION } from '../../shared/limits.js';
+import { MAX_FILES_PER_CONVERSATION, MAX_MESSAGE_CHARS } from '../../shared/limits.js';
 import { log } from '../../log.js';
+import { investigationDetails, scheduleDetails } from './schedules.js';
 
 /**
  * The assistant next to the dashboard. A turn streams to the browser as
@@ -59,8 +60,6 @@ export interface ChatApiOptions {
  */
 export const KEEP_ALIVE_MS = 15_000;
 
-/** Longest message a person can send. */
-export const MAX_MESSAGE_CHARS = 20_000;
 const LANGUAGE = /^[a-z]{2}$/;
 
 /** A row of values from the browser: plain values only, short, few. */
@@ -379,7 +378,7 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
   app.post('/api/chat/:id/pin', async (c) => {
     const ctx = memberOf(c);
     const parsed = PinSchema.safeParse(await body(c));
-    if (!parsed.success) return c.json({ error: 'Send the dashboard and the table or chart to pin.' }, 400);
+    if (!parsed.success) return c.json({ error: 'Send the dashboard and the table or chart to pin.', code: 'pin.bad_request', params: {} }, 400);
     const conversations = new Conversations(db, ctx.who);
     const conv = await conversations.get(c.req.param('id'));
     return c.json(await pinVisual(services, ctx.who, conversations, conv.id, parsed.data));
@@ -525,12 +524,15 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
       if (tool === PROPOSE_QUESTION) {
         const recipients = Array.isArray(args['recipients']) && args['recipients'].length ? args['recipients'] : [ctx.who.email];
         const language = (await chosenLanguages(db, [ctx.who.email])).get(ctx.who.email.toLowerCase()) ?? 'en';
-        await new Investigations(services, ctx.who, options.mailer).create({ question: args['question'], alert_when: args['alert_when'] ?? null, ...when, recipients, language });
+        const created = await new Investigations(services, ctx.who, options.mailer).create({ question: args['question'], alert_when: args['alert_when'] ?? null, ...when, recipients, language });
+        // In the activity log as the form records it, so filtering by creations finds it too.
+        await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: 'investigation.create', target: created.question.slice(0, 120), details: { ...investigationDetails(created), proposed_in: conv.id } });
         return `the question is asked ${String(args['frequency'])} at ${String(args['hour'])}:00 and its answer goes to ${(recipients as string[]).join(', ')}. The person can change it in Analysis, under Scheduled.`;
       }
       if (tool === PROPOSE_DELIVERY) {
         const name = String(args['dashboard']);
-        await new Schedules(services, ctx.who, options.mailer, options.pdf).create(name, { ...when, recipients: args['recipients'], attach_pdf: args['attach_pdf'] ?? false, filters: args['filters'] });
+        const created = await new Schedules(services, ctx.who, options.mailer, options.pdf).create(name, { ...when, recipients: args['recipients'], attach_pdf: args['attach_pdf'] ?? false, filters: args['filters'] });
+        await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: 'schedule.create', target: created.dashboard, details: { ...scheduleDetails(created), proposed_in: conv.id } });
         return `"${name}" is emailed ${String(args['frequency'])} at ${String(args['hour'])}:00 to ${(args['recipients'] as string[]).join(', ')}. The person can change it in the dashboard's Share menu.`;
       }
       if (tool === REMEMBER) {

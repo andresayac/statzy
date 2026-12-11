@@ -693,7 +693,7 @@ export class Dashboards {
     const areaId = await this.#areaId(input.area);
     const existing = await this.#find(input.name);
     if (existing && !this.canEdit(existing)) {
-      throw new UserError(`The name "${input.name}" is already used in this team by a dashboard you cannot edit. Choose another name.`, 'forbidden');
+      throw new UserError(`The name "${input.name}" is already used in this team by a dashboard you cannot edit. Choose another name.`, 'forbidden', 'dashboard.name_taken', { p1: input.name });
     }
     if (existing) this.#assertActive(existing);
     if (existing) this.#checkMove(existing, input.area === undefined ? undefined : input.area || null);
@@ -1277,6 +1277,16 @@ export class Dashboards {
       throw new UserError(`Publish "${d.slug}" first: a link shows the published version.`, 'invalid', 'share.unpublished', { p1: d.slug });
     }
     return { id: d.id, name: d.slug, title: d.title };
+  }
+
+  /**
+   * A dashboard whose links the caller lists and revokes: archived too. Archiving
+   * closes its links until it is restored, and restoring opens them all again, so
+   * a leaked one must be revocable while the dashboard is archived.
+   */
+  async forLinks(slug: string): Promise<{ id: string; name: string }> {
+    const d = await this.#editable(slug);
+    return { id: d.id, name: d.slug };
   }
 
   /** A dashboard the caller can edit; one they can only see says so, and one they cannot see looks missing. */

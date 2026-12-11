@@ -493,12 +493,13 @@ export function pageAddress(token: string, entry: string): string {
  * The policy each file of a page is served with. It sandboxes the page into an
  * opaque origin, whatever frames it (or none: opened at its address): no
  * session, no cookies, no storage of the platform's. Its own files, under the
- * address's folder, are all it loads; allowed, also the sites it names, and
+ * address's folder (at the request's origin and the public one), are all it loads; allowed, also the sites it names, and
  * links may open a window. It never submits a form, frames other pages, or is
  * framed but by the platform (and the sites a share link is embedded in).
  */
-export function pageCsp(input: { folder: string; open: boolean; sites: readonly string[]; ancestors: readonly string[] }): string {
-  const own = [input.folder, ...(input.open ? input.sites : [])].join(' ');
+export function pageCsp(input: { folders: readonly string[]; open: boolean; sites: readonly string[]; ancestors: readonly string[] }): string {
+  const folders = [...new Set(input.folders)].join(' ');
+  const own = [folders, ...(input.open ? input.sites : [])].join(' ');
   return [
     "default-src 'none'",
     `script-src ${own} 'unsafe-inline' 'unsafe-eval'`,
@@ -509,7 +510,7 @@ export function pageCsp(input: { folder: string; open: boolean; sites: readonly 
     `connect-src ${own}`,
     "worker-src blob:",
     "frame-src 'none'",
-    `base-uri ${input.folder}`,
+    `base-uri ${folders}`,
     "form-action 'none'",
     `frame-ancestors 'self'${input.ancestors.map((s) => ` ${s}`).join('')}`,
     `sandbox allow-scripts allow-downloads${input.open ? ' allow-popups allow-popups-to-escape-sandbox' : ''}`,

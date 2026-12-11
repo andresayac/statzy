@@ -31,7 +31,7 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
     };
     const wrong = (userId: string) => auditPerson(db, userId, { action: 'auth.sign_in_failed', details: { address: addressOf(c) ?? null } });
     const result = email && password ? await signIn(db, email, password, addressOf(c), onlySso, wrong, c.req.header('user-agent')) : null;
-    if (!result) return c.json({ error: 'Wrong email or password.' }, 401);
+    if (!result) return c.json({ error: 'Wrong email or password.', code: 'auth.failed', params: {} }, 401);
     // The password was right; a code (or setting it up) comes next, with this ticket.
     if ('twoFactor' in result) return c.json({ two_factor: result.twoFactor, ticket: result.ticket });
     setSessionCookie(c, result, secure);
@@ -76,8 +76,9 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
    */
   app.post('/api/auth/sso/start', async (c) => {
     const from = addressOf(c);
-    if (!(await SSO_STARTS.take(db, from ? (addressKey(from) ?? 'unknown') : 'unknown'))) {
-      return c.json({ error: 'Too many sign-ins started from here. Wait a few minutes.', code: 'sso.too_many' }, 429);
+    const wait = await SSO_STARTS.wait(db, from ? (addressKey(from) ?? 'unknown') : 'unknown');
+    if (wait !== null) {
+      return c.json({ error: 'Too many sign-ins started from here. Wait a few minutes.', code: 'sso.too_many' }, 429, { 'retry-after': String(wait) });
     }
     const email = str(await body(c), 'email');
     const started = await startSso(db, { email, publicUrl: options.publicUrl });
@@ -202,7 +203,7 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
 
   app.get('/api/auth/reset/:token', async (c) => {
     const found = await readPasswordReset(db, c.req.param('token'));
-    if (!found) return c.json({ error: 'This link does not work anymore. Ask for a new one.' }, 404);
+    if (!found) return c.json({ error: 'This link does not work anymore. Ask for a new one.', code: 'reset.invalid', params: {} }, 404);
     return c.json({ email: found.email });
   });
 
@@ -214,7 +215,7 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
 
   app.get('/api/invitations/:token', async (c) => {
     const inv = await readInvitation(db, c.req.param('token'));
-    if (!inv) return c.json({ error: 'This invitation does not exist or was withdrawn.' }, 404);
+    if (!inv) return c.json({ error: 'This invitation does not exist or was withdrawn.', code: 'invitation.gone', params: {} }, 404);
     const s = c.get('session');
     return c.json({
       email: inv.email,
