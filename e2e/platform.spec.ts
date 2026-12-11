@@ -141,6 +141,63 @@ test('the sample data loads and its dashboard draws in the frame', async () => {
   expect(downloaded(scripts, EDITOR)).toBe(true);
 });
 
+test('an MCP client of the official SDK connects with OAuth: the person allows it, and it calls the tools as them', async () => {
+  const { Client, StreamableHTTPClientTransport, UnauthorizedError } = await import('@modelcontextprotocol/client');
+  type Provider = import('@modelcontextprotocol/client').OAuthClientProvider;
+  // Where the browser comes back with the code: the client's own page on this machine.
+  let callback: URLSearchParams | null = null;
+  const back = createServer((req, res) => {
+    callback = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;
+    res.end('Connected. You can close this window.');
+  });
+  await new Promise<void>((resolve) => back.listen(0, '127.0.0.1', () => resolve()));
+  const redirect = `http://127.0.0.1:${(back.address() as AddressInfo).port}/callback`;
+  // What the client keeps between its runs: its registration, its tokens and the verifier of the flow under way.
+  const kept: { client?: unknown; tokens?: unknown; verifier?: string; asked?: URL } = {};
+  const provider: Provider = {
+    get redirectUrl() {
+      return redirect;
+    },
+    get clientMetadata() {
+      return { client_name: 'SDK test client', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' };
+    },
+    state: () => 'sdk-state',
+    clientInformation: () => kept.client as never,
+    saveClientInformation: (info) => void (kept.client = info),
+    tokens: () => kept.tokens as never,
+    saveTokens: (tokens) => void (kept.tokens = tokens),
+    redirectToAuthorization: (url) => void (kept.asked = url),
+    saveCodeVerifier: (verifier) => void (kept.verifier = verifier),
+    codeVerifier: () => kept.verifier ?? '',
+  };
+  const endpoint = new URL(`${BASE_URL}/mcp`);
+  try {
+    // Without tokens it learns from the 401 where to sign in, registers itself and asks to send the person there.
+    const first = new StreamableHTTPClientTransport(endpoint, { authProvider: provider });
+    await expect(new Client({ name: 'sdk-test', version: '1.0.0' }).connect(first)).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(kept.asked?.toString()).toMatch(new RegExp(`^${BASE_URL}/oauth/authorize\\?`));
+    expect(kept.asked!.searchParams.get('code_challenge_method')).toBe('S256');
+    // The person, signed in, allows it for their team; the browser goes back to the client.
+    await page.goto(kept.asked!.toString());
+    await expect(page.getByText('SDK test client asks to use this platform as you.')).toBeVisible();
+    await page.getByRole('button', { name: 'Allow' }).click();
+    await expect(page.getByText('Connected. You can close this window.')).toBeVisible();
+    expect(callback!.get('state')).toBe('sdk-state');
+    await first.finishAuth(callback!);
+    // Connected again, with its tokens: the tools answer as the person, in the team they chose.
+    const client = new Client({ name: 'sdk-test', version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(endpoint, { authProvider: provider }));
+    expect((await client.listTools()).tools.map((x) => x.name)).toContain('get_workspace');
+    const workspace = await client.callTool({ name: 'get_workspace', arguments: {} });
+    expect((workspace.content as { text: string }[])[0]!.text).toContain('"role":"lead"');
+    await client.close();
+  } finally {
+    back.close();
+  }
+  await page.goto(`/d/${DASHBOARD}`);
+  await expectSampleDrawn(page);
+});
+
 test('changing the period asks for the data of that period and draws it', async () => {
   const asked = page.waitForRequest((r) => isDataRequest(r.url(), 'last_7_days'));
   const answered = page.waitForResponse((r) => isDataRequest(r.url(), 'last_7_days'));
