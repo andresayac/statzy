@@ -294,7 +294,8 @@ test('a delivery by email is scheduled, and a test of it arrives with the dashbo
   await panel.getByRole('button', { name: 'Schedule a delivery' }).click();
   // Weekly on Monday at 8:00, for the person scheduling it, to start with.
   await expect(panel.getByRole('checkbox', { name: /admin/ })).toBeChecked();
-  await panel.getByLabel('Period').selectOption('last_7_days');
+  // The form's own period: the share panel also has the readers' (ReadsPanel).
+  await panel.locator('.schedule-form').getByLabel('Period').selectOption('last_7_days');
   await panel.getByLabel('Attach the dashboard as PDF').check();
   // The data in a format the excel plugin adds, next to CSV.
   await panel.getByRole('checkbox', { name: 'Attach the data as' }).check();
