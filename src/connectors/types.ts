@@ -1,7 +1,7 @@
 import type { Gate, Silence } from './pool.js';
 import type { QuerySlots } from './slots.js';
 
-/** What every data source plugs into: ClickHouse databases, and the files a team imported (DuckDB). */
+/** What every data source plugs into: ClickHouse, PostgreSQL and MySQL databases, the kinds plugins add, and the files a team imported (DuckDB). */
 
 export interface ConnectionSettings {
   url: string;

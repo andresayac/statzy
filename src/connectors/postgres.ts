@@ -2,7 +2,7 @@ import pg from 'pg';
 import { log } from '../log.js';
 import { checkPostgresPlan, replacePlaceholders } from '../sql-guard.js';
 import { guarded, hexOf, type Driver } from './kernel.js';
-import { exactDecimal, exactInteger, postgresError, quoteName } from './sql-values.js';
+import { exactDecimal, exactInteger, missingParam, postgresError, quoteName, tlsMode } from './sql-values.js';
 import type { ColumnInfo, ConnectionSettings, Connector, ConnectorContext } from './types.js';
 
 /**
@@ -41,7 +41,10 @@ export function bindPostgres(sql: string, params: Record<string, unknown> = {}):
     if (at < 0) at = order.push(name) - 1;
     return `$${at + 1}::${postgresType(type)}`;
   });
-  return { text, values: order.map((n) => (Object.hasOwn(params, n) ? params[n] : null)) };
+  // A placeholder with no value is a mistake (an explicit null is a value): it would match nothing, or everything, unseen.
+  const missing = order.find((n) => !Object.hasOwn(params, n) || params[n] === undefined);
+  if (missing !== undefined) throw missingParam(missing);
+  return { text, values: order.map((n) => params[n]) };
 }
 
 /** Type names the dashboards understand (numbers, dates and times), by PostgreSQL type id. */
@@ -81,12 +84,12 @@ const types = {
 };
 
 /** The parts of a postgres:// address, so the user and the password never come from it. */
-function target(url: string): { host: string; port: number; database: string; ssl: pg.ClientConfig['ssl'] } {
+export function postgresTarget(url: string): { host: string; port: number; database: string; ssl: pg.ClientConfig['ssl'] } {
   const u = new URL(url);
   const database = decodeURIComponent(u.pathname.replace(/^\//, ''));
-  const mode = u.searchParams.get('sslmode') ?? '';
-  // require: encrypted, any certificate; verify-ca / verify-full: the certificate must be trusted.
-  const ssl = mode === 'require' || mode === 'prefer' ? { rejectUnauthorized: false } : mode === 'verify-ca' || mode === 'verify-full' ? { rejectUnauthorized: true } : undefined;
+  // require: encrypted, any certificate; verify-ca / verify-full: the certificate must be trusted (and name the host).
+  const mode = tlsMode(u.searchParams.get('sslmode'), 'PostgreSQL');
+  const ssl = mode === 'encrypt' ? { rejectUnauthorized: false } : mode === 'verify' ? { rejectUnauthorized: true } : undefined;
   return { host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port) || 5432, database: database || 'postgres', ssl };
 }
 
@@ -100,7 +103,7 @@ export function createPostgresConnector(settings: ConnectionSettings, password: 
  * (turns, the time limit from here, rows and bytes kept) is the kernel's.
  */
 export function postgresDriver(settings: ConnectionSettings, password: string): Driver<{ text: string; values: unknown[] }> {
-  const where = target(settings.url);
+  const where = postgresTarget(settings.url);
   const config: pg.PoolConfig = {
     host: where.host,
     port: where.port,
@@ -159,11 +162,16 @@ export function postgresDriver(settings: ConnectionSettings, password: string): 
       if (control.signal.aborted) stop();
       else control.signal.addEventListener('abort', stop, { once: true });
       try {
-        await client.query('BEGIN READ ONLY');
-        await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.ceil(control.timeoutMs))}`);
-        // The checks read '…' without backslash escapes, as PostgreSQL does with this setting on.
-        await client.query('SET LOCAL standard_conforming_strings = on');
-        if (schemas.length) await client.query(`SET LOCAL search_path = ${schemas.map((s) => quoteName(s, 'postgres')).join(', ')}`);
+        // In one round trip (statements without values go as one simple query): the read-only transaction, the
+        // server's own time limit, '…' read without backslash escapes (as the checks read it) and the team's schemas.
+        await client.query(
+          [
+            'BEGIN READ ONLY',
+            `SET LOCAL statement_timeout = ${Math.max(1, Math.ceil(control.timeoutMs))}`,
+            'SET LOCAL standard_conforming_strings = on',
+            ...(schemas.length ? [`SET LOCAL search_path = ${schemas.map((s) => quoteName(s, 'postgres')).join(', ')}`] : []),
+          ].join('; '),
+        );
         if (control.checked && schemas.length) {
           const plan = await client.query({ text: `EXPLAIN (VERBOSE, FORMAT JSON) ${text}`, values });
           // JSON comes as its text (see parsers): the plan is read as the structure it describes.

@@ -79,15 +79,28 @@ describe('rows of another connection in DuckDB', () => {
           rows: [
             ['09:00', '18446744073', 0.25, 'ACME', '12.50', '2026-12-05 09:00:00.000', '2026-12-05', ['a', 'b']],
             [null, '7', 1, 'GLOBEX', '0', '2026-12-05 10:30:00.123', '2026-12-04', []],
+            // A hash id past 2^63: a UInt64 keeps it, as its text.
+            ['10:00', '18446744073709551615', 2, 'INITECH', '1.00', '2026-12-05 11:00:00.000', '2026-12-05', []],
           ],
         },
       ],
     });
-    expect(result.columns.map((c) => c.type)).toEqual(['VARCHAR', 'BIGINT', 'DOUBLE', 'VARCHAR', 'DOUBLE', 'TIMESTAMP', 'DATE', 'VARCHAR']);
+    expect(result.columns.map((c) => c.type)).toEqual(['VARCHAR', 'UBIGINT', 'DOUBLE', 'VARCHAR', 'DOUBLE', 'TIMESTAMP', 'DATE', 'VARCHAR']);
     expect(result.rows).toEqual([
       [null, 7, 1, 'GLOBEX', 0, '2026-12-05 10:30:00.123', '2026-12-04', '[]'],
       ['09:00', 18446744073, 0.25, 'ACME', 12.5, '2026-12-05 09:00:00', '2026-12-05', '["a","b"]'],
+      ['10:00', '18446744073709551615', 2, 'INITECH', 1, '2026-12-05 11:00:00', '2026-12-05', '[]'],
     ]);
+  });
+
+  it('keep the connection’s most rows, and say a query past its time limit took too long', async () => {
+    const files = fileConnector(world.files, { url: `files:${ana.teamId}`, username: '', timeoutMs: 10_000, maxRows: 2, maxConcurrent: 1 });
+    const few = await files.query('SELECT range AS n FROM range(10)', { maxRows: 100, timeoutMs: 10_000 });
+    expect(few.rows).toEqual([[0], [1]]);
+    expect(few.truncated).toBe(true);
+    await expect(files.query('SELECT count(*) FROM range(10000000000) a, range(10000) b', { maxRows: 5, timeoutMs: 200 })).rejects.toMatchObject({
+      code: 'query.too_long',
+    });
   });
 
   it('keep PostgreSQL’s and MySQL’s numbers as numbers, to add up and sort', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { guarded, TimeUp, type Driver, type RowSink, type RunControl } from '../src/connectors/kernel.js';
+import { mysqlError, postgresError } from '../src/connectors/sql-values.js';
 import type { QuerySlots } from '../src/connectors/slots.js';
 import type { ConnectionSettings } from '../src/connectors/types.js';
 
@@ -184,6 +185,40 @@ describe('the connector kernel', () => {
     ]);
   });
 
+  it('waits for its turn one time limit at most, here and across processes together', async () => {
+    const waits: number[] = [];
+    const slots = {
+      run: async <T>(_id: string, request: { waitMs: number }, fn: () => Promise<T>) => {
+        waits.push(request.waitMs);
+        return fn();
+      },
+    } as unknown as QuerySlots;
+    const slow: Behaviour = async (control, sink) => {
+      await new Promise((r) => setTimeout(r, 200));
+      await rows(1)(control, sink);
+    };
+    const conn = guarded(fake(slow), { ...settings, maxConcurrent: 1 }, { connectionId: 'c1', slots });
+    await Promise.all([conn.query('a', { maxRows: 5, timeoutMs: 1_000 }), conn.query('b', { maxRows: 5, timeoutMs: 1_000 })]);
+    // The first took its turn here at once; the second waited about 200 ms for it, which its wait for a slot no longer has.
+    expect(waits[0]).toBeGreaterThan(950);
+    expect(waits[1]).toBeLessThan(850);
+  });
+
+  it('says its errors with codes the web app translates', async () => {
+    const slow = guarded(fake(hang(true)), settings);
+    await expect(slow.query('q', { maxRows: 5, timeoutMs: 600 })).rejects.toMatchObject({ code: 'query.too_long', params: { p1: 1 } });
+    const refused = guarded(
+      fake(async () => {
+        throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:5432'), { code: 'ECONNREFUSED' });
+      }, { explain: postgresError }),
+      settings,
+    );
+    await expect(refused.query('q', { maxRows: 5, timeoutMs: 600 })).rejects.toMatchObject({
+      code: 'connection.unreachable',
+      params: { p1: 'connect ECONNREFUSED 10.0.0.5:5432' },
+    });
+  });
+
   it('reads a database’s lists with its SQL, or asks the driver', async () => {
     const asked: string[] = [];
     const sql = guarded(
@@ -214,5 +249,26 @@ describe('the connector kernel', () => {
     expect(await direct.listDatabases()).toEqual(['main']);
     expect(await direct.describeTable('main', 't')).toEqual([{ name: 'n', type: 'INTEGER' }]);
     expect(asked).toEqual(['databases']);
+  });
+});
+
+describe('the errors of PostgreSQL and MySQL', () => {
+  it('say what to do next, with a code for each piece of advice and the server’s own words as they came', () => {
+    const missing = postgresError(Object.assign(new Error('relation "x" does not exist'), { code: '42P01' }));
+    expect(missing).toMatchObject({
+      message: 'PostgreSQL error 42P01: relation "x" does not exist Use list_tables to see the tables this team can read.',
+      code: 'query.db_error.tables',
+      params: { p1: 'PostgreSQL', p2: '42P01', p3: 'relation "x" does not exist' },
+    });
+    expect(postgresError(Object.assign(new Error('bad date'), { code: '22007' })).message).toContain('in a way PostgreSQL does not read');
+    // The server's own hint, when the platform has none.
+    expect(postgresError(Object.assign(new Error('boom'), { code: 'XX000', hint: 'Do this.' }))).toMatchObject({ code: 'query.db_error', params: { p3: 'boom Do this.' } });
+    const mysql = mysqlError(Object.assign(new Error('x'), { errno: 1146, code: 'ER_NO_SUCH_TABLE', sqlMessage: "Table 'a.b' doesn't exist" }));
+    expect(mysql).toMatchObject({ code: 'query.db_error.tables', params: { p1: 'MySQL', p2: '1146 (ER_NO_SUCH_TABLE)', p3: "Table 'a.b' doesn't exist" } });
+    expect(mysqlError(new Error('caching_sha2_password requires a secure connection'))).toMatchObject({ code: 'connection.mysql_needs_tls' });
+  });
+
+  it('take a broken pipe for the network, not for a SQLSTATE', () => {
+    expect(postgresError(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))).toMatchObject({ code: 'connection.unreachable' });
   });
 });

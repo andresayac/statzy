@@ -1,8 +1,12 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import mysql from 'mysql2/promise';
-import { bindMysql, createMysqlConnector } from '../src/connectors/mysql.js';
-import { bindPostgres, createPostgresConnector, postgresType } from '../src/connectors/postgres.js';
+import { duckType, FileStore } from '../src/connectors/files.js';
+import { bindMysql, createMysqlConnector, mysqlTarget } from '../src/connectors/mysql.js';
+import { bindPostgres, createPostgresConnector, postgresTarget, postgresType } from '../src/connectors/postgres.js';
 import { exactDecimal, exactInteger } from '../src/connectors/sql-values.js';
 import type { Connector } from '../src/connectors/types.js';
 import { checkMysqlSql, checkPostgresSql } from '../src/sql-guard.js';
@@ -42,6 +46,63 @@ describe('parameters and values', () => {
     });
     expect(b.text).toBe("SELECT * FROM t WHERE day >= ? AND c IN (?) AND (COALESCE(?) IS NULL) AND f = ? AND x = '{not:Date}'");
     expect(b.values).toEqual(['2026-11-01', ['a', 'b'], [null], 1]);
+  });
+
+  it('refuses a placeholder with no value, and binds an explicit null', () => {
+    expect(() => bindPostgres('SELECT {a:Int64}, {b:Int64}', { a: 1 })).toThrow(expect.objectContaining({ code: 'query.missing_param', params: { p1: 'b' } }));
+    expect(() => bindMysql('SELECT {a:Int64}, {b:Int64}', { a: 1, b: undefined })).toThrow(expect.objectContaining({ code: 'query.missing_param', params: { p1: 'b' } }));
+    expect(bindPostgres('SELECT {a:Int64}', { a: null }).values).toEqual([null]);
+    expect(bindMysql('SELECT {a:Int64}', { a: null }).values).toEqual([null]);
+  });
+
+  it('reads how an address asks for TLS, and refuses a way it does not read rather than going without', () => {
+    const pgTls = (q: string) => postgresTarget(`postgres://db.internal/sales${q}`).ssl;
+    expect([pgTls(''), pgTls('?sslmode=disable'), pgTls('?sslmode=require'), pgTls('?sslmode=REQUIRE'), pgTls('?sslmode=prefer'), pgTls('?sslmode=verify-full')]).toEqual([
+      undefined,
+      undefined,
+      { rejectUnauthorized: false },
+      { rejectUnauthorized: false },
+      { rejectUnauthorized: false },
+      { rejectUnauthorized: true },
+    ]);
+    expect(() => pgTls('?sslmode=requir')).toThrow(expect.objectContaining({ code: 'connection.tls_mode', params: { p1: 'requir', p2: expect.any(String) } }));
+    const myTls = (q: string) => mysqlTarget(`mysql://db.internal:3307/sales${q}`).ssl;
+    expect([myTls(''), myTls('?ssl=false'), myTls('?ssl=true'), myTls('?ssl=1'), myTls('?ssl=on'), myTls('?sslmode=REQUIRED'), myTls('?ssl=verify')]).toEqual([
+      undefined,
+      undefined,
+      { rejectUnauthorized: false },
+      { rejectUnauthorized: false },
+      { rejectUnauthorized: false },
+      { rejectUnauthorized: false },
+      { rejectUnauthorized: true },
+    ]);
+    expect(() => myTls('?ssl=maybe')).toThrow(expect.objectContaining({ code: 'connection.tls_mode' }));
+    // Hosts and ports: brackets off an IPv6 address, each kind's own port when none is given.
+    expect(postgresTarget('postgres://[fd00::5]/sales')).toMatchObject({ host: 'fd00::5', port: 5432, database: 'sales' });
+    expect(mysqlTarget('mysql://db.internal:3307/sales')).toMatchObject({ host: 'db.internal', port: 3307, database: 'sales' });
+    expect(mysqlTarget('mysql://db.internal')).toMatchObject({ port: 3306 });
+  });
+
+  it('gives a placeholder or another connection’s column the DuckDB type that keeps its values', () => {
+    expect(
+      ['UInt64', 'Int64', 'UInt32', 'Int128', 'UInt128', 'Int256', 'UInt256', 'integer', 'BIGINT', 'smallint', 'numeric', 'Decimal(38, 4)', 'timestamp', 'Nullable(UInt64)', 'Array(UInt64)', 'Bool', 'uuid'].map(duckType),
+    ).toEqual(['UBIGINT', 'BIGINT', 'BIGINT', 'HUGEINT', 'UHUGEINT', 'VARCHAR', 'VARCHAR', 'BIGINT', 'BIGINT', 'BIGINT', 'DOUBLE', 'DOUBLE', 'TIMESTAMP', 'UBIGINT', 'UBIGINT[]', 'BOOLEAN', 'VARCHAR']);
+  });
+
+  it('says so when a team’s imported files cannot be opened, and opens them once they can be', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'statzy-files-'));
+    const team = '00000000-0000-4000-8000-0000000000aa';
+    // Where the file goes is taken (as by a lock another process holds): DuckDB cannot open it.
+    mkdirSync(join(dir, `${team}.duckdb`));
+    const store = new FileStore(dir);
+    try {
+      await expect(store.use(team, async () => 1)).rejects.toMatchObject({ code: 'files.cannot_open' });
+      rmSync(join(dir, `${team}.duckdb`), { recursive: true });
+      expect(await store.use(team, async () => 1)).toBe(1);
+    } finally {
+      await store.closeAll();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('turns exact numbers written as text into numbers, and keeps the rest as text', () => {

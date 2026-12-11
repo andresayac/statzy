@@ -120,7 +120,7 @@ describe('sealing again with the new key', () => {
     }
     expect(seals).toEqual({
       'admin.ts': 2, // connections.secret
-      'agents/relay.ts': 1, // agent_jobs.job
+      'agents/relay.ts': 2, // agent_jobs.job, agent_jobs.answer
       'ai/registry.ts': 5, // ai_providers.api_key_sealed
       'apps/accounts.ts': 3, // apps.oauth_client, app_accounts.tokens, app_sign_ins.verifier
       'apps/apps.ts': 2, // apps.secret

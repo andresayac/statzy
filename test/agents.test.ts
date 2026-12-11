@@ -1,6 +1,7 @@
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomBytes } from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { serve, type ServerType } from '@hono/node-server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
@@ -15,6 +16,8 @@ import { UserError } from '../src/errors.js';
 import { getConnection } from '../src/admin.js';
 import { fromWire, toWire, type AgentJob } from '../src/agents/protocol.js';
 import { DatabaseRelay, MemoryRelay, type AgentRelay } from '../src/agents/relay.js';
+import { agentConnector } from '../src/agents/connector.js';
+import { sweep } from '../src/housekeeping.js';
 import { allows, parseAllow, platformUrl, runAgent, targetOf } from '../src/agents/run.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 
@@ -87,6 +90,27 @@ describe('the relay between queries and agents', () => {
         relay.close();
       });
 
+      it('hands out no more jobs than the agent can start, and none to a request that went away', async () => {
+        const relay = make();
+        const answers = [1, 2, 3].map(() => relay.run(AGENT, JOB, { timeoutMs: 2_000 }));
+        for (const a of answers) a.catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 50));
+        const gone = new AbortController();
+        gone.abort();
+        expect(await relay.take(AGENT, { waitMs: 1_000, signal: gone.signal })).toEqual({ jobs: [], cancel: [] });
+        // With no free turn: told at once, and handed nothing.
+        const started = Date.now();
+        expect((await relay.take(AGENT, { waitMs: 5_000, max: 0 })).jobs).toEqual([]);
+        expect(Date.now() - started).toBeLessThan(1_000);
+        const two = await relay.take(AGENT, { waitMs: 1_000, max: 2 });
+        expect(two.jobs).toHaveLength(2);
+        const rest = await relay.take(AGENT, { waitMs: 1_000 });
+        expect(rest.jobs).toHaveLength(1);
+        for (const j of [...two.jobs, ...rest.jobs]) await relay.answer(AGENT, j.id, { ok: true, value: [] });
+        expect(await Promise.all(answers)).toEqual([[], [], []]);
+        relay.close();
+      });
+
       it('tells the agent to stop a job whose caller gave up', async () => {
         const relay = make();
         const stop = new AbortController();
@@ -114,12 +138,153 @@ describe('the relay between queries and agents', () => {
     relay.close();
   });
 
+  it('waits for an answer as long as two statements and the travel may take', async () => {
+    for (const relay of [new MemoryRelay({ pickupMs: 300, travelMs: 200 }), new DatabaseRelay(world.db, new SecretBox(randomBytes(32)), { pickupMs: 600, travelMs: 200 })]) {
+      const answer = relay.run(AGENT, JOB, { timeoutMs: 400 });
+      const taken = await takeJob(relay);
+      // Past the time limit and the travel (600 ms), within twice the limit and the travel (1 s).
+      await new Promise((r) => setTimeout(r, 750));
+      expect(await relay.answer(AGENT, taken.jobs[0]!.id, { ok: true, value: ['late'] })).toBe(true);
+      expect(await answer).toEqual(['late']);
+      relay.close();
+    }
+  });
+
+  it('keeps the answer, which carries the rows, encrypted; hands out no job its caller gave up on; and sweeps what is left', async () => {
+    const box = new SecretBox(randomBytes(32));
+    // The process the agent's request reaches; the one that queued the jobs stopped.
+    const relay = new DatabaseRelay(world.db, box, { pickupMs: 600 });
+    const queue = (id: string, age: string) =>
+      world.db.query(`INSERT INTO agent_jobs (id, agent_id, job, state, created_at) VALUES ($1, $2, $3, 'queued', now() - $4::interval)`, [id, AGENT, box.seal(JSON.stringify(JOB)), age]);
+    await queue('aaaaaaaa-0000-4000-8000-000000000001', '0 seconds');
+    const taken = await relay.take(AGENT, { waitMs: 0 });
+    expect(taken.jobs.map((j) => j.id)).toEqual(['aaaaaaaa-0000-4000-8000-000000000001']);
+    expect(await relay.answer(AGENT, taken.jobs[0]!.id, { ok: true, value: ['very-secret-row'] })).toBe(true);
+    const [stored] = await world.db.query<{ answer: string }>('SELECT answer FROM agent_jobs WHERE id = $1', [taken.jobs[0]!.id]);
+    expect(stored!.answer).toMatch(/^v1:/);
+    expect(stored!.answer).not.toContain('very-secret-row');
+    // Queued a minute ago: whoever asked gave up on it long ago.
+    await queue('aaaaaaaa-0000-4000-8000-000000000002', '1 minute');
+    expect((await relay.take(AGENT, { waitMs: 0 })).jobs).toEqual([]);
+    await world.db.query(`UPDATE agent_jobs SET created_at = now() - interval '2 hours' WHERE agent_id = $1`, [AGENT]);
+    expect((await sweep(world.db)).agent_jobs).toBe(2);
+    expect(await world.db.query('SELECT 1 FROM agent_jobs WHERE agent_id = $1', [AGENT])).toHaveLength(0);
+    relay.close();
+  });
+
+  it('says so when the agent answers in a shape the platform does not read', async () => {
+    const answering = (value: (op: string) => unknown) =>
+      agentConnector({ run: async (_id: string, job: AgentJob) => value(job.op), lastSeen: async () => Date.now() } as unknown as AgentRelay, AGENT, 'clickhouse', JOB.settings, 'p');
+    const odd = answering(() => ({ rows: 'nope' }));
+    await expect(odd.query('SELECT 1', { maxRows: 5, timeoutMs: 1_000 })).rejects.toMatchObject({ code: 'connection.agent_answer' });
+    await expect(odd.listDatabases()).rejects.toMatchObject({ code: 'connection.agent_answer' });
+    await expect(answering(() => [{ name: 'a' }]).describeTable('d', 't')).rejects.toMatchObject({ code: 'connection.agent_answer' });
+    const fine = answering((op) => (op === 'listTables' ? [{ database: 'd', name: 't' }] : { columns: [{ name: 'a', type: 'String' }], rows: [['x']], truncated: false, elapsedMs: 3 }));
+    expect(await fine.listTables(['d'])).toEqual([{ database: 'd', name: 't', engine: '', rows: null, comment: '' }]);
+    expect(await fine.query('SELECT 1', { maxRows: 5, timeoutMs: 1_000 })).toEqual({ columns: [{ name: 'a', type: 'String' }], rows: [['x']], truncated: false, elapsedMs: 3 });
+  });
+
   it('carries errors as the connector threw them', () => {
     const user = fromWire(toWire(new UserError('Unknown table x', 'invalid', 'query.unknown_table', { p1: 'x' })));
     expect(user).toBeInstanceOf(UserError);
     expect(user).toMatchObject({ message: 'Unknown table x', code: 'query.unknown_table', params: { p1: 'x' } });
     const network = fromWire(toWire(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } })));
     expect(network).toMatchObject({ message: 'fetch failed', code: 'ECONNREFUSED' });
+  });
+});
+
+describe('an agent at its limit of jobs at once', () => {
+  it('still asks now and then, for none, so it stays connected and hears which jobs to stop', async () => {
+    const polls: { free: unknown }[] = [];
+    const job: AgentJob = { ...JOB, op: 'query', settings: { ...JOB.settings, url: 'http://127.0.0.1:8123' }, args: ['SELECT 1', { maxRows: 5, timeoutMs: 60_000 }] };
+    const platform = createServer(async (req, res) => {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      res.setHeader('content-type', 'application/json');
+      if (req.url !== '/agent/v1/poll') return res.writeHead(204).end();
+      const said = JSON.parse(body) as { free?: unknown };
+      polls.push({ free: said.free });
+      // The first request gets a job that runs until stopped; the second at the limit hears to stop it.
+      if (polls.length === 1) return res.end(JSON.stringify({ jobs: [{ id: 'j1', job }], cancel: [] }));
+      const atLimit = polls.filter((p) => p.free === 0).length;
+      if (said.free === 0 && atLimit === 2) return res.end(JSON.stringify({ jobs: [], cancel: ['j1'] }));
+      setTimeout(() => res.end(JSON.stringify({ jobs: [], cancel: [] })), 30);
+    });
+    await new Promise<void>((resolve) => platform.listen(0, '127.0.0.1', resolve));
+    const endless: Connector = {
+      ...netdbConnector(),
+      query: (_sql, options) =>
+        new Promise((_, reject) => options.signal?.addEventListener('abort', () => reject(new Error('stopped')), { once: true })),
+    };
+    const stop = new AbortController();
+    const done = runAgent({
+      url: `http://127.0.0.1:${(platform.address() as AddressInfo).port}`,
+      token: 'agt_x',
+      allow: parseAllow('127.0.0.1:8123'),
+      concurrency: 1,
+      heartbeatMs: 100,
+      signal: stop.signal,
+      log: () => undefined,
+      factories: { clickhouse: () => endless },
+    });
+    try {
+      for (let i = 0; i < 100 && !polls.slice(3).some((p) => p.free === 1); i += 1) await new Promise((r) => setTimeout(r, 30));
+      // Free for one, then at its limit while the job runs (asking all the same), then free again once it was stopped.
+      expect(polls.slice(0, 3)).toEqual([{ free: 1 }, { free: 0 }, { free: 0 }]);
+      expect(polls.slice(3).some((p) => p.free === 1)).toBe(true);
+    } finally {
+      stop.abort();
+      await done.catch(() => undefined);
+      platform.closeAllConnections();
+      await new Promise<void>((resolve) => platform.close(() => resolve()));
+    }
+  });
+});
+
+describe('an agent sending its answers', () => {
+  it('tries again when the platform fails, and says so instead when a result is too large to send', async () => {
+    const sent: unknown[] = [];
+    let handed = false;
+    const job: AgentJob = { ...JOB, settings: { ...JOB.settings, url: 'http://127.0.0.1:8123' } };
+    const platform = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/agent/v1/poll') {
+        if (!handed) {
+          handed = true;
+          return res.end(JSON.stringify({ jobs: [{ id: 'j1', job }], cancel: [] }));
+        }
+        return setTimeout(() => res.end(JSON.stringify({ jobs: [], cancel: [] })), 30);
+      }
+      const raw = Buffer.concat(chunks);
+      sent.push(JSON.parse((req.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw).toString('utf8')));
+      // Down a moment, then too large for it, then taken.
+      res.writeHead(sent.length === 1 ? 503 : sent.length === 2 ? 413 : 204).end();
+    });
+    await new Promise<void>((resolve) => platform.listen(0, '127.0.0.1', resolve));
+    const stop = new AbortController();
+    const done = runAgent({
+      url: `http://127.0.0.1:${(platform.address() as AddressInfo).port}`,
+      token: 'agt_x',
+      allow: parseAllow('127.0.0.1:8123'),
+      signal: stop.signal,
+      log: () => undefined,
+      factories: { clickhouse: netdbConnector },
+    });
+    try {
+      for (let i = 0; i < 150 && sent.length < 3; i += 1) await new Promise((r) => setTimeout(r, 30));
+      expect(sent).toEqual([
+        { ok: true, value: ['n1', 'n2'] },
+        { ok: true, value: ['n1', 'n2'] },
+        { ok: false, error: { message: expect.stringContaining('too large to send') } },
+      ]);
+    } finally {
+      stop.abort();
+      await done.catch(() => undefined);
+      platform.closeAllConnections();
+      await new Promise<void>((resolve) => platform.close(() => resolve()));
+    }
   });
 });
 
@@ -235,6 +400,8 @@ describe('a connection through an agent', () => {
       backoff: [50],
       plugins: { kinds: [NETDB, FILEDB], factories: { netdb: netdbConnector, filedb: netdbConnector } },
     });
+    // A test looks at how it ended once it expects it to: ending sooner (the token refused) is not left unhandled meanwhile.
+    done.catch(() => undefined);
     agent = { stop, done, log };
     return agent;
   };
@@ -334,6 +501,34 @@ describe('a connection through an agent', () => {
     expect(db.state.queries).toBe(1);
     expect((await req('POST', '/api/admin/teams/demo/spain/connections/remote/test')).json).toEqual({ ok: true, missing: [], extra: ['other'] });
 
+  });
+
+  it('answers at once, with nothing, an agent that can start no job', async () => {
+    const started = Date.now();
+    const res = await fetch(`${base}/agent/v1/poll`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ free: 0 }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ jobs: [], cancel: [] });
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it('reads only answers of the shape it expects, within the size they may open to', async () => {
+    const post = (body: string | Uint8Array, gzip = false) =>
+      fetch(`${base}/agent/v1/jobs/00000000-0000-4000-8000-000000000000`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(gzip ? { 'content-encoding': 'gzip' } : {}) },
+        body,
+      });
+    expect((await post('not json')).status).toBe(400);
+    expect((await post(JSON.stringify({ ok: 'yes' }))).status).toBe(400);
+    expect((await post(JSON.stringify({ ok: false, error: {} }))).status).toBe(400);
+    // A small package that opens past 64 MB is refused.
+    expect((await post(gzipSync(Buffer.alloc(65 * 1024 * 1024, 0x20)), true)).status).toBe(400);
+    // Well formed, and nobody waits for it.
+    expect((await post(gzipSync(JSON.stringify({ ok: true, value: [] })), true)).status).toBe(404);
   });
 
   it('stops a query on the agent when its caller gives up', async () => {

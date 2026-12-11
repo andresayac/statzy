@@ -13,8 +13,12 @@ import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector,
 
 
 /** Said when a query ran past the connection's time limit. */
-export const tookTooLong = (timeoutMs: number) =>
-  new UserError(`The query took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Filter by date, aggregate more or read fewer columns.`);
+export const tookTooLong = (timeoutMs: number) => {
+  const seconds = Math.round(timeoutMs / 1000);
+  return new UserError(`The query took longer than ${seconds} s and was stopped. Filter by date, aggregate more or read fewer columns.`, 'invalid', 'query.too_long', {
+    p1: seconds,
+  });
+};
 
 /** A driver throws it when the server let a statement end at its own time limit with a result (MySQL's SLEEP returns a row). */
 export class TimeUp extends Error {
@@ -24,7 +28,7 @@ export class TimeUp extends Error {
 }
 
 /** Errors that mean nothing answered at that address: no server, no route, a dropped connection. */
-const UNREACHABLE = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNRESET|socket hang up|Connection terminated|Connection lost/i;
+const UNREACHABLE = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNRESET|EPIPE|socket hang up|Connection terminated|Connection lost/i;
 
 export function isUnreachable(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
@@ -33,8 +37,10 @@ export function isUnreachable(err: unknown): boolean {
 }
 
 /** The words for a server that could not be reached, whatever the database. */
-export const cannotReach = (err: unknown) =>
-  new UserError(`Cannot reach the database server (${(err instanceof Error ? err.message : String(err)).slice(0, 200)}). Check the address, the network or the VPN.`);
+export const cannotReach = (err: unknown) => {
+  const why = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+  return new UserError(`Cannot reach the database server (${why}). Check the address, the network or the VPN.`, 'invalid', 'connection.unreachable', { p1: why });
+};
 
 /** Binary as the platform shows it: its first 64 bytes in hex. */
 export const hexOf = (v: Uint8Array) => `0x${Buffer.from(v.subarray(0, 64)).toString('hex')}${v.length > 64 ? '…' : ''}`;
@@ -130,12 +136,20 @@ export function guarded<S>(driver: Driver<S>, settings: ConnectionSettings, cont
   const graceMs = driver.graceMs ?? 2_000;
   const settleMs = driver.settleMs ?? 2_000;
 
-  /** With slots shared by every server process, a query also takes one of the connection's there, for as long as its statements may take. */
-  const slotted = <T>(statements: number, options: QueryOptions, fn: () => Promise<T>): Promise<T> =>
+  /**
+   * With slots shared by every server process, a query also takes one of the connection's there, for as long as its
+   * statements may take. It waits for one only as long as is left of its wait (waitUntil): its turn here came first.
+   */
+  const slotted = <T>(statements: number, options: QueryOptions, waitUntil: number, fn: () => Promise<T>): Promise<T> =>
     context.slots && context.connectionId
       ? context.slots.run(
           context.connectionId,
-          { size: settings.maxConcurrent, holdMs: statements * (options.timeoutMs + graceMs), waitMs: options.timeoutMs, signal: options.signal },
+          {
+            size: settings.maxConcurrent,
+            holdMs: statements * (options.timeoutMs + graceMs),
+            waitMs: Math.max(0, waitUntil - Date.now()),
+            signal: options.signal,
+          },
           fn,
         )
       : fn();
@@ -148,9 +162,11 @@ export function guarded<S>(driver: Driver<S>, settings: ConnectionSettings, cont
     // While the database is not answering, said at once: no turn taken, no time waited.
     silence.check();
     const statements = driver.statements?.(checked) ?? 1;
+    // Waiting for its turn, here and then across processes, takes one time limit at most in all; the run has its own.
+    const waitUntil = Date.now() + options.timeoutMs;
     return gate.run(
       () =>
-        slotted(statements, options, async () => {
+        slotted(statements, options, waitUntil, async () => {
           // Others in the queue may have learned meanwhile that it is not answering.
           silence.check();
           if (options.signal?.aborted) throw cancelled();

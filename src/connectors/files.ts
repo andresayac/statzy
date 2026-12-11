@@ -3,8 +3,20 @@ import { join } from 'node:path';
 import { DuckDBInstance, LIST, listValue, StatementType, VARCHAR, type DuckDBConnection, type DuckDBPreparedStatement, type DuckDBResult } from '@duckdb/node-api';
 import { UserError } from '../errors.js';
 import { replacePlaceholders } from '../sql-guard.js';
+import { tookTooLong } from './kernel.js';
 import { cancelled, Gate } from './pool.js';
-import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type Lane, type QueryOptions, type QueryResult, type TableInfo } from './types.js';
+import { exactDecimal, exactInteger, missingParam } from './sql-values.js';
+import {
+  RESULT_BYTES,
+  type ColumnInfo,
+  type ConnectionSettings,
+  type Connector,
+  type ConnectorContext,
+  type Lane,
+  type QueryOptions,
+  type QueryResult,
+  type TableInfo,
+} from './types.js';
 
 /**
  * Files a team imported (CSV, Excel, JSON), kept as tables in a DuckDB
@@ -35,6 +47,21 @@ const SANDBOX = {
 /** A team's database is closed after this long without use. */
 const IDLE_MS = 10 * 60_000;
 
+/**
+ * A team's file that could not be opened. DuckDB lets one process write a
+ * file: another server process, or a command of the platform's command line
+ * run while the server runs, holds its lock (one process owns the files).
+ */
+const cannotOpen = (err: unknown) => {
+  const why = (err instanceof Error ? err.message : String(err)).split('\n')[0]!.slice(0, 300);
+  return new UserError(
+    `The team's imported files could not be opened (${why}). Another server process, or a command run while the server runs, may have them open: only one process uses them at a time.`,
+    'invalid',
+    'files.cannot_open',
+    { p1: why },
+  );
+};
+
 interface OpenStore {
   instance: Promise<DuckDBInstance>;
   /** Connections in use right now. */
@@ -63,10 +90,15 @@ export class FileStore {
     let hit = this.#open.get(teamId);
     if (!hit) {
       mkdirSync(this.#dir, { recursive: true });
-      const instance = DuckDBInstance.create(join(this.#dir, `${teamId}.duckdb`), SANDBOX).then(async (db) => {
-        await dropLeftovers(db);
-        return db;
-      });
+      const instance = DuckDBInstance.create(join(this.#dir, `${teamId}.duckdb`), SANDBOX).then(
+        async (db) => {
+          await dropLeftovers(db);
+          return db;
+        },
+        (err: unknown) => {
+          throw cannotOpen(err);
+        },
+      );
       const entry: OpenStore = { instance, users: 0, lastUsed: Date.now() };
       instance.catch(() => {
         if (this.#open.get(teamId) === entry) this.#open.delete(teamId);
@@ -148,7 +180,12 @@ export function duckType(type: string): string {
   if (array) return `${duckType(array[1]!)}[]`;
   if (/^Date(32)?$/i.test(t)) return 'DATE';
   if (/^(DateTime|Timestamp)/i.test(t)) return 'TIMESTAMP';
-  if (/^(U?Int(8|16|32|64|128|256)?|Integer|BigInt|SmallInt|TinyInt)$/i.test(t)) return 'BIGINT';
+  // ClickHouse's wide integers keep every value (hash ids reach 2^64); past 128 bits DuckDB has no number for them.
+  if (/^UInt64$/i.test(t)) return 'UBIGINT';
+  if (/^Int128$/i.test(t)) return 'HUGEINT';
+  if (/^UInt128$/i.test(t)) return 'UHUGEINT';
+  if (/^U?Int256$/i.test(t)) return 'VARCHAR';
+  if (/^(U?Int(8|16|32)?|Int64|Integer|BigInt|SmallInt|TinyInt)$/i.test(t)) return 'BIGINT';
   // PostgreSQL and BigQuery call their decimals NUMERIC (BIGNUMERIC), Oracle and Snowflake NUMBER.
   if (/^(Float(32|64)?|Double|Real|Decimal|Numeric|BigNumeric|Number)/i.test(t)) return 'DOUBLE';
   if (/^Bool(ean)?$/i.test(t)) return 'BOOLEAN';
@@ -169,19 +206,18 @@ const NUMERIC = /^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UI
 /** Numbers as numbers when they are exact; everything else as DuckDB writes it in JSON (dates as 2026-11-01). */
 function plain(value: unknown, type: string): unknown {
   if (typeof value !== 'string' || !NUMERIC.test(type)) return value;
+  if (/^-?\d+$/.test(value)) return exactInteger(value);
   const n = Number(value);
   if (!Number.isFinite(n)) return value;
-  if (/^-?\d+$/.test(value)) return Number.isSafeInteger(n) ? n : value;
-  if (n === 0) return 0;
-  const scale = value.split('.')[1]?.length;
-  // A decimal becomes a number when the number reads back as the same digits.
-  return scale !== undefined && !/e/i.test(value) && scale <= 100 ? (n.toFixed(scale) === value ? n : value) : n;
+  // A float written with an exponent is the number it says; a decimal, when the number reads back as the same digits.
+  return /e/i.test(value) || !value.includes('.') ? n : exactDecimal(value);
 }
 
 /** DuckDB's message, without the "Parser Error: " kind in front, as an error the person can fix. */
 function asUserError(err: unknown): Error {
   if (err instanceof UserError) return err;
-  return new UserError(err instanceof Error ? err.message.replace(/^[A-Za-z ]+Error: /, '') : String(err));
+  const said = err instanceof Error ? err.message.replace(/^[A-Za-z ]+Error: /, '') : String(err);
+  return new UserError(said, 'invalid', 'query.files_error', { p1: said });
 }
 
 /** Runs one read statement with a time limit, a row and byte limit and a way to stop it. */
@@ -202,23 +238,19 @@ async function runRead(conn: DuckDBConnection, sql: string, options: QueryOption
     let prepared: DuckDBPreparedStatement;
     try {
       const extracted = await conn.extractStatements(translatePlaceholders(sql));
-      if (extracted.count !== 1) throw new UserError('Send one statement at a time.');
+      if (extracted.count !== 1) throw new UserError('Send one statement at a time.', 'invalid', 'query.one_statement');
       prepared = await extracted.prepare(0);
     } catch (err) {
       throw asUserError(err);
     }
     if (prepared.statementType !== StatementType.SELECT) {
-      throw new UserError('Only read queries are allowed (SELECT, WITH or FROM). Imported files cannot be changed with SQL.');
+      throw new UserError('Only read queries are allowed (SELECT, WITH or FROM). Imported files cannot be changed with SQL.', 'invalid', 'query.files_read_only');
     }
     const params = options.params ?? {};
     for (let i = 1; i <= prepared.parameterCount; i++) {
       const name = prepared.parameterName(i);
       const value = params[name];
-      if (value === undefined) {
-        throw new UserError(`The query needs a value for the parameter "${name}". Pass one in params for every {name:Type} placeholder.`, 'invalid', 'query.missing_param', {
-          p1: name,
-        });
-      }
+      if (value === undefined) throw missingParam(name);
       if (value === null) prepared.bindNull(i);
       else if (Array.isArray(value)) prepared.bindList(i, listValue(value.map(String)), LIST(VARCHAR));
       else prepared.bindVarchar(i, String(value));
@@ -244,7 +276,7 @@ async function runRead(conn: DuckDBConnection, sql: string, options: QueryOption
     return { columns: names.map((name, i) => ({ name, type: types[i]! })), rows, truncated, elapsedMs: Date.now() - started };
   } catch (err) {
     if (options.signal?.aborted) throw cancelled();
-    if (timedOut) throw new UserError(`The query took longer than ${Math.round(options.timeoutMs / 1000)} s and was stopped.`);
+    if (timedOut) throw tookTooLong(options.timeoutMs);
     throw asUserError(err);
   } finally {
     clearTimeout(timer);
@@ -306,16 +338,20 @@ async function loadTable(conn: DuckDBConnection, table: NonNullable<QueryOptions
     }
     appender.flushSync();
   } catch (err) {
-    throw new UserError(`The rows of "${table.name}" could not be combined: ${err instanceof Error ? err.message : String(err)}`);
+    const why = err instanceof Error ? err.message : String(err);
+    throw new UserError(`The rows of "${table.name}" could not be combined: ${why}`, 'invalid', 'query.combine_failed', { p1: table.name, p2: why });
   } finally {
     appender.closeSync();
   }
 }
 
-/** A team's imported files, seen as one more connection with one database named "files". */
-export function fileConnector(store: FileStore, settings: ConnectionSettings): Connector {
+/**
+ * A team's imported files, seen as one more connection with one database named "files". Its turns are the
+ * connection's (the pool shares them between the team's and the areas' connectors).
+ */
+export function fileConnector(store: FileStore, settings: ConnectionSettings, context: ConnectorContext = {}): Connector {
   const teamId = settings.url.startsWith(FILES_URL_PREFIX) ? settings.url.slice(FILES_URL_PREFIX.length) : '';
-  const gate = new Gate(settings.maxConcurrent);
+  const gate = context.gate ?? new Gate(settings.maxConcurrent);
   const withConnection = <T>(run: (conn: DuckDBConnection) => Promise<T>, signal?: AbortSignal, lane?: Lane): Promise<T> =>
     gate.run(() => store.use(teamId, run), signal, settings.timeoutMs, lane);
   return {
@@ -363,7 +399,8 @@ export function fileConnector(store: FileStore, settings: ConnectionSettings): C
       return withConnection(async (conn) => {
         // Rows from other connections, as temporary tables of this connection only: they go when it closes.
         for (const table of options.tables ?? []) await loadTable(conn, table);
-        return runRead(conn, sql, options);
+        // The connection's most rows, as on any other connection.
+        return runRead(conn, sql, { ...options, maxRows: Math.min(options.maxRows, settings.maxRows) });
       }, options.signal, options.lane);
     },
     async close() {

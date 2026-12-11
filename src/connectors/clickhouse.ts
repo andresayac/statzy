@@ -6,22 +6,24 @@ import { checkParsedQuery } from '../sql-guard.js';
 import { nameParameters, plainValue } from './clickhouse-params.js';
 import { cannotReach, guarded, isUnreachable, type Driver, type RowSink, type RunControl } from './kernel.js';
 import { cancelled } from './pool.js';
+import { databaseError, exactDecimal, exactInteger, HINTS as ADVICE, type Hint } from './sql-values.js';
 import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type ConnectorContext } from './types.js';
 
-const HINTS: Record<string, string> = {
-  '47': 'Use describe_table to check the column names.',
-  '60': 'Use list_tables to see the tables this team can read.',
-  '62': 'Check the SQL syntax (ClickHouse dialect).',
-  '81': 'Use get_workspace to see the databases of this connection.',
-  '159': 'Filter by date, aggregate, or read fewer columns.',
-  '164': 'Only read queries are allowed.',
-  '181': 'This table engine does not support FINAL; remove it.',
-  '184': 'An aggregate function cannot be nested inside another or used in WHERE; use HAVING or a subquery.',
-  '215': 'Every selected column must be aggregated or listed in GROUP BY.',
-  '241': 'The query needs too much memory: filter by date or aggregate more.',
-  '456': 'Pass a value in params for every {name:Type} placeholder.',
-  '457': 'A parameter value does not match the type in its {name:Type} placeholder.',
-  '497': "The connection's credential has no access to that object.",
+/** What to do about ClickHouse's commonest errors, by error code. */
+const HINTS: Record<string, Hint> = {
+  '47': ADVICE.columns,
+  '60': ADVICE.tables,
+  '62': ADVICE.syntax,
+  '81': ADVICE.databases,
+  '159': ADVICE.tooLong,
+  '164': ADVICE.readOnly,
+  '181': ADVICE.final,
+  '184': ADVICE.nestedAggregate,
+  '215': ADVICE.groupBy,
+  '241': ADVICE.memory,
+  '456': ADVICE.params,
+  '457': ADVICE.paramType,
+  '497': ADVICE.noAccess,
 };
 
 /** Lines of EXPLAIN AST read at most: a query whose tree is longer is not run. */
@@ -40,10 +42,7 @@ function cleanServerText(text: string): string {
 
 function translate(err: unknown): Error {
   if (err instanceof UserError) return err;
-  if (err instanceof ClickHouseError) {
-    const hint = HINTS[err.code];
-    return new UserError(`ClickHouse error ${err.code}${err.type ? ` (${err.type})` : ''}: ${cleanServerText(err.message)}${hint ? ` ${hint}` : ''}`);
-  }
+  if (err instanceof ClickHouseError) return databaseError('ClickHouse', `${err.code}${err.type ? ` (${err.type})` : ''}`, cleanServerText(err.message), HINTS[err.code]);
   if (isUnreachable(err)) return cannotReach(err);
   return err instanceof Error ? err : new Error(String(err));
 }
@@ -58,17 +57,22 @@ const SERVER_ERROR = /^Code: \d+\. DB::Exception: /;
 
 type Convert = (value: unknown) => unknown;
 
-/** A decimal written as text becomes a number when the number reads back as the same text. */
-const decimal: Convert = (v) => {
-  if (typeof v !== 'string') return v;
-  const n = Number(v);
-  if (!Number.isFinite(n)) return v;
-  if (n === 0) return 0;
-  const scale = v.split('.')[1]?.length ?? 0;
-  return scale <= 100 && n.toFixed(scale) === v.replace(/^\+/, '') ? n : v;
-};
+type Reviver = (this: unknown, key: string, value: unknown, context?: { source?: string }) => unknown;
+/**
+ * A row as JSON, each number whose text a JavaScript number does not write
+ * back the same kept as that text (a long decimal, an integer past 2^53):
+ * without the settings that quote them, the server writes them bare. The
+ * converters below then make numbers of the exact ones.
+ */
+export const parseKeepingDigits = (text: string): unknown =>
+  (JSON.parse as (text: string, reviver: Reviver) => unknown)(text, (_key, value, context) =>
+    typeof value === 'number' && context?.source !== undefined && String(value) !== context.source ? context.source : value,
+  );
+
+/** A decimal, quoted by the server, becomes a number when the number reads back as the same text. */
+const decimal: Convert = exactDecimal;
 /** A 64-bit or larger integer, quoted by the server, becomes a number when it is exact. */
-const bigInteger: Convert = (v) => (typeof v === 'string' && /^-?\d+$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : v);
+const bigInteger: Convert = exactInteger;
 const float: Convert = (v) => (typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : v);
 
 /** How to turn a column's values into numbers, by its ClickHouse type; undefined when they stay as they come. */
@@ -87,8 +91,13 @@ function converter(type: string): Convert | undefined {
   return undefined;
 }
 
-/** Which settings the credential's profile lets queries send. */
-type SettingsMode = 'all' | 'base' | 'none';
+/**
+ * Which settings the credential's profile lets queries send: all of them; the
+ * read-only guard, the server's time limit and exact numbers (base); the
+ * read-only guard and exact numbers alone, when a constraint of the profile
+ * refuses the time limit (guard); or none (a readonly = 1 profile).
+ */
+type SettingsMode = 'all' | 'base' | 'guard' | 'none';
 
 export function createClickHouseConnector(settings: ConnectionSettings, password: string, context: ConnectorContext = {}): Connector {
   return guarded(clickHouseDriver(settings, password), settings, context);
@@ -129,14 +138,15 @@ export function clickHouseDriver(settings: ConnectionSettings, password: string)
 
   const settingsFor = (mode: SettingsMode, timeoutMs: number, maxRows: number, maxBytes: number): ClickHouseSettings | undefined => {
     if (mode === 'none') return undefined;
-    const base: ClickHouseSettings = {
+    const guard: ClickHouseSettings = {
       readonly: '2',
-      max_execution_time: Math.ceil(timeoutMs / 1000),
       cancel_http_readonly_queries_on_client_close: 1,
       // 64-bit integers and decimals come quoted, so no digit is lost: they become numbers below when exact.
       output_format_json_quote_64bit_integers: 1,
       output_format_json_quote_decimals: 1,
     };
+    if (mode === 'guard') return guard;
+    const base: ClickHouseSettings = { ...guard, max_execution_time: Math.ceil(timeoutMs / 1000) };
     if (mode === 'base') return base;
     // The server stops building the result past the limits; the rows read here are counted again by the kernel.
     // Its bytes are counted in memory, which can be several times the text: the text budget stops first.
@@ -155,6 +165,8 @@ export function clickHouseDriver(settings: ConnectionSettings, password: string)
           ['all', packed],
           ['all', client],
           ['base', client],
+          // A profile whose constraints refuse the time limit still keeps queries read-only on the server.
+          ['guard', client],
         ] as const;
         for (const [candidate, through] of candidates) {
           try {
@@ -165,6 +177,9 @@ export function clickHouseDriver(settings: ConnectionSettings, password: string)
             });
             await rs.json();
             reader = through;
+            if (candidate === 'guard') {
+              log.warn('clickhouse', "The credential's profile refuses the platform's time limit (max_execution_time): the server stops no query at it, the platform stops it from here. Loosen the constraint in its profile.", { host: new URL(settings.url).host, user: settings.username });
+            }
             return candidate;
           } catch (err) {
             // 164: settings cannot change in readonly mode; 452: a constraint of the profile.
@@ -245,6 +260,8 @@ export function clickHouseDriver(settings: ConnectionSettings, password: string)
       // with ["Code: …"], which reads like a row.
       let held: { values: unknown[]; weight: number } | null = null;
       let open = true;
+      // Numbers come quoted with the settings; without them, their digits are read from the text.
+      const parse = current === 'none' ? parseKeepingDigits : (text: string): unknown => JSON.parse(text);
       const give = (values: unknown[], weight: number): boolean => {
         for (let i = 0; i < values.length; i++) {
           const f = convert[i];
@@ -260,7 +277,7 @@ export function clickHouseDriver(settings: ConnectionSettings, password: string)
           if (names && types && row.text.trim() === '') break read;
           let values: unknown;
           try {
-            values = JSON.parse(row.text);
+            values = parse(row.text);
           } catch {
             throw brokenResult(row.text);
           }
@@ -347,7 +364,7 @@ export function clickHouseDriver(settings: ConnectionSettings, password: string)
       },
     };
     await stream(`EXPLAIN AST ${statement.sql}`, statement.params, { ...control, maxRows: MAX_AST_LINES, maxBytes: 4 * 1024 * 1024 }, sink, current);
-    if (cut) throw new UserError('The query is too long to check. Split it into smaller queries.');
+    if (cut) throw new UserError('The query is too long to check. Split it into smaller queries.', 'invalid', 'query.too_long_to_check');
     return lines;
   }
 
@@ -357,8 +374,8 @@ export function clickHouseDriver(settings: ConnectionSettings, password: string)
     bind: (sql, params) => ({ sql, params }),
     async run(statement, control, sink) {
       const current = await probed(control.signal);
-      // Without the settings, the server sets no time limit of its own: a silence would not mean it is down.
-      if (current === 'none') control.heard();
+      // Without the time limit, the server sets none of its own: a silence would not mean it is down.
+      if (current === 'none' || current === 'guard') control.heard();
       const databases = control.checked ? settings.databases : undefined;
       if (databases) {
         const key = passKey(statement.sql, databases, statement.params);

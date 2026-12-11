@@ -15,7 +15,8 @@ import { SESSION_IDLE_DAYS } from './sessions.js';
  * ended, share-link unlock keys that expired, assistant turns whose process
  * stopped without saying so, dashboard results past their time (and the
  * oldest beyond what they may take together), query slots whose process
- * stopped without giving them back, files of pages no dashboard draws any
+ * stopped without giving them back, jobs for database agents nobody waits
+ * for any more, files of pages no dashboard draws any
  * more; and, as each organization chose, assistant
  * conversations, the query log and the activity log past their time
  * (retention.ts). Each step stands on its own: one that fails is logged and
@@ -36,6 +37,9 @@ export async function sweep(db: Db): Promise<Record<string, number>> {
     share_unlocks: run('share_unlocks', 'expires_at < now()'),
     // Single sign-ons that never came back from the provider (each lasts ten minutes).
     sso_states: run('sso_states', `created_at < now() - interval '1 hour'`),
+    // Jobs for database agents whose caller's process stopped before it read the answer (or gave up on the job):
+    // none waits for one longer than about twenty minutes (agents/relay.ts).
+    agent_jobs: run('agent_jobs', `created_at < now() - interval '1 hour'`),
     running_turns: () => sweepStaleTurns(db),
     dataset_results: () => trimResults(db),
     query_slots: () => sweepQuerySlots(db),

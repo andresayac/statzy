@@ -32,6 +32,7 @@ export const SEALED: readonly { table: string; column: string; key: string[] }[]
   { table: 'app_accounts', column: 'tokens', key: ['app_id', 'user_id'] },
   { table: 'app_sign_ins', column: 'verifier', key: ['state'] },
   { table: 'agent_jobs', column: 'job', key: ['id'] },
+  { table: 'agent_jobs', column: 'answer', key: ['id'] },
   { table: 'team_channels', column: 'secret', key: ['id'] },
   { table: 'organization_audit_sinks', column: 'secret', key: ['organization_id'] },
   { table: 'file_tables', column: 'source_url', key: ['team_id', 'name'] },

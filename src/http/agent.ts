@@ -32,11 +32,15 @@ export function agentRoutes(app: Hono, db: Db, relay: AgentRelay) {
   app.post(`${AGENT_PATH}/poll`, async (c) => {
     const agent = await agentOf(c);
     if (!agent) return refused(c);
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    await touchAgent(db, agent.id, body && typeof body === 'object' ? body : {});
+    const sent = (await c.req.json().catch(() => ({}))) as unknown;
+    const body = sent && typeof sent === 'object' && !Array.isArray(sent) ? (sent as Record<string, unknown>) : {};
+    await touchAgent(db, agent.id, body);
     const token = tokenOf(c);
+    // The jobs it can start now; an agent of an earlier version does not say, and gets a batch.
+    const free = typeof body['free'] === 'number' && Number.isInteger(body['free']) && body['free'] >= 0 ? body['free'] : undefined;
     const taken = await relay.take(agent.id, {
       waitMs: POLL_HOLD_MS,
+      max: free,
       signal: c.req.raw.signal,
       // A token replaced while the request waits hands out nothing: the jobs carry credentials.
       valid: async () => (await agentByToken(db, token))?.id === agent.id,

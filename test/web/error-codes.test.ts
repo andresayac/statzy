@@ -87,11 +87,28 @@ function userErrors(file: string): { line: number; args: string[] }[] {
 /** Code whose mistakes reach people in the web app's data editor, as well as the assistant. */
 const SHOWN_IN_THE_EDITOR = [join('src', 'workspace.ts')];
 
+/** What a query can meet on its way to a database and back: shown wherever its results are (a dashboard, the editor, a delivery). */
+const SAID_OF_QUERIES = [
+  join('src', 'connectors', 'kernel.ts'),
+  join('src', 'connectors', 'pool.ts'),
+  join('src', 'connectors', 'sql-values.ts'),
+  join('src', 'connectors', 'clickhouse.ts'),
+  join('src', 'connectors', 'postgres.ts'),
+  join('src', 'connectors', 'mysql.ts'),
+  join('src', 'connectors', 'files.ts'),
+  join('src', 'agents', 'relay.ts'),
+  join('src', 'agents', 'connector.ts'),
+];
+
 describe('error codes', () => {
   const codes = serverCodes();
 
   it('come with every mistake the data editor can show', () => {
     expect(SHOWN_IN_THE_EDITOR.flatMap((file) => userErrors(file).filter((e) => e.args.length < 3).map((e) => `${file}:${e.line}`))).toEqual([]);
+  });
+
+  it('come with every error a query can meet', () => {
+    expect(SAID_OF_QUERIES.flatMap((file) => userErrors(file).filter((e) => e.args.length < 3).map((e) => `${file}:${e.line}`))).toEqual([]);
   });
 
   it('come with every mistake thrown with its kind', () => {

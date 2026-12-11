@@ -22,9 +22,9 @@ reach imported files or SQLite files: they live on the platform's server.
 
 ## Setting it up
 
-1. In **Administration › Team › Connections**, under **Database agents**,
-   choose **Add an agent** and name it after where it runs (`office`,
-   `datacenter`). Copy its token: it is shown once, and the platform keeps only
+1. In the team's settings (**Settings ›** the team), on the **Database
+   agents** tab, choose **Add an agent** and name it after where it runs
+   (`office`, `datacenter`). Copy its token: it is shown once, and the platform keeps only
    its hash.
 2. Start the agent on a machine in the database's network (below), with the
    platform's address, the token, and the addresses it may reach.
@@ -84,18 +84,24 @@ not reach 10.0.0.9:5432*. The agent's log says it refused it.
   ClickHouse's and PostgreSQL's own checks of the tables a query reads, the
   time and row limits, and the read-only settings all apply in the database's
   network.
-- The answer goes back compressed (`POST /agent/v1/jobs/:id`). A query whose
-  caller gives up (a person leaves the page, a time limit passes) is stopped
-  on the agent at its next request.
+- The answer goes back (`POST /agent/v1/jobs/:id`), compressed when it is
+  larger than 8 KiB. A query whose caller gives up (a person leaves the page,
+  a time limit passes) is stopped on the agent at its next request.
 - Queries wait on the platform for the connection's limit of queries at once,
-  as on a direct connection. One that no agent takes within 15 seconds, or that
-  does not come back within the connection's time limit and 10 seconds more,
-  fails and says so.
+  as on a direct connection. One that no agent takes within 15 seconds fails
+  and says so. The agent's own time limit stops a query that runs too long;
+  one that has not come back within twice the connection's time limit and 30
+  seconds more (the agent went away) fails as well.
+- The agent runs 32 jobs at once at most, and asks for no more than it can
+  start. At its limit it still asks every 15 seconds, for none: it stays
+  **Connected** and hears which of its jobs to stop.
 - An agent that has not asked for work for 45 seconds shows as **Not
   connected**, and the connection's queries say so at once.
-- With several platform processes on one PostgreSQL, jobs wait in the database
-  (encrypted with the server's key, and only until answered), so the agent's
-  request may reach any process.
+- With several platform processes on one PostgreSQL, jobs and their answers
+  wait in the database, encrypted with the server's key: a job until the agent
+  answers it, an answer until its query reads it. What a process that stopped
+  left behind is deleted within two hours. The agent's request may reach any
+  process.
 
 ## Security
 

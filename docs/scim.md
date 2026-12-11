@@ -15,8 +15,8 @@ sign-in.
 
 ## Setting it up
 
-1. On the organization's page (**Administration › Organization**), under
-   **Directory sync (SCIM)**, choose **Create token**. Copy the token: it is
+1. In the organization's settings (**Settings ›** the organization), on the
+   **Security** tab, at **Directory (SCIM)**, choose **Create token**. Copy the token: it is
    shown once and only its hash is kept.
 2. In the directory's provisioning settings for the platform, enter:
    - **Address** (tenant URL, base URL): `PUBLIC_URL/scim/v2`, as the page shows it.

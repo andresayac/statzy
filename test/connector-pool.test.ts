@@ -47,11 +47,17 @@ describe('the connector pool', () => {
     const first = pool.get(row());
     expect(pool.get(row())).toBe(first);
     pool.get(row({ updated_at: new Date('2026-02-01') }));
-    // Twice the time limit (waiting for its turn, then running) and a little more.
-    await vi.advanceTimersByTimeAsync(20_000);
+    // Its wait for a turn (one time limit), two statements, and their grace.
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(closed).toEqual([]);
-    await vi.advanceTimersByTimeAsync(5_001);
+    await vi.advanceTimersByTimeAsync(10_001);
     expect(closed).toEqual(['team#1']);
+  });
+
+  it('says a connection’s kind is not available here when no connector runs it (its plugin is off)', () => {
+    const pool = new ConnectorPool({ fake: factory as never }, box);
+    expect(() => pool.get(row({ kind: 'oracle' }))).toThrow(expect.objectContaining({ code: 'connection.kind_unavailable', params: { p1: 'oracle' } }));
+    expect(() => pool.probe('oracle', row().settings, 'x')).toThrow(expect.objectContaining({ code: 'connection.kind_unavailable' }));
   });
 
   it('lets go of a connection’s connectors, the team’s and its areas’, when told', async () => {
@@ -61,7 +67,7 @@ describe('the connector pool', () => {
     pool.get(row(), access('a1'));
     pool.get(row({ id: 'c2' }));
     pool.forget('c1');
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(40_001);
     expect(closed.sort()).toEqual(['area-a1#2', 'team#1']);
     // The next query builds its connector again; the other connection's is untouched.
     pool.get(row());

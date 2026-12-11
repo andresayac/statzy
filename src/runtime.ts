@@ -135,7 +135,7 @@ export async function openRuntime(config: Config, options: { sharing?: Sharing }
       clickhouse: createClickHouseConnector,
       postgres: createPostgresConnector,
       mysql: createMysqlConnector,
-      files: (settings) => fileConnector(files, settings),
+      files: (settings, _password, context) => fileConnector(files, settings, context),
     },
     box,
     { slots, relay },

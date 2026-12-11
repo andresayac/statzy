@@ -3,7 +3,7 @@ import type { Connection as CoreConnection, FieldPacket } from 'mysql2';
 import { replacePlaceholders } from '../sql-guard.js';
 import { UserError } from '../errors.js';
 import { guarded, hexOf, TimeUp, type Driver } from './kernel.js';
-import { exactDecimal, exactInteger, mysqlError, quoteName } from './sql-values.js';
+import { exactDecimal, exactInteger, missingParam, mysqlError, quoteName, tlsMode } from './sql-values.js';
 import type { ConnectionSettings, Connector, ConnectorContext } from './types.js';
 
 /**
@@ -27,7 +27,9 @@ const KILL_CONNECT_MS = 5_000;
 export function bindMysql(sql: string, params: Record<string, unknown> = {}): { text: string; values: unknown[] } {
   const values: unknown[] = [];
   const text = replacePlaceholders(sql, 'mysql', (name, type) => {
-    let value = Object.hasOwn(params, name) ? params[name] : null;
+    // A placeholder with no value is a mistake (an explicit null is a value): it would match nothing, or everything, unseen.
+    if (!Object.hasOwn(params, name) || params[name] === undefined) throw missingParam(name);
+    let value = params[name];
     if (/^\s*(Nullable\s*\(\s*)?Array\s*\(/i.test(type)) value = Array.isArray(value) && value.length ? value : [null];
     if (typeof value === 'boolean') value = value ? 1 : 0;
     values.push(value);
@@ -53,11 +55,11 @@ function value(v: unknown, type: number | undefined): unknown {
 }
 
 /** The parts of a mysql:// address, so the user and the password never come from it. */
-function target(url: string): { host: string; port: number; database?: string; ssl?: { rejectUnauthorized: boolean } } {
+export function mysqlTarget(url: string): { host: string; port: number; database?: string; ssl?: { rejectUnauthorized: boolean } } {
   const u = new URL(url);
   const database = decodeURIComponent(u.pathname.replace(/^\//, ''));
-  const mode = (u.searchParams.get('ssl') ?? u.searchParams.get('sslmode') ?? '').toLowerCase();
-  const ssl = ['true', 'require', 'required', 'prefer'].includes(mode) ? { rejectUnauthorized: false } : ['verify', 'verify-ca', 'verify-full', 'verify_identity'].includes(mode) ? { rejectUnauthorized: true } : undefined;
+  const mode = tlsMode(u.searchParams.get('ssl') ?? u.searchParams.get('sslmode'), 'MySQL');
+  const ssl = mode === 'encrypt' ? { rejectUnauthorized: false } : mode === 'verify' ? { rejectUnauthorized: true } : undefined;
   return { host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port) || 3306, ...(database ? { database } : {}), ...(ssl ? { ssl } : {}) };
 }
 
@@ -86,7 +88,7 @@ export function createMysqlConnector(settings: ConnectionSettings, password: str
  * more. The rest (turns, the time limit from here, rows and bytes kept) is the kernel's.
  */
 export function mysqlDriver(settings: ConnectionSettings, password: string): Driver<{ text: string; values: unknown[] }> {
-  const where = target(settings.url);
+  const where = mysqlTarget(settings.url);
   const databases = settings.databases ?? [];
   const server = { host: where.host, port: where.port, user: settings.username, password, ...(where.ssl ? { ssl: where.ssl } : {}) };
   const pool = mysql.createPool({
@@ -152,7 +154,14 @@ export function mysqlDriver(settings: ConnectionSettings, password: string): Dri
         await conn.query(`SET SESSION sql_mode = ${SAFE_SQL_MODE}, SESSION ${limit}`);
         const [modes] = await conn.query('SELECT @@SESSION.sql_mode AS mode');
         const unsafe = unsafeMode(String((modes as { mode: string }[])[0]?.mode ?? '').toUpperCase());
-        if (unsafe) throw new UserError(`The MySQL server keeps the ${unsafe} SQL mode on in this session, which changes how quotes and backslashes read: nothing ran. Its administrator turns it off for the platform's user.`);
+        if (unsafe) {
+          throw new UserError(
+            `The MySQL server keeps the ${unsafe} SQL mode on in this session, which changes how quotes and backslashes read: nothing ran. Its administrator turns it off for the platform's user.`,
+            'invalid',
+            'connection.mysql_sql_mode',
+            { p1: unsafe },
+          );
+        }
         await conn.query('START TRANSACTION READ ONLY');
         const statementStarted = performance.now();
         await new Promise<void>((resolve, reject) => {

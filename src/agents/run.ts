@@ -40,6 +40,8 @@ export interface AgentOptions {
   plugins?: { kinds: readonly PluginConnectorKind[]; factories: Record<string, ConnectorFactory> };
   /** Waits between tries after the platform could not be reached, in ms (tests shorten them). */
   backoff?: readonly number[];
+  /** How often an agent at its limit still asks, in ms (tests shorten it). */
+  heartbeatMs?: number;
 }
 
 export interface Target {
@@ -51,6 +53,11 @@ const FACTORIES: Record<string, ConnectorFactory> = { clickhouse: createClickHou
 const DEFAULT_PORTS: Record<string, number> = { 'http:': 80, 'https:': 443, 'postgres:': 5432, 'postgresql:': 5432, 'mysql:': 3306, 'mariadb:': 3306 };
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const BACKOFF = [1_000, 2_000, 5_000, 10_000, 30_000];
+/**
+ * An agent at its limit of jobs at once still asks this often, for none: the
+ * platform sees it connected (ONLINE_MS) and tells it which jobs to stop.
+ */
+const HEARTBEAT_MS = 15_000;
 /** A connector not used for this long is closed. */
 const IDLE_MS = 10 * 60_000;
 /** Answers larger than this are sent compressed. */
@@ -125,6 +132,21 @@ export async function runAgent(o: AgentOptions): Promise<void> {
   const running = new Map<string, AbortController>();
   let slots = concurrency;
   const freed: (() => void)[] = [];
+  const heartbeatMs = o.heartbeatMs ?? HEARTBEAT_MS;
+  /** Until a job ends, the heartbeat is due, or the agent stops. */
+  const slotOrBeat = () =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(done, heartbeatMs);
+      function done() {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        const at = freed.indexOf(done);
+        if (at >= 0) freed.splice(at, 1);
+        resolve();
+      }
+      freed.push(done);
+      signal.addEventListener('abort', done, { once: true });
+    });
 
   const sweep = setInterval(() => {
     for (const [key, c] of connectors) {
@@ -228,12 +250,9 @@ export async function runAgent(o: AgentOptions): Promise<void> {
   let connected = false;
   try {
     while (!signal.aborted) {
-      // At its limit of jobs at once, the agent asks for more only when one ends.
+      // At its limit of jobs at once, the agent asks for more when one ends, and meanwhile for none now and then.
       if (slots <= 0) {
-        await new Promise<void>((resolve) => {
-          freed.push(resolve);
-          signal.addEventListener('abort', () => resolve(), { once: true });
-        });
+        await slotOrBeat();
         if (signal.aborted) break;
       }
       let taken: Taken;
@@ -241,7 +260,8 @@ export async function runAgent(o: AgentOptions): Promise<void> {
         const res = await fetch(`${base}${AGENT_PATH}/poll`, {
           method: 'POST',
           headers: { ...auth, 'content-type': 'application/json' },
-          body: JSON.stringify({ version: SERVER_INFO.version, host: hostname(), allow: o.allow.map(targetText), running: running.size }),
+          // free: the jobs it can start now; the platform hands out no more than that.
+          body: JSON.stringify({ version: SERVER_INFO.version, host: hostname(), allow: o.allow.map(targetText), running: running.size, free: Math.max(0, slots) }),
           signal: AbortSignal.any([signal, AbortSignal.timeout(POLL_HOLD_MS + 20_000)]),
         });
         if (res.status === 401) {

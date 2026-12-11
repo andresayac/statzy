@@ -9,6 +9,14 @@ import type { ConnectionSettings, Connector, ConnectorFactory, Lane } from './ty
 
 /** What a query hears when its caller gave up: while it waited for its turn, or while it ran. */
 export const cancelled = () => new UserError('The query was cancelled.', 'invalid', 'query.cancelled');
+/** A connection of a kind no connector here runs: the plugin that adds it was removed, or its server code is not allowed (SERVER_PLUGINS). */
+export const kindUnavailable = (kind: string) =>
+  new UserError(
+    `This connection's kind of database (${kind}) is not available on this server: the plugin that adds it is off or was removed. Ask an administrator.`,
+    'invalid',
+    'connection.kind_unavailable',
+    { p1: kind },
+  );
 /** What a query hears when it cannot get its turn: too many are waiting already, or for too long. */
 export const connectionBusy = () => new UserError('The connection is busy with other queries. Try again in a moment.', 'invalid', 'connection.busy');
 
@@ -171,8 +179,9 @@ export class ConnectorPool {
   readonly #relay: AgentRelay;
 
   /**
-   * With `slots`, connectors that can count their queries with every server
-   * process (ClickHouse) take a slot there too; without them, each process
+   * With `slots`, connectors built on the kernel (ClickHouse, PostgreSQL,
+   * MySQL, the plugins' servers) take a slot there too, so a connection's
+   * limit holds across every server process; without them, each process
    * counts its own. `relay` hands the queries of connections an agent
    * reaches to their agents (in this process's memory unless given).
    */
@@ -213,7 +222,7 @@ export class ConnectorPool {
     if (conn.agent_id) connector = agentConnector(this.#relay, conn.agent_id, conn.kind, settings, password, gate);
     else {
       const factory = this.#factories[conn.kind];
-      if (!factory) throw new Error(`No connector for kind "${conn.kind}"`);
+      if (!factory) throw kindUnavailable(conn.kind);
       connector = factory(settings, password, { connectionId: conn.id, ...(this.#slots ? { slots: this.#slots } : {}), gate, silence });
     }
     this.#cache.set(key, { stamp, connector, timeoutMs: conn.settings.timeoutMs });
@@ -234,12 +243,15 @@ export class ConnectorPool {
     this.#shared.delete(connectionId);
   }
 
-  /** Closes a connector no longer handed out once what it may still run has timed out: waiting for its turn, then running. */
+  /**
+   * Closes a connector no longer handed out once what it may still run has timed out: waiting for its turn (one time
+   * limit in all), then its statements (two at most, a check and the query, each with its grace).
+   */
   #retire(entry: { connector: Connector; timeoutMs: number }): void {
     const timer = setTimeout(() => {
       this.#retired.delete(entry.connector);
       void entry.connector.close().catch(() => undefined);
-    }, 2 * entry.timeoutMs + 5_000);
+    }, 3 * entry.timeoutMs + 10_000);
     timer.unref?.();
     this.#retired.set(entry.connector, timer);
   }
@@ -257,7 +269,7 @@ export class ConnectorPool {
   probe(kind: string, settings: ConnectionSettings, password: string, agentId?: string | null): Connector {
     if (agentId) return agentConnector(this.#relay, agentId, kind, settings, password);
     const factory = this.#factories[kind];
-    if (!factory) throw new Error(`No connector for kind "${kind}"`);
+    if (!factory) throw kindUnavailable(kind);
     return factory(settings, password);
   }
 

@@ -32,13 +32,23 @@ export interface AgentRelay {
 }
 
 export interface RunOptions {
-  /** The connection's time limit: the job may take this, and some room to travel. */
+  /**
+   * The connection's time limit. The agent answers within it (its own
+   * connector stops the query); the relay gives up later, at
+   * `answerWithin(timeoutMs)`, as the agent may have gone away.
+   */
   timeoutMs: number;
   signal?: AbortSignal | undefined;
 }
 
 export interface TakeOptions {
   waitMs: number;
+  /**
+   * Jobs the agent can start now (its free turns); MAX_BATCH at most and when
+   * not given. With none, the request hears at once which jobs to stop and
+   * takes nothing: an agent at its limit still asks, so it is seen connected.
+   */
+  max?: number | undefined;
   signal?: AbortSignal | undefined;
   valid?: (() => Promise<boolean>) | undefined;
 }
@@ -53,8 +63,22 @@ export interface Taken {
 
 /** A job not taken within this time: the agent is not asking for work any more. */
 export const PICKUP_MS = 15_000;
-/** Room past the connection's time limit for a job and its answer to travel. */
-export const TRAVEL_MS = 10_000;
+/**
+ * Room for a job and its answer to travel, past the time its statements may
+ * take: the result (20 MB at most) is uploaded from the agent's network.
+ */
+export const TRAVEL_MS = 30_000;
+
+/**
+ * How long a job may take before the relay stops waiting for it: two
+ * statements' time (a query a person wrote is checked first, a statement
+ * of its own on ClickHouse) and the travel. The agent's own time limit
+ * normally answers well before; this is for an agent that went away.
+ */
+export const answerWithin = (timeoutMs: number, travelMs = TRAVEL_MS) => 2 * timeoutMs + travelMs;
+
+/** Jobs to hand out in one answer: what the agent says it can start, MAX_BATCH at most. */
+const batchOf = (max: number | undefined) => (max === undefined || !Number.isFinite(max) ? MAX_BATCH : Math.max(0, Math.min(MAX_BATCH, Math.floor(max))));
 
 export const agentOffline = () =>
   new UserError(
@@ -64,6 +88,7 @@ export const agentOffline = () =>
   );
 const notTaken = () => new UserError('The agent did not take the query: it may have lost its connection to the platform.', 'invalid', 'connection.agent_no_pickup');
 const noAnswer = () => new UserError('The agent did not answer in time.', 'invalid', 'connection.agent_timeout');
+export const stopping = () => new UserError('The server is stopping. Try again in a moment.', 'invalid', 'server.stopping');
 
 function settle(answer: AgentAnswer): { value: unknown } | { error: Error } {
   return answer.ok ? { value: answer.value } : { error: fromWire(answer.error) };
@@ -113,7 +138,7 @@ export class MemoryRelay implements AgentRelay {
         setTimeout(() => {
           if (!entry.taken) this.#drop(id, notTaken());
         }, this.#pickupMs),
-        setTimeout(() => this.#drop(id, noAnswer()), options.timeoutMs + this.#travelMs),
+        setTimeout(() => this.#drop(id, noAnswer()), answerWithin(options.timeoutMs, this.#travelMs)),
       );
       for (const t of entry.timers) t.unref();
       if (options.signal) {
@@ -157,9 +182,9 @@ export class MemoryRelay implements AgentRelay {
     for (const go of pollers) go();
   }
 
-  #grab(agentId: string): Taken {
+  #grab(agentId: string, max: number): Taken {
     const queue = this.#queued.get(agentId) ?? [];
-    const jobs = queue.splice(0, MAX_BATCH);
+    const jobs = queue.splice(0, max);
     for (const j of jobs) {
       const entry = this.#waiting.get(j.id);
       if (entry) entry.taken = true;
@@ -175,10 +200,13 @@ export class MemoryRelay implements AgentRelay {
   }
 
   async take(agentId: string, options: TakeOptions): Promise<Taken> {
+    if (options.signal?.aborted) return NOTHING;
     if (options.valid && !(await options.valid())) return NOTHING;
+    if (options.signal?.aborted) return NOTHING;
     this.#seen.set(agentId, Date.now());
-    const now = this.#grab(agentId);
-    if (now.jobs.length || now.cancel.length || options.waitMs <= 0) return now;
+    const max = batchOf(options.max);
+    const now = this.#grab(agentId, max);
+    if (now.jobs.length || now.cancel.length || options.waitMs <= 0 || max === 0) return now;
     await new Promise<void>((resolve) => {
       const pollers = this.#pollers.get(agentId) ?? new Set<() => void>();
       const go = () => {
@@ -197,7 +225,7 @@ export class MemoryRelay implements AgentRelay {
     if (options.signal?.aborted) return NOTHING;
     if (options.valid && !(await options.valid())) return NOTHING;
     this.#seen.set(agentId, Date.now());
-    return this.#grab(agentId);
+    return this.#grab(agentId, max);
   }
 
   async answer(agentId: string, jobId: string, answer: AgentAnswer): Promise<boolean> {
@@ -215,19 +243,30 @@ export class MemoryRelay implements AgentRelay {
   }
 
   close(): void {
-    for (const id of [...this.#waiting.keys()]) this.#drop(id, new UserError('The server is stopping.'));
+    for (const id of [...this.#waiting.keys()]) this.#drop(id, stopping());
     for (const agentId of [...this.#pollers.keys()]) this.#wake(agentId);
   }
 }
 
-/** How often a process looks in the database for jobs, answers and stops it was not told of. */
+/**
+ * How often a process looks in the database for what another process did:
+ * an answer to a job it waits for (more seldom as the job runs longer), and
+ * jobs or stops for an agent whose request it holds. Within one process
+ * each is told at once.
+ */
 const TICK_MS = 200;
+const ANSWER_TICK_MAX_MS = 1_000;
+const TAKE_TICK_MS = 400;
+/** How often a held request asks again whether its token is still the agent's, while there is nothing for it. */
+const VALID_EVERY_MS = 2_000;
 
 /**
  * Jobs and answers in the platform's database, for several processes on one
  * PostgreSQL: a job is queued by the process a query runs on and taken by
  * whichever process the agent's request reaches. The job (it carries the
- * credential) is kept encrypted, and only until it is answered.
+ * credential) and its answer (the rows) are kept encrypted, the job until it
+ * is answered and the answer until its caller reads it; what a process that
+ * stopped left behind goes with the hourly clean-up (housekeeping.ts).
  */
 export class DatabaseRelay implements AgentRelay {
   readonly #local = new Map<string, Set<() => void>>();
@@ -274,27 +313,27 @@ export class DatabaseRelay implements AgentRelay {
   async run(agentId: string, job: AgentJob, options: RunOptions): Promise<unknown> {
     if (options.signal?.aborted) throw cancelled();
     const id = randomUUID();
-    await this.db.query(`DELETE FROM agent_jobs WHERE created_at < now() - interval '15 minutes'`);
     await this.db.query(`INSERT INTO agent_jobs (id, agent_id, job, state) VALUES ($1, $2, $3, 'queued')`, [id, agentId, this.box.seal(JSON.stringify(job))]);
     this.#wake(agentId);
     const started = Date.now();
     try {
       for (;;) {
         if (options.signal?.aborted) throw cancelled();
-        if (this.#closed) throw new UserError('The server is stopping.');
+        if (this.#closed) throw stopping();
         const row = (await this.db.query<{ state: string; answer: string | null }>('SELECT state, answer FROM agent_jobs WHERE id = $1', [id]))[0];
         if (!row) throw noAnswer();
         if (row.state === 'done') {
           await this.db.query('DELETE FROM agent_jobs WHERE id = $1', [id]);
-          const done = settle(JSON.parse(row.answer ?? '{"ok":false,"error":{"message":"No answer"}}') as AgentAnswer);
+          const done = settle(this.#openAnswer(row.answer));
           if ('error' in done) throw done.error;
           return done.value;
         }
         const taken = row.state === 'running';
         const waited = Date.now() - started;
         if (!taken && waited > this.#pickupMs) throw notTaken();
-        if (waited > options.timeoutMs + this.#travelMs) throw noAnswer();
-        await this.#nap(`job:${id}`, TICK_MS, options.signal);
+        if (waited > answerWithin(options.timeoutMs, this.#travelMs)) throw noAnswer();
+        // An answer from this process wakes it at once; one from another is looked for, less often as the job runs on.
+        await this.#nap(`job:${id}`, Math.min(ANSWER_TICK_MAX_MS, TICK_MS + Math.floor(waited / 10)), options.signal);
       }
     } catch (err) {
       // Not taken yet: it goes. Taken: the agent hears to stop it at its next request.
@@ -307,13 +346,37 @@ export class DatabaseRelay implements AgentRelay {
     }
   }
 
-  async #grab(agentId: string): Promise<Taken> {
-    const rows = await this.db.query<{ id: string; job: string }>(
-      `UPDATE agent_jobs SET state = 'running', taken_at = now()
-        WHERE id IN (SELECT id FROM agent_jobs WHERE agent_id = $1 AND state = 'queued' ORDER BY created_at LIMIT ${MAX_BATCH} FOR UPDATE SKIP LOCKED)
-        RETURNING id, job`,
-      [agentId],
+  /** The answer as the agent sent it (sealed here; plain JSON from a process of an earlier version). */
+  #openAnswer(stored: string | null): AgentAnswer {
+    if (!stored) return { ok: false, error: { message: 'The agent sent no answer.' } };
+    return JSON.parse(stored.startsWith('v1:') ? this.box.open(stored) : stored) as AgentAnswer;
+  }
+
+  /** Whether there is anything for the agent: a job it may take (one not past its pickup time) or one to stop. */
+  async #due(agentId: string, max: number): Promise<boolean> {
+    const rows = await this.db.query(
+      `SELECT 1 FROM agent_jobs WHERE agent_id = $1
+          AND (state = 'cancelled' OR ($2::int > 0 AND state = 'queued' AND created_at > now() - $3::int * interval '1 millisecond'))
+        LIMIT 1`,
+      [agentId, max, this.#pickupMs],
     );
+    return rows.length > 0;
+  }
+
+  async #grab(agentId: string, max: number): Promise<Taken> {
+    // A job queued longer ago than its pickup time is not handed out: its caller gave up on it (or stopped).
+    const rows =
+      max > 0
+        ? await this.db.query<{ id: string; job: string }>(
+            `UPDATE agent_jobs SET state = 'running', taken_at = now()
+              WHERE id IN (
+                SELECT id FROM agent_jobs
+                 WHERE agent_id = $1 AND state = 'queued' AND created_at > now() - $3::int * interval '1 millisecond'
+                 ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+              RETURNING id, job`,
+            [agentId, max, this.#pickupMs],
+          )
+        : [];
     const stopped = await this.db.query<{ id: string; taken: boolean }>(
       `DELETE FROM agent_jobs WHERE agent_id = $1 AND state = 'cancelled' RETURNING id, taken_at IS NOT NULL AS taken`,
       [agentId],
@@ -330,23 +393,36 @@ export class DatabaseRelay implements AgentRelay {
   }
 
   async take(agentId: string, options: TakeOptions): Promise<Taken> {
-    const until = Date.now() + options.waitMs;
+    const max = batchOf(options.max);
+    // An agent with no free turn hears at once which jobs to stop: it asks again when one frees.
+    const until = Date.now() + (max === 0 ? 0 : options.waitMs);
+    let validAt = 0;
     for (;;) {
-      // Asked each time: a token replaced from another process ends this wait within a tick.
-      if (options.valid && !(await options.valid())) return NOTHING;
-      const now = await this.#grab(agentId);
-      if (now.jobs.length || now.cancel.length) return now;
+      // A request whose agent went away, or a server stopping, hands out nothing.
+      if (options.signal?.aborted || this.#closed) return NOTHING;
+      const due = await this.#due(agentId, max);
+      // Asked before anything is handed out, and every few seconds while there is nothing: a token replaced
+      // from another process ends this wait soon, and is never handed a job.
+      if (due || Date.now() - validAt >= VALID_EVERY_MS) {
+        if (options.valid && !(await options.valid())) return NOTHING;
+        validAt = Date.now();
+      }
+      if (due && !options.signal?.aborted && !this.#closed) {
+        const now = await this.#grab(agentId, max);
+        if (now.jobs.length || now.cancel.length) return now;
+      }
       const left = until - Date.now();
-      if (left <= 0 || options.signal?.aborted || this.#closed) return now;
-      await this.#nap(agentId, Math.min(TICK_MS * 2, left), options.signal);
+      if (left <= 0) return NOTHING;
+      await this.#nap(agentId, Math.min(TAKE_TICK_MS, left), options.signal);
     }
   }
 
   async answer(agentId: string, jobId: string, answer: AgentAnswer): Promise<boolean> {
+    // The answer carries the database's rows: sealed like the job, until its caller reads it.
     const rows = await this.db.query(`UPDATE agent_jobs SET state = 'done', answer = $3, job = '' WHERE id = $2 AND agent_id = $1 AND state = 'running' RETURNING id`, [
       agentId,
       jobId,
-      JSON.stringify(answer),
+      this.box.seal(JSON.stringify(answer)),
     ]);
     this.#wake(`job:${jobId}`);
     return rows.length > 0;

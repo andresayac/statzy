@@ -584,11 +584,56 @@ describe('ClickHouse connector', () => {
       expect((await ch.query('SELECT 1 AS x', { maxRows: 10, timeoutMs: 5_000 })).rows).toEqual([[1]]);
       await expect(ch.query('SELECT tries_readonly', { maxRows: 10, timeoutMs: 5_000 })).rejects.toThrow(/ClickHouse error 164/);
       expect((await ch.query('SELECT 1 AS x', { maxRows: 10, timeoutMs: 5_000 })).rows).toEqual([[1]]);
-      // Three probes (all settings with compressed answers, all settings, then the basic ones), never again;
-      // no query after them carries settings, nor asks for compression (which is one).
-      expect(server.seen.filter((q) => q.sql === 'SELECT 1')).toHaveLength(3);
+      // Four probes (all settings with compressed answers, all settings, the basic ones, the read-only guard alone),
+      // never again; no query after them carries settings, nor asks for compression (which is one).
+      expect(server.seen.filter((q) => q.sql === 'SELECT 1')).toHaveLength(4);
       expect(server.seen.filter((q) => q.sql !== 'SELECT 1').every((q) => !q.settings.has('readonly') && !q.settings.has('enable_http_compression'))).toBe(true);
       expect(server.seen[0]!.agent).toMatch(/^statzy/);
+    } finally {
+      await ch.close();
+      await server.close();
+    }
+  });
+
+  it('falls back to the basic settings, then to the read-only guard alone, as the profile’s constraints allow', async () => {
+    for (const [refused, mode] of [
+      ['max_result_rows', 'base'],
+      ['max_execution_time', 'guard'],
+    ] as const) {
+      const server = await standIn((q, res) => {
+        if (q.settings.has(refused)) return fail(res, 452, `Setting ${refused} should not be changed. (SETTING_CONSTRAINT_VIOLATION)`);
+        if (q.sql === 'SELECT 1') return res.end(lines([[1]]));
+        if (q.sql.startsWith('EXPLAIN AST')) return res.end(astOf(SELECT_ONE_AST));
+        res.end(lines([['x'], ['UInt8'], [1]]));
+      });
+      const ch = createClickHouseConnector({ ...base, url: server.url, databases: ['sales_db'] }, 'secret');
+      try {
+        expect((await ch.query('SELECT 1 AS x', { maxRows: 10, timeoutMs: 5_000 })).rows).toEqual([[1]]);
+        const after = server.seen.filter((q) => q.sql !== 'SELECT 1');
+        // Whatever else the profile refuses, the server keeps every query read-only and its numbers exact.
+        expect(after.every((q) => q.settings.get('readonly') === '2' && q.settings.get('output_format_json_quote_decimals') === '1'), mode).toBe(true);
+        expect(after.some((q) => q.settings.has('max_result_rows')), mode).toBe(false);
+        expect(after.every((q) => q.settings.has('max_execution_time')), mode).toBe(mode === 'base');
+      } finally {
+        await ch.close();
+        await server.close();
+      }
+    }
+  });
+
+  it('keeps every digit of the numbers a server writes bare, when the profile takes no settings', async () => {
+    const server = await standIn((q, res) => {
+      if (q.settings.has('readonly')) return fail(res, 164, "Cannot modify 'readonly' setting in readonly mode. (READONLY)");
+      if (q.sql === 'SELECT 1') return res.end(lines([[1]]));
+      if (q.sql.startsWith('EXPLAIN AST')) return res.end(astOf(SELECT_ONE_AST));
+      res.end('["total","n","rate"]\n["Decimal(38, 3)","UInt64","Float64"]\n[12345678901234567.891,18446744073709551615,0.25]\n[12.5,7,1.0]\n');
+    });
+    const ch = createClickHouseConnector({ ...base, url: server.url, databases: ['sales_db'] }, 'secret');
+    try {
+      expect((await ch.query('SELECT total, n, rate FROM t', { maxRows: 10, timeoutMs: 5_000 })).rows).toEqual([
+        ['12345678901234567.891', '18446744073709551615', 0.25],
+        [12.5, 7, 1],
+      ]);
     } finally {
       await ch.close();
       await server.close();

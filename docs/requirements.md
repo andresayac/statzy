@@ -96,7 +96,7 @@ Connections:
 | FUE-5 | Encrypted credentials; never visible to the AI or to the browser. | Core | Done |
 | FUE-6 | Read-only, with limits on time, rows and concurrent queries, and cancellation. | Core | Done |
 | FUE-7 | Automatic schema reading: tables, columns, types, comments and sample values. | Core | Done |
-| FUE-8 | Connectors as add-ons with a common interface. | Core | Done. Two connectors (ClickHouse and the file store, DuckDB); each connection carries its SQL dialect, and the query checks, the assistant's instructions and the dashboard guide follow it |
+| FUE-8 | Connectors as add-ons with a common interface. | Core | Done. Connectors for ClickHouse, PostgreSQL, MySQL/MariaDB and the file store (DuckDB), and the kinds plugins add (SQL Server, SQLite); each connection carries its SQL dialect, and the query checks, the assistant's instructions and the dashboard guide follow it |
 | FUE-14 | Import a file (CSV, Excel or JSON) as a team data source. It becomes one more table for datasets. | Core | Done. Each team has its own file store (DuckDB) that reads nothing from disk or network; the platform works out column types (including decimal commas and day-first dates), and editors replace or delete tables. Attaching a report for the assistant to rebuild (CRE-2) is a different thing |
 | FUE-1 | Each team registers its own connections. There are no shared organization-wide connections. | Support | Done |
 | FUE-4 | Isolation comes from the credential: one database user per team, with access only to its databases. The platform warns if the credential reaches more databases than those chosen. | Support | Done |
@@ -460,7 +460,7 @@ Open source projects to learn from: open-artifacts (publishing pages with teams,
 | AI knowledge | Guides per team and automatic schema reading |
 | AI key | The organization's, with a spending cap per team |
 | MCP | The platform is an MCP server today; connecting to the MCP servers of business applications comes later |
-| Sources | ClickHouse today; files next; MySQL/MariaDB and PostgreSQL later |
+| Sources | ClickHouse, PostgreSQL, MySQL/MariaDB and imported files; other databases through plugins |
 | Technology | TypeScript end to end (section 11) |
 
 ## 13. To confirm and to decide
