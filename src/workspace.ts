@@ -1378,7 +1378,7 @@ export class Workspace {
     name: string,
     params: Record<string, unknown>,
     signal?: AbortSignal,
-    options: { fresh?: boolean; limit?: number; pin?: DatasetPin | undefined; pins?: DatasetPins | null | undefined; source?: 'dashboard' | 'api' } = {},
+    options: { fresh?: boolean; limit?: number; pin?: DatasetPin | undefined; pins?: DatasetPins | null | undefined; source?: 'dashboard' | 'api' | 'metric' } = {},
   ): Promise<CachedResult> {
     // A dashboard reads up to RENDER_ROW_LIMIT rows; a dataset that combines this one may read more (COMBINE_ROW_LIMIT).
     const limit = Math.min(options.limit ?? RENDER_ROW_LIMIT, COMBINE_ROW_LIMIT);

@@ -1,6 +1,7 @@
 import type { Db } from './db.js';
 import type { DashboardDoc } from './dashboards/validate.js';
 import { UserError } from './errors.js';
+import { metricsUsing } from './metric-catalog.js';
 import { tablesReadIn } from './sql-guard.js';
 import type { ParamDef } from './params.js';
 import { DATASET_NAME } from './workspace.js';
@@ -230,6 +231,12 @@ export async function datasetRuns(db: Db, teamId: string, name: string) {
 /** Deletes a dataset no dashboard reads. Its past queries stay in the query log, without it. */
 export async function deleteDataset(db: Db, teamId: string, name: string) {
   await assertUnused(db, teamId, name, 'delete');
+  // The team's metrics said on it would lose their figure.
+  const metrics = await metricsUsing(db, teamId, name);
+  if (metrics.length) {
+    const list = metrics.join(', ');
+    throw new UserError(`The team's metrics ${list} are said on "${name}". Delete them first, or say them on another dataset.`, 'invalid', 'dataset.has_metrics', { p1: name, p2: list });
+  }
   // Its extracts would go with it, and the tables they keep would stop filling without anyone being told.
   const extracts = await db.query<{ table_name: string }>(
     'SELECT e.table_name FROM dataset_extracts e JOIN datasets d ON d.id = e.dataset_id WHERE d.team_id = $1 AND d.name = $2 ORDER BY e.table_name',

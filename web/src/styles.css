@@ -2546,6 +2546,21 @@ html[data-present] .edit-tips { display: none !important; }
 .present-actions { display: inline-flex; gap: 2px; }
 .present-dialog { width: min(440px, 100%); }
 
+/* The team's catalog of metrics (MetricsPanel.tsx): the list, and a metric written in a dialog. */
+.metric-table td { vertical-align: top; }
+.metric-table tr[aria-current='true'] td { background: var(--accent-soft); }
+.metric-name { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.modal.metric-dialog { width: min(720px, 100%); }
+.metric-form { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.metric-dialog .modal-body { padding-top: var(--space-3); gap: var(--space-3); }
+.metric-fields { align-items: flex-end; }
+.metric-fields .field.grow { flex: 1 1 220px; }
+.metric-preview { border-top: 0; padding: 0; }
+.metric-value { font-size: 17px; font-variant-numeric: tabular-nums; }
+.metric-foot { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.sel-metrics ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.metric-table .lt-sub, .sel-metrics .lt-sub { display: block; margin-top: 2px; }
+
 /* Importing a dashboard exported as files (BundleImport.tsx): what it would do, then what it did. */
 .modal.bundle-dialog { width: min(600px, 100%); }
 .bundle-dialog .modal-body { padding-top: var(--space-3); gap: var(--space-3); }

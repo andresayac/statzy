@@ -1,4 +1,4 @@
-import { BadgeCheck, CalendarDays, Clock, Columns3, Database, FileSpreadsheet, Plug, Plus } from 'lucide-react';
+import { BadgeCheck, CalendarDays, Clock, Columns3, Database, FileSpreadsheet, Plug, Plus, Sigma } from 'lucide-react';
 import { api } from '../api';
 import { CONNECTION_KIND_NAMES, type ConnectionKind } from '../../../src/shared/connection-kind';
 import { plural, t, type MessageKey } from '../i18n';
@@ -6,15 +6,16 @@ import { Link, useLocation } from '../router';
 import { useTabTitle } from '../tabs';
 import { ErrorText, Icon, ListTable, PageLoading, SettingsSection, useLoad } from '../ui';
 import { CalendarPanel } from './CalendarPanel';
+import { MetricsPanel } from './MetricsPanel';
 import { FilesPanel } from './FilesPanel';
 
-const TABS = ['datasets', 'connections', 'files', 'calendar'] as const;
+const TABS = ['datasets', 'metrics', 'connections', 'files', 'calendar'] as const;
 type Tab = (typeof TABS)[number];
-const ICONS = { datasets: Database, connections: Plug, files: FileSpreadsheet, calendar: CalendarDays } as const;
+const ICONS = { datasets: Database, metrics: Sigma, connections: Plug, files: FileSpreadsheet, calendar: CalendarDays } as const;
 
 /**
  * Where the team's data comes from, in one place for everyone in it: its
- * datasets (certified first), the connections they read, the files the team
+ * datasets (certified first), the metrics it agreed on, the connections they read, the files the team
  * imported, and its calendar of what happened on which days. Editors and leads write and fix datasets by hand from here;
  * changing connections stays in the team's settings, for its leads. The lists are tables as wide as the
  * page, as in settings.
@@ -55,6 +56,8 @@ export function DataPage() {
         </div>
       ) : tab === 'calendar' ? (
         <CalendarPanel />
+      ) : tab === 'metrics' ? (
+        <MetricsPanel />
       ) : !data ? (
         !error && <PageLoading />
       ) : tab === 'datasets' ? (

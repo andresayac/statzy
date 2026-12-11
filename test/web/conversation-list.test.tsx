@@ -36,9 +36,9 @@ describe('ConversationList', () => {
         r.query.get('before')
           ? { conversations: [item('c9', 'Stock in May', 60 * 24 * 40)], next: null }
           : r.query.get('q')
-            ? { conversations: [item('c2', 'Returns by region', 30)], next: null }
+            ? { conversations: [item('c2', 'Returns by region', 0)], next: null }
             : {
-                conversations: [item('c1', 'Weekly sales', 60 * 24 * 3, { pinned: true }), item('c2', 'Returns by region', 30, { running: true }), item('c3', 'Margins', 60 * 24 * 20)],
+                conversations: [item('c1', 'Weekly sales', 60 * 24 * 3, { pinned: true }), item('c2', 'Returns by region', 0, { running: true }), item('c3', 'Margins', 60 * 24 * 20)],
                 next: 'cursor-1',
               },
     });

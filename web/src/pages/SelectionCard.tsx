@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errorText, type Dashboard, type DashboardData, type FrameSelection, type SourceInfo } from '../api';
 import { keptFor, t, type MessageKey } from '../i18n';
 import { ErrorText } from '../ui';
+import { metricFigure, MetricStatusTag } from './metric-parts';
 
 /**
  * What the person selected in the drawn dashboard and where it comes from:
@@ -149,6 +150,20 @@ function Source({ dashboard, version, source, loadedAt }: { dashboard: Dashboard
             </p>
           )}
           {info?.description && <p className="small">{info.description}</p>}
+          {info && info.metrics.length > 0 && (
+            <div className="sel-metrics stack-tight">
+              <p className="small">{t('sel.metrics')}</p>
+              <ul>
+                {info.metrics.map((m) => (
+                  <li key={m.name} className="small">
+                    <strong>{m.title}</strong> <MetricStatusTag status={m.status} />
+                    <span className="muted"> · {metricFigure({ ...m, dataset: info.dataset })}</span>
+                    {m.definition && <span className="lt-sub">{m.definition}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {info && info.based_on.length > 0 && (
             <p className="small">
               {t('sel.basedOn')}{' '}

@@ -12,7 +12,7 @@ It is generic. Nothing in it belongs to one company, one sector or one database 
 
 What it is not:
 
-- Not a business intelligence suite with a modeling layer that analysts maintain. The assistant writes the queries; people check them and certify the good ones.
+- Not a business intelligence suite with a modeling layer that analysts maintain. The assistant writes the queries; people check them and certify the good ones. A light catalog of metrics names the few figures a team agreed on, each as an aggregate of a column of a certified dataset; it generates no SQL and nothing requires it.
 - Not an application builder. Pages show data; they do not change it.
 - Not a hosted service. Each installation runs on its owner's servers, with its owner's AI key.
 

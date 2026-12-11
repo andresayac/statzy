@@ -13,6 +13,8 @@ export const TOOL_KEYS = new Set([
   'compute',
   'list_datasets',
   'list_events',
+  'list_metrics',
+  'propose_metric',
   'remember',
   'save_dataset',
   'document_dataset',

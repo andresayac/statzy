@@ -13,6 +13,7 @@ import { PLATFORM_SYSTEM } from '../shared/design.js';
 import { numberRange, parameterValue, type NumberRange } from '../shared/parameter.js';
 import { DATE_PRESETS, DATE_RANGE_FIELDS, isIsoDate, resolveDateRange, todayIn, type DatePreset, type DateRange } from '../shared/template.js';
 import { pinOf, teamRegion, Workspace, type DatasetPins, type Region, type Services } from '../workspace.js';
+import { listMetrics, metricMismatches, metricsOn } from '../metric-catalog.js';
 import { applyTouchEdit, rebaseTouchEdit, lookWithoutDefaults, type TouchEdit } from './touch.js';
 import { layoutOf } from './layout.js';
 import { bundleFiles, bundleInfo, type PageFile } from '../pages.js';
@@ -682,6 +683,12 @@ export class Dashboards {
     const result = await this.validate(input.doc);
     if (!result.ok || !result.doc) throw this.#invalid(result);
     const doc = result.doc;
+    // A key figure named like one of the team's metrics that works out something else: the same word, two numbers.
+    for (const m of metricMismatches(doc, await listMetrics(this.#s.db, this.#who.teamId))) {
+      result.warnings.push(
+        `The key figure "${m.label}" reads ${m.reads}, but the team's metric "${m.metric.title}" is ${m.metric.aggregate} of ${m.metric.column ? `${m.metric.dataset}.${m.metric.column}` : `the rows of ${m.metric.dataset}`}${m.metric.where ? ` where ${m.metric.where}` : ''}. Read the metric's dataset, or label the figure otherwise.`,
+      );
+    }
     // A page made outside: its files must be this team's.
     if (doc.page && !(await bundleInfo(this.#s.db, doc.page.bundle, this.#who.teamId))) {
       throw new UserError(
@@ -959,6 +966,16 @@ export class Dashboards {
       sql: dataset?.sql ?? null,
       cache_seconds: dataset?.cache_seconds ?? null,
       based_on: dataset?.based_on ?? [],
+      // The team's metrics said on this dataset: what a figure of it means, as the team agreed it.
+      metrics: (await metricsOn(this.#s.db, this.#who.teamId, entry.dataset)).map((m) => ({
+        name: m.name,
+        title: m.title,
+        definition: m.definition,
+        column: m.column,
+        aggregate: m.aggregate,
+        where: m.where,
+        status: m.status,
+      })),
     };
   }
 

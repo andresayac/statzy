@@ -10,6 +10,7 @@ import { isUserError, UserError } from './errors.js';
 import { PAGE_LIMITS, pageFileType, readPage } from './pages.js';
 import { savePage } from './page-upload.js';
 import { readGuideForAssistant, searchGuides } from './guides.js';
+import { listMetrics, METRIC_AGGREGATES, metricOf, saveMetric } from './metric-catalog.js';
 import { ParamDefSchema, ParamValue, PARAM_TYPES } from './params.js';
 import { EVENT_KINDS } from './shared/api/events.js';
 import { PICTURES, pictureDashboard, TOO_MANY_PICTURES } from './dashboards/picture.js';
@@ -113,11 +114,59 @@ export function buildMcpServer(services: McpServices, who: Principal, options: {
     {
       title: 'Your team and what you can use',
       description:
-        "Who you are acting as and what you can use: your team, your role, the database connections with the databases each one may read, the saved datasets, the team's guides and where it works (currency of the money formats, time zone of \"today\", number and date format). Call this first.",
+        "Who you are acting as and what you can use: your team, your role, the database connections with the databases each one may read, the saved datasets, the team's metrics (named figures it agreed on), the team's guides and where it works (currency of the money formats, time zone of \"today\", number and date format). Call this first.",
       inputSchema: z.object({}),
       annotations: read,
     },
-    () => guard(() => ws.info()),
+    () =>
+      guard(async () => {
+        const info = await ws.info();
+        const metrics = await listMetrics(services.db, who.teamId);
+        // In short, before the guides: the words the team agreed on, each with where its figure comes from.
+        return {
+          ...info,
+          ...(metrics.length ? { metrics: metrics.map((m) => ({ name: m.name, title: m.title, dataset: m.dataset, certified: m.status === 'certified' })) } : {}),
+        };
+      }),
+  );
+
+  server.registerTool(
+    'list_metrics',
+    {
+      title: "Read the team's metrics",
+      description:
+        "The team's metrics: named figures it agreed on (\"Revenue\", \"Active customers\"), each said as an aggregate of a column of one of its datasets over the rows a condition keeps, with what it means, its format, whether a rise is good and other words people use for it. A certified one was checked by a team lead; a stale one was certified on an earlier version of its dataset. When a question asks for one of these figures, work it out as defined (its dataset, column, aggregate and condition) and name the metric in the answer; never redefine it. Give a name for one metric.",
+      inputSchema: z.object({ name: z.string().optional().describe('One metric, by its name.') }),
+      annotations: read,
+    },
+    (args) => guard(async () => (args.name ? { metrics: [await metricOf(services.db, who.teamId, args.name)] } : { metrics: await listMetrics(services.db, who.teamId) })),
+  );
+
+  server.registerTool(
+    'propose_metric',
+    {
+      title: 'Propose a metric for the team',
+      description:
+        "Drafts a metric for the team's catalog, or changes a draft: a name for a figure people should mean the same way everywhere, said as an aggregate (sum, avg, min, max, count) of a column of one of the team's datasets (count without a column counts rows), over the rows a condition keeps (written as a page's: status == 'paid'). Only when the person asks to define one, or agrees when you offer: a catalog of the few figures that matter, not one per column. Prefer a certified dataset. The draft waits for a team lead to certify it, in Data › Metrics: tell the person. A certified metric is changed by a lead only. Requires the editor or lead role.",
+      inputSchema: z.object({
+        name: z.string().describe('Lowercase identifier, e.g. net_revenue.'),
+        title: z.string().max(80).describe('What people call it, e.g. Net revenue.'),
+        definition: z.string().max(1000).describe('What it means and which rows count, in words a reader understands.'),
+        dataset: z.string().describe('The dataset it is worked out from.'),
+        column: z.string().nullable().optional().describe('The column it gathers; leave out to count rows.'),
+        aggregate: z.enum(METRIC_AGGREGATES),
+        where: z.string().max(200).nullable().optional().describe("Only the rows that match, such as status == 'paid'."),
+        format: z.string().max(40).nullable().optional().describe('How it is shown: num, int, money, money:EUR, pct…'),
+        better: z.enum(['up', 'down']).nullable().optional().describe('up when a rise is good news, down when it is bad news.'),
+        synonyms: z.array(z.string().max(60)).max(10).optional().describe('Other words people use for it.'),
+      }),
+      annotations: { ...write, idempotentHint: true },
+    },
+    (args) =>
+      guard(async () => {
+        const metric = await saveMetric(services.db, who, args, 'assistant');
+        return { metric, next: 'It waits as a draft until a team lead certifies it in Data › Metrics. Tell the person.' };
+      }),
   );
 
   server.registerTool(

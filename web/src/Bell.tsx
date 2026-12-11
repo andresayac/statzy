@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AtSign, Bell as BellIcon, Blocks, BookOpen, CalendarClock, Clock, Columns3, FileWarning, MessageSquare, Share2, Settings2 } from 'lucide-react';
+import { AtSign, Bell as BellIcon, Blocks, BookOpen, CalendarClock, Clock, Columns3, FileWarning, MessageSquare, Settings2, Share2, Sigma } from 'lucide-react';
 import { api, errorText } from './api';
 import type { NotificationItem, NotificationKind } from './api/dashboards';
 import { relativeTime, t, type MessageKey } from './i18n';
@@ -24,6 +24,7 @@ const ICONS: Record<NotificationKind, typeof BellIcon> = {
   'file.refresh_failed': FileWarning,
   'dataset.schema_changed': Columns3,
   'guide.suggestion': BookOpen,
+  'metric.proposed': Sigma,
 };
 
 /** How often the count may be read again when the window comes back, at most. */

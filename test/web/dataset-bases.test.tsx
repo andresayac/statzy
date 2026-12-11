@@ -69,6 +69,7 @@ describe('where an element’s data comes from', () => {
           { name: 'valid_orders', certified: true },
           { name: 'campaigns', certified: false },
         ],
+        metrics: [],
       }),
     });
     const selection: FrameSelection = { node: 1, block: 'sales', tag: 'p', text: '12', rows: [], sources: ['sales'], attributes: {}, path: [] };

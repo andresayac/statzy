@@ -12,6 +12,7 @@ import { dataAdminRoutes } from './routes/admin/data.js';
 import { chatRoutes } from './routes/chat.js';
 import { eventRoutes } from './routes/events.js';
 import { bundleRoutes } from './routes/bundles.js';
+import { metricRoutes } from './routes/metrics.js';
 import { filesRoutes } from './routes/files.js';
 import type { ApiApp } from './kit.js';
 import { logContext } from '../log.js';
@@ -121,4 +122,5 @@ export function apiRoutes(root: Hono, services: McpServices, options: ApiOptions
   filesRoutes(app, services);
   eventRoutes(app, services);
   bundleRoutes(app, services);
+  metricRoutes(app, services);
 }

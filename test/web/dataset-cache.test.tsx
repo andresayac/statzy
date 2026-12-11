@@ -92,6 +92,7 @@ describe('where an element’s data comes from', () => {
     sql: 'SELECT 1',
     cache_seconds,
     based_on: [],
+    metrics: [],
   });
   const card = () => (
     <SelectionCard selection={selection} dashboard={board} data={null} canAsk={false} onAsk={() => undefined} onClear={() => undefined} onPath={() => undefined} onSelectAnother={() => undefined} />

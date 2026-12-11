@@ -14,6 +14,7 @@ import { type DesignChoices, type DesignSystemInfo } from './design';
 import { type AlertCheck, type AlertCondition, type DashboardSchedules, type Frequency, type PersonalDeliveries, type Schedule, type ScheduleInput } from './schedules';
 import { type OutsidePage, type PageSaved } from './sharing';
 import type { Visibility } from '../../../src/shared/api/access';
+import type { Metric } from '../../../src/shared/api/metrics';
 import type { AssetInfo, SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
 export type { AssetInfo, SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
 import type { NotificationItem, NotificationKind } from '../../../src/shared/api/notifications';
@@ -281,6 +282,8 @@ export interface SourceInfo {
   cache_seconds: number | null;
   /** The datasets its query is built on, and whether a team lead certified them. */
   based_on: { name: string; certified: boolean }[];
+  /** The team's metrics said on its dataset: what a figure of it means, as the team agreed it. */
+  metrics: Pick<Metric, 'name' | 'title' | 'definition' | 'column' | 'aggregate' | 'where' | 'status'>[];
 }
 
 /** A page of a detail list: its rows from offset on, of total read; truncated, the data has more than was read. */
