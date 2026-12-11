@@ -77,8 +77,12 @@ export interface BlockChanges {
   added: string[];
   changed: string[];
   removed: string[];
-  /** Title, description, filters, tabs, data sources or detail lists changed. */
+  /** Title, description, filters, tabs, data sources, detail lists, edits or assumptions changed. */
   settings: boolean;
+  /** Blocks both versions have are in another order (only when they are). */
+  moved?: true;
+  /** The look (theme, density, currency, page size) changed (only when it did). */
+  look?: true;
 }
 
 /** A dashboard the assistant made or changed in a turn: from one version to the next. */

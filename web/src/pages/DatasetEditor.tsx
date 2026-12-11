@@ -47,6 +47,14 @@ interface Form {
   params: ParamRow[];
 }
 
+/** A number as it is saved: an integer past 2^53 stays its digits, which the server keeps exact; text that is no number stays text. */
+function toNumber(type: ParamType, s: string): number | string {
+  const n = Number(s);
+  if (!Number.isFinite(n)) return s;
+  if (type.startsWith('int') && /^-?\d+$/.test(s) && !Number.isSafeInteger(n)) return s;
+  return n;
+}
+
 /** A typed default as its value: numbers, true or false, lists split at commas; empty is none (null). */
 function toValue(type: ParamType, text: string): ParamDeclaration['default'] {
   const s = text.trim();
@@ -56,9 +64,9 @@ function toValue(type: ParamType, text: string): ParamDeclaration['default'] {
       .split(',')
       .map((x) => x.trim())
       .filter(Boolean);
-    return type === 'string[]' ? items : items.map((x) => (Number.isFinite(Number(x)) ? Number(x) : x));
+    return type === 'string[]' ? items : items.map((x) => toNumber(type, x));
   }
-  if (type === 'int' || type === 'float') return Number.isFinite(Number(s)) ? Number(s) : s;
+  if (type === 'int' || type === 'float') return toNumber(type, s);
   if (type === 'bool') return s === 'true' ? true : s === 'false' ? false : s;
   return s;
 }

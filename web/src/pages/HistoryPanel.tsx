@@ -25,6 +25,29 @@ export function HistoryPanel(props: {
 }) {
   const [data, setData] = useState<DashboardVersions | null>(null);
   const [error, setError] = useState('');
+  const [loadingOlder, setLoadingOlder] = useState(false);
+
+  /** The versions before the oldest one listed, added below it. */
+  const older = () => {
+    const oldest = data?.versions.at(-1)?.number;
+    if (!oldest) return;
+    setLoadingOlder(true);
+    api.versions(props.name, oldest).then(
+      (d) => {
+        // Below whatever is listed by then: the list may have been read again meanwhile.
+        setData((now) => {
+          if (!now) return d;
+          const last = now.versions.at(-1)?.number ?? Infinity;
+          return { ...now, more: d.more, versions: [...now.versions, ...d.versions.filter((v) => v.number < last)] };
+        });
+        setLoadingOlder(false);
+      },
+      (err: unknown) => {
+        setError(errorText(err));
+        setLoadingOlder(false);
+      },
+    );
+  };
 
   useEffect(() => {
     let live = true;
@@ -58,7 +81,9 @@ export function HistoryPanel(props: {
               ...c.added.map((b) => `+ ${b}`),
               ...c.changed.map((b) => `~ ${b}`),
               ...c.removed.map((b) => `− ${b}`),
+              ...(c.moved ? [t('hist.moved')] : []),
               ...(c.settings ? [t('hist.settings')] : []),
+              ...(c.look ? [t('hist.look')] : []),
             ];
             return (
               <li key={v.number} className={v.number === props.shown ? 'current' : undefined} aria-current={v.number === props.shown ? 'true' : undefined}>
@@ -88,6 +113,11 @@ export function HistoryPanel(props: {
             );
           })}
         </ol>
+      )}
+      {data?.more && (
+        <button type="button" className="btn btn-small btn-ghost" disabled={loadingOlder} onClick={older}>
+          {loadingOlder ? t('app.loading') : t('hist.older')}
+        </button>
       )}
     </section>
   );

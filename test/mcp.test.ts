@@ -305,6 +305,11 @@ describe('dashboards', () => {
     expect(history.data.versions).toHaveLength(3);
     expect(history.data.versions[0].number).toBe(history.data.draft);
     expect(history.data.versions[0]).toHaveProperty('changes.changed');
+    // Older ones, from below the oldest listed.
+    const oldest = history.data.versions[2].number;
+    const older = await call(client, 'list_dashboard_versions', { name: 'sales', limit: 3, before: oldest });
+    expect(older.data.versions[0].number).toBe(oldest - 1);
+    expect(older.data.more).toBe(older.data.versions.at(-1).number > 1);
     const first = await call(client, 'get_dashboard', { name: 'sales', version: 1 });
     expect(first.data.version).toMatchObject({ kind: 'history', number: 1 });
     expect(first.data.doc.html).toBe(sampleDashboard().html);

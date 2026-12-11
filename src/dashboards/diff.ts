@@ -6,6 +6,7 @@ export type { BlockChanges } from '../shared/api/chat.js';
 export interface ParsedVersion {
   blocks: Map<string, string>;
   settings: string;
+  look: string;
 }
 
 function blocks(html: string): Map<string, string> {
@@ -27,13 +28,18 @@ function canonical(v: unknown): unknown {
   return v;
 }
 
+/** What a page shows (filters, data, texts) apart from how it looks. */
 function settingsOf(doc: DashboardDoc): string {
-  const { html: _html, ...rest } = doc;
+  const { html: _html, look: _look, currency: _currency, page: _page, ...rest } = doc;
   return JSON.stringify(canonical(rest));
 }
 
+function lookOf(doc: DashboardDoc): string {
+  return JSON.stringify(canonical({ look: doc.look, currency: doc.currency, page: doc.page }));
+}
+
 export function parseVersion(doc: DashboardDoc): ParsedVersion {
-  return { blocks: blocks(doc.html), settings: settingsOf(doc) };
+  return { blocks: blocks(doc.html), settings: settingsOf(doc), look: lookOf(doc) };
 }
 
 export function diffParsed(before: ParsedVersion | null, after: ParsedVersion): BlockChanges {
@@ -46,6 +52,11 @@ export function diffParsed(before: ParsedVersion | null, after: ParsedVersion): 
     else if (old !== html) changes.changed.push(name);
   }
   for (const name of a.keys()) if (!b.has(name)) changes.removed.push(name);
+  // A block moved before another is a change too: the blocks both have, in the order of each.
+  const kept = [...b.keys()].filter((name) => a.has(name));
+  const was = [...a.keys()].filter((name) => b.has(name));
+  if (kept.some((name, i) => name !== was[i])) changes.moved = true;
+  if (before && before.look !== after.look) changes.look = true;
   return changes;
 }
 
@@ -55,5 +66,5 @@ export function diffDashboards(before: DashboardDoc | null, after: DashboardDoc)
 
 /** True when two versions show the same page. */
 export function isEmptyChange(c: BlockChanges): boolean {
-  return !c.added.length && !c.changed.length && !c.removed.length && !c.settings;
+  return !c.added.length && !c.changed.length && !c.removed.length && !c.settings && !c.moved && !c.look;
 }

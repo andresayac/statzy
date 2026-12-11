@@ -199,6 +199,37 @@ describe('formulas without results', () => {
     expect(solved(few, 400)[0]!.slice(1)).toEqual([55, 5, 1_048_566, 52]);
   });
 
+  it('keeps texts, patterns and arguments within a cell\'s limits', () => {
+    const long = 'x'.repeat(20_000);
+    const [row] = solved([[long, '=A1&A1', '=CONCATENATE(A1,A1)', '=LEN(A1&"y")']]);
+    expect((row![1] as FormulaError).code).toBe('#VALUE!');
+    expect((row![2] as FormulaError).code).toBe('#VALUE!');
+    expect(row![3]).toBe(20_001);
+    // A pattern of 255 characters is looked for; a longer one is not calculated.
+    expect(one(`COUNTIF(Data!A1:A1,"${'a'.repeat(254)}*")`)).toBe(0);
+    expect(one(`COUNTIF(Data!A1:A1,"${'a'.repeat(255)}*")`)).toBeUndefined();
+    // 255 arguments at most.
+    expect(one(`SUM(${Array(255).fill(1).join(',')})`)).toBe(255);
+    expect(one(`SUM(${Array(256).fill(1).join(',')})`)).toBeUndefined();
+  });
+
+  it('reads a formula many cells share once', () => {
+    // 2,000 cells share a long formula whose result takes a few steps: reading its text once leaves the budget for them.
+    const text = `IF(TRUE,$A$1,${'A1+'.repeat(300)}A1)`;
+    const shared = new SheetCells();
+    shared.set(0, 0, 7);
+    for (let r = 0; r < 2_000; r++) shared.set(r, 1, new Pending(0, text, r, 0));
+    const at = workbook({ Sheet1: shared }, 50_000);
+    expect(Array.from({ length: 2_000 }, (_, r) => at(0, r, 1)).every((v) => v === 7)).toBe(true);
+  });
+
+  it('waits for all the cells an operator reads in one round', () => {
+    // A sum of 200 cells whose formulas have no result yet: about 200 rounds of work, not 200²/2.
+    const rows: Rows = Array.from({ length: 200 }, (_, r) => [`=${r + 1}`, null]);
+    rows[0]![1] = `=${Array.from({ length: 200 }, (_, r) => `A${r + 1}`).join('+')}`;
+    expect(solved(rows, 5_000)[0]![1]).toBe(20_100);
+  });
+
   it('reads a formula up to a length, a depth and a number of parts', () => {
     expect(one(`${'('.repeat(60)}1${')'.repeat(60)}`)).toBe(1);
     expect(one(`${'('.repeat(70)}1${')'.repeat(70)}`)).toBeUndefined();

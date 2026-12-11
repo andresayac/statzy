@@ -181,6 +181,8 @@ interface DashboardRow {
   visibility: Visibility;
   draft_version: number;
   published_version: number | null;
+  /** A draft newer than the published version that shows the same page (an undo back to it). */
+  draft_as_published: boolean;
   area_slug: string | null;
   area_name: string | null;
   updated_at: Date | string;
@@ -212,7 +214,11 @@ const selectFor = (user: string) => `SELECT d.id, d.team_id, d.slug, d.title, d.
                        EXISTS (SELECT 1 FROM area_members am WHERE am.area_id = d.area_id AND am.user_id = ${user}) AS in_area,
                        (SELECT CASE WHEN g.can_edit THEN 'edit' ELSE 'view' END FROM dashboard_access g
                          WHERE g.dashboard_id = d.id AND g.user_id = ${user}) AS my_access,
-                       coalesce(mk.favourite, false) AS favourite, mk.last_opened_at AS opened_at
+                       coalesce(mk.favourite, false) AS favourite, mk.last_opened_at AS opened_at,
+                       CASE WHEN d.published_version IS NOT NULL AND d.draft_version > d.published_version THEN coalesce((
+                         SELECT dv.doc_hash = pv.doc_hash FROM dashboard_versions dv JOIN dashboard_versions pv ON pv.dashboard_id = dv.dashboard_id
+                          WHERE dv.dashboard_id = d.id AND dv.version = d.draft_version AND pv.version = d.published_version), false)
+                       ELSE false END AS draft_as_published
                   FROM dashboards d
                   JOIN users u ON u.id = d.owner_id
                   LEFT JOIN dashboard_marks mk ON mk.dashboard_id = d.id AND mk.user_id = ${user}
@@ -411,7 +417,8 @@ export class Dashboards {
       edit_policy: d.edit_policy,
       area: d.area_slug ? { id: d.area_slug, name: d.area_name } : null,
       published: d.published_version !== null,
-      unpublished_changes: d.published_version === null || d.draft_version > d.published_version,
+      // A draft brought back to the published page (undone, or restored) has nothing to publish.
+      unpublished_changes: d.published_version === null || (d.draft_version > d.published_version && !d.draft_as_published),
       draft_version: d.draft_version,
       published_version: d.published_version,
       can_edit: this.canEdit(d),
@@ -462,23 +469,42 @@ export class Dashboards {
    * page (no data).
    */
   async templates() {
-    const { dashboards } = await this.list({ scope: 'all' });
-    const out = [];
-    for (const d of dashboards.filter((x) => x.template)) {
-      const page = await this.get(d.name, 'published').catch(() => null);
-      if (!page) continue;
-      out.push({
-        name: d.name,
-        title: page.doc.title,
-        description: page.doc.description ?? null,
-        note: d.template!.note,
-        by: d.template!.by,
-        at: d.template!.at,
-        area: d.area,
-        layout: layoutOf(page.doc.html, page.doc.tabs),
-      });
-    }
-    return out.sort((a, b) => b.at.localeCompare(a.at));
+    const rows = (
+      await this.#s.db.query<DashboardRow>(
+        `${selectFor('$2')} WHERE d.team_id = $1 AND d.archived_at IS NULL AND d.template_at IS NOT NULL
+           AND d.published_version IS NOT NULL AND d.visibility <> 'private'
+         ORDER BY d.template_at DESC`,
+        [this.#who.teamId, this.#who.userId],
+      )
+    ).filter((d) => this.canView(d, 'published'));
+    if (!rows.length) return [];
+    // Every template's published page in one read.
+    const docs = new Map(
+      (
+        await this.#s.db.query<{ id: string; doc: DashboardDoc }>(
+          `SELECT d.id, v.doc FROM dashboards d JOIN dashboard_versions v ON v.dashboard_id = d.id AND v.version = d.published_version
+            WHERE d.team_id = $1 AND d.id = ANY($2::uuid[])`,
+          [this.#who.teamId, rows.map((d) => d.id)],
+        )
+      ).map((r) => [r.id, r.doc]),
+    );
+    return rows.flatMap((d) => {
+      const doc = docs.get(d.id);
+      const s = this.#summary(d);
+      if (!doc || !s.template) return [];
+      return [
+        {
+          name: s.name,
+          title: doc.title,
+          description: doc.description ?? null,
+          note: s.template.note,
+          by: s.template.by,
+          at: s.template.at,
+          area: s.area,
+          layout: layoutOf(doc.html, doc.tabs),
+        },
+      ];
+    });
   }
 
   /**
@@ -522,7 +548,15 @@ export class Dashboards {
     const rows = (await this.#s.db.query<DashboardRow>(`${selectFor(user)} WHERE ${where.join(' AND ')} ORDER BY d.updated_at DESC`, params)).filter(
       (d) => this.canView(d, 'published') || this.canView(d, 'draft'),
     );
-    // Someone who only sees the published version gets its title, not the draft's.
+    const titles = await this.#shownTitles(rows);
+    const shown = rows.map((d) => this.#summary(d, titles.get(d.id) ?? d.title));
+    return {
+      dashboards: needle ? shown.filter((s) => s.title.toLowerCase().includes(needle) || s.name.includes(needle)) : shown,
+    };
+  }
+
+  /** Someone who only sees the published version gets its title, not the draft's: those titles, by dashboard id. */
+  async #shownTitles(rows: DashboardRow[]): Promise<Map<string, string>> {
     const published = rows.filter((d) => !this.canView(d, 'draft') && d.published_version !== d.draft_version);
     const titles = new Map<string, string>();
     if (published.length) {
@@ -534,10 +568,7 @@ export class Dashboards {
       );
       for (const t of r) titles.set(t.id, t.title);
     }
-    const shown = rows.map((d) => this.#summary(d, titles.get(d.id) ?? d.title));
-    return {
-      dashboards: needle ? shown.filter((s) => s.title.toLowerCase().includes(needle) || s.name.includes(needle)) : shown,
-    };
+    return titles;
   }
 
   async get(slug: string, ref?: VersionRef) {
@@ -588,12 +619,21 @@ export class Dashboards {
 
   /** The dashboards of the team the person opened last, newest first, as they may see them now. */
   async recent(limit = 8) {
-    const { dashboards } = await this.list();
-    return dashboards
-      .filter((d) => d.opened_at !== null)
-      .sort((a, b) => b.opened_at!.localeCompare(a.opened_at!))
-      .slice(0, limit)
-      .map(({ name, title, opened_at }) => ({ name, title, at: opened_at! }));
+    // The person's own opens, newest first, a page at a time until enough of them are still theirs to see.
+    const page = Math.max(limit * 2, 20);
+    const kept: DashboardRow[] = [];
+    for (let offset = 0; kept.length < limit; offset += page) {
+      const rows = await this.#s.db.query<DashboardRow>(
+        `${selectFor('$2')} WHERE d.team_id = $1 AND d.archived_at IS NULL AND mk.last_opened_at IS NOT NULL
+         ORDER BY mk.last_opened_at DESC, d.id LIMIT $3 OFFSET $4`,
+        [this.#who.teamId, this.#who.userId, page, offset],
+      );
+      kept.push(...rows.filter((d) => this.canView(d, 'published') || this.canView(d, 'draft')));
+      if (rows.length < page) break;
+    }
+    const shown = kept.slice(0, limit);
+    const titles = await this.#shownTitles(shown);
+    return shown.map((d) => ({ name: d.slug, title: titles.get(d.id) ?? d.title, at: new Date(d.opened_at!).toISOString() }));
   }
 
   /**
@@ -618,6 +658,8 @@ export class Dashboards {
         throw new UserError(
           kind === 'published' ? `Dashboard "${slug}" has not been published yet.` : `You cannot see the draft of "${slug}".`,
           'not_found',
+          kind === 'published' ? 'dashboard.not_published' : 'dashboard.draft_hidden',
+          { p1: slug },
         );
       }
       chosen = kind;
@@ -652,6 +694,9 @@ export class Dashboards {
   #invalid(result: ValidationResult): UserError {
     return new UserError(
       `The dashboard was not saved because it has ${result.errors.length} problem(s):\n- ${result.errors.join('\n- ')}`,
+      'invalid',
+      'dashboard.invalid',
+      { p1: result.errors.length, p2: result.errors.join('\n- ') },
     );
   }
 
@@ -661,7 +706,8 @@ export class Dashboards {
     const rows = await this.#s.db.query<{ id: string }>('SELECT id FROM areas WHERE team_id = $1 AND slug = $2', [this.#who.teamId, area]);
     if (!rows[0]) {
       const all = await this.#s.db.query<{ slug: string }>('SELECT slug FROM areas WHERE team_id = $1 ORDER BY slug', [this.#who.teamId]);
-      throw new UserError(`There is no area "${area}" in this team. Areas: ${all.map((a) => a.slug).join(', ') || 'none'}.`);
+      const areas = all.map((a) => a.slug).join(', ');
+      throw new UserError(`There is no area "${area}" in this team. Areas: ${areas || 'none'}.`, 'invalid', areas ? 'dashboard.no_area' : 'dashboard.no_areas', { p1: area, p2: areas });
     }
     return rows[0].id;
   }
@@ -678,7 +724,7 @@ export class Dashboards {
    */
   async save(input: { name: string; doc: unknown; area?: string | undefined; source: VersionSource; baseVersion?: number | null | undefined }) {
     if (!SLUG.test(input.name) || input.name.length > 60) {
-      throw new UserError(`Invalid dashboard name "${input.name}". Use lowercase letters, digits and hyphens, e.g. lead-funnel.`);
+      throw new UserError(`Invalid dashboard name "${input.name}". Use lowercase letters, digits and hyphens, e.g. lead-funnel.`, 'invalid', 'dashboard.invalid_name', { p1: input.name });
     }
     const result = await this.validate(input.doc);
     if (!result.ok || !result.doc) throw this.#invalid(result);
@@ -781,11 +827,9 @@ export class Dashboards {
     return { name: input.name, ...saved, blocks: result.blocks, warnings: result.warnings };
   }
 
-  /** Replaces, inserts or removes one block of the latest draft and saves it as a new draft. */
-  /** The latest draft, for a change; the named block's place in it. */
   /** The latest draft of a dashboard the caller can edit. */
   async #latestDraft(name: string) {
-    return this.get(name, 'draft').catch(async (err: unknown) => {
+    const current = await this.get(name, 'draft').catch(async (err: unknown) => {
       const d = await this.#find(name);
       // Saying "you cannot edit it" only about a dashboard the person can see: a private one stays unseen.
       if (d && !this.canEdit(d) && this.canView(d, 'published')) {
@@ -793,6 +837,9 @@ export class Dashboards {
       }
       throw err;
     });
+    // A lead looking after a private dashboard whose owner left reads its draft, and cannot change it.
+    if (!current.can_edit) throw new UserError(`You cannot edit "${name}".`, 'forbidden', 'dashboard.cannot_edit', { p1: name });
+    return current;
   }
 
   async #draftBlock(name: string, block: string, baseVersion: number | null | undefined) {
@@ -801,7 +848,8 @@ export class Dashboards {
     const blocks = splitBlocks(current.doc.html);
     const target = blocks.find((b) => b.name === block);
     if (!target) {
-      throw new UserError(`There is no block "${block}" in "${name}". Blocks: ${blocks.map((b) => `"${b.name}"`).join(', ')}.`);
+      const list = blocks.map((b) => `"${b.name}"`).join(', ');
+      throw new UserError(`There is no block "${block}" in "${name}". Blocks: ${list}.`, 'invalid', 'dashboard.no_block_in', { p1: block, p2: name, p3: list });
     }
     return { current, target };
   }
@@ -830,7 +878,7 @@ export class Dashboards {
   }) {
     const { current, target } = await this.#draftBlock(input.name, input.block, input.baseVersion);
     const html = current.doc.html;
-    if (input.action !== 'remove' && !input.html?.trim()) throw new UserError('Send the html of the block.');
+    if (input.action !== 'remove' && !input.html?.trim()) throw new UserError('Send the html of the block.', 'invalid', 'dashboard.block_html');
     const piece = `\n${input.html?.trim() ?? ''}\n`;
     let next: string;
     switch (input.action) {
@@ -866,7 +914,7 @@ export class Dashboards {
     source: VersionSource;
     baseVersion?: number | null | undefined;
   }) {
-    if (!input.old) throw new UserError('Send old_html: the exact text to replace.');
+    if (!input.old) throw new UserError('Send old_html: the exact text to replace.', 'invalid', 'dashboard.old_html');
     const { current, target } = await this.#draftBlock(input.name, input.block, input.baseVersion);
     const html = current.doc.html;
     const text = html.slice(target.start, target.end);
@@ -874,11 +922,17 @@ export class Dashboards {
     if (at < 0) {
       throw new UserError(
         `old_html does not appear in block "${input.block}" of the latest draft. Read the draft with get_dashboard and copy the exact text.`,
+        'invalid',
+        'dashboard.old_html_missing',
+        { p1: input.block },
       );
     }
     const count = text.split(input.old).length - 1;
     if (count > 1) {
-      throw new UserError(`old_html appears ${count} times in block "${input.block}". Include more of the surrounding html so it appears once.`);
+      throw new UserError(`old_html appears ${count} times in block "${input.block}". Include more of the surrounding html so it appears once.`, 'invalid', 'dashboard.old_html_many', {
+        p1: count,
+        p2: input.block,
+      });
     }
     const next = html.slice(0, target.start) + text.slice(0, at) + input.html + text.slice(at + input.old.length) + html.slice(target.end);
     const data = this.#mergeData(current.doc.data, input.data);
@@ -887,7 +941,8 @@ export class Dashboards {
 
   /** Where a data source of a dashboard comes from, for a person who can see that version. */
   /** The versions of a dashboard, newest first, with who saved each, how, and what it changed. Editors only. */
-  async history(slug: string, limit = 50) {
+  /** The newest `limit` versions, or those before version `before`; `more` says whether older ones are left. */
+  async history(slug: string, limit = 50, before?: number) {
     const d = await this.#find(slug);
     if (!d || !this.canEdit(d)) {
       throw new UserError(`There is no dashboard "${slug}" that you can edit in this team.`, 'not_found', 'dashboard.not_found', { p1: slug });
@@ -896,8 +951,8 @@ export class Dashboards {
     const rows = await this.#s.db.query<{ version: number; changes: BlockChanges | null; created_at: Date | string; author: string | null; source: VersionSource }>(
       `SELECT v.version, v.changes, v.created_at, u.name AS author, v.source
          FROM dashboard_versions v LEFT JOIN users u ON u.id = v.author_id
-        WHERE v.dashboard_id = $1 ORDER BY v.version DESC LIMIT $2`,
-      [d.id, limit],
+        WHERE v.dashboard_id = $1 AND ($3::int IS NULL OR v.version < $3) ORDER BY v.version DESC LIMIT $2`,
+      [d.id, limit, before ?? null],
     );
     const missing = rows.filter((r) => r.changes === null);
     if (missing.length) {
@@ -907,6 +962,8 @@ export class Dashboards {
     return {
       draft: d.draft_version,
       published: d.published_version,
+      // Version 1 is the first: below the last one listed, others are left unless that was it.
+      more: (rows.at(-1)?.version ?? 1) > 1,
       versions: rows.map((r) => ({
         number: r.version,
         author: r.author,
@@ -1110,22 +1167,29 @@ export class Dashboards {
         [d.id, client, this.#who.userId, input.editing, block],
       );
     }
-    await db.query(`DELETE FROM dashboard_presence WHERE dashboard_id = $1 AND seen_at < now() - interval '${PRESENCE_SECONDS} seconds'`, [d.id]);
-    // Each other person once, editing if any window of theirs is, with the block they work on.
-    const others = await db.query<{ user_id: string; name: string; editing: boolean; block: string | null }>(
-      `SELECT p.user_id, u.name, bool_or(p.editing) AS editing, max(p.block) FILTER (WHERE p.editing) AS block
-         FROM dashboard_presence p JOIN users u ON u.id = p.user_id
-        WHERE p.dashboard_id = $1 AND p.user_id <> $2
-        GROUP BY p.user_id, u.name ORDER BY u.name`,
-      [d.id, this.#who.userId],
+    // One read for the rest, every few seconds per window: who saved the newest draft, and each other person whose
+    // window was heard from lately, once, editing if any window of theirs is, with the block they work on. Windows
+    // that went quiet are left out here and deleted by the hourly sweep (housekeeping.ts).
+    const [row] = await db.query<{
+      name: string | null;
+      source: string | null;
+      author_id: string | null;
+      created_at: Date | string | null;
+      others: { user_id: string; name: string; editing: boolean; block: string | null }[] | string;
+    }>(
+      `SELECT u.name, v.source, v.author_id, v.created_at,
+              (SELECT coalesce(json_agg(o ORDER BY o.name), '[]'::json) FROM (
+                 SELECT p.user_id, pu.name, bool_or(p.editing) AS editing, max(p.block) FILTER (WHERE p.editing) AS block
+                   FROM dashboard_presence p JOIN users pu ON pu.id = p.user_id
+                  WHERE p.dashboard_id = $1 AND p.user_id <> $3 AND p.seen_at >= now() - interval '${PRESENCE_SECONDS} seconds'
+                  GROUP BY p.user_id, pu.name) o) AS others
+         FROM (SELECT 1) one
+         LEFT JOIN dashboard_versions v ON v.dashboard_id = $1 AND v.version = $2
+         LEFT JOIN users u ON u.id = v.author_id`,
+      [d.id, d.draft_version, this.#who.userId],
     );
-    const latest = (
-      await db.query<{ name: string | null; source: string; author_id: string | null; created_at: Date | string }>(
-        `SELECT u.name, v.source, v.author_id, v.created_at FROM dashboard_versions v LEFT JOIN users u ON u.id = v.author_id
-          WHERE v.dashboard_id = $1 AND v.version = $2`,
-        [d.id, d.draft_version],
-      )
-    )[0];
+    const others = typeof row?.others === 'string' ? (JSON.parse(row.others) as Exclude<typeof row.others, string>) : (row?.others ?? []);
+    const latest = row?.created_at ? { name: row.name, source: row.source ?? '', author_id: row.author_id, created_at: row.created_at } : undefined;
     return {
       draft_version: d.draft_version,
       // Who saved the newest draft: this person (in another window, say), or someone else.
@@ -1218,7 +1282,7 @@ export class Dashboards {
     const name = input.name ?? (await this.#freeName(`${d.slug}-copy`));
     if (await this.#find(name)) throw nameTaken(name);
     const label = input.copyLabel.trim().slice(0, 20) || 'copy';
-    const title = `${source.doc.title.slice(0, 118 - label.length)} (${label})`;
+    const title = `${source.doc.title.slice(0, 117 - label.length).trimEnd()} (${label})`;
     const saved = await this.save({ name, doc: { ...source.doc, title }, area: d.area_slug ?? undefined, source: 'web' });
     // Its images go with it, under the ids its page names.
     const copy = await this.#find(name);
@@ -1342,8 +1406,7 @@ export class Dashboards {
     return d;
   }
 
-  /** "sales-copy", then "sales-copy-2"…, within the 60 characters a name may have. */
-  /** A name no dashboard of the team has: the base, or the base with -2, -3… */
+  /** A name no dashboard of the team has: the base, then the base with -2, -3…, within the 60 characters a name may have. */
   freeName(base: string): Promise<string> {
     return this.#freeName(base);
   }
@@ -1360,10 +1423,15 @@ export class Dashboards {
   }
 
   async #freeName(base: string): Promise<string> {
+    // The team's names that start as any candidate does, in one read: a suffix shortens the base by at most 10 characters.
+    const stem = base.slice(0, 50).replace(/-+$/, '').replace(/[\\%_]/g, '\\$&');
+    const taken = new Set(
+      (await this.#s.db.query<{ slug: string }>('SELECT slug FROM dashboards WHERE team_id = $1 AND slug LIKE $2', [this.#who.teamId, `${stem}%`])).map((r) => r.slug),
+    );
     for (let i = 1; ; i++) {
       const suffix = i === 1 ? '' : `-${i}`;
       const name = `${base.slice(0, 60 - suffix.length).replace(/-+$/, '')}${suffix}`;
-      if (!(await this.#find(name))) return name;
+      if (!taken.has(name)) return name;
     }
   }
 
@@ -1376,14 +1444,15 @@ export class Dashboards {
     const d = await this.#visible(name);
     this.#assertActive(d);
     if (!this.canPublish(d, visibility)) {
-      throw new UserError(
-        visibility === 'private'
-          ? 'Only the owner can keep a dashboard private.'
-          : visibility === 'area' && !d.area_slug
-            ? 'Put the dashboard in an area before publishing it for an area.'
-            : `Publishing for the ${visibility === 'area' ? 'area' : 'team'} needs the editor or lead role in this team and the right to edit this dashboard.`,
-        'forbidden',
-      );
+      throw visibility === 'private'
+        ? new UserError('Only the owner can keep a dashboard private.', 'forbidden', 'dashboard.private_owner')
+        : visibility === 'area' && !d.area_slug
+          ? new UserError('Put the dashboard in an area before publishing it for an area.', 'forbidden', 'dashboard.publish_no_area')
+          : new UserError(
+              `Publishing for the ${visibility === 'area' ? 'area' : 'team'} needs the editor or lead role in this team and the right to edit this dashboard.`,
+              'forbidden',
+              visibility === 'area' ? 'dashboard.publish_area_role' : 'dashboard.publish_team_role',
+            );
     }
     // A published page draws the approved version of the team's components: one still waiting would show otherwise.
     if (Number.isInteger(version) && version >= 1 && version <= d.draft_version) {
@@ -1698,12 +1767,13 @@ export class Dashboards {
     const { filters, run } = await this.#filtersOf(dashboard.doc, pins, values, signal, Boolean(options.fresh), options.fixed);
     // With tabs, only the data the active tab reads is loaded. Every installed component counts:
     // which attributes name a data source does not depend on the team.
-    // The team's own components name data sources too: their manifests are read only when tabs need them.
+    // The team's own components name data sources too: their manifests are read only when tabs need them, in the
+    // versions the frame draws (the approved ones on a published page).
     let needed: Set<string> | null = null;
     if (options.only) needed = new Set(options.only);
     else if (dashboard.doc.tabs?.length) {
       const everything = this.#s.plugins.components(this.#s.plugins.list().map((p) => p.name));
-      for (const spec of await this.#own.specs('draft')) if (!everything.has(spec.tag)) everything.set(spec.tag, spec);
+      for (const spec of await this.#own.specs(dashboard.version.kind === 'published' ? 'published' : 'draft')) if (!everything.has(spec.tag)) everything.set(spec.tag, spec);
       needed = sourcesForTab(dashboard.doc, options.tab, everything);
     }
     if (needed) for (const source of options.also ?? []) needed.add(source);

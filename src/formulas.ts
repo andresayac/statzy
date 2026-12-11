@@ -581,6 +581,9 @@ export const FUNCTIONS: readonly string[] = [...ARITY.keys()].map((name) => name
 
 // ---------------------------------------------------------------- working formulas out
 
+/** Formulas a workbook keeps read at once: past these, each cell reads its own. */
+const MAX_TREES = 10_000;
+
 /** Works out the formulas of one workbook that have no result. */
 export class Calculator {
   readonly #grid: Grid;
@@ -591,6 +594,11 @@ export class Calculator {
   #sheet = 0;
   #rowShift = 0;
   #colShift = 0;
+  /**
+   * Formulas read, by their text: the cells that share one formula hold its one text, and a tree holds no place of
+   * its own (a cell's shift moves its references), so the text is read once for all of them.
+   */
+  readonly #trees = new Map<string, Node | null>();
 
   constructor(grid: Grid, steps = MAX_STEPS) {
     this.#grid = grid;
@@ -657,8 +665,16 @@ export class Calculator {
 
   #formula(cell: Pending): Filled {
     if (cell.parsed === undefined) {
-      this.#spend(1 + ((cell.formula?.length ?? 0) >> 4));
-      cell.parsed = cell.formula === undefined ? null : parse(cell.formula);
+      const text = cell.formula;
+      const known = text === undefined ? undefined : this.#trees.get(text);
+      if (known !== undefined) {
+        this.#spend();
+        cell.parsed = known;
+      } else {
+        this.#spend(1 + ((text?.length ?? 0) >> 4));
+        cell.parsed = text === undefined ? null : parse(text);
+        if (text !== undefined && this.#trees.size < MAX_TREES) this.#trees.set(text, cell.parsed);
+      }
     }
     const tree = cell.parsed;
     if (!tree) throw NOT_CALCULATED;
@@ -666,6 +682,10 @@ export class Calculator {
     this.#sheet = cell.sheet;
     this.#rowShift = cell.rowShift;
     this.#colShift = cell.colShift;
+    // The cells its operators read are noted all at once: one that adds k cells not worked out yet waits for them in
+    // one round, instead of starting again after each.
+    this.#prefetch(tree);
+    this.#settle();
     let v: Scalar;
     if (tree.t === 'binary' && (tree.op === '+' || tree.op === '-')) {
       const a = this.#scalar(tree.a);
@@ -682,6 +702,23 @@ export class Calculator {
     this.#settle();
     // A formula that ends in an empty cell gives zero.
     return v ?? 0;
+  }
+
+  /**
+   * Notes the single cells a formula reads whatever their values: the operands of its operators, at any depth, but
+   * not what a function takes (IF reads one branch only). Evaluation reads them all the same, in its own order.
+   */
+  #prefetch(tree: Node) {
+    const stack = [tree];
+    while (stack.length) {
+      const node = stack.pop()!;
+      if (node.t === 'binary') stack.push(node.b, node.a);
+      else if (node.t === 'group' || node.t === 'negative' || node.t === 'percent') stack.push(node.a);
+      else if (node.t === 'ref') {
+        const area = this.#area(node);
+        if (area instanceof Area && area.rows === 1 && area.columns === 1) this.#peek(area.sheet, area.r1, area.c1);
+      }
+    }
   }
 
   // -------------------------------------------------------------- cells

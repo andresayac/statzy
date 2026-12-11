@@ -547,11 +547,11 @@ Use it after visual changes (widths, charts, styles, a new layout) to check and 
     {
       title: 'List the versions of a dashboard',
       description:
-        'The saved versions of a dashboard you can edit, newest first: who saved each, how (web, ai = the assistant in the app, mcp), when, and which blocks it added, changed or removed. Read one with get_dashboard and its number.',
-      inputSchema: z.object({ name: dashboardName, limit: z.int().min(1).max(200).optional() }),
+        'The saved versions of a dashboard you can edit, newest first: who saved each, how (web, ai = the assistant in the app, mcp), when, and which blocks it added, changed or removed. Read one with get_dashboard and its number. more: true when older versions are left; pass before (the oldest number listed) to read them.',
+      inputSchema: z.object({ name: dashboardName, limit: z.int().min(1).max(200).optional(), before: z.int().min(1).optional() }),
       annotations: read,
     },
-    (args) => guard(() => boards.history(args.name, args.limit)),
+    (args) => guard(() => boards.history(args.name, args.limit, args.before)),
   );
 
   server.registerTool(

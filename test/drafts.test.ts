@@ -363,6 +363,8 @@ describe('who sees what in the list', () => {
     const listed = (await boards().list()).dashboards.find((d) => d.name === 'pias-notes')!;
     expect(listed).toMatchObject({ can_edit: false, can_manage: true, can_delete: true });
     expect((await boards().get('pias-notes', 'draft')).doc.title).toBe('Pia notes');
+    // The lead reads it and may archive it, but changes no block of it.
+    await expect(boards().editBlock({ name: 'pias-notes', action: 'remove', block: 'Detail', source: 'web' })).rejects.toMatchObject({ code: 'dashboard.cannot_edit' });
     await boards().archive('pias-notes');
     await boards().remove('pias-notes');
     expect((await world.db.query("SELECT 1 FROM dashboards WHERE slug = 'pias-notes'")).length).toBe(0);

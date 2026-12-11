@@ -141,6 +141,8 @@ export interface DashboardAccess {
 export interface DashboardVersions {
   draft: number;
   published: number | null;
+  /** Older versions are left: ask with before. */
+  more?: boolean;
   versions: { number: number; author: string | null; source: 'web' | 'ai' | 'mcp' | 'import'; saved_at: string; changes: BlockChanges }[];
 }
 
@@ -388,7 +390,8 @@ export const api = {
   /** Saves an earlier version as the new draft (undo and redo). */
   revert: (name: string, version: number, base: number) =>
     request<{ version: number }>('POST', `/api/dashboards/${encodeURIComponent(name)}/revert`, { version, base_version: base }),
-  versions: (name: string) => request<DashboardVersions>('GET', `/api/dashboards/${encodeURIComponent(name)}/versions`),
+  versions: (name: string, before?: number) =>
+    request<DashboardVersions>('GET', `/api/dashboards/${encodeURIComponent(name)}/versions${before ? `?before=${before}` : ''}`),
   source: (name: string, source: string, version: 'draft' | 'published' | number) =>
     request<SourceInfo>('GET', `/api/dashboards/${encodeURIComponent(name)}/sources/${encodeURIComponent(source)}?version=${version}`),
   areas: () => request<{ areas: { id: string; name: string }[] }>('GET', '/api/areas'),

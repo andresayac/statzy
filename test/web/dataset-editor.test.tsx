@@ -127,6 +127,34 @@ describe('the dataset editor', () => {
     expect(server.requests.find((r) => r.method === 'PUT')!.body).toMatchObject({ connection: 'replica', parameters: [{ name: 'top', type: 'int', default: 10 }], create: true });
   });
 
+  it('keeps every digit of an integer default past 2^53', async () => {
+    const server = fakeServer({
+      'GET /api/data': () => team(),
+      'PUT /api/datasets/big_ids': () => ({ name: 'big_ids', status: 'created', version: 1, certified: false, connection: 'replica', columns: [], preview_rows: [] }),
+    });
+    render(<DatasetEditor name={null} />);
+    const user = userEvent.setup();
+    const save = await screen.findByRole('button', { name: t('dsEditor.save.new') });
+    await user.type(screen.getByRole('textbox', { name: t('dsEditor.name') }), 'big_ids');
+    await user.type(screen.getByRole('textbox', { name: t('dsEditor.sql') }), 'SELECT {{id:UInt64}, {{ids:Array(UInt64)}');
+    await user.click(screen.getByRole('button', { name: t('dsEditor.param.add') }));
+    await user.type(screen.getByRole('textbox', { name: `${t('dsEditor.param.name')} 1` }), 'id');
+    await user.selectOptions(screen.getByRole('combobox', { name: `${t('dsEditor.param.type')} 1` }), 'int');
+    await user.type(screen.getByRole('textbox', { name: `${t('dsEditor.param.default')} 1` }), '9007199254740993');
+    await user.click(screen.getByRole('button', { name: t('dsEditor.param.add') }));
+    await user.type(screen.getByRole('textbox', { name: `${t('dsEditor.param.name')} 2` }), 'ids');
+    await user.selectOptions(screen.getByRole('combobox', { name: `${t('dsEditor.param.type')} 2` }), 'int[]');
+    await user.type(screen.getByRole('textbox', { name: `${t('dsEditor.param.default')} 2` }), '1, 18446744073709551615');
+    await user.click(save);
+    await waitFor(() => expect(server.requests.some((r) => r.method === 'PUT')).toBe(true));
+    expect(server.requests.find((r) => r.method === 'PUT')!.body).toMatchObject({
+      parameters: [
+        { name: 'id', type: 'int', default: '9007199254740993' },
+        { name: 'ids', type: 'int[]', default: [1, '18446744073709551615'] },
+      ],
+    });
+  });
+
   it('refuses a new dataset with the name of one the team has, pointing to it', async () => {
     fakeServer({ 'GET /api/data': () => team({ datasets: [{ name: 'sales_by_campaign', certified: true, description: '', connection: 'replica', parameters: [] }] }) });
     render(<DatasetEditor name={null} />);

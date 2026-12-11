@@ -3,6 +3,7 @@ import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
+import { sweep } from '../src/housekeeping.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';
 
@@ -159,5 +160,29 @@ describe('datasets no dashboard uses', () => {
       'dataset.delete spare_query',
       'dataset.rename old_query',
     ]);
+  });
+});
+
+describe('a copy of a dashboard with a long title', () => {
+  it('keeps its title within the 120 characters a title may have', async () => {
+    const who = (await authenticate(world.db, world.tokens.anaSpain))!;
+    const long = 'Quarterly sales '.repeat(8).slice(0, 120);
+    await new Dashboards(world.services, who).save({ name: 'long', doc: { ...sampleDashboard(), title: long }, source: 'web' });
+    const copy = await req('POST', '/api/dashboards/long/duplicate', { copy_label: 'copy' }, ana);
+    expect(copy).toMatchObject({ status: 200, json: { name: 'long-copy', title: `${long.slice(0, 113).trimEnd()} (copy)` } });
+    expect(copy.json.title.length).toBeLessThanOrEqual(120);
+  });
+});
+
+describe('the windows a dashboard is open in', () => {
+  it('are swept an hour after they last said they were there', async () => {
+    const [d] = await world.db.query<{ id: string; owner_id: string }>("SELECT id, owner_id FROM dashboards WHERE slug = 'sales'");
+    await world.db.query(
+      "INSERT INTO dashboard_presence (dashboard_id, client, user_id, seen_at) VALUES ($1, 'gone', $2, now() - interval '2 hours'), ($1, 'here', $2, now())",
+      [d!.id, d!.owner_id],
+    );
+    expect((await sweep(world.db)).dashboard_presence).toBe(1);
+    const left = await world.db.query<{ client: string }>('SELECT client FROM dashboard_presence WHERE dashboard_id = $1', [d!.id]);
+    expect(left.map((r) => r.client)).toEqual(['here']);
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { SecretBox, hashToken, newToken } from '../src/crypto.js';
 import { checkReadOnlySql, findPlaceholders } from '../src/sql-guard.js';
-import { checkParamDefs, resolveParams, type ParamDef } from '../src/params.js';
+import { checkParamDefs, coerceValue, resolveParams, type ParamDef } from '../src/params.js';
 import { slugify } from '../src/admin.js';
 import { hashPassword, verifyPassword } from '../src/sessions.js';
 import {
@@ -103,6 +103,34 @@ describe('dataset parameters', () => {
     // A day alone is its first second.
     expect(resolveParams([{ name: 'h', type: 'datetime' }], { h: '2026-11-01' })).toEqual({ h: '2026-11-01 00:00:00' });
     expect(() => resolveParams([{ name: 'h', type: 'datetime' }], { h: '2026-02-30' })).toThrow(/date and time/);
+    // Hours, minutes and seconds in range; fractions of a second are dropped, a time zone is not guessed.
+    expect(resolveParams([{ name: 'h', type: 'datetime' }], { h: '2026-11-01T23:59:59.123' })).toEqual({ h: '2026-11-01 23:59:59' });
+    for (const h of ['2026-11-30 25:99', '2026-11-30 24:00', '2026-11-30 10:60', '2026-11-30 10:00:60', '2026-11-30T14:00:00.000Z', '2026-11-30T14:00:00+01:00']) {
+      expect(() => resolveParams([{ name: 'h', type: 'datetime' }], { h }), h).toThrow(expect.objectContaining({ code: 'param.type' }));
+    }
+  });
+
+  it('takes each type as it is written, and no value only where none is allowed', () => {
+    const cases: [ParamDef['type'], unknown, unknown][] = [
+      ['bool', true, true],
+      ['bool', 'false', false],
+      ['float', '2.5', 2.5],
+      ['float', 3, 3],
+      ['string', 'a', 'a'],
+      ['string', 7, '7'],
+      ['string[]', ['a', 'b'], ['a', 'b']],
+      ['int[]', [1, '9007199254740993'], [1, '9007199254740993']],
+      ['float[]', [1.5, 2], [1.5, 2]],
+      ['int', '0012', 12],
+    ];
+    for (const [type, value, want] of cases) expect(coerceValue({ name: 'p', type }, value), `${type} ${JSON.stringify(value)}`).toEqual(want);
+    for (const [type, value] of [['bool', 'yes'], ['float', 'x'], ['string[]', ['a', 1]], ['float[]', ['1']], ['int', 2.5]] as const) {
+      expect(() => coerceValue({ name: 'p', type }, value), `${type} ${JSON.stringify(value)}`).toThrow(expect.objectContaining({ code: 'param.type' }));
+    }
+    // An explicit null is no value: refused for a required parameter, taken for an optional one or one whose default is none.
+    expect(() => coerceValue({ name: 'from', type: 'date', default: '2026-11-01' }, null)).toThrow(expect.objectContaining({ code: 'param.missing', params: { p1: 'from', p2: 'date' } }));
+    expect(coerceValue({ name: 'from', type: 'date', required: false }, null)).toBeNull();
+    expect(coerceValue({ name: 'min', type: 'float', default: null }, null)).toBeNull();
   });
 
   it('checks declarations against the SQL', () => {
@@ -110,6 +138,36 @@ describe('dataset parameters', () => {
     expect(() => checkParamDefs(sql, defs)).not.toThrow();
     expect(() => checkParamDefs(sql, defs.slice(0, 2))).toThrow(/"minimum" is not declared/);
     expect(() => checkParamDefs('SELECT {from:Date}', defs)).toThrow(/never uses it/);
+    expect(() => checkParamDefs(sql, [...defs, defs[0]!])).toThrow(expect.objectContaining({ code: 'param.duplicate' }));
+  });
+
+  it('refuses a declared type the placeholder cannot take', () => {
+    const one = (type: ParamDef['type'], placeholder: string) => () => checkParamDefs(`SELECT {p:${placeholder}}`, [{ name: 'p', type }]);
+    for (const [type, placeholder] of [
+      ['int', 'Date'],
+      ['date', 'UInt32'],
+      ['bool', 'Float64'],
+      ['string[]', 'String'],
+      ['string', 'Array(String)'],
+      ['int[]', 'Array(Date)'],
+    ] as const) {
+      expect(one(type, placeholder), `${type} as ${placeholder}`).toThrow(expect.objectContaining({ code: 'param.type_mismatch', params: { p1: 'p', p2: type, p3: placeholder } }));
+    }
+    // A number fits any number, a day any date, and text goes anywhere or takes anything.
+    for (const [type, placeholder] of [
+      ['int', 'Nullable(Float64)'],
+      ['float', 'Decimal(10, 2)'],
+      ['date', 'DateTime'],
+      ['datetime', 'Nullable(DateTime64(3))'],
+      ['string', 'UInt64'],
+      ['date', 'String'],
+      ['string[]', 'Array(LowCardinality(String))'],
+      ['int[]', 'Array(Nullable(UInt64))'],
+      ['bool', 'Bool'],
+    ] as const) {
+      expect(one(type, placeholder), `${type} as ${placeholder}`).not.toThrow();
+    }
+    expect(one('int', 'Date')).toThrow(/Declare it date/);
   });
 });
 

@@ -269,7 +269,9 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
   /** The versions of a dashboard and what each changed. */
   app.get('/api/dashboards/:name/versions', async (c) => {
     const ctx = withTeam(c);
-    return c.json(await ctx.dashboards.history(c.req.param('name')));
+    // ?before=N: the versions older than N, for a list that shows older ones on request.
+    const before = Number(c.req.query('before'));
+    return c.json(await ctx.dashboards.history(c.req.param('name'), 50, Number.isInteger(before) && before > 0 ? before : undefined));
   });
 
   /** Where a data source comes from: its dataset, parameters and query. */

@@ -214,3 +214,35 @@ describe('deleting a component', () => {
     expect((await b.req('GET', '/api/admin/teams/demo/spain/components')).json.components.map((c: { tag: string }) => c.tag)).toEqual([TAG]);
   });
 });
+
+describe('the data of a published page with tabs', () => {
+  it('loads what a tab reads as the approved versions of its components name it', async () => {
+    const PAIR = 'pt-x-pair';
+    const own = new TeamComponents(world.db, ana.teamId);
+    const value = { type: 'column', of: 'data', description: 'Column with the value.', required: true };
+    const source = { type: 'data', description: 'Data source.', required: true };
+    const pair = (attributes: Record<string, unknown>, example: string) =>
+      proposal({ tag: PAIR, title: 'Pair', attributes, example, code: `platform.defineComponent('${PAIR}', { render(ctx) {} });` });
+    await own.propose(ana, pair({ data: source, other: { type: 'data', description: 'A second source.' }, value }, `<${PAIR} data="sales" other="sales" value="sales"></${PAIR}>`));
+    const b = await signIn('ana@demo.com');
+    expect((await b.req('POST', `/api/admin/teams/demo/spain/components/${PAIR}/1/review`, { decision: 'approve' })).status).toBe(200);
+    const boards = new Dashboards(world.services, ana);
+    const read = { dataset: 'sales_by_campaign', params: { from: '{{filters.period.from}}' } };
+    await boards.save({
+      name: 'pairs',
+      doc: {
+        ...sampleDashboard(),
+        title: 'Pairs',
+        tabs: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }],
+        data: { sales: read, extra: read },
+        html: `<section data-block="A" data-tab="one"><pt-table data="sales"></pt-table></section><section data-block="B" data-tab="two"><${PAIR} data="sales" other="extra" value="sales"></${PAIR}></section>`,
+      },
+      source: 'web',
+    });
+    await boards.publish('pairs', 'team', 1);
+    // A version without the second source waits for review: drafts draw it, the published page the approved one.
+    await own.propose(ana, pair({ data: source, value }, `<${PAIR} data="sales" value="sales"></${PAIR}>`));
+    const loaded = await boards.data('pairs', 'published', {}, undefined, { tab: 'two' });
+    expect(Object.keys(loaded.data).sort()).toEqual(['extra', 'sales']);
+  });
+});

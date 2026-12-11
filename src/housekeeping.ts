@@ -40,6 +40,8 @@ export async function sweep(db: Db): Promise<Record<string, number>> {
     // Jobs for database agents whose caller's process stopped before it read the answer (or gave up on the job):
     // none waits for one longer than about twenty minutes (agents/relay.ts).
     agent_jobs: run('agent_jobs', `created_at < now() - interval '1 hour'`),
+    // Windows with a draft open that stopped saying so: a page reads only the ones heard from lately.
+    dashboard_presence: run('dashboard_presence', `seen_at < now() - interval '1 hour'`),
     running_turns: () => sweepStaleTurns(db),
     dataset_results: () => trimResults(db),
     query_slots: () => sweepQuerySlots(db),

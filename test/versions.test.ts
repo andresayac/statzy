@@ -514,3 +514,92 @@ describe('the history of a dashboard', () => {
     expect(h.changes).toEqual((await expected('sales')).slice(0, 2));
   });
 });
+
+describe('the history in pages, and what else a version changed', () => {
+  let world: World;
+  let ana: Principal;
+  let app: Hono;
+  const boards = (db?: Db) => new Dashboards(db ? { ...world.services, db } : world.services, ana);
+  const sections = sampleDashboard()
+    .html.split(/(?=<section)/)
+    .filter((s) => s.trim());
+
+  beforeAll(async () => {
+    world = await buildWorld();
+    app = createApp(world.services, { host: '127.0.0.1', locale: 'en-US' }).app as unknown as Hono;
+    ana = (await authenticate(world.db, world.tokens.anaSpain))!;
+    await new Workspace(world.services, ana).saveDataset(DATASET);
+    const b = boards();
+    await b.save({ name: 'board', doc: sampleDashboard(), source: 'web' });
+    // The same blocks in another order, then another accent: neither changes a block or a setting.
+    const moved = { ...sampleDashboard(), html: [sections[2], sections[0], sections[1]].join('\n') };
+    await b.save({ name: 'board', doc: moved, source: 'web', baseVersion: 1 });
+    await b.save({ name: 'board', doc: { ...moved, look: { accent: 'blue' } }, source: 'web', baseVersion: 2 });
+    await b.save({ name: 'board', doc: { ...moved, look: { accent: 'blue' }, title: 'Board' }, source: 'web', baseVersion: 3 });
+    await b.publish('board', 'team', 4);
+    await b.save({ name: 'board', doc: { ...moved, look: { accent: 'blue' }, title: 'Board, changed' }, source: 'web', baseVersion: 4 });
+  });
+  afterAll(async () => {
+    await world?.db.close();
+  });
+
+  it('says a version moved blocks or changed the look', async () => {
+    const h = await boards().history('board');
+    expect(h.versions.filter((v) => v.number <= 3).map((v) => [v.number, v.changes])).toEqual([
+      [3, { added: [], changed: [], removed: [], settings: false, look: true }],
+      [2, { added: [], changed: [], removed: [], settings: false, moved: true }],
+      [1, { added: ['Summary', 'By campaign', 'Detail'], changed: [], removed: [], settings: false }],
+    ]);
+  });
+
+  it('has nothing to publish once the draft is the published page again, told without reading a page', async () => {
+    const summary = async () => (await boards().list()).dashboards.find((d) => d.name === 'board')!;
+    expect((await summary()).unpublished_changes).toBe(true);
+    await boards().revert('board', 4, 5);
+    expect(await summary()).toMatchObject({ draft_version: 6, published_version: 4, unpublished_changes: false });
+    expect((await boards().get('board', 'draft')).unpublished_changes).toBe(false);
+    const seen: string[] = [];
+    const counting: Db = { ...world.db, query: <T,>(sql: string, params?: unknown[]) => (seen.push(sql), world.db.query<T>(sql, params)) };
+    await boards(counting).list();
+    expect(seen.filter((sql) => /\bdoc\b/.test(sql))).toEqual([]);
+  });
+
+  it('lists the versions a page at a time, oldest last', async () => {
+    const numbers = (h: { versions: { number: number }[] }) => h.versions.map((v) => v.number);
+    const first = await boards().history('board', 2);
+    expect([numbers(first), first.more]).toEqual([[6, 5], true]);
+    const second = await boards().history('board', 2, 5);
+    expect([numbers(second), second.more]).toEqual([[4, 3], true]);
+    const last = await boards().history('board', 2, 3);
+    expect([numbers(last), last.more]).toEqual([[2, 1], false]);
+    const cookie = await signIn(app, 'ana@demo.com');
+    const get = async (path: string) =>
+      (await app.request(`${ORIGIN}${path}`, { headers: { host: 'localhost', cookie } })).json() as Promise<{ versions: { number: number }[]; more: boolean }>;
+    expect(await get('/api/dashboards/board/versions')).toMatchObject({ more: false, versions: [{ number: 6 }, { number: 5 }, { number: 4 }, { number: 3 }, { number: 2 }, { number: 1 }] });
+    const older = await get('/api/dashboards/board/versions?before=3');
+    expect([numbers(older), older.more]).toEqual([[2, 1], false]);
+  });
+
+  it('reads templates, recent dashboards and free names in a few statements, however many there are', async () => {
+    const b = boards();
+    for (const name of ['two', 'three', 'four']) {
+      await b.save({ name, doc: { ...sampleDashboard(), title: name }, source: 'web' });
+      await b.publish(name, 'team', 1);
+      await b.setTemplate(name, `Start from ${name}.`);
+      await b.opened(name);
+    }
+    await b.save({ name: 'two-2', doc: sampleDashboard(), source: 'web' });
+    const statements = async <T,>(fn: (x: Dashboards) => Promise<T>) => {
+      const seen: string[] = [];
+      const counting: Db = { ...world.db, query: <R,>(sql: string, params?: unknown[]) => (seen.push(sql), world.db.query<R>(sql, params)) };
+      return { out: await fn(boards(counting)), seen };
+    };
+    const templates = await statements((x) => x.templates());
+    expect([templates.out.map((t) => t.name), templates.seen.length]).toEqual([['four', 'three', 'two'], 2]);
+    const recent = await statements((x) => x.recent(2));
+    expect([recent.out.map((r) => r.name), recent.seen.length]).toEqual([['four', 'three'], 1]);
+    expect(recent.seen[0]).toMatch(/LIMIT/);
+    const free = await statements((x) => x.freeName('two'));
+    expect([free.out, free.seen.length]).toEqual(['two-3', 1]);
+  });
+});
