@@ -50,3 +50,15 @@ export const MAX_FILES_PER_MESSAGE = 3;
 export const MAX_FILES_PER_CONVERSATION = 12;
 /** What a file for the assistant may be, as a file picker's filter: pictures, PDFs, Excel and CSV, web pages and text. */
 export const ACCEPTED_FILES = '.xlsx,.csv,.tsv,.txt,.pdf,.html,.htm,image/png,image/jpeg,image/gif,image/webp';
+
+/** Rows a dashboard data source may load. */
+export const RENDER_ROW_LIMIT = 5_000;
+
+/**
+ * Rows a detail list reads at most (the most relevant first, as the dataset
+ * orders them): read once, as its download is, and shown a page at a time.
+ */
+export const DRILL_ROW_LIMIT = 5_000;
+
+/** What the author of a dashboard assumed, for someone to check before publishing: sentences at most. */
+export const MAX_ASSUMPTIONS = 12;

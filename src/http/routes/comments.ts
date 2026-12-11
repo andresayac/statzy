@@ -1,7 +1,7 @@
 import { DashboardComments, type CommentNotice } from '../../dashboards/comments.js';
 import { commentMail } from '../../dashboards/comment-mail.js';
 import { chosenLanguages, trySend } from '../../mail.js';
-import { notifyByEmail } from '../../notifications.js';
+import { emailsTurnedOff, notifyByEmail } from '../../notifications.js';
 import { body, type ApiApp, type Ctx } from '../kit.js';
 import type { RouteContext } from './context.js';
 
@@ -17,8 +17,14 @@ export function commentRoutes(app: ApiApp, k: RouteContext) {
       const to = notices.filter((n) => n.why === why).map((n) => n.to);
       if (to.length) await notifyByEmail(db, { emails: to, teamId: who.teamId, kind: `comment.${why}`, by: who.userId, subject: { href, who: author, title, block } });
     }
+    // By email, to those who did not turn these emails off.
+    const off = {
+      mention: await emailsTurnedOff(db, notices.filter((n) => n.why === 'mention').map((n) => n.to), 'comment.mention'),
+      reply: await emailsTurnedOff(db, notices.filter((n) => n.why === 'reply').map((n) => n.to), 'comment.reply'),
+    };
     const languages = await chosenLanguages(db, notices.map((n) => n.to));
     for (const n of notices) {
+      if (off[n.why].has(n.to.toLowerCase())) continue;
       await trySend(
         options.mailer,
         commentMail({
@@ -71,8 +77,13 @@ export function commentRoutes(app: ApiApp, k: RouteContext) {
 
   app.patch('/api/dashboards/:name/comments/:comment', async (c) => {
     const ctx = commentsOf(c);
+    const name = c.req.param('name');
     const b = await body(c);
-    return c.json({ thread: await ctx.comments.edit(c.req.param('name'), c.req.param('comment'), { body: b['body'], mentions: b['mentions'] }) });
+    const { thread, notices, title } = await ctx.comments.edit(name, c.req.param('comment'), { body: b['body'], mentions: b['mentions'] });
+    // Those it names for the first time hear of it as of a new comment.
+    const edited = thread.comments.find((m) => m.id === c.req.param('comment'));
+    void tellAbout(name, title, ctx.who.userName, thread.block, edited?.body ?? '', thread.id, notices, ctx.who).catch(() => undefined);
+    return c.json({ thread });
   });
 
   app.delete('/api/dashboards/:name/comments/:comment', async (c) => {

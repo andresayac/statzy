@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { UUID } from './shared/uuid.js';
 import { beyondOrganization, isEmail, MAX_NAME_LENGTH, removeMember } from './admin.js';
 import { audit } from './audit.js';
 import { hashToken } from './crypto.js';
@@ -32,7 +33,6 @@ const MAX_PAGE = 200;
 /** The furthest a list starts: past every organization's people, and an integer the database reads. */
 const MAX_START = 1_000_000_000;
 /** An id as the platform gives them: anything else is not one of ours, and would not reach the query. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_MEMBERS = 5_000;
 
 /** A failure as SCIM tells it: an HTTP status, and for some a scimType. */

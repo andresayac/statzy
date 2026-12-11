@@ -199,6 +199,10 @@ export function componentProblems(c: ComponentSpec): string[] {
       if (!source || source.type !== 'data') problems.push(`${c.tag}.${name}: "of" must name a "data" attribute`);
     }
   }
+  // where, money formats, filters and edit read the source named data: a component reading another one would draw it unfiltered.
+  if (Object.values(c.attributes).some((a) => a.type === 'data') && c.attributes['data']?.type !== 'data') {
+    problems.push(`${c.tag}: a component that reads data names its main source "data" (where, formats, filters and edit read that one)`);
+  }
   return problems;
 }
 

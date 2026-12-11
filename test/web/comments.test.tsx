@@ -122,3 +122,11 @@ describe('the comments of a dashboard', () => {
     expect(screen.queryByText('The server is busy.')).toBeNull();
   });
 });
+
+describe('a dashboard with many threads', () => {
+  it('says older threads are left out', async () => {
+    fakeServer({ [`GET ${BASE}`]: () => ({ threads: [thread('t1', 'Summary')], older: true, can_moderate: false, people: PEOPLE }) });
+    render(<CommentsPanel name="sales" blocks={BLOCKS} startOn={null} onStarted={() => undefined} focus={null} onOpenCount={() => undefined} readOnly={false} />);
+    expect(await screen.findByText(t('cm.older'))).toBeTruthy();
+  });
+});

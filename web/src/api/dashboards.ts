@@ -17,8 +17,8 @@ import type { Visibility } from '../../../src/shared/api/access';
 import type { Metric } from '../../../src/shared/api/metrics';
 import type { AssetInfo, SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
 export type { AssetInfo, SourceData, LayoutBlock, TouchEdit } from '../../../src/shared/api/dashboards';
-import type { NotificationItem, NotificationKind } from '../../../src/shared/api/notifications';
-export type { NotificationItem, NotificationKind } from '../../../src/shared/api/notifications';
+import type { NotificationItem, NotificationKind, NotificationPref } from '../../../src/shared/api/notifications';
+export type { NotificationItem, NotificationKind, NotificationPref } from '../../../src/shared/api/notifications';
 export type { Visibility } from '../../../src/shared/api/access';
 
 /** A team's own component in the team's settings: its approved version and any waiting for review. */
@@ -335,9 +335,10 @@ export const api = {
   /** The bell: the person's latest notifications, of every team, and how many are unread. */
   notifications: () => request<{ items: NotificationItem[]; unread: number }>('GET', '/api/notifications'),
   readNotifications: (input: { ids: string[] } | { all: true }) => request<{ unread: number }>('POST', '/api/notifications/read', input),
-  notificationPrefs: () => request<{ kinds: { kind: NotificationKind; in_app: boolean }[] }>('GET', '/api/notifications/prefs'),
-  setNotificationPref: (kind: NotificationKind, inApp: boolean) =>
-    request<{ kinds: { kind: NotificationKind; in_app: boolean }[] }>('PUT', '/api/notifications/prefs', { kind, in_app: inApp }),
+  notificationPrefs: () => request<{ kinds: NotificationPref[] }>('GET', '/api/notifications/prefs'),
+  /** In the bell (in_app), by email (comments only), or both. */
+  setNotificationPref: (kind: NotificationKind, change: { in_app?: boolean; email?: boolean }) =>
+    request<{ kinds: NotificationPref[] }>('PUT', '/api/notifications/prefs', { kind, ...change }),
   dashboards: (scope: string, query: string) =>
     request<{ dashboards: DashboardSummary[] }>('GET', `/api/dashboards?scope=${encodeURIComponent(scope)}&q=${encodeURIComponent(query)}`),
   /** The dashboards the person opened last in the active team, kept with their account. */
@@ -355,7 +356,9 @@ export const api = {
     return request<Dashboard>('GET', `/api/dashboards/${encodeURIComponent(name)}${query ? `?${query}` : ''}`);
   },
   /** The threads of comments on a dashboard's blocks, and the people a comment may mention. */
-  comments: (name: string) => request<{ threads: CommentThread[]; can_moderate: boolean; people: CommentPerson[] }>('GET', `/api/dashboards/${encodeURIComponent(name)}/comments`),
+  /** older: the newest threads are listed, and older ones are left out. */
+  comments: (name: string) =>
+    request<{ threads: CommentThread[]; older?: boolean; can_moderate: boolean; people: CommentPerson[] }>('GET', `/api/dashboards/${encodeURIComponent(name)}/comments`),
   startComment: (name: string, block: string, input: CommentInput) =>
     request<{ thread: CommentThread }>('POST', `/api/dashboards/${encodeURIComponent(name)}/comments`, { block, ...input }),
   replyComment: (name: string, thread: string, input: CommentInput) =>

@@ -222,7 +222,7 @@ A component is a manifest (what it is, its attributes, an example) and code that
 - tag: pt-… in lowercase letters, digits and hyphens. A team's own component starts with pt-x- (pt-x-cohort-grid); plugins never use pt-x-.
 - title, description: what it shows and when to use it, for whoever writes pages (the assistant reads them to choose).
 - attributes: by name (lowercase, hyphens), each { type, description, required?, values?, of?, min?, max?, default?, syntax? }. Types: string, number, boolean, enum, data, column, columns, format, condition, drill, edit, filters, tab, asset.
-  - data: the name of one of the page's data sources. Most components have a required "data".
+  - data: the name of one of the page's data sources. Most components have a required "data". A component that reads data names its main source "data" (where, money formats, filters and edit read that one); it may read more sources under other names.
   - column / columns / condition: a column (columns: a comma-separated list; condition: like "leads == 0") of the data source that the attribute named in "of" holds.
   - enum: one of "values". format: a number format (num, int, pct, money, money:EUR…). drill: a detail list of the page. edit: a table of the page's "edits", whose cells people may change.
   - filters: filter:column pairs, comma separated (person:ext): a click sets each filter to that column's value in the row clicked. tab: one of the page's tabs.

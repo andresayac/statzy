@@ -1,6 +1,7 @@
 import { audit } from '../../audit.js';
 import { UserError } from '../../errors.js';
 import { Dashboards, type Visibility } from '../../dashboards/service.js';
+import { DashboardComments, seesDraft } from '../../dashboards/comments.js';
 import { TeamShares } from '../../dashboards/team-shares.js';
 import { layoutOf } from '../../dashboards/layout.js';
 import { bundleOf, TeamComponents } from '../../team-components.js';
@@ -30,16 +31,6 @@ function uploadedPage(b: Record<string, unknown>): { files?: PageFile[]; zip?: B
 /** Dashboards: areas, archive and restore, templates, the list and one dashboard, pages, versions, components, editing, publishing and access. */
 export function dashboardRoutes(app: ApiApp, k: RouteContext) {
   const { services, db, withTeam, followedFilters, versionOf } = k;
-
-  /** Threads of comments still open on a dashboard (the caller already checked it may see it). */
-  const openComments = async (teamId: string, slug: string) => {
-    const [r] = await db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM dashboard_comments c JOIN dashboards d ON d.id = c.dashboard_id
-        WHERE d.team_id = $1 AND d.slug = $2 AND c.thread_id IS NULL AND c.resolved_at IS NULL AND c.deleted_at IS NULL`,
-      [teamId, slug],
-    );
-    return r?.n ?? 0;
-  };
 
   /** The team's areas, to file a dashboard under. */
   app.get('/api/areas', async (c) => {
@@ -86,23 +77,16 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
   app.get('/api/templates', async (c) => {
     const ctx = withTeam(c);
     const shares = new TeamShares(services, ctx.session.principal!);
-    const received = (await shares.received()).filter((s) => s.mode === 'template');
-    // Each template is read at once, not one after another.
-    const templates = await Promise.all(received.map((r) => shares.template(r.id).catch(() => null)));
-    const shared = [];
-    for (const [i, r] of received.entries()) {
-      const tpl = templates[i];
-      if (!tpl) continue;
-      shared.push({
-        id: r.id,
-        title: tpl.title,
-        team: r.team,
-        shared_by: r.shared_by,
-        shared_at: r.shared_at,
-        description: tpl.doc.description ?? null,
-        layout: layoutOf(tpl.doc.html, tpl.doc.tabs),
-      });
-    }
+    // Each share is checked once, and every template read at once.
+    const shared = (await shares.receivedTemplates()).map((tpl) => ({
+      id: tpl.id,
+      title: tpl.title,
+      team: tpl.team,
+      shared_by: tpl.shared_by,
+      shared_at: tpl.shared_at,
+      description: tpl.doc.description ?? null,
+      layout: layoutOf(tpl.doc.html, tpl.doc.tabs),
+    }));
     return c.json({ team: await ctx.dashboards.templates(), shared });
   });
 
@@ -188,7 +172,7 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
       ctx.dashboards.pluginScripts(),
       ctx.dashboards.designOf(dashboard.doc),
       ctx.dashboards.ownComponents(dashboard.version.kind, '/api/components/own/{mode}.js'),
-      openComments(who.teamId, c.req.param('name')),
+      DashboardComments.openCount(db, who.teamId, c.req.param('name'), seesDraft(dashboard)),
       ctx.dashboards.assetsOf(c.req.param('name'), dashboard.doc.html),
       pageView(db, services.pool.box, dashboard.doc, {
         teamId: who.teamId,

@@ -47,7 +47,7 @@ describe('notifications', () => {
     const { userId: ana, teamId } = who['ana']!;
     const luis = who['luis']!.userId;
     expect(await notify(world.db, { userIds: [ana, luis, luis], teamId, kind: 'dashboard.shared', by: ana, subject: { href: '/d/sales', who: 'Ana', title: 'Sales' } })).toBe(1);
-    await setNotificationPref(world.db, luis, 'dataset.late', false);
+    await setNotificationPref(world.db, luis, 'dataset.late', { in_app: false });
     expect(await notify(world.db, { userIds: [luis], teamId, kind: 'dataset.late', subject: { href: '/data/dataset/x', dataset: 'x', newest: '' } })).toBe(0);
     const list = await listNotifications(world.db, luis);
     expect(list.unread).toBe(1);
@@ -59,7 +59,7 @@ describe('notifications', () => {
     const theirs = (await listNotifications(world.db, luis)).items[0]!.id;
     expect(await markRead(world.db, ana, [theirs])).toBe(0);
     expect(await markRead(world.db, luis, 'all')).toBe(1);
-    await setNotificationPref(world.db, luis, 'dataset.late', true);
+    await setNotificationPref(world.db, luis, 'dataset.late', { in_app: true });
   });
 
   it('come from what happens: a dashboard shared, a component to review', async () => {
@@ -101,7 +101,13 @@ describe('notifications', () => {
     expect(list.items[0]!.subject['href']).toMatch(/^\/d\/sales\?comments=/);
     expect((await luis.req('POST', '/api/notifications/read', { ids: [list.items[0]!.id] })).json).toEqual({ unread: 0 });
     const prefs = (await luis.req('PUT', '/api/notifications/prefs', { kind: 'comment.mention', in_app: false })).json as { kinds: { kind: string; in_app: boolean }[] };
-    expect(prefs.kinds.find((k) => k.kind === 'comment.mention')).toEqual({ kind: 'comment.mention', in_app: false });
+    expect(prefs.kinds.find((k) => k.kind === 'comment.mention')).toEqual({ kind: 'comment.mention', in_app: false, email: true });
+    // Its emails are turned off apart, and only for the kinds that come by email.
+    const quiet = (await luis.req('PUT', '/api/notifications/prefs', { kind: 'comment.mention', email: false })).json as { kinds: { kind: string }[] };
+    expect(quiet.kinds.find((k) => k.kind === 'comment.mention')).toEqual({ kind: 'comment.mention', in_app: false, email: false });
+    expect(quiet.kinds.find((k) => k.kind === 'dataset.late')).toEqual({ kind: 'dataset.late', in_app: true });
+    expect((await luis.req('PUT', '/api/notifications/prefs', { kind: 'dataset.late', email: false })).status).toBe(400);
+    expect((await luis.req('PUT', '/api/notifications/prefs', { kind: 'comment.mention' })).status).toBe(400);
     expect((await luis.req('PUT', '/api/notifications/prefs', { kind: 'nope', in_app: false })).status).toBe(400);
   });
 });

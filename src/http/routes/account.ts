@@ -5,7 +5,7 @@ import { appNamed, refreshApp } from '../../apps/apps.js';
 import { UserError } from '../../errors.js';
 import { getCookie } from 'hono/cookie';
 import { createOrganization, createTeam, issueToken, listTokens, revokeToken } from '../../admin.js';
-import { listNotifications, markRead, NOTIFICATION_KINDS, notificationPrefs, setNotificationPref, unreadCount, type NotificationKind } from '../../notifications.js';
+import { EMAIL_KINDS, listNotifications, markRead, NOTIFICATION_KINDS, notificationPrefs, setNotificationPref, unreadCount, type NotificationKind } from '../../notifications.js';
 import { tokenMaxDays } from '../../session-limits.js';
 import { addOrganizationAdmin, adminScope, canManageOrganization, canManageTeam, isInstallationAdmin, changePassword, hasPassword } from '../../access.js';
 import { endSessions, openSession, openSessions, SESSION_COOKIE, setLanguage, switchTeam, type Session } from '../../sessions.js';
@@ -104,17 +104,24 @@ export function accountRoutes(app: ApiApp, k: RouteContext) {
     return c.json({ unread: await unreadCount(db, s.userId) });
   });
 
-  /** Which kinds the person sees in the bell; each one can be turned off. */
+  /** Which kinds the person sees in the bell, and gets by email (comments); each one can be turned off. */
   app.get('/api/notifications/prefs', async (c) => c.json({ kinds: await notificationPrefs(db, sessionOf(c).userId) }));
 
   app.put('/api/notifications/prefs', async (c) => {
     const s = sessionOf(c);
     const b = await body(c);
     const kind = b['kind'];
-    if (typeof kind !== 'string' || !(NOTIFICATION_KINDS as readonly string[]).includes(kind) || typeof b['in_app'] !== 'boolean') {
-      return c.json({ error: `Send a kind (${NOTIFICATION_KINDS.join(', ')}) and in_app true or false.`, code: 'request.invalid' }, 400);
+    const inApp = b['in_app'];
+    const email = b['email'];
+    const known = typeof kind === 'string' && (NOTIFICATION_KINDS as readonly string[]).includes(kind);
+    const flag = (v: unknown) => v === undefined || typeof v === 'boolean';
+    if (!known || !flag(inApp) || !flag(email) || (inApp === undefined && email === undefined) || (email !== undefined && !EMAIL_KINDS.includes(kind as NotificationKind))) {
+      return c.json(
+        { error: `Send a kind (${NOTIFICATION_KINDS.join(', ')}) and in_app true or false, or email true or false for ${EMAIL_KINDS.join(', ')}.`, code: 'request.invalid' },
+        400,
+      );
     }
-    await setNotificationPref(db, s.userId, kind as NotificationKind, b['in_app']);
+    await setNotificationPref(db, s.userId, kind as NotificationKind, { ...(inApp !== undefined ? { in_app: inApp as boolean } : {}), ...(email !== undefined ? { email: email as boolean } : {}) });
     return c.json({ kinds: await notificationPrefs(db, s.userId) });
   });
 

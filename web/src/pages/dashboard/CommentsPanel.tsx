@@ -308,7 +308,7 @@ export function CommentsPanel(props: {
   /** An archived dashboard: comments are read, not written. */
   readOnly: boolean;
 }) {
-  const [data, setData] = useState<{ threads: CommentThread[]; can_moderate: boolean; people: CommentPerson[] } | null>(null);
+  const [data, setData] = useState<{ threads: CommentThread[]; older?: boolean; can_moderate: boolean; people: CommentPerson[] } | null>(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('open');
   const [composing, setComposing] = useState<string | null>(null);
@@ -405,6 +405,7 @@ export function CommentsPanel(props: {
         </div>
       )}
       {groups.length === 0 && composing === null && <p className="muted small">{t(filter === 'open' ? 'cm.noneOpen' : 'cm.noneResolved')}</p>}
+      {data.older && <p className="muted small">{t('cm.older')}</p>}
       {groups.map((g) => (
         <section key={g.key || 'other'} className="comment-group" aria-label={g.label}>
           <h3 className="comment-block">{g.label}</h3>

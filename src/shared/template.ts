@@ -351,6 +351,8 @@ export function rowFilter(where: string): (row: Record<string, unknown>) => bool
 const STYLE_PROPERTY =
   /^(color|background|background-color|font-size|font-weight|font-style|font-variant-numeric|text-align|text-transform|text-decoration|letter-spacing|line-height|white-space|padding(-(top|right|bottom|left|inline|block))?|margin(-(top|right|bottom|left|inline|block))?|border(-(top|right|bottom|left))?(-(color|width|style))?|border-radius|width|max-width|min-width|height|max-height|min-height|display|gap|row-gap|column-gap|flex|flex-direction|flex-wrap|flex-grow|flex-shrink|flex-basis|align-items|align-self|justify-content|grid-template-columns|grid-column|opacity|vertical-align|overflow|overflow-x)$/;
 const STYLE_VALUE = /^[\w\s#.,%()\-/+*'"]+$/;
+/** What may fetch or run something: url(), image-set() and image(), cross-fade(), element(), an address without its scheme (//host). */
+const STYLE_REFUSED = /url|expression|import|javascript|@|image|cross-fade|element\s*\(|\/\//i;
 
 /** Returns the problems in a style attribute. Values may contain bindings such as width: {{r.share}}%. */
 export function checkStyle(style: string): string[] {
@@ -367,8 +369,8 @@ export function checkStyle(style: string): string[] {
     const value = decl.slice(i + 1).trim();
     if (!STYLE_PROPERTY.test(prop)) {
       errors.push(`The style property "${prop}" is not allowed. Use layout, spacing, color and typography properties; no positioning.`);
-    } else if (!value || value.length > 120 || !STYLE_VALUE.test(value) || /url|expression|import|javascript|@/i.test(value)) {
-      errors.push(`The value of "${prop}" is not allowed: "${value}". No url(), imports or special characters.`);
+    } else if (!value || value.length > 120 || !STYLE_VALUE.test(value) || STYLE_REFUSED.test(value)) {
+      errors.push(`The value of "${prop}" is not allowed: "${value}". No url(), image-set(), addresses, imports or special characters.`);
     }
   }
   return errors;

@@ -2595,3 +2595,4 @@ html[data-present] .edit-tips { display: none !important; }
 .bell-empty, .bell-prefs { padding: 12px; }
 .bell-prefs { display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 .bell-pref { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.bell-pref-email { padding-left: 16px; margin-top: -4px; }

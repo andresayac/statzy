@@ -1,6 +1,7 @@
 import { ACCENT_NAMES, AGGREGATES, COMPARISON_HELP, COMPARISONS, DATE_PRESETS, FORMAT_HELP, RESERVED_QUERY_NAMES, WIDTHS } from '../shared/template.js';
 import { ALLOWED_TAG_LIST, MAX_BLOCK_DESCRIPTION, MAX_DEPTH, MAX_SOURCES } from './validate.js';
 import { PLATFORM_SYSTEM } from '../shared/design.js';
+import { DRILL_ROW_LIMIT, MAX_ASSUMPTIONS, RENDER_ROW_LIMIT } from '../shared/limits.js';
 
 /** The manual the AI reads before writing a dashboard (get_dashboard_guide). */
 export function dashboardGuide(): string {
@@ -35,13 +36,13 @@ A dashboard is a JSON document:
   number_range: { "name": "amount", "type": "number_range", "label": "Amount", "min": 0, "max": 5000, "unit": "€" }; two boxes, from and to, either left empty for no limit. Bind each end to an int or float parameter with default null, as "{{filters.amount.from}}" / "{{filters.amount.to}}"; an empty end is null: in ClickHouse ({min:Nullable(Float64)} IS NULL OR amount >= {min:Nullable(Float64)}) AND ({max:Nullable(Float64)} IS NULL OR amount <= {max:Nullable(Float64)}), in DuckDB, PostgreSQL and MySQL the same with the parameter as written there.
   parameter (what if): { "name": "growth", "type": "parameter", "label": "Growth", "default": 5, "min": 0, "max": 30, "step": 1, "unit": "%" }; a number the viewer sets, with a slider between min and max. It never reaches the data: no dataset param may bind it. The page's calculations read it, and moving it draws the page again at once with the same data: {{sum(sales.revenue) * (1 + filters.growth / 100)|money0}} for the revenue with that growth, {{filters.growth}} for the number itself. Use it to let people try a price, a rate or a number of agents against real figures.
   Date range presets: ${DATE_PRESETS.filter((p) => p !== 'custom').join(', ')}, counted from "today" in the team's time zone (get_workspace); weeks start on Monday. The viewer can also pick a custom range.
-- data: named data sources. Each one runs a saved dataset (save_dataset) with parameter values: literals or filter bindings. Data reaches the page only through these sources, run with the permissions of whoever opens the dashboard. Up to 5,000 rows per source: aggregate in the dataset SQL. An optional "label" names the source when people download it as CSV (every source can be downloaded). Up to ${MAX_SOURCES} data sources and ${MAX_SOURCES} detail lists, with names of up to 60 characters.
+- data: named data sources. Each one runs a saved dataset (save_dataset) with parameter values: literals or filter bindings. Data reaches the page only through these sources, run with the permissions of whoever opens the dashboard. Up to ${RENDER_ROW_LIMIT.toLocaleString('en-US')} rows per source: aggregate in the dataset SQL. An optional "label" names the source when people download it as CSV (every source can be downloaded). Up to ${MAX_SOURCES} data sources and ${MAX_SOURCES} detail lists, with names of up to 60 characters.
 - html: the page, as a list of blocks.
 - tabs (optional): [{ "id": "funnel", "label": "Lead funnel" }, { "id": "google", "label": "Google campaigns" }]. Every block then says its tab with data-tab="funnel". Only the active tab is drawn, and only the data sources its blocks and filters use are loaded. A filter shows on every tab unless it lists its own: "tabs": ["google"].
 - currency (optional): the ISO 4217 code of the money and money0 formats, such as "EUR", "COP" or "MXN". Without it, the team's currency (get_workspace). Prefer money and money0 over the fixed eur and usd formats.
 - drill (optional): detail lists that open when someone clicks a figure, with the rows behind it:
   "drill": { "leads": { "dataset": "lead_list", "label": "Leads", "params": { "from": "{{filters.period.from}}", "to": "{{filters.period.to}}" }, "inputs": ["campaign_ref", "figure"] } }
-  params work like a data source's; inputs are the dataset parameters a click fills in (each needs a default in the dataset, e.g. '' meaning all). An input may fill a list parameter (Array(String)): its values come one per line, and an empty one is the default (e.g. [] meaning all). Optional "headers" gives column titles in the page's language: { "lead_id": "Lead" }. The list shows up to 1,000 rows (order them in the SQL, most recent first) and can be downloaded as CSV. Never put personal data (names, phones, emails) in a detail list: ids, dates, campaigns and statuses are enough to find a case.
+  params work like a data source's; inputs are the dataset parameters a click fills in (each needs a default in the dataset, e.g. '' meaning all). An input may fill a list parameter (Array(String)): its values come one per line, and an empty one is the default (e.g. [] meaning all). Optional "headers" gives column titles in the page's language: { "lead_id": "Lead" }. The list reads up to ${DRILL_ROW_LIMIT.toLocaleString('en-US')} rows, shown a page at a time (order them in the SQL, most recent first), and can be downloaded as CSV. Never put personal data (names, phones, emails) in a detail list: ids, dates, campaigns and statuses are enough to find a case.
   Open it from HTML: <td data-drill="leads" data-drill-figure="contacted" data-drill-campaign_ref="{{r.campaign_ref}}" data-drill-title="Contacted · {{r.campaign}}">{{r.contacted|num}}</td>, or from components with their drill attributes.
 - Click to filter: a click can set the page's filters and open a tab, for a view of one person, client or day (their figures, their days, their timeline) next to the overview. Build that view as a tab whose data sources bind a filter (a list of people, or a search), shown only on that tab ("tabs": ["person"]), and let the rest of the page open it:
   in HTML, <td data-filter-person="{{r.ext}}" data-open-tab="person">{{r.name}}</td> (data-filter-NAME for each filter, data-open-tab for the tab, either alone);
@@ -61,7 +62,7 @@ Give each block a description in data-description: what it measures and how to r
 ## HTML inside blocks
 
 Allowed tags: ${ALLOWED_TAG_LIST.join(', ')}.
-Attributes: class, style, title, colspan/rowspan on table cells, href on links, data-drill attributes (above), and the template attributes below. No scripts, images, inline SVG, <style> or event handlers.
+Attributes: class, style, title, aria-label, lang, colspan/rowspan on table cells, scope on header cells (row, col), href on links, data-drill attributes (above), and the template attributes below. No scripts, images, inline SVG, <style> or event handlers.
 Links: <a href="https://crm.example.com/leads/{{r.lead_id}}">{{r.name}}</a>. The address starts with https:// and the site written out; bindings may fill in the rest (each value is encoded as one piece of the address). The viewer is told where a link leads before it opens in a new tab. Link to the systems the data comes from (a CRM record, a ticket), not to explain the page: that is the block's description.
 Comments are written <!-- like this -->; no other "<!" or "<?" markup (no CDATA). Elements nest at most ${MAX_DEPTH} levels deep.
 style accepts layout, spacing, color and typography properties (no positioning, no url()).
@@ -131,7 +132,7 @@ A dashboard whose document has "page" is drawn by a page made outside the platfo
 
 ## Assumptions
 
-"assumptions" (optional): up to 12 short sentences on what you assumed that someone should check before publishing, e.g. "Sales count only orders with status 'valid'." or "Spend comes from Google Ads only." Editors see them next to the draft and remove each one once checked. When the person confirms or corrects one, remove or update it.
+"assumptions" (optional): up to ${MAX_ASSUMPTIONS} short sentences on what you assumed that someone should check before publishing, e.g. "Sales count only orders with status 'valid'." or "Spend comes from Google Ads only." Editors see them next to the draft and remove each one once checked. When the person confirms or corrects one, remove or update it.
 
 ## Components
 

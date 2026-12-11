@@ -10,9 +10,9 @@ import type { Db } from './db.js';
  * the person's language) and where it leads.
  */
 
-import { NOTIFICATION_KINDS, type NotificationItem, type NotificationKind, type NotificationSubject } from './shared/api/notifications.js';
+import { EMAIL_KINDS, NOTIFICATION_KINDS, type NotificationItem, type NotificationKind, type NotificationPref, type NotificationSubject } from './shared/api/notifications.js';
 
-export { NOTIFICATION_KINDS, type NotificationKind, type NotificationSubject };
+export { EMAIL_KINDS, NOTIFICATION_KINDS, type NotificationKind, type NotificationSubject };
 
 /**
  * Tells people something in the bell, in a team: each once, unless they turned that kind off. The ones who did
@@ -78,16 +78,33 @@ export async function markRead(db: Db, userId: string, ids: readonly string[] | 
   return rows.length;
 }
 
-/** Which kinds a person sees: all of them unless turned off. */
-export async function notificationPrefs(db: Db, userId: string): Promise<{ kind: NotificationKind; in_app: boolean }[]> {
-  const off = new Set((await db.query<{ kind: string }>('SELECT kind FROM notification_prefs WHERE user_id = $1 AND NOT in_app', [userId])).map((r) => r.kind));
-  return NOTIFICATION_KINDS.map((kind) => ({ kind, in_app: !off.has(kind) }));
+/** Which kinds a person sees, and which come by email: all of them unless turned off. */
+export async function notificationPrefs(db: Db, userId: string): Promise<NotificationPref[]> {
+  const rows = await db.query<{ kind: string; in_app: boolean; email: boolean }>('SELECT kind, in_app, email FROM notification_prefs WHERE user_id = $1', [userId]);
+  const chosen = new Map(rows.map((r) => [r.kind, r]));
+  return NOTIFICATION_KINDS.map((kind) => ({
+    kind,
+    in_app: chosen.get(kind)?.in_app ?? true,
+    ...(EMAIL_KINDS.includes(kind) ? { email: chosen.get(kind)?.email ?? true } : {}),
+  }));
 }
 
-export async function setNotificationPref(db: Db, userId: string, kind: NotificationKind, inApp: boolean): Promise<void> {
+/** Turns a kind on or off in the bell, by email, or both; what is not sent stays as it was. */
+export async function setNotificationPref(db: Db, userId: string, kind: NotificationKind, change: { in_app?: boolean; email?: boolean }): Promise<void> {
   await db.query(
-    `INSERT INTO notification_prefs (user_id, kind, in_app) VALUES ($1, $2, $3)
-     ON CONFLICT (user_id, kind) DO UPDATE SET in_app = EXCLUDED.in_app`,
-    [userId, kind, inApp],
+    `INSERT INTO notification_prefs (user_id, kind, in_app, email) VALUES ($1, $2, coalesce($3::boolean, true), coalesce($4::boolean, true))
+     ON CONFLICT (user_id, kind) DO UPDATE SET in_app = coalesce($3::boolean, notification_prefs.in_app), email = coalesce($4::boolean, notification_prefs.email)`,
+    [userId, kind, change.in_app ?? null, change.email ?? null],
   );
+}
+
+/** Of these addresses, those whose person turned off the emails of a kind (lower case). */
+export async function emailsTurnedOff(db: Db, emails: readonly string[], kind: NotificationKind): Promise<Set<string>> {
+  if (!emails.length) return new Set();
+  const rows = await db.query<{ email: string }>(
+    `SELECT lower(u.email) AS email FROM users u JOIN notification_prefs p ON p.user_id = u.id AND p.kind = $2 AND NOT p.email
+      WHERE lower(u.email) = ANY($1::text[])`,
+    [emails.map((e) => e.toLowerCase()), kind],
+  );
+  return new Set(rows.map((r) => r.email));
 }

@@ -26,6 +26,7 @@ const TEXT = {
       mention: 'You get this email because you were mentioned in a comment.',
       reply: 'You get this email because you wrote in this thread.',
     },
+    off: 'To stop these emails, turn them off in the app: the bell, then its settings.',
   },
   es: {
     mention: (who: string, title: string) => `${who} te mencionó en «${title}»`,
@@ -36,6 +37,7 @@ const TEXT = {
       mention: 'Recibes este correo porque te mencionaron en un comentario.',
       reply: 'Recibes este correo porque escribiste en este hilo.',
     },
+    off: 'Para dejar de recibirlos, apágalos en la aplicación: la campana y luego sus ajustes.',
   },
   pt: {
     mention: (who: string, title: string) => `${who} mencionou você em "${title}"`,
@@ -46,6 +48,7 @@ const TEXT = {
       mention: 'Você recebe este e-mail porque foi mencionado em um comentário.',
       reply: 'Você recebe este e-mail porque escreveu nesta conversa.',
     },
+    off: 'Para parar de recebê-los, desative-os no aplicativo: o sino e depois as configurações.',
   },
   fr: {
     mention: (who: string, title: string) => `${who} vous a mentionné dans « ${title} »`,
@@ -56,6 +59,7 @@ const TEXT = {
       mention: 'Vous recevez cet e-mail parce que vous avez été mentionné dans un commentaire.',
       reply: 'Vous recevez cet e-mail parce que vous avez écrit dans cette discussion.',
     },
+    off: 'Pour ne plus les recevoir, désactivez-les dans l’application : la cloche, puis ses réglages.',
   },
 } satisfies Record<Language, unknown>;
 
@@ -64,7 +68,7 @@ export function commentMail(m: CommentMailInput): MailMessage {
   const T = TEXT[lang];
   const subject = (m.why === 'mention' ? T.mention : T.reply)(m.author, m.dashboard);
   const quote = m.body.length > 600 ? `${m.body.slice(0, 600)}…` : m.body;
-  const text = [subject, '', T.on(m.block), quote, '', `${T.open}: ${m.url}`, '', T.why[m.why]].join('\n');
-  const html = mailHtml({ lang, heading: subject, meta: T.on(m.block), lines: [], quote, action: { label: T.open, url: m.url }, footer: T.why[m.why] });
+  const text = [subject, '', T.on(m.block), quote, '', `${T.open}: ${m.url}`, '', T.why[m.why], T.off].join('\n');
+  const html = mailHtml({ lang, heading: subject, meta: T.on(m.block), lines: [], quote, action: { label: T.open, url: m.url }, footer: `${T.why[m.why]} ${T.off}` });
   return { to: m.to, subject, text, html };
 }

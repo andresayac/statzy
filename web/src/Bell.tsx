@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { AtSign, Bell as BellIcon, Blocks, BookOpen, CalendarClock, Clock, Columns3, FileWarning, MessageSquare, Settings2, Share2, Sigma } from 'lucide-react';
 import { api, errorText } from './api';
-import type { NotificationItem, NotificationKind } from './api/dashboards';
+import type { NotificationItem, NotificationKind, NotificationPref } from './api/dashboards';
 import { relativeTime, t, type MessageKey } from './i18n';
 import { useNavigate } from './router';
 import { ErrorText, formatDay, Icon, Popover, Switch } from './ui';
@@ -86,7 +86,7 @@ function BellPanel(props: { activeTeam: string | null; onUnread: (n: number) => 
   const go = useNavigate();
   const [items, setItems] = useState<NotificationItem[] | null>(null);
   const [error, setError] = useState('');
-  const [prefs, setPrefs] = useState<{ kind: NotificationKind; in_app: boolean }[] | null>(null);
+  const [prefs, setPrefs] = useState<NotificationPref[] | null>(null);
   const [choosing, setChoosing] = useState(false);
   useEffect(() => {
     let live = true;
@@ -162,20 +162,27 @@ function BellPanel(props: { activeTeam: string | null; onUnread: (n: number) => 
       {choosing ? (
         <div className="bell-prefs">
           <p className="muted small">{t('notif.chooseHint')}</p>
-          {prefs?.map((p) => (
-            <label key={p.kind} className="bell-pref">
-              <span>{t(`notif.kind.${p.kind}` as MessageKey)}</span>
-              <Switch
-                checked={p.in_app}
-                onChange={(on) =>
-                  void api.setNotificationPref(p.kind, on).then(
-                    (r) => setPrefs(r.kinds),
-                    (err: unknown) => setError(errorText(err)),
-                  )
-                }
-              />
-            </label>
-          ))}
+          {prefs?.map((p) => {
+            const change = (c: { in_app?: boolean; email?: boolean }) =>
+              void api.setNotificationPref(p.kind, c).then(
+                (r) => setPrefs(r.kinds),
+                (err: unknown) => setError(errorText(err)),
+              );
+            return (
+              <Fragment key={p.kind}>
+                <label className="bell-pref">
+                  <span>{t(`notif.kind.${p.kind}` as MessageKey)}</span>
+                  <Switch checked={p.in_app} onChange={(on) => change({ in_app: on })} />
+                </label>
+                {p.email !== undefined && (
+                  <label className="bell-pref bell-pref-email">
+                    <span className="muted small">{t('notif.byEmail')}</span>
+                    <Switch checked={p.email} onChange={(on) => change({ email: on })} />
+                  </label>
+                )}
+              </Fragment>
+            );
+          })}
         </div>
       ) : items === null ? (
         !error && <p className="muted small">{t('app.loading')}</p>

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { RENDER_ROW_LIMIT } from './shared/limits.js';
+import { UUID } from './shared/uuid.js';
 import { log } from './log.js';
 import { DEFAULT_CURRENCY } from './shared/template.js';
 import type { Db } from './db.js';
@@ -144,8 +146,7 @@ export function splitTableName(databases: readonly string[], database: string | 
 }
 
 export const TOOL_ROW_LIMIT = { default: 200, max: 2_000 };
-/** Rows a dashboard data source may load. */
-export const RENDER_ROW_LIMIT = 5_000;
+export { RENDER_ROW_LIMIT };
 /** Dashboard data of the processes whose services keep it nowhere else. */
 const processResults = new MemoryResults();
 
@@ -264,7 +265,6 @@ export interface DatasetPin {
 /** Per dataset name a published page reads, the version it was published with. */
 export type DatasetPins = Record<string, DatasetPin>;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The pin of one dataset, if the published version has one. Names come from the page: only own entries count, never Object's. */
 export function pinOf(pins: DatasetPins | null | undefined, name: string): DatasetPin | undefined {

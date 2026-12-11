@@ -58,6 +58,24 @@ describe('the bell', () => {
     await waitFor(() => expect(server.to('PUT /api/notifications/prefs')[0]!.body).toEqual({ kind: 'dataset.late', in_app: false }));
   });
 
+  it('turns the emails of comments off apart from the bell', async () => {
+    const server = fakeServer({
+      'GET /api/notifications': () => ({ items: [], unread: 0 }),
+      'GET /api/notifications/prefs': () => ({ kinds: [{ kind: 'comment.mention', in_app: true, email: true }, { kind: 'dataset.late', in_app: true }] }),
+      'PUT /api/notifications/prefs': () => ({ kinds: [{ kind: 'comment.mention', in_app: true, email: false }, { kind: 'dataset.late', in_app: true }] }),
+    });
+    render(<Bell unread={0} activeTeam="demo/spain" />);
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('button', { name: t('notif.title') }));
+    await user.click(await screen.findByRole('button', { name: t('notif.choose') }));
+    // Only the kinds that come by email have the second switch.
+    const email = await screen.findAllByRole('switch', { name: t('notif.byEmail') });
+    expect(email).toHaveLength(1);
+    await user.click(email[0]!);
+    await waitFor(() => expect(server.to('PUT /api/notifications/prefs')[0]!.body).toEqual({ kind: 'comment.mention', email: false }));
+    await waitFor(() => expect((screen.getByRole('switch', { name: t('notif.byEmail') }) as HTMLInputElement).getAttribute('aria-checked')).toBe('false'));
+  });
+
   it('words a schedule that stopped by what it is', () => {
     expect(notificationText({ kind: 'schedule.paused', subject: { href: '/x', what: 'delivery', title: 'Sales' } })).toBe(t('notif.schedule.paused', { what: t('notif.what.delivery'), title: 'Sales' }));
   });

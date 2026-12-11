@@ -6,6 +6,8 @@ import { componentProblems, PluginRegistry } from '../src/plugins.js';
 import { ATTRIBUTE_SYNTAXES } from '../src/shared/attribute-syntax.js';
 import { componentGuide } from '../src/plugin-contract.js';
 import { splitBlocks, validateDashboard, type ValidationContext } from '../src/dashboards/validate.js';
+import { dashboardGuide } from '../src/dashboards/guide.js';
+import { DRILL_ROW_LIMIT, MAX_ASSUMPTIONS, RENDER_ROW_LIMIT } from '../src/shared/limits.js';
 import { sampleDashboard } from './helpers.js';
 
 const plugins = PluginRegistry.load(resolve('plugins'), () => undefined);
@@ -347,5 +349,76 @@ describe('calculations and row filters', () => {
     expect(ok('<pt-bar-chart data="sales" x="campaign" y="sales" where="total"></pt-bar-chart>')).toEqual([expect.stringContaining('is not a valid condition')]);
     // An unknown attribute is still refused, and the message names where among the generic ones.
     expect(ok('<pt-bar-chart data="sales" x="campaign" y="sales" filter="x"></pt-bar-chart>')).toEqual([expect.stringMatching(/has no attribute "filter".*\(plus class, style, data-if, data-if-off, where\)/)]);
+  });
+});
+
+describe('what a page may say, and what it is told', () => {
+  const block = (inner: string) => `<section data-block="A">${inner}</section>`;
+
+  it('names a filter or a detail list input written with capitals, which HTML attributes cannot keep', () => {
+    const filters = [...sampleDashboard().filters, { name: 'Region', type: 'search' }];
+    expect(errorsOf(block('<span data-filter-region="x">x</span>'), { filters })).toEqual([
+      expect.stringMatching(/filter "Region" has capitals, which an HTML attribute name cannot keep. Name it "region"/),
+    ]);
+    const leads: ValidationContext = {
+      ...ctx(),
+      datasets: new Map([...ctx().datasets, ['leads', { columns: [{ name: 'id', type: 'String' }], parameters: [{ name: 'campaignRef', type: 'string' }] }]]),
+    };
+    const doc = { ...sampleDashboard(), drill: { list: { dataset: 'leads', inputs: ['campaignRef'] } }, html: block('<span data-drill="list" data-drill-campaignref="x">x</span>') };
+    expect(validateDashboard(doc, leads).errors.join('\n')).toMatch(/Input "campaignRef" of detail list "list" has capitals/);
+  });
+
+  it('reports every filter declared twice, a list of one choice with two defaults included', () => {
+    const filters = [
+      ...sampleDashboard().filters,
+      { name: 'campaign', type: 'list', multiple: false, default: ['a', 'b'], options: { data: 'sales', column: 'campaign' } },
+      { name: 'campaign', type: 'search' },
+    ];
+    const errors = errorsOf(block('<p>{{sales.sales}}</p>'), { filters });
+    expect(errors).toEqual([expect.stringMatching(/one default choice at most/), expect.stringMatching(/"campaign" is declared twice/)]);
+  });
+
+  it('refuses style values that could fetch an image from elsewhere', () => {
+    expect(errorsOf(block('<div style="background: image-set(\'//host/x.png\' 1x)">x</div>'))[0]).toMatch(/The value of "background" is not allowed/);
+    expect(errorsOf(block('<div style="background: cross-fade(red, blue)">x</div>'))[0]).toMatch(/not allowed/);
+    expect(errorsOf(block('<div style="font-size: 12px; background: linear-gradient(90deg, #fff 0%, #eee 100%)">x</div>'))).toEqual([]);
+  });
+
+  it('takes header scopes, labels and languages for screen readers', () => {
+    expect(errorsOf(block('<table><tr><th scope="col">Sales</th></tr></table><p lang="pt-BR" aria-label="Note {{filters.period.from}}">Olá</p>'))).toEqual([]);
+    expect(errorsOf(block('<table><tr><th scope="all">x</th><td scope="row" colspan="0">y</td></tr></table>'))).toEqual([
+      'Block "A" <th>: scope must be one of row, col, rowgroup, colgroup.',
+      expect.stringMatching(/attribute "scope" is not allowed on <td>/),
+      'Block "A" <td>: colspan must be a number from 1 to 99.',
+    ]);
+    expect(errorsOf(block('<p lang="en us">x</p>'))[0]).toMatch(/lang must be a language tag/);
+  });
+
+  it('says which misspelt settings it left out of the page', () => {
+    const r = validateDashboard({ ...sampleDashboard(), compre: true, filters: [{ name: 'period', type: 'date_range', defualt: 'last_7_days' }] }, ctx());
+    expect(r.ok).toBe(true);
+    expect(r.warnings).toEqual([
+      '"filters.0.defualt" is not a setting of the page and was left out: check its spelling.',
+      '"compre" is not a setting of the page and was left out: check its spelling.',
+    ]);
+    expect(r.doc).not.toHaveProperty('compre');
+  });
+
+  it('asks a component that reads data to name its main source "data"', () => {
+    const spec = (attributes: Record<string, unknown>) => componentProblems({ tag: 'pt-y', title: 'Y', description: 'Y', example: '<pt-y></pt-y>', attributes } as never);
+    expect(spec({ source: { type: 'data', description: 'Rows.' } })).toEqual(['pt-y: a component that reads data names its main source "data" (where, formats, filters and edit read that one)']);
+    expect(spec({ data: { type: 'data', description: 'Rows.' }, other: { type: 'data', description: 'More rows.' } })).toEqual([]);
+    expect(spec({ label: { type: 'string', description: 'A label.' } })).toEqual([]);
+  });
+});
+
+describe('the guide for the assistant', () => {
+  it('says the limits the server keeps', () => {
+    const guide = dashboardGuide();
+    const n = (v: number) => v.toLocaleString('en-US');
+    expect(guide).toContain(`Up to ${n(RENDER_ROW_LIMIT)} rows per source`);
+    expect(guide).toContain(`The list reads up to ${n(DRILL_ROW_LIMIT)} rows, shown a page at a time`);
+    expect(guide).toContain(`up to ${MAX_ASSUMPTIONS} short sentences`);
+    expect(guide).toContain('scope on header cells');
   });
 });

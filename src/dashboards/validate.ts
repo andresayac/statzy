@@ -1,4 +1,5 @@
 import { MarkupTooDeep, parseMarkup } from '../markup.js';
+import { MAX_ASSUMPTIONS } from '../shared/limits.js';
 import { isComment, isTag, isText, type ChildNode, type Element } from 'domhandler';
 import { z } from 'zod';
 import { ParamValue, coerceValue, type ParamDef } from '../params.js';
@@ -173,7 +174,7 @@ export const DashboardDocSchema = z.object({
     .describe("Currency of the money and money0 formats. Default: the team's."),
   assumptions: z
     .array(z.string().trim().min(1).max(300))
-    .max(12)
+    .max(MAX_ASSUMPTIONS)
     .optional()
     .describe('What the author assumed and someone should check before publishing. Shown to editors next to the draft.'),
   html: z.string().max(200_000),
@@ -417,7 +418,21 @@ class Checker {
       case 'colspan':
       case 'rowspan':
         if (isComponent || (el.name !== 'td' && el.name !== 'th')) break;
-        if (!/^\d{1,2}$/.test(value)) this.error(where, `${name} must be a number from 1 to 99.`);
+        if (!/^[1-9]\d?$/.test(value)) this.error(where, `${name} must be a number from 1 to 99.`);
+        return scope;
+      // For screen readers: which cells a header heads, a name for a region, the language of a passage.
+      case 'scope':
+        if (isComponent || el.name !== 'th') break;
+        if (!SCOPES.has(value)) this.error(where, `scope must be one of ${[...SCOPES].join(', ')}.`);
+        return scope;
+      case 'aria-label':
+        if (isComponent) break;
+        if (!value.trim() || value.length > 300) this.error(where, 'aria-label needs a short text, up to 300 characters.');
+        this.checkText(value, scope, where);
+        return scope;
+      case 'lang':
+        if (isComponent) break;
+        if (!LANG.test(value)) this.error(where, `lang must be a language tag such as en or pt-BR; got "${q(value.slice(0, 40))}".`);
         return scope;
       case 'data-if':
         this.checkCondition(value, scope, where);
@@ -471,6 +486,8 @@ class Checker {
           'class',
           'style',
           'title',
+          'aria-label',
+          'lang',
           ...TEMPLATE_ATTRIBUTES,
           'data-drill',
           'data-drill-title',
@@ -478,6 +495,7 @@ class Checker {
           'data-filter-<filter>',
           'data-open-tab',
           ...(el.name === 'td' || el.name === 'th' ? ['colspan', 'rowspan'] : []),
+          ...(el.name === 'th' ? ['scope'] : []),
           ...(el.name === 'details' ? ['open'] : []),
           ...(el.name === 'a' ? ['href'] : []),
         ];
@@ -495,7 +513,13 @@ class Checker {
     }
     const filter = name.slice('data-filter-'.length);
     if (!this.filters.has(filter)) {
-      this.error(where, `${q(name)}: "${q(filter)}" is not a declared filter. Declared: ${[...this.filters.keys()].join(', ') || 'none'}.`);
+      const capital = withCapitals(filter, this.filters.keys());
+      this.error(
+        where,
+        capital
+          ? `${q(name)}: filter "${q(capital)}" has capitals, which an HTML attribute name cannot keep. Name it "${q(capital.toLowerCase())}" to set it from the page.`
+          : `${q(name)}: "${q(filter)}" is not a declared filter. Declared: ${[...this.filters.keys()].join(', ') || 'none'}.`,
+      );
       return;
     }
     if (value.length > 300) this.error(where, `${q(name)} is too long.`);
@@ -521,7 +545,13 @@ class Checker {
     const input = name.slice('data-drill-'.length);
     const inputs = this.drills.get(drill);
     if (inputs && !inputs.includes(input)) {
-      this.error(where, `"${q(input)}" is not an input of detail list "${q(drill)}". Its inputs: ${inputs.join(', ') || 'none'}.`);
+      const capital = withCapitals(input, inputs);
+      this.error(
+        where,
+        capital
+          ? `Input "${q(capital)}" of detail list "${q(drill)}" has capitals, which an HTML attribute name cannot keep. Name the dataset's parameter "${q(capital.toLowerCase())}" to fill it from the page.`
+          : `"${q(input)}" is not an input of detail list "${q(drill)}". Its inputs: ${inputs.join(', ') || 'none'}.`,
+      );
     }
   }
 
@@ -937,6 +967,32 @@ export function repeatedFigures(placed: Placed[]): string[] {
 }
 
 /** Checks a dashboard document. A document with errors must not be saved. */
+const SCOPES = new Set(['row', 'col', 'rowgroup', 'colgroup']);
+/** A language tag: a language, then regions or scripts (en, pt-BR, zh-Hant). */
+const LANG = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8}){0,3}$/;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The paths of keys the input has and the checked document left out (unknown or misspelt), up to 10. */
+function droppedKeys(input: unknown, kept: unknown, path: string[] = [], out: string[] = []): string[] {
+  if (Array.isArray(input) && Array.isArray(kept)) {
+    input.forEach((v, i) => droppedKeys(v, kept[i], [...path, String(i)], out));
+  } else if (isRecord(input) && isRecord(kept)) {
+    for (const [k, v] of Object.entries(input)) {
+      if (out.length >= 10) break;
+      if (!Object.hasOwn(kept, k)) out.push([...path, k].join('.'));
+      else droppedKeys(v, kept[k], [...path, k], out);
+    }
+  }
+  return out;
+}
+
+/** The name among these, written with capitals, that an attribute name (always lower case in HTML) stands for. */
+function withCapitals(lower: string, names: Iterable<string>): string | undefined {
+  for (const n of names) if (n !== lower && n.toLowerCase() === lower) return n;
+  return undefined;
+}
+
 export function validateDashboard(input: unknown, ctx: ValidationContext): ValidationResult {
   const shape = DashboardDocSchema.safeParse(input);
   if (!shape.success) {
@@ -949,6 +1005,8 @@ export function validateDashboard(input: unknown, ctx: ValidationContext): Valid
   }
   const doc = shape.data;
   const c = new Checker(ctx, doc.html);
+  // A misspelt setting is left out of what is saved: say so, rather than lose it without a word.
+  for (const path of droppedKeys(input, doc)) c.warnings.push(`"${path}" is not a setting of the page and was left out: check its spelling.`);
 
   for (const tab of doc.tabs ?? []) {
     if (!validName(tab.id)) c.error('tabs', `"${tab.id}" is not a valid tab id (letters, digits, underscore).`);

@@ -149,3 +149,91 @@ describe('a draft under review', () => {
     expect((await ana.req('GET', '/api/dashboards/mine/comments')).json.people.map((p: { name: string }) => p.name)).toEqual(['Ana']);
   });
 });
+
+describe('who reads a thread, and when comments are written', () => {
+  type Listed = { id: string; block: string; resolved: boolean; comments: { id: string; mentions: unknown[] }[] };
+  const blocks = async (b: Browser, path = C) => ((await b.req('GET', path)).json.threads as Listed[]).map((t) => t.block);
+  const open = async (b: Browser, path = C) => ((await b.req('GET', path)).json.threads as Listed[]).filter((t) => !t.resolved).length;
+
+  it('keeps a discussion of the draft from those who only read the published page, even once its block is published', async () => {
+    const draft = ((await ana.req('GET', C)).json.threads as Listed[]).find((t) => t.block === 'Next quarter')!;
+    expect(draft).toBeTruthy();
+    expect(await blocks(luis)).not.toContain('Next quarter');
+    // The count beside the dashboard is of the threads each one's list shows.
+    const counted = async (b: Browser) => (await b.req('GET', '/api/dashboards/sales')).json.open_comments as number;
+    expect(await counted(luis)).toBe(await open(luis));
+    expect(await counted(ana)).toBe(await open(ana));
+    expect(await counted(ana)).toBe((await counted(luis)) + 1);
+    // Luis cannot reach it by its id, and naming him in it tells him nothing.
+    expect((await luis.req('POST', `${C}/${draft.id}/replies`, { body: 'x' })).json.code).toBe('comment.not_found');
+    const reply = await ana.req('POST', `${C}/${draft.id}/replies`, { body: '@Luis see this', mentions: [ids.luis] });
+    expect(reply.json.thread.comments.at(-1).mentions).toEqual([]);
+    // Published, the block is Luis's to read; the discussion that led to it is not. A new thread on it is everyone's.
+    const who = (await authenticate(world.db, world.tokens.anaSpain))!;
+    const boards = new Dashboards(world.services, who);
+    await boards.publish('sales', 'team', (await boards.get('sales', 'draft')).version.number);
+    expect(await blocks(luis)).not.toContain('Next quarter');
+    expect((await luis.req('POST', C, { block: 'Next quarter', body: 'Looks good' })).status).toBe(200);
+    expect(await blocks(luis)).toContain('Next quarter');
+  });
+
+  it('tells those a comment names for the first time when it is changed, unless they turned these emails off', async () => {
+    const made = await ana.req('POST', C, { block: 'Summary', body: 'Totals look off' });
+    const id = made.json.thread.comments[0].id as string;
+    outbox.length = 0;
+    const edited = await ana.req('PATCH', `${C}/${id}`, { body: 'Totals look off, @Luis', mentions: [ids.luis] });
+    expect(edited.json.thread.comments[0].mentions).toEqual([{ id: ids.luis, name: 'Luis' }]);
+    await expect.poll(() => outbox.map((m) => m.to)).toEqual(['luis@demo.com']);
+    expect(outbox[0]!.subject).toBe('Ana mentioned you in "Sales"');
+    expect(outbox[0]!.text).toContain('To stop these emails, turn them off in the app');
+    // Named again, he is not told again.
+    outbox.length = 0;
+    await ana.req('PATCH', `${C}/${id}`, { body: 'Totals look off, @Luis!', mentions: [ids.luis] });
+    // Emails turned off: the bell still tells him.
+    expect((await luis.req('PUT', '/api/notifications/prefs', { kind: 'comment.mention', email: false })).status).toBe(200);
+    const before = (await luis.req('GET', '/api/notifications')).json.items.length as number;
+    await ana.req('POST', C, { block: 'Summary', body: '@Luis once more', mentions: [ids.luis] });
+    await expect.poll(async () => (await luis.req('GET', '/api/notifications')).json.items.length).toBe(before + 1);
+    expect(outbox).toEqual([]);
+    await luis.req('PUT', '/api/notifications/prefs', { kind: 'comment.mention', email: true });
+  });
+
+  it('answers a malformed id as one that does not exist', async () => {
+    const hex = 'a'.repeat(36);
+    expect(await luis.req('POST', `${C}/${hex}/replies`, { body: 'x' })).toMatchObject({ status: 404, json: { code: 'comment.not_found' } });
+    expect(await luis.req('PATCH', `${C}/${hex}`, { body: 'x' })).toMatchObject({ status: 404, json: { code: 'comment.not_found' } });
+  });
+
+  it('lists the newest 300 threads and says older ones are left out', async () => {
+    const who = (await authenticate(world.db, world.tokens.anaSpain))!;
+    const boards = new Dashboards(world.services, who);
+    await boards.save({ name: 'busy', doc: sampleDashboard(), source: 'mcp' });
+    await boards.publish('busy', 'team', 1);
+    await world.db.query(
+      `INSERT INTO dashboard_comments (id, dashboard_id, team_id, block, author_id, body, mentions, created_at)
+       SELECT gen_random_uuid(), d.id, d.team_id, 'Summary', $1, 'Thread ' || g, '{}', now() - make_interval(secs => g)
+         FROM dashboards d, generate_series(1, 301) g WHERE d.slug = 'busy'`,
+      [ids.ana],
+    );
+    const listed = (await luis.req('GET', '/api/dashboards/busy/comments')).json as { threads: { comments: { body: string }[] }[]; older: boolean };
+    expect(listed.threads).toHaveLength(300);
+    expect(listed.older).toBe(true);
+    expect(listed.threads.map((t) => t.comments[0]!.body)).not.toContain('Thread 301');
+    expect((await luis.req('GET', '/api/dashboards/busy')).json.open_comments).toBe(300);
+  });
+
+  it('is read on an archived dashboard, and written on none', async () => {
+    const who = (await authenticate(world.db, world.tokens.anaSpain))!;
+    const boards = new Dashboards(world.services, who);
+    const made = await ana.req('POST', '/api/dashboards/mine/comments', { block: 'Summary', body: 'Before archiving' });
+    await boards.archive('mine');
+    // Never published, it opens on its draft (it used to fail).
+    expect((await ana.req('GET', '/api/dashboards/mine')).json.version).toMatchObject({ kind: 'draft' });
+    expect(await blocks(ana, '/api/dashboards/mine/comments')).toEqual(['Summary']);
+    const refused = { status: 400, json: { code: 'comment.archived' } };
+    expect(await ana.req('POST', '/api/dashboards/mine/comments', { block: 'Summary', body: 'x' })).toMatchObject(refused);
+    expect(await ana.req('POST', `/api/dashboards/mine/comments/${made.json.thread.id}/replies`, { body: 'x' })).toMatchObject(refused);
+    expect(await ana.req('PUT', `/api/dashboards/mine/comments/${made.json.thread.id}/resolved`, { resolved: true })).toMatchObject(refused);
+    expect(await ana.req('DELETE', `/api/dashboards/mine/comments/${made.json.thread.id}`)).toMatchObject(refused);
+  });
+});

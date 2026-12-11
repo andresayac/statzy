@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DRILL_ROW_LIMIT } from '../shared/limits.js';
 import { log } from '../log.js';
 import type { Role } from '../admin.js';
 import type { Principal } from '../auth.js';
@@ -72,11 +73,7 @@ import { dashboardReadership } from '../readership.js';
 /** What a template is good for, as its gallery card says it. */
 export const MAX_TEMPLATE_NOTE = 300;
 
-/**
- * Rows a detail list reads at most (the most relevant first, as the dataset
- * orders them): read once, as its download is, and shown a page at a time.
- */
-export const DRILL_ROW_LIMIT = 5_000;
+export { DRILL_ROW_LIMIT };
 /** Rows of a detail list on one page, and at most when asked. */
 export const DRILL_PAGE = 100;
 export const DRILL_PAGE_MAX = 500;
@@ -305,6 +302,8 @@ export class Dashboards {
   }
 
   canView(d: DashboardRow, kind: VersionKind): boolean {
+    // Never published, archived or not: there is no published version to see.
+    if (kind === 'published' && d.published_version === null) return false;
     // An archived dashboard is only seen by those who can restore it.
     if (d.archived_at !== null) return this.canManage(d);
     if (kind === 'published') return d.published_version !== null && (seesPublished(this.#facts(d)) || this.#ownerLeft(d));
@@ -1540,17 +1539,16 @@ export class Dashboards {
    * The members of the team who open the dashboard, as get() decides for each: its published version, or its draft
    * as those who change it do. Worked out for all of them in one query.
    */
-  async readers(name: string): Promise<{ user_id: string; email: string; name: string }[]> {
+  /** The members who see a dashboard; sees_draft: its draft too (those who change it, or look after it). */
+  async readers(name: string): Promise<{ user_id: string; email: string; name: string; sees_draft: boolean }[]> {
     const d = await this.#visible(name);
-    return (await this.#members(d))
-      .filter((m) => {
-        // A lead takes over a dashboard whose owner left the team.
-        const ownerLeft = d.owner_gone && m.role === 'lead';
-        const manages = m.edits || ownerLeft;
-        if (d.archived_at !== null) return manages;
-        return manages || (d.published_version !== null && (m.sees || ownerLeft));
-      })
-      .map((m) => ({ user_id: m.user_id, email: m.email, name: m.name }));
+    return (await this.#members(d)).flatMap((m) => {
+      // A lead takes over a dashboard whose owner left the team.
+      const ownerLeft = d.owner_gone && m.role === 'lead';
+      const manages = m.edits || ownerLeft;
+      const sees = d.archived_at !== null ? manages : manages || (d.published_version !== null && (m.sees || ownerLeft));
+      return sees ? [{ user_id: m.user_id, email: m.email, name: m.name, sees_draft: manages }] : [];
+    });
   }
 
   /**

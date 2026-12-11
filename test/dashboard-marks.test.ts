@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
+import { commentMail } from '../src/dashboards/comment-mail.js';
 import { Dashboards } from '../src/dashboards/service.js';
+import { MAX_VIEWS, viewQuery } from '../src/dashboards/views.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, PASSWORD, sampleDashboard, type World } from './helpers.js';
 import { TestClient } from './support/http.js';
@@ -104,5 +106,30 @@ describe('saved views', () => {
     expect((await luis.req('DELETE', `/api/dashboards/sales/views/${shared.json.id}`)).status).toBe(404);
     // Not on a dashboard they cannot see.
     expect((await luis.req('GET', '/api/dashboards/private-notes/views')).status).toBe(404);
+  });
+});
+
+describe('the limits of views and comment emails', () => {
+  it('keeps at most 60 filters of an address, each of a sensible length, and refuses a view too long to keep', () => {
+    const many = Array.from({ length: 70 }, (_, i) => `f${i}=${i}`).join('&');
+    expect(new URLSearchParams(viewQuery(many)).size).toBe(60);
+    expect(viewQuery(`a=1&${'k'.repeat(81)}=2&b=${'v'.repeat(501)}&format=csv&tab=t`)).toBe('a=1&tab=t');
+    const long = Array.from({ length: 20 }, (_, i) => `f${i}=${'x'.repeat(250)}`).join('&');
+    expect(() => viewQuery(long)).toThrow(expect.objectContaining({ code: 'view.too_long' }));
+  });
+
+  it('keeps 30 views of a dashboard per person', async () => {
+    for (let i = (await luis.req('GET', '/api/dashboards/sales/views')).json.views.filter((v: { mine: boolean }) => v.mine).length; i < MAX_VIEWS; i++) {
+      expect((await luis.req('POST', '/api/dashboards/sales/views', { name: `View ${i}`, query: `n=${i}` })).status).toBe(200);
+    }
+    expect((await luis.req('POST', '/api/dashboards/sales/views', { name: 'One more', query: 'n=x' })).json).toMatchObject({ code: 'view.too_many', params: { p1: MAX_VIEWS } });
+    // The same name replaces one, so it is not one more.
+    expect((await luis.req('POST', '/api/dashboards/sales/views', { name: 'View 3', query: 'n=y' })).status).toBe(200);
+  });
+
+  it('quotes up to 600 characters of a comment in its email', () => {
+    const mail = commentMail({ to: 'a@b.c', why: 'mention', author: 'Ana', dashboard: 'Sales', block: 'Summary', body: 'x'.repeat(700), url: 'https://x/d/s', language: 'en' });
+    expect(mail.text).toContain(`${'x'.repeat(600)}…`);
+    expect(mail.text).not.toContain('x'.repeat(601));
   });
 });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isUuid } from '../shared/uuid.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
 import { isReservedQueryName } from '../shared/template.js';
@@ -144,7 +145,7 @@ export class DashboardViews {
   }
 
   async #mine(id: string) {
-    const rows = /^[0-9a-f-]{36}$/i.test(id)
+    const rows = isUuid(id)
       ? await this.db.query<{ id: string }>('SELECT id FROM dashboard_views WHERE id = $1 AND dashboard_id = $2 AND user_id = $3', [id, this.dashboard.id, this.userId])
       : [];
     if (!rows[0]) throw new UserError('There is no view of yours with that id on this dashboard.', 'not_found', 'view.not_found');

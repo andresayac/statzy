@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { UUID } from '../shared/uuid.js';
 import { audit } from '../audit.js';
 import { principalFor, type Principal } from '../auth.js';
 import { UserError } from '../errors.js';
@@ -55,7 +56,6 @@ const SELECT = `SELECT s.id, s.dashboard_id, s.team_id, s.mode, s.shared_by, s.c
                   JOIN users u ON u.id = s.shared_by`;
 
 const iso = (v: Date | string) => new Date(v).toISOString();
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const gone = () =>
   new UserError('This shared dashboard is not available: it was unshared, is no longer published, or whoever shared it can no longer share it.', 'not_found', 'team_share.gone');
@@ -98,10 +98,9 @@ export class TeamShares {
         WHERE t.organization_id = $1 AND t.id <> $2 ORDER BY lower(t.name)`,
       [this.#who.organizationId, this.#who.teamId],
     );
-    const shares = [];
-    for (const r of rows) {
-      shares.push({ team: r.target_ref, team_name: r.target_team, mode: r.mode, shared_by: r.shared_by_name, shared_at: iso(r.created_at), working: Boolean(await working(this.#s, r)) });
-    }
+    // Every share checked at once.
+    const checked = await Promise.all(rows.map((r) => working(this.#s, r)));
+    const shares = rows.map((r, i) => ({ team: r.target_ref, team_name: r.target_team, mode: r.mode, shared_by: r.shared_by_name, shared_at: iso(r.created_at), working: Boolean(checked[i]) }));
     return {
       // Shared only once published for the team or an area: a private dashboard is its owner's alone.
       can_share: d.published && d.visibility !== 'private',
@@ -125,7 +124,11 @@ export class TeamShares {
     return rows[0];
   }
 
-  /** Shares a dashboard with another team, or changes how: with its data or as a template. */
+  /**
+   * Shares a dashboard with another team, or changes how: with its data or as a template. A data share reads as
+   * the person who shared it: sharing again the same way changes nothing; a new mode is the new person's, and the
+   * activity log says who had shared it, and how.
+   */
   async share(name: string, input: { team?: unknown; mode?: unknown }) {
     const d = await this.#shareable(name);
     if (!d.published) throw new UserError(`Publish "${name}" first: other teams see the published version.`, 'invalid', 'team_share.unpublished', { p1: name });
@@ -137,6 +140,11 @@ export class TeamShares {
     }
     const mode = input.mode as TeamShareMode;
     const team = await this.#team(input.team);
+    const [before] = await this.#s.db.query<{ mode: TeamShareMode; name: string }>(
+      'SELECT s.mode, u.name FROM dashboard_team_shares s JOIN users u ON u.id = s.shared_by WHERE s.dashboard_id = $1 AND s.team_id = $2',
+      [d.id, team.id],
+    );
+    if (before?.mode === mode) return this.forDashboard(name);
     await this.#s.db.query(
       `INSERT INTO dashboard_team_shares (id, dashboard_id, team_id, mode, shared_by) VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (dashboard_id, team_id) DO UPDATE SET mode = EXCLUDED.mode, shared_by = EXCLUDED.shared_by, created_at = now()`,
@@ -148,7 +156,7 @@ export class TeamShares {
       actorId: this.#who.userId,
       action: 'dashboard.team_share',
       target: name,
-      details: { team: team.ref, mode },
+      details: { team: team.ref, mode, ...(before ? { was: { mode: before.mode, shared_by: before.name } } : {}) },
     });
     return this.forDashboard(name);
   }
@@ -175,12 +183,21 @@ export class TeamShares {
   /** What other teams share with this one now, newest first. Shares that stopped working are left out. */
   async received() {
     const rows = await this.#s.db.query<ShareRow>(`${SELECT} WHERE s.team_id = $1 ORDER BY s.created_at DESC`, [this.#who.teamId]);
-    const out = [];
-    for (const r of rows) {
-      if (!(await working(this.#s, r))) continue;
-      out.push({ id: r.id, title: r.title ?? r.slug, team: r.source_team, mode: r.mode, shared_by: r.shared_by_name, shared_at: iso(r.created_at) });
-    }
-    return out;
+    const checked = await Promise.all(rows.map((r) => working(this.#s, r)));
+    return rows.flatMap((r, i) => (checked[i] ? [{ id: r.id, title: r.title ?? r.slug, team: r.source_team, mode: r.mode, shared_by: r.shared_by_name, shared_at: iso(r.created_at) }] : []));
+  }
+
+  /** The templates other teams share with this one now, newest first: each share checked once, all at once. */
+  async receivedTemplates() {
+    const rows = await this.#s.db.query<ShareRow>(`${SELECT} WHERE s.team_id = $1 AND s.mode = 'template' ORDER BY s.created_at DESC`, [this.#who.teamId]);
+    const read = await Promise.all(
+      rows.map(async (r) => {
+        const w = await working(this.#s, r);
+        // One that cannot be read is left out, not the gallery with it.
+        return w ? this.#templateOf(r, w).then((t) => ({ shared_at: iso(r.created_at), ...t }), () => null) : null;
+      }),
+    );
+    return read.filter((t) => t !== null);
   }
 
   async #row(id: string, mode: TeamShareMode): Promise<ShareRow> {
@@ -215,6 +232,11 @@ export class TeamShares {
     if (r.team_id !== this.#who.teamId) throw gone();
     const w = await working(this.#s, r);
     if (!w) throw gone();
+    return this.#templateOf(r, w);
+  }
+
+  /** A template, from a share already checked. */
+  async #templateOf(r: ShareRow, w: { dashboards: Dashboards }) {
     const doc = (await w.dashboards.get(r.slug, 'published')).doc;
     const names = [...new Set(Object.values(doc.data ?? {}).map((e) => e.dataset))];
     const datasets = new Map(

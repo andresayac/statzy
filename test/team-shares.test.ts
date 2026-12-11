@@ -167,3 +167,13 @@ describe('sharing with another team', () => {
     expect(lines.join('\n')).toContain(`get_shared_template (id "${shared!.id}")`);
   });
 });
+
+describe('sharing again', () => {
+  it('changes nothing shared the same way; a new mode is the new person’s, and the log says who had shared it and how', async () => {
+    const same = await shares('ana').share('sales', { team: 'demo/colombia', mode: 'template' });
+    expect(same.shares).toMatchObject([{ mode: 'template', shared_by: 'Marta' }]);
+    const changed = await shares('ana').share('sales', { team: 'demo/colombia', mode: 'data' });
+    expect(changed.shares).toMatchObject([{ mode: 'data', shared_by: 'Ana' }]);
+    expect(await lastAudit('dashboard.team_share')).toEqual({ target: 'sales', details: { team: 'demo/colombia', mode: 'data', was: { mode: 'template', shared_by: 'Marta' } } });
+  });
+});
