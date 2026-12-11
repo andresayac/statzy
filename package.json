@@ -14,7 +14,7 @@
     "dev:web": "vite",
     "start": "node dist/main.js",
     "build": "pnpm run build:server && pnpm run build:web",
-    "build:server": "tsc -p tsconfig.build.json",
+    "build:server": "node -e \"const fs=require('fs');for(const e of fs.existsSync('dist')?fs.readdirSync('dist'):[])if(e!=='web'&&e!=='e2e-results')fs.rmSync('dist/'+e,{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "build:core": "tsx scripts/core-manifest.ts && vite build -c vite.core.config.ts",
     "build:web": "pnpm run build:core && pnpm run build:app",
     "build:app": "node -e \"require('fs').rmSync('dist/web',{recursive:true,force:true})\" && vite build && vite build -c vite.frame.config.ts && node -e \"require('fs').copyFileSync('node_modules/echarts/dist/echarts.min.js','dist/web/frame/echarts.min.js')\"",
