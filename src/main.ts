@@ -11,6 +11,7 @@ import { startSchedules } from './schedules/service.js';
 import { startInvestigations } from './investigations/service.js';
 import { startExtracts } from './extracts.js';
 import { startDatasetHealth } from './dataset-health.js';
+import { startSchemaChecks } from './dataset-schema.js';
 import { startFileRefreshes } from './file-sources.js';
 import { releaseProcessTurns } from './turns.js';
 import { setOutboundPolicy } from './outbound.js';
@@ -118,6 +119,8 @@ const fileRefreshes = startFileRefreshes(services);
 const auditSinks = startAuditSinks(services);
 // Datasets with an expected freshness are checked every hour: the newest row of the column that dates them.
 const health = startDatasetHealth(services);
+// Datasets in use are asked for their columns once a day: one gone or changed is told to the team's leads.
+const schemaChecks = startSchemaChecks(services);
 
 let stopping = false;
 async function shutdown() {
@@ -130,6 +133,7 @@ async function shutdown() {
   clearInterval(extracts);
   clearInterval(fileRefreshes);
   clearInterval(health);
+  clearInterval(schemaChecks);
   clearInterval(auditSinks);
   // Whatever happens below, the process ends within 20 seconds.
   setTimeout(() => {

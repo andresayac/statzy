@@ -227,6 +227,36 @@ describe('the dataset editor', () => {
     expect(within(section).getByRole('button', { name: t('fresh.checkNow') })).toBeTruthy();
   });
 
+  it('says whether it still gives the columns it was saved with, and checks them now', async () => {
+    const server = fakeServer({
+      'GET /api/data': () => team(),
+      'GET /api/datasets/sales_by_campaign': () =>
+        detail({
+          schema: {
+            status: 'changed',
+            checked_at: new Date().toISOString(),
+            missing: ['campaign'],
+            changed: [{ name: 'sales', was: 'UInt64', now: 'Float64' }],
+            added: [{ name: 'campaign_name', type: 'String' }],
+            detail: null,
+          },
+        }),
+      'POST /api/datasets/sales_by_campaign/schema/check': () => ({ schema: { status: 'ok', checked_at: new Date().toISOString(), missing: [], changed: [], added: [], detail: null } }),
+    });
+    render(<DatasetEditor name="sales_by_campaign" />);
+    const section = await screen.findByRole('region', { name: t('schema.title') });
+    expect(within(section).getByRole('status').textContent).toContain(t('schema.changed'));
+    expect(within(section).getByText(t('schema.missing', { columns: 'campaign' }))).toBeTruthy();
+    expect(within(section).getByText(t('schema.typeChanged', { column: 'sales', was: 'UInt64', now: 'Float64' }))).toBeTruthy();
+    expect(within(section).getByText(t('schema.added', { columns: 'campaign_name' }))).toBeTruthy();
+    expect(within(section).getByText(t('schema.fix'))).toBeTruthy();
+    const user = userEvent.setup({ delay: null });
+    await user.click(within(section).getByRole('button', { name: t('fresh.checkNow') }));
+    await waitFor(() => expect(server.to('POST /api/datasets/sales_by_campaign/schema/check')).toHaveLength(1));
+    await waitFor(() => expect(within(section).getByRole('status').textContent).toContain(t('schema.ok')));
+    expect(within(section).queryByText(t('schema.missing', { columns: 'campaign' }))).toBeNull();
+  });
+
   it('lets a viewer read a dataset, without trying or saving it', async () => {
     fakeServer({
       'GET /api/data': () => team({ can_edit: false }),

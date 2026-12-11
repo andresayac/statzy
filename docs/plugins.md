@@ -70,6 +70,7 @@ A theme whose tokens do not pass keeps the plugin from loading, and the log says
 - `placeholder`: `?`, `$1`, `:name` or `@name`, how its driver takes values;
 - `notes`: for whoever writes its SQL (the assistant): how it differs from that dialect;
 - `credentials`: `false` when it has no user or password, such as a file;
+- `billed`: `true` when every query costs money, as on BigQuery or Snowflake. The platform's own checks (each dataset's columns, once a day) leave such connections out, since a query for no rows is billed there too;
 - `port`: for a database on a server, the port of an address that names none (SQL Server's 1433). With it, a [database agent](agents.md) can reach the kind in another network, running the plugin from its own copy; without it (a file), the kind is read on the platform's server only.
 
 The server module exports `connectors`, by kind:

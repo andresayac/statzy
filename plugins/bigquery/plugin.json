@@ -14,6 +14,7 @@
       "example": "bigquery://my-project?location=EU",
       "sql": "bigquery",
       "placeholder": "@name",
+      "billed": true,
       "notes": "GoogleSQL. Write tables as dataset.table; only names a WITH gives go without one. Texts in '…' or \"…\". Dates: DATE_TRUNC(d, MONTH), DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY), DATE_DIFF(a, b, DAY), FORMAT_DATE('%Y-%m', d), EXTRACT(YEAR FROM d). A {x:DateTime} parameter is a TIMESTAMP: compare a DATETIME column with DATETIME({x:DateTime}). SAFE_DIVIDE(a, b) for ratios; COUNTIF, APPROX_COUNT_DISTINCT; UNNEST(array) as a table. A query bills every column it reads, in full: select only the columns needed, and filter on the partition column (often a date) so it reads less."
     }
   ],

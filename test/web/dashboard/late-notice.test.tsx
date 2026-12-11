@@ -25,4 +25,19 @@ describe('the late data notice', () => {
     view.rerender(<LateNotice data={pageData()} />);
     expect(screen.queryByRole('note')).toBeNull();
   });
+
+  it('names the columns a source’s dataset no longer gives, beside late data', () => {
+    render(
+      <LateNotice
+        data={pageData({
+          late: [{ source: 'sales', label: 'Sales', newest: '2026-12-01', within_hours: 24 }],
+          columns_gone: [{ source: 'stock', label: 'Stock', missing: ['store', 'units'] }],
+        })}
+      />,
+    );
+    expect(screen.getAllByRole('note').map((n) => n.textContent)).toEqual([
+      t('fresh.dashLate', { name: 'Sales', newest: formatDay('2026-12-01') }),
+      t('schema.dashGone', { name: 'Stock', columns: 'store, units' }),
+    ]);
+  });
 });

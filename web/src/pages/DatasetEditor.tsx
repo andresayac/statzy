@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, useId } from 'react';
 import { BadgeCheck, Play, Plus, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
-import { api, datasets, errorText, PARAM_TYPES, type DatasetDetail, type ParamDeclaration, type ParamType, type QueryPreview, type TeamData } from '../api';
+import { api, datasets, errorText, PARAM_TYPES, type DatasetDetail, type ParamDeclaration, type ParamType, type QueryPreview, type SchemaCheck, type TeamData } from '../api';
 import { plural, relativeTime, t } from '../i18n';
 import { lineDiff } from '../lib/line-diff';
 import { Link, useLocation, useNavigate } from '../router';
@@ -382,6 +382,7 @@ export function DatasetEditor({ name }: { name: string | null }) {
 
       {detail && <ColumnNotes key={`${detail.name}:${detail.version}`} detail={detail} canEdit={canEdit} onSaved={reload} />}
       {detail && <FreshnessSection key={`${detail.name}:fresh`} detail={detail} canEdit={canEdit} />}
+      {detail && <SchemaSection key={`${detail.name}:schema`} detail={detail} canEdit={canEdit} />}
 
       {canEdit && (
         <section className="qe-preview" aria-label={t('dsEditor.preview')} aria-busy={running}>
@@ -629,6 +630,59 @@ function FreshnessSection({ detail, canEdit }: { detail: DatasetDetail; canEdit:
             )}
           </form>
         ))}
+      <ErrorText>{act.error}</ErrorText>
+    </section>
+  );
+}
+
+/**
+ * Whether the dataset still gives the columns it was saved with: checked once a day while something reads it. What
+ * changed is listed; saving the dataset again takes its columns as they are now.
+ */
+function SchemaSection({ detail, canEdit }: { detail: DatasetDetail; canEdit: boolean }) {
+  const uid = useId();
+  const [check, setCheck] = useState<SchemaCheck | null>(detail.schema ?? null);
+  const act = useAction();
+  const bad = check?.status === 'changed' || check?.status === 'failed';
+  const said = !check
+    ? t('schema.notYet')
+    : check.status === 'ok'
+      ? t('schema.ok')
+      : check.status === 'failed'
+        ? t('schema.failed', { detail: check.detail ?? '' })
+        : check.status === 'billed'
+          ? t('schema.billed')
+          : check.status === 'unused'
+            ? t('schema.unused')
+            : t('schema.changed');
+  return (
+    <section className="qe-notes" aria-labelledby={`${uid}-schema`}>
+      <h2 className="qe-h2" id={`${uid}-schema`}>
+        {t('schema.title')}
+      </h2>
+      <p className="muted small">{t('schema.intro')}</p>
+      <p className={`small${bad ? ' warn-text' : ''}`} role="status">
+        {bad && <Icon icon={TriangleAlert} />}
+        {said}
+        {check?.checked_at && <span className="muted"> · {t('fresh.checked', { when: relativeTime(check.checked_at) })}</span>}
+      </p>
+      {check?.status === 'changed' && (
+        <ul className="small schema-diff">
+          {check.missing.length > 0 && <li>{t('schema.missing', { columns: check.missing.join(', ') })}</li>}
+          {check.changed.map((c) => (
+            <li key={c.name}>{t('schema.typeChanged', { column: c.name, was: c.was, now: c.now })}</li>
+          ))}
+          {check.added.length > 0 && <li className="muted">{t('schema.added', { columns: check.added.map((c) => c.name).join(', ') })}</li>}
+        </ul>
+      )}
+      {check?.status === 'changed' && canEdit && <p className="muted small">{t('schema.fix')}</p>}
+      {canEdit && check?.status !== 'billed' && (
+        <div className="row">
+          <button type="button" className="btn btn-small field-button" disabled={act.busy} onClick={() => void act.run(async () => setCheck((await datasets.checkSchema(detail.name)).schema))}>
+            {act.busy ? t('schema.checking') : t('fresh.checkNow')}
+          </button>
+        </div>
+      )}
       <ErrorText>{act.error}</ErrorText>
     </section>
   );

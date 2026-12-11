@@ -1686,6 +1686,15 @@ export class Dashboards {
           [this.#who.teamId, [...new Set(entries.map(([, entry]) => entry.dataset))]],
         )
       : [];
+    // Data sources whose dataset no longer gives some of the columns it was saved with (dataset-schema.ts): blocks
+    // that read them show nothing, and the page says why.
+    const gone = entries.length
+      ? await this.#s.db.query<{ name: string; missing: string[] }>(
+          `SELECT d.name, s.missing FROM datasets d JOIN dataset_schema s ON s.dataset_id = d.id
+            WHERE d.team_id = $1 AND d.name = ANY($2) AND s.status = 'changed' AND jsonb_array_length(s.missing) > 0`,
+          [this.#who.teamId, [...new Set(entries.map(([, entry]) => entry.dataset))]],
+        )
+      : [];
     return {
       name,
       version: dashboard.version,
@@ -1699,6 +1708,14 @@ export class Dashboards {
             late: entries.flatMap(([source, entry]) => {
               const l = late.find((x) => x.name === entry.dataset);
               return l ? [{ source, label: entry.label ?? source, newest: l.newest, within_hours: l.within_hours }] : [];
+            }),
+          }
+        : {}),
+      ...(gone.length
+        ? {
+            columns_gone: entries.flatMap(([source, entry]) => {
+              const g = gone.find((x) => x.name === entry.dataset);
+              return g ? [{ source, label: entry.label ?? source, missing: g.missing }] : [];
             }),
           }
         : {}),

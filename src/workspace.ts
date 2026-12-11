@@ -5,8 +5,9 @@ import type { ConnectionRow } from './admin.js';
 import type { Principal } from './auth.js';
 import type { ConnectorPool } from './connectors/pool.js';
 import type { FileStore } from './connectors/files.js';
-import { notify } from './notifications.js';
+import { notify, teamLeads } from './notifications.js';
 import { recordHealth, statusOf, WITHIN_HOURS, type Expectation, type Freshness, type HealthStatus } from './dataset-health.js';
+import { columnsOnly, compareColumns, recordSchema, type SchemaCheck, type SchemaStatus } from './dataset-schema.js';
 import { RESULT_BYTES, type ExportSink, type Lane, type QueryOptions, type QueryResult, type StreamResult } from './connectors/types.js';
 import { UserError } from './errors.js';
 import { listGuides } from './guides.js';
@@ -230,6 +231,8 @@ interface DatasetRow {
   health_rows: number | string | null;
   health_checked_at: Date | string | null;
   health_detail: string | null;
+  /** What the daily check of its columns found (null before the first, or while one runs). */
+  schema_check: (Omit<SchemaCheck, 'checked_at'> & { checked_at: string }) | null;
 }
 
 /** Longest note on a column: a sentence or two. */
@@ -615,10 +618,20 @@ export class Workspace {
    */
   async listDatasets(input: { name?: string | undefined } = {}) {
     if (input.name) return { datasets: [await this.datasetDetail(input.name)] };
-    const rows = await this.#s.db.query<{ name: string; description: string; parameters: ParamDef[]; connection_name: string; certified: boolean; bases: string[]; health: HealthStatus | null }>(
+    const rows = await this.#s.db.query<{
+      name: string;
+      description: string;
+      parameters: ParamDef[];
+      connection_name: string;
+      certified: boolean;
+      bases: string[];
+      health: HealthStatus | null;
+      schema: SchemaStatus | null;
+    }>(
       `SELECT d.name, d.description, d.parameters, c.name AS connection_name, d.certified_at IS NOT NULL AS certified, d.bases,
-              CASE WHEN d.expect IS NULL THEN NULL ELSE h.status END AS health
+              CASE WHEN d.expect IS NULL THEN NULL ELSE h.status END AS health, s.status AS schema
          FROM datasets d JOIN connections c ON c.id = d.connection_id LEFT JOIN dataset_health h ON h.dataset_id = d.id
+         LEFT JOIN dataset_schema s ON s.dataset_id = d.id
         WHERE d.team_id = $1 ORDER BY (d.certified_at IS NULL), d.name`,
       [this.who.teamId],
     );
@@ -632,6 +645,8 @@ export class Workspace {
         ...(d.bases.length ? { built_on: d.bases } : {}),
         // Its data arrives later than expected, or the check could not read it: say so before explaining a change.
         ...(d.health === 'late' || d.health === 'failed' || d.health === 'empty' ? { freshness: d.health } : {}),
+        // It no longer gives the columns it was saved with, or no longer runs (the daily check).
+        ...(d.schema === 'changed' || d.schema === 'failed' ? { columns_check: d.schema } : {}),
       })),
       note: 'In short. Give a name to get one dataset in full: its description, parameters (types and defaults), output columns and SQL.',
     };
@@ -643,9 +658,11 @@ export class Workspace {
       `SELECT d.id, d.name, d.description, d.sql, d.parameters, d.columns, d.connection_id,
               c.name AS connection_name, d.version, d.updated_at, d.certified_at, u.name AS certified_by_name, d.bases,
               d.column_notes, d.suggested_notes, d.expect, h.status AS health_status, h.newest AS health_newest,
-              h.row_count AS health_rows, h.checked_at AS health_checked_at, h.detail AS health_detail
+              h.row_count AS health_rows, h.checked_at AS health_checked_at, h.detail AS health_detail,
+              CASE WHEN s.status = 'checking' THEN NULL ELSE jsonb_build_object('status', s.status, 'checked_at', s.checked_at, 'missing', s.missing,
+                'changed', s.changed, 'added', s.added, 'detail', s.detail) END AS schema_check
          FROM datasets d JOIN connections c ON c.id = d.connection_id LEFT JOIN users u ON u.id = d.certified_by
-         LEFT JOIN dataset_health h ON h.dataset_id = d.id
+         LEFT JOIN dataset_health h ON h.dataset_id = d.id LEFT JOIN dataset_schema s ON s.dataset_id = d.id
         WHERE d.team_id = $1 AND d.name = $2`,
       [this.who.teamId, name],
     );
@@ -678,6 +695,8 @@ export class Workspace {
             } satisfies Freshness,
           }
         : {}),
+      // Whether it still gives the columns it was saved with: a column gone explains an empty chart.
+      ...(d.schema_check ? { schema: { ...d.schema_check, checked_at: new Date(d.schema_check.checked_at).toISOString() } satisfies SchemaCheck } : {}),
       sql: d.sql,
       // The datasets its SQL selects from, as {{dataset:name}}: their latest versions run inside it.
       ...(d.bases.length ? { built_on: d.bases } : {}),
@@ -780,6 +799,57 @@ export class Workspace {
       await notify(this.#s.db, { userIds: [d.expect.set_by], teamId: this.who.teamId, kind: 'dataset.late', subject: { href: `/data/dataset/${encodeURIComponent(name)}`, dataset: name, newest: found.newest ?? '' } });
     }
     return { column: d.expect.column, within_hours: d.expect.within_hours, status: found.status, newest: found.newest ?? null, rows: found.rows ?? null, checked_at: new Date().toISOString(), detail: found.detail ?? null };
+  }
+
+  /**
+   * Whether the dataset still gives the columns it was saved with: its columns asked for without its rows, compared
+   * with the saved ones, and kept for the dataset. The team's leads and whoever last saved it are told once when it
+   * stops giving them, or stops running (others than whoever asked for the check, when a person did). A dataset whose
+   * connection charges for every query is never checked.
+   */
+  async checkSchema(name: string, signal?: AbortSignal, options: { asked?: boolean } = {}): Promise<SchemaCheck> {
+    const rows = await this.#s.db.query<{ id: string; columns: { name: string; type: string }[]; updated_by: string | null; connection: string; kind: string }>(
+      'SELECT d.id, d.columns, d.updated_by, c.name AS connection, c.kind FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE d.team_id = $1 AND d.name = $2',
+      [this.who.teamId, name],
+    );
+    const d = rows[0];
+    if (!d) throw new UserError(`There is no dataset "${name}" in this team.`, 'not_found', 'dataset.not_found', { p1: name });
+    let found: Parameters<typeof recordSchema>[2];
+    // Asking for no rows still bills a query there (BigQuery bills the columns a query names, whatever its LIMIT).
+    if (pluginKind(d.kind)?.billed) {
+      await recordSchema(this.#s.db, d.id, { status: 'billed' });
+      return { status: 'billed', checked_at: new Date().toISOString(), missing: [], changed: [], added: [], detail: null };
+    }
+    try {
+      const out = await this.runQuery({ connection: d.connection, sql: columnsOnly(name, dialectOf(d.kind)), max_rows: 1 }, signal, 'health');
+      const columns = out.columns.map(({ name: n, type }) => ({ name: n, type }));
+      const diff = compareColumns(d.columns, columns);
+      found = { status: diff.missing.length || diff.changed.length ? 'changed' : 'ok', columns, ...diff };
+    } catch (err) {
+      found = { status: 'failed', detail: err instanceof Error ? err.message : String(err) };
+    }
+    const [was] = await this.#s.db.query<{ status: SchemaStatus }>('SELECT status FROM dataset_schema WHERE dataset_id = $1', [d.id]);
+    await recordSchema(this.#s.db, d.id, found);
+    // Told once, when it turns: a dataset that keeps failing is not news every morning.
+    if ((found.status === 'changed' || found.status === 'failed') && was?.status !== found.status) {
+      const people = [...(await teamLeads(this.#s.db, this.who.teamId)), ...(d.updated_by ? [d.updated_by] : [])];
+      await notify(this.#s.db, {
+        userIds: people,
+        teamId: this.who.teamId,
+        kind: 'dataset.schema_changed',
+        subject: { href: `/data/dataset/${encodeURIComponent(name)}`, dataset: name, missing: (found.missing ?? []).join(', '), failed: found.status === 'failed' ? '1' : '' },
+        // Whoever asked for the check sees what it found: the others are told.
+        by: options.asked ? this.who.userId : undefined,
+      });
+    }
+    return {
+      status: found.status,
+      checked_at: new Date().toISOString(),
+      missing: found.missing ?? [],
+      changed: found.changed ?? [],
+      added: found.added ?? [],
+      detail: found.detail ?? null,
+    };
   }
 
   async #notesOf(name: string) {
@@ -941,6 +1011,8 @@ export class Workspace {
       );
       return row;
     });
+    // Its saved columns are the ones it gives now: what the daily check of them found is over.
+    await this.#s.db.query('DELETE FROM dataset_schema WHERE dataset_id = $1', [saved.id]);
     const notes: string[] = [];
     if (old?.certified && !saved.certified) {
       notes.push('This dataset was certified by a team lead. Changing its query removed the certification: tell the person, so a lead can check it and certify it again.');

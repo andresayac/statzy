@@ -113,6 +113,12 @@ export function datasetRoutes(app: ApiApp, k: RouteContext) {
     return c.json({ freshness: await new Workspace(services, who).checkFreshness(c.req.param('name'), c.req.raw.signal) });
   });
 
+  /** Checks its columns now, as the daily check does: the ones it gives against the ones saved with it. */
+  app.post('/api/datasets/:name/schema/check', async (c) => {
+    const who = editor(c);
+    return c.json({ schema: await new Workspace(services, who).checkSchema(c.req.param('name'), c.req.raw.signal, { asked: true }) });
+  });
+
   /** Tries a query as the assistant's run_query does: its first rows, how long it took, or the error as it came. */
   app.post('/api/datasets/preview', async (c) => {
     const who = editor(c);

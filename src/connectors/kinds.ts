@@ -20,6 +20,8 @@ export interface PluginConnectorKind {
   notes?: string | undefined;
   /** False when it has no user or password. */
   credentials: boolean;
+  /** Every query costs money: the platform's own checks (a dataset's columns each day) leave it out. */
+  billed?: boolean | undefined;
   /** The port of an address that names none, for a kind that reaches a server over the network (a database agent can reach it). */
   port?: number | undefined;
   plugin: string;

@@ -233,7 +233,17 @@ export interface ComponentAttribute {
 /** Where a team's data comes from, as anyone in it sees it. */
 export interface TeamData {
   connections: { name: string; kind: string; databases: string[] }[];
-  datasets: { name: string; certified: boolean; description: string; connection: string; parameters: string[]; built_on?: string[]; freshness?: 'late' | 'failed' | 'empty' }[];
+  datasets: {
+    name: string;
+    certified: boolean;
+    description: string;
+    connection: string;
+    parameters: string[];
+    built_on?: string[];
+    freshness?: 'late' | 'failed' | 'empty';
+    /** The daily check of its columns: some are gone or changed type, or it no longer runs. */
+    columns_check?: 'changed' | 'failed';
+  }[];
   /** A lead: changes them in the team's settings. */
   can_manage: boolean;
   /** An editor or a lead: writes and fixes datasets by hand. */
@@ -291,6 +301,8 @@ export interface DashboardData {
   refresh_seconds?: number | null;
   /** Data sources whose dataset's data is later than expected: the page says so. */
   late?: { source: string; label: string; newest: string | null; within_hours: number }[];
+  /** Data sources whose dataset no longer gives some of the columns it was saved with (the daily check). */
+  columns_gone?: { source: string; label: string; missing: string[] }[];
 }
 
 /** Who else has a draft open, and the newest version of it. */

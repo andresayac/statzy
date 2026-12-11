@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AtSign, Bell as BellIcon, Blocks, CalendarClock, Clock, FileWarning, MessageSquare, Share2, Settings2 } from 'lucide-react';
+import { AtSign, Bell as BellIcon, Blocks, CalendarClock, Clock, Columns3, FileWarning, MessageSquare, Share2, Settings2 } from 'lucide-react';
 import { api, errorText } from './api';
 import type { NotificationItem, NotificationKind } from './api/dashboards';
 import { relativeTime, t, type MessageKey } from './i18n';
@@ -22,6 +22,7 @@ const ICONS: Record<NotificationKind, typeof BellIcon> = {
   'schedule.failing': CalendarClock,
   'dataset.late': Clock,
   'file.refresh_failed': FileWarning,
+  'dataset.schema_changed': Columns3,
 };
 
 /** How often the count may be read again when the window comes back, at most. */
@@ -33,6 +34,8 @@ export function notificationText(n: Pick<NotificationItem, 'kind' | 'subject'>):
   const vars: Record<string, string> = { ...s };
   if (n.kind === 'dataset.late' && s['newest']) vars['newest'] = formatDay(s['newest'].slice(0, 10));
   if (n.kind === 'schedule.paused' || n.kind === 'schedule.failing') vars['what'] = t(s['what'] === 'investigation' ? 'notif.what.question' : 'notif.what.delivery');
+  // A dataset that stopped running, or that lost columns, or only changed their types.
+  if (n.kind === 'dataset.schema_changed') return t(s['failed'] ? 'notif.dataset.schema_failed' : s['missing'] ? 'notif.dataset.schema_changed' : 'notif.dataset.schema_types', vars);
   return t(`notif.${n.kind}` as MessageKey, vars);
 }
 

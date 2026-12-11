@@ -2344,6 +2344,8 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 .files-pick { align-items: flex-end; }
 .files-pick .field { min-width: min(260px, 100%); }
 .files-sample, .files-list { border-top: 1px solid var(--line); padding-top: 12px; }
+/* What the daily check of a dataset's columns found: gone, of another type, new. */
+.schema-diff { margin: 0; padding-left: 18px; }
 /* An incremental extract: its key columns side by side, and reading it again from a value under its row. */
 .ext-inc { border-left: 2px solid var(--line); padding-left: 12px; }
 .ext-inc-keys { flex-wrap: wrap; gap: 4px 14px; }

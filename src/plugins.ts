@@ -82,6 +82,8 @@ const ConnectorSpecSchema = z
     notes: z.string().min(1).max(1000).optional(),
     /** false when it has no user or password (a file). */
     credentials: z.boolean().optional(),
+    /** true when every query costs money (BigQuery, Snowflake): the platform's own checks leave it out. */
+    billed: z.boolean().optional(),
     /**
      * The port its addresses use when they name none: it reaches a server over
      * the network, at the address's host, so a database agent can reach it too.
