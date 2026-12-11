@@ -167,8 +167,8 @@ export const MAX_SEARCH = 200;
 export type VersionKind = 'draft' | 'published';
 /** A version to show: the draft, the published one, or an earlier one by number (editors only). */
 export type VersionRef = VersionKind | number;
-/** Who saved a version: an assistant through MCP, a person in the web app, or the web app's assistant. */
-export type VersionSource = 'mcp' | 'web' | 'ai';
+/** Who saved a version: an assistant through MCP, a person in the web app, the web app's assistant, or an import of a bundle of files. */
+export type VersionSource = 'mcp' | 'web' | 'ai' | 'import';
 
 interface DashboardRow {
   id: string;
@@ -1287,6 +1287,28 @@ export class Dashboards {
   async forLinks(slug: string): Promise<{ id: string; name: string }> {
     const d = await this.#editable(slug);
     return { id: d.id, name: d.slug };
+  }
+
+  /**
+   * A version of a dashboard the person may change, as a bundle of files takes it: its page, and for the
+   * published one the dataset versions it was published with (null: the latest).
+   */
+  async forExport(slug: string, kind: VersionKind): Promise<{ id: string; name: string; version: number; doc: DashboardDoc; pins: DatasetPins | null }> {
+    const d = await this.#editable(slug);
+    const { dashboard, pins } = await this.#load(slug, kind);
+    return { id: d.id, name: d.slug, version: dashboard.version.number, doc: dashboard.doc, pins };
+  }
+
+  /**
+   * Where a bundle would go under this name: nothing yet, a dashboard the person may change (its latest
+   * draft, to compare with and to save over), or one they may not, whose name the import cannot take.
+   */
+  async importTarget(name: string): Promise<{ exists: false } | { exists: true; editable: false } | { exists: true; editable: true; version: number; doc: DashboardDoc; archived: boolean }> {
+    const d = await this.#find(name);
+    if (!d) return { exists: false };
+    if (!this.canEdit(d)) return { exists: true, editable: false };
+    const rows = await this.#s.db.query<{ doc: DashboardDoc }>('SELECT doc FROM dashboard_versions WHERE dashboard_id = $1 AND version = $2', [d.id, d.draft_version]);
+    return { exists: true, editable: true, version: d.draft_version, doc: rows[0]!.doc, archived: d.archived_at !== null };
   }
 
   /** A dashboard the caller can edit; one they can only see says so, and one they cannot see looks missing. */

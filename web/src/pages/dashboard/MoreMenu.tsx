@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AppWindow, Archive, Check, CopyPlus, Ellipsis, Eye, FolderInput, History, Link as LinkIcon, MessageSquare, MousePointerClick, Share2, MonitorPlay } from 'lucide-react';
+import { AppWindow, Archive, Check, CopyPlus, Ellipsis, Eye, FileArchive, FolderInput, History, Link as LinkIcon, MessageSquare, MousePointerClick, Share2, MonitorPlay } from 'lucide-react';
 import { api, type Dashboard } from '../../api';
 import { t } from '../../i18n';
 import { useNavigate } from '../../router';
@@ -28,6 +28,8 @@ export function MoreMenu(props: {
   onShare?: (() => void) | undefined;
   /** Opens how to put the published dashboard on a wall screen. */
   onPresent?: (() => void) | undefined;
+  /** Downloads this version as files (a zip), for those who may change it. */
+  onDownloadFiles?: (() => void) | undefined;
 }) {
   const { dash, busy } = props;
   const navigate = useNavigate();
@@ -153,6 +155,22 @@ export function MoreMenu(props: {
             <Icon icon={AppWindow} />
             <span>{t('tabs.openAnother')}</span>
           </button>
+          {props.onDownloadFiles && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              disabled={busy}
+              title={t('dash.bundle.hint')}
+              onClick={() => {
+                close();
+                props.onDownloadFiles?.();
+              }}
+            >
+              <Icon icon={FileArchive} />
+              <span>{t('dash.bundle.download')}</span>
+            </button>
+          )}
           {!dash.archived && (
             <>
               <hr className="menu-sep" />

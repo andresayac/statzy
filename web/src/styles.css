@@ -2546,6 +2546,16 @@ html[data-present] .edit-tips { display: none !important; }
 .present-actions { display: inline-flex; gap: 2px; }
 .present-dialog { width: min(440px, 100%); }
 
+/* Importing a dashboard exported as files (BundleImport.tsx): what it would do, then what it did. */
+.modal.bundle-dialog { width: min(600px, 100%); }
+.bundle-dialog .modal-body { padding-top: var(--space-3); gap: var(--space-3); }
+.bundle-dialog h3 { font-size: 13px; font-weight: 600; color: var(--muted); }
+.bundle-dialog .token-list li { padding: 8px 0; }
+.bundle-dialog .token-list .form-error { flex-basis: 100%; }
+.bundle-foot { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.bundle-pick { align-items: flex-end; }
+.bundle-pick select { min-width: 220px; }
+
 /* A detail list a page at a time. */
 .drill-pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-3); }
 

@@ -120,6 +120,7 @@ With Docker the variables go in `deploy/.env` (see its `.env.example`); from the
 | `plugin new`, `plugin check`, `plugin preview`, `plugin guide`, `plugin pack` | The plugin kit, without the database: a plugin to start from, a check that draws its examples, a live preview, the contract, a zip for a gallery ([docs/plugins.md](plugins.md)) |
 | `plugin gallery`, `plugin install`, `plugin remove` | The plugin gallery: what it offers, installing (checked first) or removing one in `DATA_DIR/plugins`; it applies at the next start |
 | `backup`, `backup verify`, `restore` | A copy of the installation, checked against its manifest, and putting one back ([Backups](#backups)) |
+| `dashboard export`, `dashboard import` | A dashboard as files, as a member of the team: its page, the datasets it reads, the team's components and images it uses, never data; and imported into a team as a draft, with `--dry-run` to see what it would do first ([docs/dashboards-as-files.md](dashboards-as-files.md)) |
 | `secret-key reseal` | After replacing `SECRET_KEY`: seals every kept secret again with the new key |
 | `agent` | The database agent, without the platform's database: run in another network with `AGENT_URL`, `AGENT_TOKEN` and `AGENT_ALLOW` ([docs/agents.md](agents.md)) |
 

@@ -223,7 +223,7 @@ The assumptions the assistant made (CRE-5) and the plan it explains before build
 | VIS-5 | **Share with another team.** Whoever shares chooses: "with this dashboard's data" (the other team sees the same as the author, only in that dashboard) or "as a template" (the other team receives a copy and connects it to its own databases). | Support | Done. With its data, the other team's members open the published version read-only, read as whoever shared it, without reaching its datasets or queries. As a template, the other team starts from it in the creation wizard, where the assistant keeps its layout and plans it with that team's data |
 | VIS-6 | Sharing with the data requires share permission, is logged and can be revoked. | Support | Done. The owner or a lead shares a dashboard published for the team or an area; it stops while that is no longer so or while whoever shared it can no longer share it, is revoked by anyone who may share it, and both are logged |
 
-Also later, without identifiers yet: export to Excel, data typed in by hand, and git sync.
+Also later, without identifiers yet: export to Excel and data typed in by hand. Git sync is done as files: a dashboard exported as a bundle and imported as a draft ([dashboards-as-files.md](dashboards-as-files.md)), with no sync service.
 
 ### 5.8 Ask the data
 

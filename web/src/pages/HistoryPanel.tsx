@@ -9,7 +9,7 @@ import { ErrorText } from '../ui';
  * one or bring it back as the new draft.
  */
 
-const SOURCES: Record<string, MessageKey> = { web: 'hist.source.web', ai: 'hist.source.ai', mcp: 'hist.source.mcp' };
+const SOURCES: Record<string, MessageKey> = { web: 'hist.source.web', ai: 'hist.source.ai', mcp: 'hist.source.mcp', import: 'hist.source.import' };
 
 export function HistoryPanel(props: {
   name: string;

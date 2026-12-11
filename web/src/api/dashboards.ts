@@ -140,7 +140,7 @@ export interface DashboardAccess {
 export interface DashboardVersions {
   draft: number;
   published: number | null;
-  versions: { number: number; author: string | null; source: 'web' | 'ai' | 'mcp'; saved_at: string; changes: BlockChanges }[];
+  versions: { number: number; author: string | null; source: 'web' | 'ai' | 'mcp' | 'import'; saved_at: string; changes: BlockChanges }[];
 }
 
 export type DashboardFilter =

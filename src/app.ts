@@ -12,6 +12,7 @@ import { MAX_UPLOAD_BYTES } from './files.js';
 import { MAX_IMPORT_BYTES } from './imports.js';
 import { MAX_GUIDE_IMPORT_BYTES } from './guides.js';
 import { MAX_PAGE_UPLOAD_BYTES } from './pages.js';
+import { MAX_BUNDLE_BYTES, MAX_BUNDLE_UPLOAD_BYTES } from './dashboards/bundle.js';
 import { pageFileRoutes } from './http/pages.js';
 import { authenticate, type Principal } from './auth.js';
 import { apiRoutes, type ApiOptions } from './http/api.js';
@@ -69,6 +70,8 @@ const IMPORT_PATH = /^\/api\/files$/;
 const GUIDE_IMPORT_PATH = /^\/api\/admin\/teams\/[^/]+\/[^/]+\/guides\/import$/;
 /** Where a page made outside the platform is uploaded: its files as base64 in JSON. */
 const PAGE_UPLOAD_PATH = /^\/api\/pages$/;
+/** Where a dashboard exported as files is read and imported: its zip as base64 in JSON. */
+const BUNDLE_PATH = /^\/api\/bundles\/(?:plan|import)$/;
 /**
  * Asked by load balancers, orchestrators and scrapers, which may name the server by its IP or an internal
  * name: they carry no cookie and change nothing (/metrics asks for its token), so no Host check stands before them.
@@ -135,12 +138,15 @@ export function createApp(input: McpServices, options: AppOptions) {
   const guideImportLimit = bodyLimit({ maxSize: MAX_GUIDE_IMPORT_BYTES, onError: tooLarge('8 MB') });
   // A page's files come as base64 in JSON: 10 MB of files, and room around them.
   const pageUploadLimit = bodyLimit({ maxSize: MAX_PAGE_UPLOAD_BYTES, onError: tooLarge('10 MB') });
+  // A dashboard as files: a page, its images and its text.
+  const bundleLimit = bodyLimit({ maxSize: MAX_BUNDLE_UPLOAD_BYTES, onError: tooLarge(`${MAX_BUNDLE_BYTES / 1024 / 1024} MB`) });
   app.use('/api/*', (c, next) => {
     if (c.req.method !== 'POST') return apiLimit(c, next);
     if (UPLOAD_PATH.test(c.req.path)) return uploadLimit(c, next);
     if (IMPORT_PATH.test(c.req.path)) return importLimit(c, next);
     if (GUIDE_IMPORT_PATH.test(c.req.path)) return guideImportLimit(c, next);
     if (PAGE_UPLOAD_PATH.test(c.req.path)) return pageUploadLimit(c, next);
+    if (BUNDLE_PATH.test(c.req.path)) return bundleLimit(c, next);
     return apiLimit(c, next);
   });
   // Answers of the web API are compressed (data and CSV downloads shrink several

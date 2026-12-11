@@ -10,6 +10,7 @@ import { ErrorText, Icon, initials } from '../ui';
 import { useTabReturns, useTabTitle } from '../tabs';
 import { GettingStarted } from './GettingStarted';
 import { PageUploadMenu } from './PageUpload';
+import { BundleImport } from './BundleImport';
 import { Wireframe } from './Wireframe';
 import { fold } from '../lib/text';
 import { FavouriteButton } from './dashboard/FavouriteButton';
@@ -123,6 +124,8 @@ export function Home({ team }: { team: Me['teams'][number] }) {
   const area = query.get('area') ?? '';
   const [search, setSearch] = useState(query.get('q') ?? '');
   const [startShown, setStartShown] = useState(false);
+  /** A dashboard exported as files, picked to import. */
+  const [importing, setImporting] = useState<File | null>(null);
   const [received, setReceived] = useState<ReceivedShare[]>([]);
   /** The template gallery, read when its tab is open. */
   const [gallery, setGallery] = useState<{ team: TeamTemplate[]; shared: SharedTemplate[] } | null>(null);
@@ -300,7 +303,22 @@ export function Home({ team }: { team: Me['teams'][number] }) {
             </button>
           </div>
           {/* A report someone already has as a web page, published as it is. */}
-          <PageUploadMenu label={t('page.upload.button')} onUploaded={(saved) => navigate(`/d/${encodeURIComponent(saved.name)}?version=draft`)} />
+          <PageUploadMenu
+            label={team.role === 'viewer' ? t('page.upload.button') : t('home.upload')}
+            onUploaded={(saved) => navigate(`/d/${encodeURIComponent(saved.name)}?version=draft`)}
+            // A dashboard exported as files, from another team or installation: its datasets are saved too, so not for viewers.
+            onBundle={team.role === 'viewer' ? undefined : setImporting}
+          />
+          {importing && (
+            <BundleImport
+              file={importing}
+              onClose={() => setImporting(null)}
+              onOpen={(name) => {
+                setImporting(null);
+                navigate(`/d/${encodeURIComponent(name)}?version=draft`);
+              }}
+            />
+          )}
           {/* The menu's own New dashboard is the page's primary action while the menu is in view: this one shows when it is not. */}
           {assistant && (
             <Link href="/new" className="btn btn-primary home-new">

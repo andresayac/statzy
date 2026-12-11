@@ -887,8 +887,8 @@ export class Workspace {
     /** create: only a new dataset; one of the name already in the team is refused, never replaced. */
     input: { name: string; description?: string; connection?: string; sql: string; parameters?: ParamDef[]; create?: boolean },
     signal?: AbortSignal,
-    /** Who saved it, in the query log: the assistant's tool, or a person in the web app. */
-    source: 'save_dataset' | 'web' = 'save_dataset',
+    /** Who saved it, in the query log: the assistant's tool, a person in the web app, or an import of a bundle of files. */
+    source: 'save_dataset' | 'web' | 'import' = 'save_dataset',
   ) {
     if (this.who.role === 'viewer') {
       throw new UserError(

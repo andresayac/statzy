@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useChatStatus } from '../queries';
-import { api, ApiError, downloadFile, errorText, fetchFile, installationExtras, type AiUsage, type ChatChange, type ChatContext, type CreatedLink, type Me } from '../api';
+import { api, ApiError, bundles, downloadFile, errorText, fetchFile, installationExtras, type AiUsage, type ChatChange, type ChatContext, type CreatedLink, type Me } from '../api';
 import { SharePanel } from './SharePanel';
 import { AccessPanel } from './dashboard/AccessPanel';
 import { ComponentControls, contextOf, useComponentSpecs } from './dashboard/ComponentControls';
@@ -737,6 +737,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
             onComments={dash.version.kind !== 'history' && !outside && !studio ? () => setPanel('comments') : undefined}
             onShare={dash.can_edit && !studio ? () => setPanel('share') : undefined}
             onPresent={dash.published && !studio ? () => setPresenting(true) : undefined}
+            // The version on screen: the published one, or else the latest draft.
+            onDownloadFiles={dash.can_edit ? () => void housekeeping(() => bundles.download(name, dash.version.kind === 'published' ? 'published' : 'draft')) : undefined}
           />
           <PublishPopover
             name={name}

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { FileUp, FolderUp, Upload } from 'lucide-react';
+import { FileInput, FileUp, FolderUp, Upload } from 'lucide-react';
 import { api, type PageSaved } from '../api';
 import { t } from '../i18n';
 import { ErrorText, Icon, Popover, useAction } from '../ui';
@@ -13,7 +13,7 @@ import { ErrorText, Icon, Popover, useAction } from '../ui';
 /** All of a page's files together, as the server takes them at most. */
 export const PAGE_MAX_BYTES = 10 * 1024 * 1024;
 
-function base64(bytes: ArrayBuffer): string {
+export function base64(bytes: ArrayBuffer): string {
   const view = new Uint8Array(bytes);
   let text = '';
   // In pieces: a call with millions of arguments overflows the stack.
@@ -44,9 +44,12 @@ export function PageUploadMenu(props: {
   label: string;
   className?: string;
   onUploaded: (saved: PageSaved) => void;
+  /** Also offers a dashboard exported as files (a zip), which this hands over to be imported. */
+  onBundle?: ((file: File) => void) | undefined;
 }) {
   const file = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
+  const bundle = useRef<HTMLInputElement>(null);
   const action = useAction();
 
   const upload = (picked: File[]) =>
@@ -71,6 +74,19 @@ export function PageUploadMenu(props: {
       <input ref={file} type="file" hidden accept=".html,.htm,.zip,text/html,application/zip" onChange={picker(false)} />
       {/* Chromium, Firefox and Safari all pick a folder with this attribute (React has no name for it). */}
       <input ref={folder} type="file" hidden multiple {...{ webkitdirectory: '' }} onChange={picker(true)} />
+      {props.onBundle && (
+        <input
+          ref={bundle}
+          type="file"
+          hidden
+          accept=".zip,application/zip"
+          onChange={(e) => {
+            const picked = e.target.files?.[0];
+            e.target.value = '';
+            if (picked) props.onBundle?.(picked);
+          }}
+        />
+      )}
       <Popover
         className={props.className ?? 'btn'}
         label={
@@ -84,6 +100,8 @@ export function PageUploadMenu(props: {
       >
         {(close) => (
           <>
+            {/* Beside a dashboard exported as files, the page's two ways say what they are. */}
+            {props.onBundle && <p className="menu-label">{t('bundle.menuPage')}</p>}
             <button
               type="button"
               role="menuitem"
@@ -109,6 +127,24 @@ export function PageUploadMenu(props: {
               <span>{t('page.upload.folder')}</span>
             </button>
             <p className="menu-note">{t('page.upload.hint')}</p>
+            {props.onBundle && (
+              <>
+                <hr className="menu-sep" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="menu-item"
+                  onClick={() => {
+                    close();
+                    bundle.current?.click();
+                  }}
+                >
+                  <Icon icon={FileInput} />
+                  <span>{t('bundle.menu')}</span>
+                </button>
+                <p className="menu-note">{t('bundle.menuHint')}</p>
+              </>
+            )}
           </>
         )}
       </Popover>

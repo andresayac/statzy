@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -47,6 +47,10 @@ import { ServerPlugins } from './server-plugins.js';
 /** A throwaway connector per kind of database, to check a credential before saving it. */
 import { addOrganizationAdmin, createPasswordReset, findOrganization, listPeopleAdmins, removeOrganizationAdmin, setInstallationAdmin } from './access.js';
 import { backup, restore, verifyBackup } from './backup.js';
+import { principalFor } from './auth.js';
+import { BUNDLE_FORMAT, exportBundle, filesOfZip, importBundle, MANIFEST_FILE, MAX_BUNDLE_BYTES, planImport, readBundle, zipBundle, type BundleFile } from './dashboards/bundle.js';
+import type { PlatformServices } from './dashboards/service.js';
+import type { BundleImported, BundlePlan } from './shared/api/bundles.js';
 
 const HELP = `Statzy administration
 
@@ -85,6 +89,15 @@ Usage: pnpm run cli <command> [options]
   backup verify <folder>                 Checks every file of a backup against its manifest
   restore --from <folder> [--force]      Puts a backup back (the same SECRET_KEY needed); --force replaces what is there,
                                          keeping the embedded database, files and plugins aside, not deleted
+  dashboard export --team <org/team> --as <email> --name <dashboard> --out <folder | file.zip> [--draft]
+                                         A dashboard as files (docs/dashboards-as-files.md): its published version
+                                         (--draft: its latest draft), the datasets it reads, the team's components and
+                                         images it uses; never data, credentials or people. Exported again into the
+                                         same folder, it replaces the files of the bundle there and nothing else
+  dashboard import <folder | file.zip> --team <org/team> --as <email> [--name <dashboard>]
+                   [--connection <theirs=ours,...>] [--dry-run]
+                                         Saves the datasets, proposes the components for review and saves the
+                                         dashboard as a draft, as that person; --dry-run says what it would do
   secret-key reseal                      After replacing SECRET_KEY (the old one in SECRET_KEY_PREVIOUS): seals every
                                          kept secret again with the new key; then SECRET_KEY_PREVIOUS can go
 
@@ -111,6 +124,7 @@ Database agent, run in the network of databases the platform cannot reach (no da
 With the embedded database, stop the server before running these commands.`;
 
 type Flags = Record<string, string | undefined>;
+type Switches = { upgrade?: boolean; force?: boolean; draft?: boolean; 'dry-run'?: boolean };
 
 /** The options each command takes: one it does not take is refused, never silently ignored. */
 export const OPTIONS: Record<string, readonly string[]> = {
@@ -152,19 +166,20 @@ export const OPTIONS: Record<string, readonly string[]> = {
   restore: ['from', 'force'],
   'secret-key reseal': [],
   agent: ['url', 'allow', 'token'],
+  'dashboard export': ['team', 'as', 'name', 'out', 'draft'],
+  'dashboard import': ['team', 'as', 'name', 'connection', 'dry-run'],
 };
 
+/** Options that are switches: present or not, with no value. */
+const SWITCHES = new Set(['upgrade', 'force', 'draft', 'dry-run']);
+
 /** Reads a command line: the command, its action and what follows, and its options, each checked against the command. */
-export function parseCommandLine(argv: string[]): { command?: string; action?: string; target?: string; flags: Flags & { upgrade?: boolean; force?: boolean } } {
+export function parseCommandLine(argv: string[]): { command?: string; action?: string; target?: string; flags: Flags & Switches } {
   const { positionals, values } = parseArgs({
     args: argv,
     allowPositionals: true,
     strict: true,
-    options: Object.fromEntries([
-      ...[...new Set(Object.values(OPTIONS).flat())].filter((k) => k !== 'upgrade' && k !== 'force').map((k) => [k, { type: 'string' as const }]),
-      ['upgrade', { type: 'boolean' as const }],
-      ['force', { type: 'boolean' as const }],
-    ]),
+    options: Object.fromEntries([...new Set(Object.values(OPTIONS).flat())].map((k) => [k, { type: SWITCHES.has(k) ? ('boolean' as const) : ('string' as const) }])),
   });
   const [command, action, target] = positionals;
   const key = action && OPTIONS[`${command} ${action}`] ? `${command} ${action}` : command;
@@ -175,7 +190,7 @@ export function parseCommandLine(argv: string[]): { command?: string; action?: s
     const takes = allowed!.length ? `It takes ${allowed!.map((k) => `--${k}`).join(', ')}.` : 'It takes no options.';
     throw new UserError(`${stray.map((k) => `--${k}`).join(', ')} ${stray.length > 1 ? 'do' : 'does'} not go with ${key}. ${takes}`);
   }
-  return { ...(command ? { command } : {}), ...(action ? { action } : {}), ...(target ? { target } : {}), flags: values as Flags & { upgrade?: boolean; force?: boolean } };
+  return { ...(command ? { command } : {}), ...(action ? { action } : {}), ...(target ? { target } : {}), flags: values as Flags & Switches };
 }
 
 /**
@@ -577,6 +592,191 @@ export async function run(rt: Runtime, command: string, action: string | undefin
   }
 }
 
+/** The services a command line works with, as the server's: the person's permissions apply in them. */
+function servicesOf(rt: Runtime): PlatformServices {
+  const c = rt.config;
+  return {
+    db: rt.db,
+    pool: rt.pool,
+    files: rt.files,
+    results: rt.results,
+    plugins: rt.plugins,
+    serverPlugins: rt.serverPlugins,
+    timeZone: c.timeZone,
+    currency: c.currency,
+    locale: c.locale,
+  };
+}
+
+/** A member of a team, by their email: a command that acts as a person does what that person may do, no more. */
+async function memberAs(db: Db, team: string, email: string) {
+  const t = await findTeam(db, team);
+  const [user] = await db.query<{ id: string }>('SELECT id FROM users WHERE lower(email) = lower($1)', [email]);
+  const who = user ? await principalFor(db, user.id, t.id) : null;
+  if (!who) throw new UserError(`${email} is not a member of ${team}.`);
+  return who;
+}
+
+/** The bundle files there were in a folder: what an export into it again replaces. Anything else stays. */
+const BUNDLE_ENTRIES = [MANIFEST_FILE, 'dashboard.json', 'dashboard.html', 'datasets', 'components', 'images', 'page'];
+
+/** Writes a bundle into a folder: an empty or new one, or one holding a bundle already (a repository's). */
+export function writeFolder(out: string, files: BundleFile[]) {
+  if (existsSync(out)) {
+    if (!statSync(out).isDirectory()) throw new UserError(`${out} is a file: give a folder, or a name ending in .zip.`);
+    const present = readdirSync(out).filter((f) => !f.startsWith('.'));
+    if (present.length) {
+      let isBundle: boolean;
+      try {
+        isBundle = (JSON.parse(readFileSync(join(out, MANIFEST_FILE), 'utf8')) as { format?: unknown }).format === BUNDLE_FORMAT;
+      } catch {
+        isBundle = false;
+      }
+      if (!isBundle) throw new UserError(`${out} is not empty and holds no dashboard bundle: give an empty folder, or the folder of an earlier export.`);
+      for (const entry of BUNDLE_ENTRIES) rmSync(join(out, entry), { recursive: true, force: true });
+    }
+  }
+  for (const f of files) {
+    const path = join(out, ...f.path.split('/'));
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, f.data);
+  }
+}
+
+/** The files of a bundle on disk: a zip, or a folder (its hidden folders, such as .git, left out). */
+export function readBundleFrom(source: string): BundleFile[] {
+  if (!existsSync(source)) throw new UserError(`There is no ${source}.`);
+  if (!statSync(source).isDirectory()) return filesOfZip(readFileSync(source));
+  const files: BundleFile[] = [];
+  let total = 0;
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path, `${prefix}${entry.name}/`);
+      else if (entry.isFile()) {
+        total += statSync(path).size;
+        if (total > MAX_BUNDLE_BYTES) throw new UserError(`The folder holds more than ${MAX_BUNDLE_BYTES / 1024 / 1024} MB: a bundle is smaller.`);
+        files.push({ path: `${prefix}${entry.name}`, data: readFileSync(path) });
+      }
+    }
+  };
+  walk(source, '');
+  return files;
+}
+
+/** theirs=ours,…: the team's connection for each connection the bundle was written for. */
+function connectionMap(value: string | undefined): Record<string, string> | undefined {
+  if (!value) return undefined;
+  const out: Record<string, string> = {};
+  for (const pair of list(value)) {
+    const [theirs, ours, extra] = pair.split('=');
+    if (!theirs || !ours || extra !== undefined) throw new UserError(`--connection takes pairs such as warehouse=replica; "${pair}" is not one.`);
+    out[theirs] = ours;
+  }
+  return out;
+}
+
+const STATUS_WORDS = { new: 'new', changed: 'changed', unchanged: 'unchanged' } as const;
+
+/** What an import would do, in lines. */
+function planLines(p: BundlePlan): string[] {
+  const lines = [`"${p.title}", its ${p.exported} version, written by version ${p.platform}${p.newer ? ' (newer than this one: something in it may not be understood)' : ''}.`];
+  lines.push(
+    p.blocked === 'name_taken'
+      ? `Dashboard ${p.name}: the team has one of this name that you cannot change. Import it with --name <another>.`
+      : p.blocked === 'archived'
+        ? `Dashboard ${p.name}: archived. Restore it first, or import it with --name <another>.`
+        : `Dashboard ${p.name}: ${p.dashboard === 'new' ? 'new, saved as a draft' : p.dashboard === 'changed' ? 'a new draft over the one it has' : 'unchanged'}.`,
+  );
+  if (p.connections.length) {
+    lines.push('Connections:');
+    for (const c of p.connections) {
+      const to = c.to
+        ? `${c.to}${c.guessed ? ' (the only one of the same kind: check it, or choose with --connection)' : ''}${c.other_dialect ? ' (another SQL dialect: its datasets will likely fail)' : ''}`
+        : `none: choose one with --connection ${c.name}=<one of: ${p.choices.map((x) => x.name).join(', ') || 'the team has none'}>`;
+      lines.push(`  ${c.name} (${c.kind}) → ${to}`);
+    }
+  }
+  if (p.datasets.length) {
+    lines.push('Datasets:');
+    for (const d of p.datasets) lines.push(`  ${d.name}: ${STATUS_WORDS[d.status]}${d.loses_certification ? ', losing its certification' : ''}`);
+  }
+  if (p.components.length) {
+    lines.push('Components of the team:');
+    for (const c of p.components) lines.push(`  ${c.tag}: ${STATUS_WORDS[c.status]}${c.status === 'unchanged' ? '' : ', waiting for a lead to review it'}`);
+  }
+  if (p.images) lines.push(`Images: ${p.images}.`);
+  if (p.page) lines.push("A page made outside the platform: its files wait for a lead to allow them, as an upload's.");
+  if (p.missing_tables.length) lines.push(`The page lets people change ${p.missing_tables.join(', ')}, which this team's files do not have: import them before publishing.`);
+  return lines;
+}
+
+/** What an import did, in lines; whether something failed. */
+function importedLines(r: BundleImported, publicUrl: string): { lines: string[]; failed: boolean } {
+  const lines: string[] = [];
+  let failed = false;
+  for (const d of r.datasets) {
+    if (d.status === 'failed') failed = true;
+    lines.push(`Dataset ${d.name}: ${d.status}${d.error ? `. ${d.error.message}` : ''}`);
+  }
+  for (const c of r.components) {
+    if (c.status === 'failed') failed = true;
+    lines.push(`Component ${c.tag}: ${c.status === 'proposed' ? 'proposed, waiting for a lead to review it' : c.status}${c.error ? `. ${c.error.message}` : ''}`);
+  }
+  if (r.images.saved || r.images.failed) lines.push(`Images: ${r.images.saved} kept${r.images.failed ? `, ${r.images.failed} could not be` : ''}.`);
+  if (r.images.failed) failed = true;
+  if (r.page && !r.page.allowed) lines.push("Its page's files wait for a lead to allow them.");
+  if (r.dashboard.status === 'failed') {
+    failed = true;
+    lines.push(`Dashboard ${r.name} was not saved. ${r.dashboard.error?.message ?? ''}`.trim());
+  } else {
+    lines.push(
+      r.dashboard.status === 'unchanged'
+        ? `Dashboard ${r.name}: its draft already looks like this.`
+        : `Dashboard ${r.name}: draft version ${r.dashboard.version} saved. A person reviews and publishes it: ${publicUrl.replace(/\/$/, '')}/d/${r.name}?version=draft`,
+    );
+  }
+  return { lines, failed };
+}
+
+/** dashboard export and dashboard import: a dashboard as files, as the person named. */
+async function dashboardFiles(rt: Runtime, action: string | undefined, target: string | undefined, flags: Flags & Switches) {
+  const services = servicesOf(rt);
+  const team = need(flags, 'team');
+  const who = await memberAs(rt.db, team, need(flags, 'as'));
+  if (action === 'export') {
+    const out = need(flags, 'out');
+    const kind = (flags as Switches).draft ? 'draft' : 'published';
+    const bundle = await exportBundle(services, who, need(flags, 'name'), kind);
+    if (/\.zip$/i.test(out)) {
+      mkdirSync(dirname(resolve(out)), { recursive: true });
+      writeFileSync(out, zipBundle(bundle.files));
+    } else writeFolder(out, bundle.files);
+    await audit(rt.db, {
+      organizationId: who.organizationId,
+      teamId: who.teamId,
+      actorId: who.userId,
+      action: 'dashboard.bundle_export',
+      target: bundle.name,
+      details: { version: kind, files: bundle.files.length, via: 'cli' },
+    });
+    console.log(`Exported "${bundle.title}" (${bundle.name}), its ${kind} version: ${bundle.files.length} files in ${out}.`);
+    return;
+  }
+  if (action !== 'import') throw new UserError(`Unknown command: dashboard ${action ?? ''}. It is dashboard export or dashboard import.`);
+  if (!target) throw new UserError('Say which bundle: dashboard import <folder | file.zip>.');
+  const bundle = readBundle(readBundleFrom(target));
+  const options = { name: flags['name'], connections: connectionMap(flags['connection']), via: 'cli' as const };
+  const { plan } = await planImport(services, who, bundle, options);
+  for (const line of planLines(plan)) console.log(line);
+  if ((flags as Switches)['dry-run']) return;
+  console.log('');
+  const done = importedLines(await importBundle(services, who, bundle, options), rt.config.publicUrl);
+  for (const line of done.lines) console.log(line);
+  if (done.failed) process.exitCode = 1;
+}
+
 /** The gallery's commands: what it offers, and installing or removing one of its plugins. */
 /** The database agent, until it is stopped (Ctrl+C, or the container stops). */
 async function agent(flags: Flags) {
@@ -726,7 +926,8 @@ async function main(argv: string[]) {
   }
   const rt = await openRuntime(loadConfig());
   try {
-    await run(rt, command, action, values as Flags);
+    if (command === 'dashboard') await dashboardFiles(rt, action, positionals[2], values as Flags & Switches);
+    else await run(rt, command, action, values as Flags);
   } finally {
     await rt.close();
   }

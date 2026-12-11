@@ -628,7 +628,7 @@ test('a page made outside the platform is uploaded, reads the team’s data in i
   // The tests after this one go on from where the one before left the page.
   const before = page.url();
   await page.goto('/');
-  await page.locator('.page-upload input[type="file"][accept]').setInputFiles({ name: 'outside.html', mimeType: 'text/html', buffer: Buffer.from(html) });
+  await page.locator('.page-upload input[type="file"][accept*=".html"]').setInputFiles({ name: 'outside.html', mimeType: 'text/html', buffer: Buffer.from(html) });
   await expect(page).toHaveURL(/\/d\/outside-report\?version=draft$/);
   const frame = page.frameLocator('iframe.page-frame');
   await expect(frame.locator('#orders')).toHaveText(/^Orders: \d+ · sandboxed$/);
