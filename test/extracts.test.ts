@@ -3,9 +3,10 @@ import type { Hono } from 'hono';
 import { removeMember, setMember } from '../src/admin.js';
 import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
+import { deleteDataset } from '../src/catalog.js';
 import { createExtract, deleteExtract, listExtracts, queueExtractRun, runDueExtracts, runExtract, updateExtract, type ExtractServices } from '../src/extracts.js';
 import { enqueue } from '../src/jobs.js';
-import { importTable } from '../src/imports.js';
+import { importTable, MAX_TABLES_PER_TEAM } from '../src/imports.js';
 import { MemoryResults } from '../src/results.js';
 import { ConnectorPool } from '../src/connectors/pool.js';
 import type { ConnectorFactory } from '../src/connectors/types.js';
@@ -109,6 +110,34 @@ describe('an extract that adds its rows', () => {
 });
 
 describe('an extract that replaces its table', () => {
+  it('keeps its table name from the start: no import takes it, before or after its first run', async () => {
+    await ws.saveDataset({ name: 'pending_rows', connection: 'files', sql: 'SELECT campaign FROM budgets' });
+    const pending = await createExtract(world.db, ana, { dataset: 'pending_rows', table: 'pending_copy', mode: 'replace', every_minutes: 1440 });
+    const file = (table: string, replace: boolean) =>
+      importTable(world.db, world.files, world.services.pool, ana, { table, fileName: 'x.csv', header: ['a'], rows: [['1']], commaDecimals: false, replace });
+    await expect(file('pending_copy', false)).rejects.toMatchObject({ code: 'import.table_of_extract', params: { p1: 'pending_copy', p2: 'pending_rows' } });
+    await runExtract(services, pending.id, ana.teamId);
+    await expect(file('pending_copy', true)).rejects.toMatchObject({ code: 'import.table_of_extract' });
+    // Its dataset is not deleted from under it: the extract goes first.
+    await expect(deleteDataset(world.db, ana.teamId, 'pending_rows')).rejects.toMatchObject({ code: 'dataset.has_extracts', params: { p1: 'pending_rows', p2: 'pending_copy' } });
+    await deleteExtract(world.db, world.files, ana.teamId, pending.id, true);
+    await deleteDataset(world.db, ana.teamId, 'pending_rows');
+  });
+
+  it('counts an extract that has not run yet among the team’s tables, for imports too', async () => {
+    const [{ n }] = (await world.db.query<{ n: number }>('SELECT count(*)::int AS n FROM file_tables WHERE team_id = $1', [ana.teamId])) as [{ n: number }];
+    const fillers = Array.from({ length: MAX_TABLES_PER_TEAM - 1 - n }, (_, i) => `filler_${i}`);
+    for (const name of fillers) {
+      await world.db.query("INSERT INTO file_tables (team_id, name, file_name, rows, columns, imported_at) VALUES ($1, $2, 'x.csv', 0, '[]', now())", [ana.teamId, name]);
+    }
+    const last = await createExtract(world.db, ana, { dataset: 'sales_by_campaign', table: 'last_place', mode: 'replace', every_minutes: 1440 });
+    await expect(
+      importTable(world.db, world.files, world.services.pool, ana, { table: 'one_more', fileName: 'x.csv', header: ['a'], rows: [['1']], commaDecimals: false, replace: false }),
+    ).rejects.toMatchObject({ code: 'import.too_many_tables' });
+    await deleteExtract(world.db, world.files, ana.teamId, last.id, false);
+    await world.db.query('DELETE FROM file_tables WHERE team_id = $1 AND name = ANY($2)', [ana.teamId, fillers]);
+  });
+
   it('keeps only the last run: a copy of the dataset', async () => {
     const copy = await createExtract(world.db, ana, { dataset: 'sales_by_campaign', table: 'sales_copy', mode: 'replace', every_minutes: 1440 });
     expect(copy.keep_days).toBeNull();

@@ -457,11 +457,9 @@ export type ExtractServices = Services & { files: FileStore };
 /**
  * Runs one extract now, as the person who set it: their dataset rows, read
  * fresh, into the table. Returns how it went; a person no longer in the team
- * pauses it.
- */
-/**
- * Runs one extract now. `signal` stops it (its time ran out): the query is cancelled and nothing is
- * written, so a run past its limit never goes on writing behind the next one.
+ * pauses it. `signal` stops it (its time ran out): the query is cancelled and
+ * nothing is written, so a run past its limit never goes on writing behind
+ * the next one.
  */
 export async function runExtract(services: ExtractServices, id: string, teamId: string, signal?: AbortSignal): Promise<ExtractView> {
   const { db } = services;

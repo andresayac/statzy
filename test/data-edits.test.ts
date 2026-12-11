@@ -85,6 +85,13 @@ describe('changing data from a dashboard', () => {
     expect(listed[0]!.rows).toBe(3);
   });
 
+  it('adds one row when two people add the same one at once', async () => {
+    const add = (starts: string) => editDashboardData(world.services, ana, { dashboard: 'schedules', version: 'draft', edit: 'schedules', key: { ext: '1004' }, values: { starts } });
+    const both = await Promise.all([add('06:00'), add('06:30')]);
+    expect(both.map((r) => r.inserted).sort()).toEqual([false, true]);
+    expect((await read()).filter((r) => r.startsWith('1004 '))).toEqual(['1004 06:30 null null']);
+  });
+
   it('refuses what the page does not let change, a key that is not one, and a value of another type', async () => {
     const edit = (who: Principal, input: Record<string, unknown>) =>
       editDashboardData(world.services, who, { dashboard: 'schedules', edit: 'schedules', key: { ext: 1002 }, values: { starts: '11:00' }, ...input } as never);
@@ -189,7 +196,7 @@ describe('changing data from a dashboard', () => {
     expect((await send('https://evil.example')).status).toBe(403);
     const ok = await send('http://localhost');
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ table: 'schedules', inserted: false, rows: 3 });
+    expect(await ok.json()).toEqual({ table: 'schedules', inserted: false, rows: 4 });
     expect(await read()).toContain('1002 10:00 15:00 4.5');
   });
 

@@ -62,6 +62,12 @@ export type ThemeSpec = Omit<z.infer<typeof ThemeSpecSchema>, 'tokens'> & { toke
 
 /** The SQL dialects the platform checks: a connector's SQL is read, checked and quoted as one of them. */
 export const CONNECTOR_SQL = ['clickhouse', 'duckdb', 'postgres', 'mysql', 'tsql', 'bigquery', 'snowflake'] as const;
+/**
+ * The dialects a plugin's connector may say it speaks. DuckDB's check reads
+ * only that a query is one read statement: the platform's own files
+ * connector keeps DuckDB from reaching anything else, a plugin's could not.
+ */
+export const PLUGIN_SQL = ['clickhouse', 'postgres', 'mysql', 'tsql', 'bigquery', 'snowflake'] as const;
 /** How a connector's driver takes values: ? in order, $1 $2… in order, :name or @name. */
 export const PLACEHOLDERS = ['?', '$1', ':name', '@name'] as const;
 
@@ -76,7 +82,7 @@ const ConnectorSpecSchema = z
     /** An address, as the connection form shows it. */
     example: z.string().min(1).max(200),
     /** Whose read-only checks, quoting and placeholders its SQL follows. */
-    sql: z.enum(CONNECTOR_SQL),
+    sql: z.enum(PLUGIN_SQL),
     placeholder: z.enum(PLACEHOLDERS),
     /** For whoever writes SQL for it (the assistant): how it differs from the dialect in "sql". */
     notes: z.string().min(1).max(1000).optional(),

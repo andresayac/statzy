@@ -19,9 +19,36 @@ const ALLOWED_START = new Set(['SELECT', 'WITH', 'SHOW', 'DESCRIBE', 'DESC', 'EX
 /** Table functions a query may read from: they make rows, they reach no data. */
 export const TABLE_FUNCTIONS = new Set(['numbers', 'numbers_mt', 'zeros', 'zeros_mt', 'generateseries', 'generate_series', 'values', 'view']);
 
-/** Functions that read outside the connection (other servers, files, URLs, other databases), wherever they appear. */
+/**
+ * Functions that read outside the connection (other servers, files, URLs, other databases, a table's internals by
+ * its name, a query in a string), wherever they appear. The time-series table functions are named one by one: the
+ * aggregate functions timeSeries…ToGrid are ordinary ones.
+ */
 const EXTERNAL_FN =
-  /^(url|urlcluster|s3|s3cluster|gcs|file|filecluster|hdfs|hdfscluster|remote|remotesecure|cluster|clusterallreplicas|mysql|postgresql|mongodb|redis|sqlite|jdbc|odbc|executable|input|azureblobstorage\w*|iceberg\w*|deltalake\w*|hudi\w*|dictionary|merge|loop|mergetreeindex|mergetreeprojection|oss|cosn|hive|paimon\w*|arrowflight|ytsaurus|catboostevaluate|hascolumnintable)$/;
+  /^(url|urlcluster|s3|s3cluster|gcs|file|filecluster|filesystem|hdfs|hdfscluster|remote|remotesecure|cluster|clusterallreplicas|mysql|postgresql|mongodb|redis|sqlite|jdbc|odbc|bigquery|executable|input|eval|azureblobstorage\w*|iceberg\w*|deltalake\w*|hudi\w*|dictionary|merge|loop|mergetree\w*|oss|cosn|hive|paimon\w*|arrowflight|ytsaurus|catboostevaluate|hascolumnintable|viewexplain|viewifpermitted|prometheusquery\w*|timeseries(data|metricfamilies|metrics|samples|selector|tags))$/;
+
+/**
+ * ClickHouse's table functions (system.table_functions of 26.9). The right side of IN may be one (x IN numbers(10)):
+ * there, as in FROM, only those of TABLE_FUNCTIONS are allowed, whether or not EXTERNAL_FN knows what one reads.
+ */
+const CLICKHOUSE_TABLE_FUNCTIONS = new Set([
+  'sqlstandardvalues', 'arrowflight', 'azureblobstorage', 'azureblobstoragecluster', 'bigquery', 'cluster', 'clusterallreplicas', 'cosn',
+  'deltalake', 'deltalakeazure', 'deltalakeazurecluster', 'deltalakecluster', 'deltalakelocal', 'deltalakes3', 'deltalakes3cluster', 'dictionary',
+  'eval', 'executable', 'file', 'filecluster', 'filesystem', 'format', 'fuzzjson', 'fuzzquery', 'gcs', 'generaterandom', 'generateseries',
+  'generate_series', 'hdfs', 'hdfscluster', 'hive', 'hudi', 'hudicluster', 'iceberg', 'icebergazure', 'icebergazurecluster', 'icebergcluster',
+  'iceberghdfs', 'iceberghdfscluster', 'iceberglocal', 'iceberglocalcluster', 'icebergs3', 'icebergs3cluster', 'input', 'jdbc', 'loop', 'merge',
+  'mergetreeanalyzeindexes', 'mergetreeanalyzeindexesuuid', 'mergetreecodecblockcounts', 'mergetreeindex', 'mergetreeprojection',
+  'mergetreetextindex', 'mongodb', 'mysql', 'null', 'numbers', 'numbers_mt', 'odbc', 'oss', 'paimon', 'paimonazure', 'paimonazurecluster',
+  'paimoncluster', 'paimonhdfs', 'paimonhdfscluster', 'paimonlocal', 'paimons3', 'paimons3cluster', 'postgresql', 'primes', 'prometheusquery',
+  'prometheusqueryrange', 'redis', 'remote', 'remotesecure', 's3', 's3cluster', 'sqlite', 'timeseriesdata', 'timeseriesmetricfamilies',
+  'timeseriesmetrics', 'timeseriessamples', 'timeseriesselector', 'timeseriestags', 'url', 'urlcluster', 'values', 'view', 'viewexplain',
+  'viewifpermitted', 'ytsaurus', 'zeros', 'zeros_mt',
+]);
+/** What SHOW CREATE also shows besides tables: users, roles, quotas, profiles and policies. */
+const ACCESS_ENTITY_WORDS = ['USER', 'USERS', 'ROLE', 'ROLES', 'QUOTA', 'QUOTAS', 'PROFILE', 'PROFILES', 'SETTINGS', 'POLICY', 'POLICIES', 'ROW', 'MASKING', 'NAMED'];
+
+/** A table function on the right of IN that is not one of those that only make rows. */
+const refusedAfterIn = (fn: string) => CLICKHOUSE_TABLE_FUNCTIONS.has(fn) && !TABLE_FUNCTIONS.has(fn);
 
 /** Names a merge() pattern may list: a database name has nothing that a regular expression reads otherwise. */
 const PLAIN_NAME = /^[A-Za-z0-9_]+$/;
@@ -528,8 +555,8 @@ function lex(sql: string, dialect: SqlDialect): Token[] {
       }
     }
     if (c === '$') {
-      // MySQL, SQL Server and BigQuery have no $tag$ strings: $name is a name there.
-      const j = my || ts || bq ? -1 : heredocs.end(i);
+      // MySQL, SQL Server and BigQuery have no $tag$ strings: $name is a name there. Snowflake has $$…$$ only: $a$ is a variable and a dollar.
+      const j = my || ts || bq || (sf && d !== '$') ? -1 : heredocs.end(i);
       if (j >= 0) {
         const tag = sql.indexOf('$', i + 1) - i + 1;
         push('string', j, sql.slice(i + tag, j - tag));
@@ -583,17 +610,29 @@ const TIME_ZONE = "'[A-Za-z0-9_/+\\-]{1,64}'";
  * names (Identifier) or anything else ClickHouse would put into the query as code.
  */
 export function isValueType(type: string): boolean {
-  const t = type.replace(/\s+/g, '');
-  const m = /^([A-Za-z][A-Za-z0-9]*)(?:\((.*)\))?$/.exec(t);
-  if (!m) return false;
-  const name = m[1]!.toLowerCase();
-  const args = m[2];
+  // The longest value type is far shorter, and wrappers nest a few deep at most: a longer or deeper type is not read.
+  if (type.length > MAX_TYPE_LENGTH) return false;
+  let t = type.replace(/\s+/g, '');
+  for (let depth = 0; ; depth++) {
+    const m = /^([A-Za-z][A-Za-z0-9]*)(?:\((.*)\))?$/.exec(t);
+    if (!m) return false;
+    const name = m[1]!.toLowerCase();
+    const args = m[2];
+    if (args !== undefined && (name === 'nullable' || name === 'lowcardinality' || name === 'array')) {
+      if (depth >= MAX_TYPE_DEPTH) return false;
+      t = args;
+      continue;
+    }
+    return isLeafValueType(name, args);
+  }
+}
+
+const MAX_TYPE_LENGTH = 200;
+const MAX_TYPE_DEPTH = 4;
+
+function isLeafValueType(name: string, args: string | undefined): boolean {
   if (args === undefined) return SIMPLE_VALUE_TYPES.test(name) && !/^decimal(32|64|128|256)$/.test(name);
   switch (name) {
-    case 'nullable':
-    case 'lowcardinality':
-    case 'array':
-      return isValueType(args);
     case 'fixedstring':
       return /^\d{1,5}$/.test(args);
     case 'decimal':
@@ -992,9 +1031,9 @@ const POSTGRES_RULES: Rules = {
     'generate_series', 'generate_subscripts', 'unnest', 'regexp_matches', 'regexp_split_to_table', 'string_to_table',
     'json_each', 'json_each_text', 'jsonb_each', 'jsonb_each_text', 'json_array_elements', 'json_array_elements_text',
     'jsonb_array_elements', 'jsonb_array_elements_text', 'json_to_record', 'json_to_recordset', 'jsonb_to_record', 'jsonb_to_recordset',
-    'json_object_keys', 'jsonb_object_keys', 'jsonb_path_query',
+    'json_object_keys', 'jsonb_object_keys', 'jsonb_path_query', 'values',
   ]),
-  tableFunctionList: 'generate_series, unnest, regexp_split_to_table, json(b)_each, json(b)_array_elements, json(b)_to_recordset',
+  tableFunctionList: 'generate_series, unnest, regexp_split_to_table, json(b)_each, json(b)_array_elements, json(b)_to_recordset, VALUES',
   // Besides reaching files and other servers: running SQL written in a string (query_to_xml, ts_stat,
   // ts_rewrite, xpath_table), reading the code of other schemas' views and functions (pg_get_…def),
   // other sessions' activity, and locks or messages that outlast the query.
@@ -1065,13 +1104,6 @@ const TSQL_RULES: Rules = {
 };
 
 /**
- * BigQuery (GoogleSQL): one SELECT or WITH, tables of the team's datasets
- * named dataset.table in the connection's project (another project, a region's
- * INFORMATION_SCHEMA and EXTERNAL_QUERY never), UNNEST as the only table
- * function, and functions of the team's datasets or BigQuery's own namespaces
- * (SAFE., NET., HLL_COUNT.…).
- */
-/**
  * Snowflake: one SELECT or WITH, tables of the team's schemas named
  * schema.table in the connection's database (another database, the shared
  * SNOWFLAKE database and INFORMATION_SCHEMA never), table functions that work
@@ -1084,7 +1116,7 @@ const SNOWFLAKE_RULES: Rules = {
   startList: 'SELECT, WITH',
   systemDatabases: new Set(['information_schema', 'account_usage', 'snowflake']),
   systemTables: new Set(),
-  tableFunctions: new Set(['table', 'flatten', 'generator', 'split_to_table', 'strtok_split_to_table']),
+  tableFunctions: new Set(['table', 'flatten', 'generator', 'split_to_table', 'strtok_split_to_table', 'values']),
   tableFunctionList: 'FLATTEN, GENERATOR, SPLIT_TO_TABLE (alone, in TABLE(…) or after LATERAL)',
   externalFn:
     /^(result_scan|\w*_history|query_acceleration_\w+|stage_\w+|system\$\w+|get_ddl|get_presigned_url|build_\w*_url|get_stage_location|get_relative_path|get_absolute_path|infer_schema|validate\w*|get_query_operator_stats|policy_references|tag_references\w*|external_table_\w+|current_ip_address|identifier)$/,
@@ -1101,6 +1133,13 @@ const SNOWFLAKE_RULES: Rules = {
   tableHoldsCall: true,
 };
 
+/**
+ * BigQuery (GoogleSQL): one SELECT or WITH, tables of the team's datasets
+ * named dataset.table in the connection's project (another project, a region's
+ * INFORMATION_SCHEMA and EXTERNAL_QUERY never), UNNEST as the only table
+ * function, and functions of the team's datasets or BigQuery's own namespaces
+ * (SAFE., NET., HLL_COUNT.…).
+ */
 const BIGQUERY_RULES: Rules = {
   start: new Set(['SELECT', 'WITH']),
   startList: 'SELECT, WITH',
@@ -1136,8 +1175,8 @@ class ClickHouseCheck {
   readonly #merges = new Set<number>();
   /** "IN x.y": a table, unless x names a table of the query in scope (then y is its column). */
   readonly #inNames: { db: string; table: string; frame: Frame }[] = [];
-  /** SQL Server: the names the query's WITH gives, in lower case (a name without a schema may be one of them). */
-  readonly #ctes = new Set<string>();
+  /** SQL Server, BigQuery, Snowflake: the names each WITH gives, in lower case, and the tokens where they are seen (a name without a schema may be one of them). */
+  readonly #ctes: { name: string; from: number; to: number }[] = [];
   /** MySQL: where the index hint being read ends (its parenthesis). */
   #hintEnd = -1;
 
@@ -1211,7 +1250,15 @@ class ClickHouseCheck {
       throw refuse(`Only read queries are allowed (${this.#r.startList}). This one starts with "${first?.text.slice(0, 20) ?? ''}".`);
     }
     if (this.#r.clickhouse) this.#statementAt(s);
-    if (this.#r.qualify) this.#withNames(s);
+    if (this.#r.qualify) {
+      for (let w = 0; w < t.length; w++) if (isWord(t[w], 'WITH')) this.#withNames(w);
+    }
+  }
+
+  /** Whether a name without a schema at token `at` is one a WITH around it gives. */
+  #isCte(name: string, at: number): boolean {
+    const lower = name.toLowerCase();
+    return this.#ctes.some((c) => c.name === lower && at > c.from && at < c.to);
   }
 
   /** Index after the parenthesis that closes the one at `open`. */
@@ -1225,21 +1272,35 @@ class ClickHouseCheck {
     return t.length;
   }
 
-  /** SQL Server: the names WITH gives at the start of the query: WITH a [(columns)] AS (…), b AS (…). */
+  /**
+   * The names a WITH gives: WITH [RECURSIVE] a [(columns)] AS (…), b AS (…), at the start of the
+   * query or of a subquery. They are seen from the WITH to the end of the parenthesis around it.
+   */
   #withNames(s: number): void {
     const t = this.#t;
-    if (!isWord(t[s], 'WITH')) return;
+    let open = -1;
+    for (let depth = 0, k = s - 1; k >= 0; k--) {
+      if (isSymbol(t[k], ')')) depth += 1;
+      else if (isSymbol(t[k], '(') && depth-- === 0) {
+        open = k;
+        break;
+      }
+    }
+    const to = open < 0 ? t.length : this.#closing(open) - 1;
     let k = s + 1;
     if (isWord(t[k], 'XMLNAMESPACES') && isSymbol(t[k + 1], '(')) {
       k = this.#closing(k + 1);
       if (!isSymbol(t[k], ',')) return;
       k += 1;
     }
+    if (isWord(t[k], 'RECURSIVE') && isName(t[k + 1]) && !isWord(t[k + 1], 'AS')) k += 1;
     while (isName(t[k])) {
-      this.#ctes.add(t[k]!.value.toLowerCase());
+      const name = t[k]!.value.toLowerCase();
       k += 1;
       if (isSymbol(t[k], '(')) k = this.#closing(k);
+      // Only a name followed by AS (…) is one: TOP 1 WITH TIES, WITH (NOLOCK) and UNNEST(…) WITH OFFSET give none.
       if (!isWord(t[k], 'AS') || !isSymbol(t[k + 1], '(')) return;
+      this.#ctes.push({ name, from: s, to });
       k = this.#closing(k + 1);
       if (!isSymbol(t[k], ',')) return;
       k += 1;
@@ -1312,7 +1373,8 @@ class ClickHouseCheck {
         return;
       }
       if (isWord(t[j], 'TABLE', 'VIEW', 'DICTIONARY')) j += 1;
-      else if (!(isName(t[j]) && (t[j + 1] === undefined || isSymbol(t[j + 1], '.')))) {
+      // SHOW CREATE USER (ROLE, QUOTA…) with no name shows the current one's: it is not a table (a table named so is quoted).
+      else if (!(isName(t[j]) && (t[j + 1] === undefined || isSymbol(t[j + 1], '.'))) || (isWord(t[j], ...ACCESS_ENTITY_WORDS) && !isSymbol(t[j + 1], '.'))) {
         throw refuse('Only SHOW CREATE TABLE, VIEW or DICTIONARY is allowed.');
       }
       this.#tablePositions.add(j);
@@ -1331,6 +1393,8 @@ class ClickHouseCheck {
    */
   #tableAt(j: number, frame?: Frame): number {
     const t = this.#t;
+    // LATERAL (SELECT …), ONLY t: the table comes after the word.
+    while (t[j]?.kind === 'word' && this.#r.beforeTable.has(upper(t[j])) && t[j + 1] && !isSymbol(t[j + 1], '.') && !isSymbol(t[j + 1], ',')) j += 1;
     const tok = t[j];
     if (!tok) return j;
     if (isSymbol(tok, '(')) {
@@ -1346,10 +1410,6 @@ class ClickHouseCheck {
     if (tok.kind === 'string') throw refuse(`Name a table, not a string: ${tok.text.slice(0, 60)} cannot be read as a table.`);
     if (!isName(tok)) return j;
     if (tok.kind === 'word' && ['SELECT', 'WITH'].includes(upper(tok))) return j;
-    // LATERAL (SELECT …), ONLY t: the table comes after the word.
-    if (tok.kind === 'word' && this.#r.beforeTable.has(upper(tok)) && t[j + 1] && !isSymbol(t[j + 1], '.') && !isSymbol(t[j + 1], ',')) {
-      return this.#tableAt(j + 1, frame);
-    }
     if (isSymbol(t[j + 1], '(')) {
       const fn = tok.value.toLowerCase();
       // ClickHouse's merge() reads tables of several databases at once: allowed when it names only the team's.
@@ -1397,7 +1457,7 @@ class ClickHouseCheck {
     }
     if (parts.length === 2) checkTable(parts[0]!, parts[1]!, this.#databases, this.#r);
     // SQL Server looks for a table without a schema in the user's default schema, which may not be the team's; BigQuery has no default.
-    if (parts.length === 1 && this.#r.qualify && !this.#ctes.has(parts[0]!.toLowerCase())) {
+    if (parts.length === 1 && this.#r.qualify && !this.#isCte(parts[0]!, j)) {
       const { container } = this.#r.qualify;
       const first = this.#databases[0] ?? (container === 'schema' ? 'dbo' : container);
       throw refuse(`Write the table ${parts[0]} with its ${container}, as ${first}.${parts[0]}: this team reads the ${container}s ${databaseList(this.#databases)}.`);
@@ -1509,6 +1569,10 @@ class ClickHouseCheck {
             }
             if (isName(t[k]) && isSymbol(t[k + 1], '.') && isName(t[k + 2]) && !isSymbol(t[k + 3], '(') && !isSymbol(t[k + 3], '.')) {
               if (open === 0 || isSymbol(t[k + 3], ')')) this.#inNames.push({ db: t[k]!.value, table: t[k + 2]!.value, frame });
+            }
+            // "IN f(…)" reads a table function's rows, as FROM f(…) does: the same ones are allowed.
+            if (this.#r.clickhouse && isName(t[k]) && isSymbol(t[k + 1], '(') && refusedAfterIn(t[k]!.value.toLowerCase())) {
+              throw refuse(`The table function ${t[k]!.value}() is not allowed: queries may only read the databases of this connection. Table functions that only make rows are allowed: ${this.#r.tableFunctionList}.`);
             }
             break;
           }
@@ -1726,7 +1790,8 @@ function onlyReads(tokens: Token[]): void {
  */
 export function checkPostgresSql(sql: string, schemas: readonly string[]): string {
   const { text, tokens } = prepare(sql, 'postgres');
-  const collapsed = collapseParams(text, tokens, true);
+  // PostgreSQL reads a name written without quotes in lower case: Sales.orders is sales.orders, and a name in quotes is taken as written.
+  const collapsed = collapseParams(text, tokens, true).map((t) => (t.kind === 'word' ? { ...t, value: t.value.toLowerCase() } : t));
   new ClickHouseCheck(collapsed, schemas, POSTGRES_RULES).run();
   onlyReads(collapsed);
   return text;
@@ -1845,9 +1910,11 @@ export function checkBigQuerySql(sql: string, datasets: readonly string[]): stri
 
 /**
  * A query as it can be read from inside another (a dataset built on it, a
- * pinned answer): SQL Server refuses ORDER BY in a subquery unless TOP or
- * OFFSET goes with it, so OFFSET 0 ROWS is added to a query ordered without
- * them. Other dialects take the query as it is.
+ * pinned answer). SQL Server refuses three things in a subquery: ORDER BY
+ * unless TOP or OFFSET goes with it, so OFFSET 0 ROWS is added to a query
+ * ordered without them; OPTION (…), which is dropped (hints are for the whole
+ * query); and WITH, which is refused, as its names could not be moved without
+ * meeting the outer query's. Other dialects take the query as it is.
  */
 export function asSubquery(sql: string, dialect: SqlDialect): string {
   if (dialect !== 'tsql') return sql;
@@ -1858,18 +1925,38 @@ export function asSubquery(sql: string, dialect: SqlDialect): string {
   } catch {
     return text;
   }
+  let first = 0;
+  while (isSymbol(tokens[first], '(')) first += 1;
+  if (isWord(tokens[first], 'WITH')) {
+    throw new UserError(
+      'A SQL Server query that starts with WITH cannot be read inside another query: SQL Server does not take WITH in a subquery. Write its WITH parts as subqueries, or save it as a view in the database.',
+      'invalid',
+      'query.tsql_with_inside',
+    );
+  }
   let depth = 0;
   let ordered = false;
+  let limited = false;
+  let body = text;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]!;
     if (isSymbol(t, '(')) depth += 1;
     else if (isSymbol(t, ')')) depth -= 1;
-    else if (depth === 0 && isWord(t, 'TOP', 'OFFSET')) return text;
-    else if (depth === 0 && isWord(t, 'FOR') && isWord(tokens[i + 1], 'XML', 'JSON', 'BROWSE')) return text;
+    else if (depth === 0 && isWord(t, 'OPTION') && isSymbol(tokens[i + 1], '(')) {
+      // OPTION (…) ends the query: what follows it is its closing parenthesis and a comment at most.
+      let close = i + 1;
+      for (let d = 0; close < tokens.length; close++) {
+        if (isSymbol(tokens[close], '(')) d += 1;
+        else if (isSymbol(tokens[close], ')') && --d === 0) break;
+      }
+      body = `${text.slice(0, t.start).trimEnd()}${text.slice(tokens[close]?.end ?? text.length)}`;
+      break;
+    } else if (depth === 0 && isWord(t, 'TOP', 'OFFSET')) limited = true;
+    else if (depth === 0 && isWord(t, 'FOR') && isWord(tokens[i + 1], 'XML', 'JSON', 'BROWSE')) limited = true;
     else if (depth === 0 && isWord(t, 'ORDER') && isWord(tokens[i + 1], 'BY')) ordered = true;
   }
   // On a line of its own, so a comment ending the query does not hide it.
-  return ordered ? `${text}\nOFFSET 0 ROWS` : text;
+  return ordered && !limited ? `${body}\nOFFSET 0 ROWS` : body;
 }
 
 /**
@@ -2080,6 +2167,10 @@ export function checkParsedQuery(lines: readonly string[], databases: readonly s
           const parts = name === undefined ? null : splitQualified(name);
           if (!parts) throw refuse(`${n.detail}() must name its dictionary or table directly, as 'name' or 'database.name'.`);
           if (parts.length === 2) checkTable(parts[0]!, parts[1]!, databases);
+        }
+        // "IN f(…)" reads a table function's rows: only those that make rows are allowed, as in FROM.
+        if (/^(global)?(not)?(null)?in$/.test(fn) && args[1]?.type === 'Function' && refusedAfterIn(args[1].detail.toLowerCase())) {
+          throw refuse(`The table function ${args[1].detail}() is not allowed: queries may only read the databases of this connection.`);
         }
         // "IN x.y" reads the table y of the database x; when x names a table of the query in scope, older servers still do.
         if (/^(global)?(not)?(null)?in$/.test(fn) && args[1]?.type === 'Identifier' && args[1].detail.includes('.')) {

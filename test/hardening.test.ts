@@ -161,6 +161,13 @@ describe('workbooks attached for the assistant', () => {
     expect(elapsed(() => expect(() => readTable('deep.xlsx', new Uint8Array(deep))).toThrow(expect.objectContaining({ code: 'import.no_formula_results' })))).toBeLessThan(BOUND_MS);
   });
 
+  it('reads attached text as an import does, and says what a protected workbook is', () => {
+    const latin = Uint8Array.from([...'C\xf3digo;A\xf1o\n1;2\n'].map((c) => c.charCodeAt(0)));
+    expect(readUpload('ventas.csv', latin).data).toContain('Código;Año');
+    const compound = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...new Array(504).fill(0)]);
+    expect(() => readUpload('locked.xlsx', compound)).toThrow(expect.objectContaining({ code: 'import.protected_or_xls' }));
+  });
+
   it('still reads ordinary workbooks, including cells without a reference', () => {
     const workbook = zip({
       'xl/workbook.xml': '<workbook><sheets><sheet name="Sales" r:id="r1"/></sheets></workbook>',

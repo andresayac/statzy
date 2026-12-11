@@ -14,6 +14,24 @@ describe('PostgreSQL queries', () => {
   const ok = (sql: string) => expect(() => checkPostgresSql(sql, PG), sql).not.toThrow();
   const no = (sql: string, message: RegExp) => expect(() => checkPostgresSql(sql, PG), sql).toThrow(message);
 
+  it('reads unquoted names in lower case, as PostgreSQL does', () => {
+    ok('SELECT * FROM Sales.Orders JOIN SALES.lines USING (id)');
+    no('SELECT * FROM "Sales".orders', /"Sales" is not one of them/);
+    // A schema with capitals is reached only in quotes: unquoted, Other.f is other.f.
+    expect(() => checkPostgresSql('SELECT Other.f(1)', ['Other'])).toThrow(/other\.f\(\) is not allowed/);
+    expect(() => checkPostgresSql('SELECT "Other".f(1)', ['Other'])).not.toThrow();
+  });
+
+  it('reads rows written with VALUES as a table', () => {
+    ok("SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS t(id, name) JOIN sales.orders o ON o.id = t.id");
+    no("SELECT * FROM (VALUES (1, 'a')) AS t(id, name), other.secrets", /"other" is not one of them/);
+    no('SELECT * FROM (VALUES (1, (SELECT x FROM other.secrets))) AS t(id, name)', /"other" is not one of them/);
+  });
+
+  it('reads a long run of ONLY without running out of stack', () => {
+    no(`SELECT * FROM ${'ONLY '.repeat(20_000)}other.t`, /"other" is not one of them/);
+  });
+
   it('lets the queries of a team through', () => {
     for (const sql of [
       'SELECT campaign, count(*) AS orders FROM sales.orders WHERE day >= {from:Date} GROUP BY campaign ORDER BY orders DESC',
@@ -327,12 +345,32 @@ describe('SQL Server queries', () => {
     expect(asSubquery('SELECT a, (SELECT TOP 1 b FROM sales.u ORDER BY b) FROM sales.t', 'tsql')).toBe('SELECT a, (SELECT TOP 1 b FROM sales.u ORDER BY b) FROM sales.t');
     expect(asSubquery('SELECT a FROM t ORDER BY a', 'postgres')).toBe('SELECT a FROM t ORDER BY a');
   });
+
+  it('drops OPTION hints from a query read from inside another, and refuses one that starts with WITH', () => {
+    expect(asSubquery('SELECT a FROM sales.t ORDER BY a OPTION (RECOMPILE)', 'tsql')).toBe('SELECT a FROM sales.t ORDER BY a\nOFFSET 0 ROWS');
+    expect(asSubquery('SELECT TOP 5 a FROM sales.t ORDER BY a OPTION (MAXDOP 1, HASH JOIN) -- last', 'tsql')).toBe('SELECT TOP 5 a FROM sales.t ORDER BY a -- last');
+    expect(asSubquery("SELECT 'OPTION (x)' AS a FROM sales.t", 'tsql')).toBe("SELECT 'OPTION (x)' AS a FROM sales.t");
+    expect(() => asSubquery('WITH x AS (SELECT 1 AS a) SELECT * FROM x', 'tsql')).toThrow(expect.objectContaining({ code: 'query.tsql_with_inside' }));
+    expect(asSubquery('WITH x AS (SELECT 1 AS a) SELECT * FROM x', 'postgres')).toBe('WITH x AS (SELECT 1 AS a) SELECT * FROM x');
+  });
+
+  it('knows the names WITH gives only where it gives them', () => {
+    // TOP … WITH TIES and table hints give no name; a WITH name is not a table outside its parenthesis.
+    no('SELECT TOP 1 WITH TIES * FROM ties ORDER BY 1', /Write the table ties with its schema/);
+    ok('WITH a AS (SELECT 1 AS x), b AS (SELECT * FROM a) SELECT * FROM b');
+  });
 });
 
 describe('BigQuery queries', () => {
   const BQ = ['sales', 'shop'];
   const ok = (sql: string) => expect(() => checkBigQuerySql(sql, BQ), sql).not.toThrow();
   const no = (sql: string, message: RegExp) => expect(() => checkBigQuerySql(sql, BQ), sql).toThrow(message);
+
+  it('reads the names of WITH RECURSIVE and of a WITH inside a subquery, there only', () => {
+    ok('WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 5) SELECT * FROM n');
+    ok('SELECT * FROM (WITH x AS (SELECT 1 AS a) SELECT * FROM x) s');
+    no('SELECT * FROM (WITH x AS (SELECT 1 AS a) SELECT * FROM x) s JOIN x ON TRUE', /Write the table x with its dataset/);
+  });
 
   it('lets the queries of a team through', () => {
     for (const sql of [
@@ -411,6 +449,15 @@ describe('Snowflake queries', () => {
   const SF = ['SALES', 'shop'];
   const ok = (sql: string) => expect(() => checkSnowflakeSql(sql, SF), sql).not.toThrow();
   const no = (sql: string, message: RegExp) => expect(() => checkSnowflakeSql(sql, SF), sql).toThrow(message);
+
+  it('reads VALUES, WITH RECURSIVE and $$ strings as Snowflake does', () => {
+    ok("SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS t(id, name)");
+    ok('WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 5) SELECT * FROM n');
+    no('SELECT * FROM (WITH x AS (SELECT 1 AS a) SELECT * FROM x) s, x', /Write the table X with its schema/);
+    ok("SELECT $$it's$$ AS a FROM sales.orders");
+    // Snowflake has no $tag$ strings: $a$ is a variable and a dollar, so what follows is read as SQL.
+    no('SELECT $a$ AS a FROM other.secrets $a$', /"OTHER" is not one of them/);
+  });
 
   it('lets the queries of a team through, reading unquoted names in capitals', () => {
     for (const sql of [

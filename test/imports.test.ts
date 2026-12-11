@@ -141,6 +141,13 @@ describe('reading files to import', () => {
     expect(() => readTable('bad.xlsx', workbook(`<row><c r="A1" t="${'x'.repeat(2_000_000)}`))).toThrow(expect.objectContaining({ code: 'import.bad_workbook' }));
     expect(() => readTable('bad.xlsx', workbook(`${'<row><c r="A1"'.repeat(200_000)}`))).toThrow(expect.objectContaining({ code: 'import.bad_workbook' }));
     expect(Date.now() - started).toBeLessThan(3_000);
+    // An entry whose bytes are not the ones its checksum names is damaged, not read as it comes.
+    const good = workbook('<row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c></row><row r="2"><c r="A2"><v>1</v></c></row>');
+    expect(readTable('good.xlsx', good).rows).toEqual([['1']]);
+    const at = good.lastIndexOf(Buffer.from('xl/worksheets/sheet1.xml')) - 46;
+    const bad = Buffer.from(good);
+    bad.writeUInt32LE((bad.readUInt32LE(at + 16) ^ 1) >>> 0, at + 16);
+    expect(() => readTable('bad.xlsx', bad)).toThrow(expect.objectContaining({ code: 'import.bad_workbook' }));
   });
 
   it('reads thousands separators in files with decimal commas', () => {
@@ -157,6 +164,55 @@ describe('reading files to import', () => {
     expect(() => parseCsv('a,b\n1,2\n"3,4\n5,6\n')).toThrow(expect.objectContaining({ code: 'import.open_quote', params: { p1: 3 } }));
     // A CSV whose header starts with PK is a CSV, not a zip.
     expect(readTable('codes.csv', text('PK;name\n1;a\n')).header).toEqual(['PK', 'name']);
+  });
+
+  it('says what a protected or old workbook is, and reads UTF-16 text by its mark', () => {
+    const compound = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...new Array(504).fill(0)]);
+    expect(() => readTable('locked.xlsx', compound)).toThrow(expect.objectContaining({ code: 'import.protected_or_xls' }));
+    expect(() => readTable('old.xls', compound)).toThrow(expect.objectContaining({ code: 'import.protected_or_xls' }));
+    // Excel's "Unicode Text": UTF-16, little end first, with its mark.
+    const utf16 = Uint8Array.from([0xff, 0xfe, ...Buffer.from('name\tamount\nCafé\t12.5\n', 'utf16le')]);
+    expect(readTable('export.txt', utf16)).toMatchObject({ header: ['name', 'amount'], rows: [['Café', '12.5']] });
+  });
+
+  it('reads a CSV whose first cell starts with a bracket as a CSV', () => {
+    const bracketed = text('[Region];[Sales]\nNorth;10\n');
+    expect(readTable('report.csv', bracketed).header).toEqual(['[Region]', '[Sales]']);
+    // Named otherwise, it is tried as JSON first and read as CSV when it is not JSON.
+    expect(readTable('report', bracketed).header).toEqual(['[Region]', '[Sales]']);
+    expect(readTable('rows', text('[{"a":1}]')).header).toEqual(['a']);
+    expect(() => readTable('rows', text('{"a":1}'))).toThrow(expect.objectContaining({ code: 'import.json_shape' }));
+  });
+
+  it('reads the first sheet people see, past hidden sheets and charts', () => {
+    const book = (sheets: string, rels: string) =>
+      zip({
+        'xl/workbook.xml': `<workbook><sheets>${sheets}</sheets></workbook>`,
+        'xl/_rels/workbook.xml.rels': `<Relationships>${rels}</Relationships>`,
+        'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>secret</t></is></c></row><row r="2"><c r="A2"><v>1</v></c></row></sheetData></worksheet>',
+        'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>shown</t></is></c></row><row r="2"><c r="A2"><v>2</v></c></row></sheetData></worksheet>',
+        'xl/chartsheets/sheet1.xml': '<chartsheet/>',
+      });
+    const W = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet';
+    const C = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet';
+    const hidden = book(
+      '<sheet name="Lookup" sheetId="1" state="hidden" r:id="rId1"/><sheet name="Data" sheetId="2" r:id="rId2"/>',
+      `<Relationship Id="rId1" Type="${W}" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${W}" Target="worksheets/sheet2.xml"/>`,
+    );
+    expect(readTable('book.xlsx', hidden)).toMatchObject({ header: ['shown'], rows: [['2']] });
+    const chart = book(
+      '<sheet name="Chart" sheetId="1" r:id="rId3"/><sheet name="Data" sheetId="2" r:id="rId2"/>',
+      `<Relationship Id="rId3" Type="${C}" Target="chartsheets/sheet1.xml"/><Relationship Id="rId2" Type="${W}" Target="worksheets/sheet2.xml"/>`,
+    );
+    expect(readTable('book.xlsx', chart)).toMatchObject({ header: ['shown'], rows: [['2']] });
+    // A formula of the sheet shown still reads the hidden one, by its place among all of them.
+    const formula = zip({
+      'xl/workbook.xml': '<workbook><sheets><sheet name="Lookup" sheetId="1" state="hidden" r:id="rId1"/><sheet name="Data" sheetId="2" r:id="rId2"/></sheets></workbook>',
+      'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${W}" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${W}" Target="worksheets/sheet2.xml"/></Relationships>`,
+      'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1"><v>40</v></c></row></sheetData></worksheet>',
+      'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>n</t></is></c></row><row r="2"><c r="A2"><f>A3+2</f></c></row><row r="3"><c r="A3"><v>1</v></c></row></sheetData></worksheet>',
+    });
+    expect(readTable('book.xlsx', formula).rows).toEqual([['3'], ['1']]);
   });
 
   it('takes the keys of every JSON object as columns', () => {
@@ -349,6 +405,13 @@ describe('the team file store', () => {
     await loadSample(world.services, eva, new Date('2027-03-11T12:00:00Z'));
     const channels = await ws.datasetDetail('sample_channels');
     expect(channels.description).toBe('Our own channels.');
+    // The ones the team left as they were end today again.
+    const moved = await ws.datasetDetail('sample_sales_by_day');
+    expect(moved.parameters).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'from', default: '2027-02-10' }), expect.objectContaining({ name: 'to', default: '2027-03-11' })]));
+    expect(moved.version).toBe(byDay.version + 1);
+    // Loaded again the same day, nothing is saved again.
+    await loadSample(world.services, eva, new Date('2027-03-11T18:00:00Z'));
+    expect((await ws.datasetDetail('sample_sales_by_day')).version).toBe(moved.version);
   });
 
   it("writes the sample dashboard's words in the language of whoever loads it", () => {

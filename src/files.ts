@@ -1,4 +1,5 @@
 import { UserError } from './errors.js';
+import { compoundWorkbook, decodeText, isCompoundFile } from './file-reading.js';
 import { pageText } from './page-text.js';
 import { readSheets, type Sheet } from './xlsx.js';
 
@@ -90,10 +91,16 @@ export function readUpload(rawName: string, bytes: Uint8Array): ReadFile {
   if (type === 'application/zip') {
     return { name, media_type: 'text/plain', kind: 'text', size: bytes.length, data: clipText(workbookText(name, buffer())) };
   }
+  if (isCompoundFile(bytes)) throw compoundWorkbook();
   if (/\.html?$/i.test(name)) return { name, media_type: 'text/plain', kind: 'text', size: bytes.length, data: webPageText(name, bytes) };
   if (/\.(csv|tsv|txt)$/i.test(name)) {
-    if (bytes.includes(0)) throw unreadable();
-    const text = new TextDecoder('utf-8').decode(bytes).replace(/^﻿/, '');
+    // Read as an import reads it: Windows-1252 when it is not UTF-8, UTF-16 with its mark.
+    let text: string;
+    try {
+      text = decodeText(bytes);
+    } catch {
+      throw unreadable();
+    }
     return { name, media_type: 'text/plain', kind: 'text', size: bytes.length, data: clipText(`File "${name}":\n${text}`) };
   }
   throw unsupported();

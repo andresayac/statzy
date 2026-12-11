@@ -201,12 +201,30 @@ export async function importTable(
   if (!TABLE_NAME.test(input.table)) {
     throw new UserError('Name the table with lowercase letters, digits and underscores, starting with a letter.', 'invalid', 'import.table_name');
   }
+  // An extract's table is its own, written on every run, even before its first one has: an import there would be replaced or would break it.
+  const [extract] = await db.query<{ dataset: string }>(
+    'SELECT d.name AS dataset FROM dataset_extracts e JOIN datasets d ON d.id = e.dataset_id WHERE e.team_id = $1 AND e.table_name = $2',
+    [who.teamId, input.table],
+  );
+  if (extract) {
+    throw new UserError(
+      `The table "${input.table}" is the extract of the dataset "${extract.dataset}". Choose another name.`,
+      'invalid',
+      'import.table_of_extract',
+      { p1: input.table, p2: extract.dataset },
+    );
+  }
   const existing = await db.query('SELECT 1 FROM file_tables WHERE team_id = $1 AND name = $2', [who.teamId, input.table]);
   if (existing.length && !input.replace) {
     throw new UserError(`There is already a table "${input.table}". Replace it, or choose another name.`, 'invalid', 'import.table_exists', { p1: input.table });
   }
   if (!existing.length) {
-    const count = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM file_tables WHERE team_id = $1', [who.teamId]);
+    // Extracts that have not run yet keep their place too, as when an extract is created.
+    const count = await db.query<{ n: number }>(
+      `SELECT (SELECT count(*) FROM file_tables WHERE team_id = $1) + (SELECT count(*) FROM dataset_extracts e WHERE e.team_id = $1
+         AND NOT EXISTS (SELECT 1 FROM file_tables f WHERE f.team_id = e.team_id AND f.name = e.table_name))::int AS n`,
+      [who.teamId],
+    );
     if (count[0]!.n >= MAX_TABLES_PER_TEAM) {
       throw new UserError(`A team can keep ${MAX_TABLES_PER_TEAM} imported tables. Delete one first.`, 'invalid', 'import.too_many_tables', { max: MAX_TABLES_PER_TEAM });
     }

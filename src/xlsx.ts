@@ -285,7 +285,7 @@ function resolveTarget(target: string): string {
 /** A workbook opened for reading: its sheets and where each one is, and where its strings and styles are. */
 interface Workbook {
   zip: ZipReader;
-  /** The sheets to read: the first ones, up to the number asked for. */
+  /** The sheets to read: the first ones people see that hold cells (not hidden, not charts), up to the number asked for. */
   sheets: { name: string; path: string }[];
   /** Every sheet the workbook lists: a formula may read any of them. */
   all: { name: string; path: string }[];
@@ -299,14 +299,19 @@ function openWorkbook(file: Buffer, maxSheets: number, maxUnpacked: number): Wor
   const zip = new ZipReader(file, { budget: maxUnpacked, maxEntries: MAX_ENTRIES, errors: WORKBOOK_ERRORS });
   const workbook = zip.get('xl/workbook.xml');
   if (!workbook) throw new UserError('The file is not an Excel workbook (.xlsx). Import a CSV, an Excel workbook or a JSON file.', 'invalid', 'import.not_workbook');
-  const listed: { name: string; rel: string }[] = [];
+  const listed: { name: string; rel: string; hidden: boolean }[] = [];
   let date1904 = false;
   for (const tag of tags(workbook)) {
     if (tag.name === 'workbookPr' && !tag.closing) date1904 = ['1', 'true'].includes(attribute(tag, 'date1904') ?? '');
-    if (tag.name === 'sheet' && !tag.closing && listed.length < MAX_LISTED_SHEETS) listed.push({ name: attribute(tag, 'name') ?? 'Sheet', rel: attribute(tag, 'id') ?? '' });
+    if (tag.name === 'sheet' && !tag.closing && listed.length < MAX_LISTED_SHEETS) {
+      const state = attribute(tag, 'state') ?? '';
+      listed.push({ name: attribute(tag, 'name') ?? 'Sheet', rel: attribute(tag, 'id') ?? '', hidden: state === 'hidden' || state === 'veryHidden' });
+    }
   }
   if (!listed.length) throw new UserError('The file could not be read: the workbook has no sheets.', 'invalid', 'import.empty_sheet');
   const paths = new Map<string, string>();
+  /** Links to something other than a worksheet: a chart sheet, a dialog or a macro sheet. */
+  const notCells = new Set<string>();
   let stringsPath = 'xl/sharedStrings.xml';
   let stylesPath = 'xl/styles.xml';
   const rels = zip.get('xl/_rels/workbook.xml.rels');
@@ -320,16 +325,18 @@ function openWorkbook(file: Buffer, maxSheets: number, maxUnpacked: number): Wor
       if (!target) continue;
       if (wanted.has(id)) {
         if (!paths.has(id)) paths.set(id, resolveTarget(target));
+        if (type && !type.endsWith('/worksheet')) notCells.add(id);
       } else if (type.endsWith('/sharedStrings')) stringsPath = resolveTarget(target);
       else if (type.endsWith('/styles')) stylesPath = resolveTarget(target);
     }
   }
   // Without links, sheets are where Excel puts them.
   const all = listed.map((s, i) => ({ name: s.name, path: paths.get(s.rel) ?? `xl/worksheets/sheet${i + 1}.xml` }));
-  return { zip, sheets: all.slice(0, maxSheets), all, date1904, stringsPath, stylesPath };
+  const shown = all.filter((_, i) => !listed[i]!.hidden && !notCells.has(listed[i]!.rel));
+  return { zip, sheets: (shown.length ? shown : all).slice(0, maxSheets), all, date1904, stringsPath, stylesPath };
 }
 
-/** The first sheet of a workbook. Rows past maxRows are counted, not kept; columns past maxColumns only widen `width`. */
+/** The first sheet of a workbook people see (not hidden, not a chart). Rows past maxRows are counted, not kept; columns past maxColumns only widen `width`. */
 export function readFirstSheet(file: Buffer, maxRows: number, maxColumns: number, maxUnpacked = MAX_XLSX_UNPACKED): Sheet {
   const book = openWorkbook(file, 1, maxUnpacked);
   const first = book.sheets[0]!;
@@ -338,12 +345,13 @@ export function readFirstSheet(file: Buffer, maxRows: number, maxColumns: number
   const strings = sharedStrings(book.zip.get(book.stringsPath));
   const formats = cellFormats(book.zip.get(book.stylesPath));
   const calculate = calculatorOf(book, strings, new Map([[first.path, sheet]]));
-  return { name: first.name, ...sheetRows(sheet, strings, formats, book.date1904, maxRows, maxColumns, calculate(0)) };
+  // Formulas name sheets by their place among all of them, hidden ones too.
+  return { name: first.name, ...sheetRows(sheet, strings, formats, book.date1904, maxRows, maxColumns, calculate(book.all.indexOf(first))) };
 }
 
 /**
- * The first sheets of a workbook, up to maxSheets, each read like the first
- * one in readFirstSheet. All of them share one budget of unpacked bytes.
+ * The first sheets of a workbook people see, up to maxSheets, each read like
+ * the first one in readFirstSheet. All of them share one budget of unpacked bytes.
  * A sheet the workbook lists but does not hold is left out.
  */
 export function readSheets(file: Buffer, options: { maxSheets: number; maxRows: number; maxColumns: number; maxUnpacked?: number }): Sheet[] {
@@ -358,10 +366,10 @@ export function readSheets(file: Buffer, options: { maxSheets: number; maxRows: 
   }
   const calculate = calculatorOf(book, strings, held);
   const out: Sheet[] = [];
-  book.sheets.forEach((s, i) => {
+  for (const s of book.sheets) {
     const xml = held.get(s.path);
-    if (xml) out.push({ name: s.name, ...sheetRows(xml, strings, formats, book.date1904, options.maxRows, options.maxColumns, calculate(i)) });
-  });
+    if (xml) out.push({ name: s.name, ...sheetRows(xml, strings, formats, book.date1904, options.maxRows, options.maxColumns, calculate(book.all.indexOf(s))) });
+  }
   return out;
 }
 

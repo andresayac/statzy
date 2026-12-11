@@ -88,7 +88,11 @@ an offset as its instant in UTC, big integers as numbers when exact,
 
 A query read from inside another (a dataset built on a dataset, an answer
 pinned to a dashboard) gets `OFFSET 0 ROWS` when it ends in `ORDER BY`
-without `TOP` or `OFFSET`, which SQL Server asks for.
+without `TOP` or `OFFSET`, which SQL Server asks for, and loses its
+`OPTION (…)` hints, which SQL Server takes only for a whole query. One that
+starts with `WITH` cannot be read that way, since SQL Server takes no `WITH`
+in a subquery: the platform says so, and its `WITH` parts can be written as
+subqueries instead.
 
 ## Through a database agent
 

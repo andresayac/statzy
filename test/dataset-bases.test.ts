@@ -162,6 +162,9 @@ describe('a base, for a team lead', () => {
     expect(all.find((d) => d.name === BY_CAMPAIGN.name)).toMatchObject({ based_on: ['valid_orders'], base_of: [] });
     await expect(deleteDataset(world.db, ana.teamId, 'level_4')).rejects.toMatchObject({ code: 'dataset.is_base', message: expect.stringContaining('level_5') });
     await expect(renameDataset(world.db, ana.teamId, 'level_4', 'level_four')).rejects.toMatchObject({ code: 'dataset.is_base_rename' });
+    // Renaming to the same name changes nothing, but only for a dataset there is.
+    await expect(renameDataset(world.db, ana.teamId, 'level_4', 'level_4')).resolves.toBeUndefined();
+    await expect(renameDataset(world.db, ana.teamId, 'nowhere', 'nowhere')).rejects.toMatchObject({ code: 'dataset.not_found' });
     // The last of a chain goes, and then the one below it can.
     await deleteDataset(world.db, ana.teamId, 'level_5');
     await deleteDataset(world.db, ana.teamId, 'level_4');

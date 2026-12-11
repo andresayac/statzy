@@ -230,6 +230,20 @@ export async function datasetRuns(db: Db, teamId: string, name: string) {
 /** Deletes a dataset no dashboard reads. Its past queries stay in the query log, without it. */
 export async function deleteDataset(db: Db, teamId: string, name: string) {
   await assertUnused(db, teamId, name, 'delete');
+  // Its extracts would go with it, and the tables they keep would stop filling without anyone being told.
+  const extracts = await db.query<{ table_name: string }>(
+    'SELECT e.table_name FROM dataset_extracts e JOIN datasets d ON d.id = e.dataset_id WHERE d.team_id = $1 AND d.name = $2 ORDER BY e.table_name',
+    [teamId, name],
+  );
+  if (extracts.length) {
+    const list = extracts.map((e) => e.table_name).join(', ');
+    throw new UserError(
+      `"${name}" is extracted on a schedule into the tables ${list}. Delete those extracts first; their tables stay until you delete them too.`,
+      'invalid',
+      'dataset.has_extracts',
+      { p1: name, p2: list },
+    );
+  }
   await db.transaction(async (tx) => {
     await tx.query('UPDATE query_log SET dataset_id = NULL WHERE dataset_id IN (SELECT id FROM datasets WHERE team_id = $1 AND name = $2)', [teamId, name]);
     await tx.query('DELETE FROM datasets WHERE team_id = $1 AND name = $2', [teamId, name]);
@@ -241,14 +255,19 @@ export async function renameDataset(db: Db, teamId: string, name: string, next: 
   if (!DATASET_NAME.test(next)) {
     throw new UserError(`Invalid dataset name "${next}". Use lowercase letters, digits and underscores, starting with a letter.`, 'invalid', 'dataset.invalid_name', { p1: next });
   }
-  if (next === name) return;
+  if (next === name) {
+    // Nothing to change, but only for a dataset there is.
+    const exists = await db.query('SELECT 1 FROM datasets WHERE team_id = $1 AND name = $2', [teamId, name]);
+    if (!exists.length) throw new UserError(`There is no dataset "${name}" in this team.`, 'not_found', 'dataset.not_found', { p1: name });
+    return;
+  }
   await assertUnused(db, teamId, name, 'rename');
   const taken = await db.query('SELECT 1 FROM datasets WHERE team_id = $1 AND name = $2', [teamId, next]);
   if (taken.length) throw new UserError(`There is already a dataset "${next}" in this team.`, 'invalid', 'dataset.name_taken', { p1: next });
   await db.query('UPDATE datasets SET name = $3, updated_at = now() WHERE team_id = $1 AND name = $2', [teamId, name, next]);
 }
 
-/** How long a dataset's results may be kept: not at all, a minute, five (the default), fifteen, an hour, six hours, a day. */
+/** How long a dataset's results may be kept: not at all, 10 or 30 seconds, a minute, five (the default), fifteen, an hour, six hours, a day. */
 export { CACHE_CHOICES } from './shared/limits.js';
 import { CACHE_CHOICES } from './shared/limits.js';
 

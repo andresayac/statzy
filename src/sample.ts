@@ -25,6 +25,25 @@ const IN_CHANNELS = '(len({channels:Array(String)}) = 0 OR list_contains({channe
  * `today`, as the rows end today, and the period before is the one the
  * dashboard compares with.
  */
+/** Parameters without their dates' defaults, which a load of the sample sets to its own day. */
+const undated = (params: readonly ParamDef[]) => params.map((p) => (p.type === 'date' ? { ...p, default: null } : p));
+
+/** The same JSON, whatever the order of the keys (PostgreSQL's jsonb keeps its own). */
+function sameJson(a: unknown, b: unknown): boolean {
+  const sorted = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sorted)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v)
+              .filter(([, x]) => x !== undefined)
+              .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+              .map(([k, x]) => [k, sorted(x)]),
+          )
+        : v;
+  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+}
+
 export function sampleDatasets(today = new Date()): { name: string; description: string; sql: string; parameters: ParamDef[] }[] {
   const day = (offset: number) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset)).toISOString().slice(0, 10);
   const from = day(-29);
@@ -242,9 +261,10 @@ export function sampleDashboard(language: SampleLanguage = 'en') {
 
 /**
  * Loads the sample into the team: imports its tables (replacing earlier
- * sample tables), saves the datasets the team does not have (one it has,
- * perhaps changed, stays as it is) and, unless the team already has it, its
- * dashboard as a draft of the person who loaded it.
+ * sample tables), saves the datasets the team does not have, moves the dates
+ * of those it has not changed up to today (one it changed stays as it is)
+ * and, unless the team already has it, its dashboard as a draft of the
+ * person who loaded it.
  */
 export async function loadSample(services: PlatformServices, who: Principal, today = new Date(), language: SampleLanguage = 'en') {
   if (!services.files) throw new UserError('Imported files are not available on this installation.', 'invalid', 'import.unavailable');
@@ -265,12 +285,20 @@ export async function loadSample(services: PlatformServices, who: Principal, tod
   }
   const ws = new Workspace(services, who);
   const datasets = sampleDatasets(today);
-  const have = new Set(
+  const have = new Map(
     (
-      await services.db.query<{ name: string }>('SELECT name FROM datasets WHERE team_id = $1 AND name = ANY($2)', [who.teamId, datasets.map((d) => d.name)])
-    ).map((r) => r.name),
+      await services.db.query<{ name: string; description: string; sql: string; parameters: ParamDef[] }>(
+        'SELECT name, description, sql, parameters FROM datasets WHERE team_id = $1 AND name = ANY($2)',
+        [who.teamId, datasets.map((d) => d.name)],
+      )
+    ).map((r) => [r.name, r]),
   );
-  for (const d of datasets) if (!have.has(d.name)) await ws.saveDataset({ ...d, connection });
+  for (const d of datasets) {
+    const had = have.get(d.name);
+    // One the team left as the sample saved it, but for its dates, is saved again with dates that end today.
+    const unchanged = had && had.sql === d.sql && had.description === d.description && sameJson(undated(had.parameters), undated(d.parameters));
+    if (!had || (unchanged && !sameJson(had.parameters, d.parameters))) await ws.saveDataset({ ...d, connection });
+  }
   // A team that already has the sample dashboard (perhaps changed, or archived) keeps it.
   const existing = await services.db.query('SELECT 1 FROM dashboards WHERE team_id = $1 AND slug = $2', [who.teamId, SAMPLE_DASHBOARD]);
   if (!existing.length) await new Dashboards(services, who).save({ name: SAMPLE_DASHBOARD, doc: sampleDashboard(language), source: 'web' });

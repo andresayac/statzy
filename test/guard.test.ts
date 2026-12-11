@@ -42,6 +42,16 @@ describe('parameters carry values only', () => {
     }
   });
 
+  it('reads a type four wrappers deep at most, and no long one', () => {
+    expect(isValueType('Array(Array(Array(Nullable(Int8))))')).toBe(true);
+    expect(isValueType('Array(Array(Array(Array(Nullable(Int8)))))')).toBe(false);
+    expect(isValueType(`Array(${' '.repeat(200)}Int8)`)).toBe(false);
+    const deep = `${'Array('.repeat(100_000)}Int8${')'.repeat(100_000)}`;
+    const started = performance.now();
+    expect(isValueType(deep)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
   it('refuses a saved dataset that declares a name parameter', () => {
     expect(() => checkParamDefs('SELECT * FROM t WHERE {c:Identifier} = 1', [{ name: 'c', type: 'string', default: 'x' }])).toThrow(/can only carry a value/);
     // A DuckDB struct literal is not a parameter.
@@ -114,6 +124,13 @@ describe('tables only from the team databases', () => {
     ['SHOW CREATE other_db.customers', /"other_db" is not one of them/],
     ['SHOW CREATE DATABASE other_db', /"other_db" is not one of them/],
     ['SHOW CREATE USER admin', /Only SHOW CREATE TABLE/],
+    ['SHOW CREATE USER', /Only SHOW CREATE TABLE/],
+    ['SHOW CREATE QUOTA', /Only SHOW CREATE TABLE/],
+    ['SHOW CREATE ROLES', /Only SHOW CREATE TABLE/],
+    ["SELECT 1 IN generateRandom('a UInt8')", /generateRandom\(\) is not allowed/],
+    ["SELECT * FROM numbers(1) WHERE 1 IN filesystem('/')", /filesystem\(\) is not allowed/],
+    ["SELECT * FROM numbers(1) WHERE 1 IN mergeTreeAnalyzeIndexes(sales_db, orders)", /mergeTreeAnalyzeIndexes\(\) is not allowed/],
+    ["SELECT viewExplain('EXPLAIN', '', (SELECT 1))", /viewExplain\(\) is not allowed/],
     ['SHOW COLUMNS FROM customers FROM other_db', /"other_db" is not one of them/],
     ['SHOW COLUMNS FROM other_db.customers', /"other_db" is not one of them/],
     ['SHOW DATABASES', /SHOW DATABASES is not allowed/],
@@ -411,6 +428,18 @@ ${inner}`;
         DBS,
       ),
     ).toThrow(/system.query_log is not allowed/);
+    // On the right of IN, a table function that does more than make rows is refused as in FROM.
+    const inFunction = (fn: string) =>
+      ast(
+        select(`   Function in (children 1)
+    ExpressionList (children 2)
+     Literal UInt64_0
+     Function ${fn} (children 1)
+      ExpressionList (children 1)
+       Literal 'a UInt8'`),
+      );
+    expect(() => checkParsedQuery(inFunction('generateRandom'), DBS)).toThrow(/generateRandom\(\) is not allowed/);
+    expect(() => checkParsedQuery(inFunction('numbers'), DBS)).not.toThrow();
     // SELECT * FROM sales_db.orders AS hr WHERE 1 IN hr.salaries: an older server reads the table salaries of a database hr.
     expect(() =>
       checkParsedQuery(

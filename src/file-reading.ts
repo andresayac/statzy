@@ -21,8 +21,28 @@ const utf8 = new TextDecoder('utf-8', { fatal: true });
 // What Excel writes when it saves CSV on Windows in Western European languages.
 const windows1252 = new TextDecoder('windows-1252');
 
-/** The text of a file: UTF-8 when it is valid UTF-8, else Windows-1252, never with replacement characters. */
+/**
+ * A compound file (D0 CF 11 E0): what Excel writes for a workbook protected with a password, and for the old .xls
+ * format. Neither can be read here, and neither is text.
+ */
+export function isCompoundFile(bytes: Uint8Array): boolean {
+  return [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((v, i) => bytes[i] === v);
+}
+
+export const compoundWorkbook = () =>
+  new UserError(
+    'The file is a workbook protected with a password, or one in the old Excel format (.xls). Save it as an Excel workbook (.xlsx) without a password and try again.',
+    'invalid',
+    'import.protected_or_xls',
+  );
+
+/**
+ * The text of a file: UTF-16 when it starts with its mark (Excel's "Unicode Text"), UTF-8 when it is valid UTF-8,
+ * else Windows-1252, never with replacement characters.
+ */
 export function decodeText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
   if (bytes.includes(0)) throw unreadable('it is not a text file. Import a CSV, an Excel workbook (.xlsx) or a JSON file.', 'import.not_text');
   let text: string;
   try {
@@ -152,6 +172,7 @@ export interface FormulaCounts {
 export function readTable(fileName: string, bytes: Uint8Array): { header: string[]; rows: string[][]; commaDecimals: boolean; formulas?: FormulaCounts } {
   if (!bytes.length) throw new UserError('The file is empty.', 'invalid', 'file.empty');
   if (bytes.length > MAX_IMPORT_BYTES) throw new UserError('The file is too large (at most 25 MB).', 'invalid', 'file.too_large', { max: '25 MB' });
+  if (isCompoundFile(bytes)) throw compoundWorkbook();
   let all: string[][];
   let commaDecimals = false;
   let formulas: FormulaCounts | undefined;
@@ -172,16 +193,26 @@ export function readTable(fileName: string, bytes: Uint8Array): { header: string
     if (sheet.total - 1 > MAX_IMPORT_ROWS) tooManyRows();
     if (sheet.width > MAX_IMPORT_COLUMNS) tooManyColumns();
     all = sheet.rows;
-  } else if (/\.json$/i.test(fileName) || /^\s*[[{]/.test(new TextDecoder('utf-8').decode(bytes.subarray(0, 64)).replace(/^﻿/, ''))) {
-    all = parseJson(decodeText(bytes));
   } else {
-    const parsed = parseCsv(decodeText(bytes));
-    all = parsed.rows;
-    // In files that separate cells with ";" numbers usually have decimal commas. Tab- or pipe-separated ones may
-    // have either: decimal commas only when some number has one and none has a decimal dot.
-    commaDecimals =
-      parsed.delimiter === ';' ||
-      (parsed.delimiter !== ',' && hasCommaDecimals(parsed.rows.slice(1)));
+    const text = decodeText(bytes);
+    const csv = () => {
+      const parsed = parseCsv(text);
+      // In files that separate cells with ";" numbers usually have decimal commas. Tab- or pipe-separated ones may
+      // have either: decimal commas only when some number has one and none has a decimal dot.
+      commaDecimals = parsed.delimiter === ';' || (parsed.delimiter !== ',' && hasCommaDecimals(parsed.rows.slice(1)));
+      return parsed.rows;
+    };
+    if (/\.json$/i.test(fileName)) all = parseJson(text);
+    else if (/\.(csv|tsv|txt)$/i.test(fileName) || !/^\s*[[{]/.test(text)) all = csv();
+    else {
+      // A file named otherwise that starts like JSON is JSON, unless it does not read as JSON: [Region];[Sales] is a CSV header.
+      try {
+        all = parseJson(text);
+      } catch (err) {
+        if (!(err instanceof UserError) || err.code !== 'import.bad_json') throw err;
+        all = csv();
+      }
+    }
   }
   // Only the column names is an empty table, every column text: one people fill in from a page (a dashboard's "edits").
   if (!all.length || !all[0]!.some((name) => name.trim() !== '')) throw unreadable('it needs a first row with the column names.', 'import.no_rows');

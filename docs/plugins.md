@@ -66,7 +66,7 @@ A theme whose tokens do not pass keeps the plugin from loading, and the log says
 - `title`, `description`;
 - `schemes`: the address schemes that pick it, such as `sqlite` for `sqlite:sales.db`;
 - `example`: an address, as the connection form shows it;
-- `sql`: `clickhouse`, `duckdb`, `postgres`, `mysql`, `tsql` (SQL Server's), `bigquery` (GoogleSQL) or `snowflake`. This is whose read-only checks, quoting and `{name:Type}` reading its SQL follows;
+- `sql`: `clickhouse`, `postgres`, `mysql`, `tsql` (SQL Server's), `bigquery` (GoogleSQL) or `snowflake`. This is whose read-only checks, quoting and `{name:Type}` reading its SQL follows. Not `duckdb`: its check only reads that a query is one read statement, which is enough for the platform's own imported files (a DuckDB that reaches nothing else), not for a plugin's database;
 - `placeholder`: `?`, `$1`, `:name` or `@name`, how its driver takes values;
 - `notes`: for whoever writes its SQL (the assistant): how it differs from that dialect;
 - `credentials`: `false` when it has no user or password, such as a file;

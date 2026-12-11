@@ -25,6 +25,8 @@ interface ZipEntry {
   method: number;
   packed: number;
   local: number;
+  /** CRC-32 of the unpacked bytes, as the central directory gives it. */
+  crc: number;
 }
 
 export class ZipReader {
@@ -61,6 +63,7 @@ export class ZipReader {
       if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) throw damaged();
       const flags = buf.readUInt16LE(p + 8);
       const method = buf.readUInt16LE(p + 10);
+      const crc = buf.readUInt32LE(p + 16);
       const packed = buf.readUInt32LE(p + 20);
       const nameLength = buf.readUInt16LE(p + 28);
       const extra = buf.readUInt16LE(p + 30);
@@ -69,7 +72,7 @@ export class ZipReader {
       if (p + 46 + nameLength > buf.length) throw damaged();
       const name = buf.toString('utf8', p + 46, p + 46 + nameLength);
       if (flags & 1) throw this.#errors.encrypted();
-      this.#entries.set(name, { method, packed, local });
+      this.#entries.set(name, { method, packed, local, crc });
       p += 46 + nameLength + extra + comment;
     }
   }
@@ -105,6 +108,8 @@ export class ZipReader {
     } else throw damaged();
     this.#left -= out.length;
     if (this.#left < 0) throw this.#errors.tooLarge();
+    // A damaged entry is not read as it comes: its bytes must be the ones the archive says it holds.
+    if (crc32(out) !== e.crc) throw damaged();
     return out;
   }
 }

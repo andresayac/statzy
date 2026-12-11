@@ -44,6 +44,23 @@ function cells(input: unknown, what: string): Record<string, Cell> {
 
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
+/**
+ * Edits of one table, one after another. Two first edits of the same key at once would each find no row and each add
+ * one (a table made from a file has no unique key); the file store lives in one process, so a queue there is enough.
+ */
+const editing = new Map<string, Promise<unknown>>();
+async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const before = editing.get(key) ?? Promise.resolve();
+  const run = before.then(fn, fn);
+  const settled = run.catch(() => undefined);
+  editing.set(key, settled);
+  try {
+    return await run;
+  } finally {
+    if (editing.get(key) === settled) editing.delete(key);
+  }
+}
+
 export async function editDashboardData(
   services: PlatformServices,
   who: Principal,
@@ -80,7 +97,7 @@ export async function editDashboardData(
   const [files] = await services.db.query<{ id: string; name: string }>("SELECT id, name FROM connections WHERE team_id = $1 AND kind = 'files'", [who.teamId]);
   if (files) await accessOf(services.db, files, who.userId);
 
-  const result = await store.use(who.teamId, async (conn) => {
+  const result = await oneAtATime(`${who.teamId}\u0000${def.table}`, () => store.use(who.teamId, async (conn) => {
     const described = await conn.runAndReadAll(
       "SELECT column_name, data_type FROM duckdb_columns() WHERE schema_name = 'main' AND table_name = $1",
       [def.table],
@@ -134,7 +151,7 @@ export async function editDashboardData(
       await conn.run('ROLLBACK').catch(() => undefined);
       throw err;
     }
-  });
+  }));
 
   await services.db.query('UPDATE file_tables SET rows = $3 WHERE team_id = $1 AND name = $2', [who.teamId, def.table, result.rows]);
   // The team's files changed: what was kept of their queries is read again.
