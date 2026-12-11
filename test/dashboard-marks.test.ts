@@ -39,9 +39,12 @@ afterAll(async () => {
 
 describe('marks on dashboards', () => {
   it('keeps the dashboards a person opened, newest first, and counts a visit once in half an hour', async () => {
-    await luis.req('GET', '/api/dashboards/sales');
+    // Loaded to copy its look, or to pin an answer to it: not a read.
     await luis.req('GET', '/api/dashboards/costs');
-    await luis.req('GET', '/api/dashboards/costs');
+    expect((await luis.req('GET', '/api/recent-dashboards')).json.dashboards).toEqual([]);
+    await luis.req('GET', '/api/dashboards/sales?open=1');
+    await luis.req('GET', '/api/dashboards/costs?open=1');
+    await luis.req('GET', '/api/dashboards/costs?open=1');
     const recent = await luis.req('GET', '/api/recent-dashboards');
     expect(recent.json.dashboards.map((d: { name: string }) => d.name)).toEqual(['costs', 'sales']);
     const [costs] = await world.db.query<{ opens: number }>(
@@ -51,7 +54,7 @@ describe('marks on dashboards', () => {
     // Each person has their own.
     expect((await ana.req('GET', '/api/recent-dashboards')).json.dashboards).toEqual([]);
     // One they cannot see is not opened, nor kept.
-    expect((await luis.req('GET', '/api/dashboards/private-notes')).status).toBe(404);
+    expect((await luis.req('GET', '/api/dashboards/private-notes?open=1')).status).toBe(404);
     expect((await luis.req('GET', '/api/recent-dashboards')).json.dashboards).toHaveLength(2);
   });
 

@@ -5,6 +5,7 @@ import { log } from '../log.js';
 import { checkParsedQuery } from '../sql-guard.js';
 import { nameParameters, plainValue } from './clickhouse-params.js';
 import { cannotReach, guarded, isUnreachable, type Driver, type RowSink, type RunControl } from './kernel.js';
+import { cancelled } from './pool.js';
 import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type ConnectorContext } from './types.js';
 
 const HINTS: Record<string, string> = {
@@ -188,7 +189,7 @@ export function clickHouseDriver(settings: ConnectionSettings, password: string)
   /** The decided settings, or the caller's patience: the probe is one for every query and cannot be stopped for one. */
   const probed = (signal: AbortSignal): Promise<SettingsMode> =>
     new Promise<SettingsMode>((resolve, reject) => {
-      const leave = () => reject(new UserError('The query was cancelled.'));
+      const leave = () => reject(cancelled());
       if (signal.aborted) return leave();
       signal.addEventListener('abort', leave, { once: true });
       settingsMode().then(

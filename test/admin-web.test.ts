@@ -135,6 +135,11 @@ describe('invitations', () => {
     expect(me.json.user.email).toBe('new.person@demo.com');
     expect(me.json.active_team).toBe('demo/spain');
     expect(me.json.teams[0].role).toBe('editor');
+    // In the team's activity log: the membership the invitation gave.
+    const [accepted] = await world.db.query<{ details: Record<string, unknown>; team: string }>(
+      "SELECT a.details, t.slug AS team FROM audit_log a JOIN teams t ON t.id = a.team_id WHERE a.action = 'invitation.accept' AND a.target = 'new.person@demo.com'",
+    );
+    expect(accepted).toMatchObject({ team: 'spain', details: { kind: 'team', role: 'editor', new_account: true } });
 
     expect((await browser().req('POST', `/api/invitations/${token}/accept`, { name: 'X', password: 'another long password' })).json.error).toMatch(
       /already used/,
@@ -232,6 +237,17 @@ describe('members and areas', () => {
     expect(created.json).toEqual({ id: 'marketing-spain', name: 'Marketing Spain' });
     expect((await ana.req('PUT', '/api/admin/teams/demo/spain/areas/marketing-spain/members/luis@demo.com')).status).toBe(200);
     expect((await ana.req('PUT', '/api/admin/teams/demo/spain/areas/marketing-spain/members/eva@demo.com')).json.error).toMatch(/not a member/);
+    // Someone outside the team gets one answer, whether or not their email has an account here (Eva has one; nobody@ has none).
+    for (const email of ['eva@demo.com', 'nobody@demo.com']) {
+      for (const [method, path] of [
+        ['PUT', `areas/marketing-spain/members/${email}`],
+        ['DELETE', `areas/marketing-spain/members/${email}`],
+        ['DELETE', `members/${email}`],
+      ] as const) {
+        const res = await ana.req(method, `/api/admin/teams/demo/spain/${path}`);
+        expect([res.status, res.json.code], `${method} ${path}`).toEqual([400, 'member.not_found']);
+      }
+    }
     expect((await ana.req('PATCH', '/api/admin/teams/demo/spain/areas/marketing-spain', { name: 'Marketing' })).status).toBe(200);
     let view = await ana.req('GET', '/api/admin/teams/demo/spain');
     expect(view.json.areas).toEqual([{ id: 'marketing-spain', name: 'Marketing', members: ['luis@demo.com'], dashboards: 0 }]);
@@ -393,6 +409,9 @@ describe('password recovery', () => {
     const link = await eva.req('POST', '/api/admin/people/reset-link', { email: 'luis@demo.com' });
     const token = /\/reset\/([\w-]+)$/.exec(link.json.url)![1]!;
     expect((await browser().req('GET', `/api/auth/reset/${token}`)).json.email).toBe('luis@demo.com');
+    // Used: each of Luis's organizations has it in its log.
+    expect((await browser().req('POST', '/api/auth/reset', { token, password: PASSWORD })).status).toBe(200);
+    expect(await world.db.query("SELECT 1 FROM audit_log WHERE action = 'password.reset' AND target = 'luis@demo.com'")).not.toHaveLength(0);
     const ana = await signedIn('ana@demo.com');
     expect((await ana.req('POST', '/api/admin/people/reset-link', { email: 'luis@demo.com' })).status).toBe(404);
     // A link for someone in no organization (another installation admin) is recorded where its maker works.

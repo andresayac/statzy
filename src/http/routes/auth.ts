@@ -210,6 +210,8 @@ export function authRoutes(app: ApiApp, k: RouteContext) {
   app.post('/api/auth/reset', async (c) => {
     const b = await body(c);
     const done = await resetPassword(db, str(b, 'token') ?? '', str(b, 'password') ?? '');
+    // In each of their organizations' logs: a way in changed by whoever had the link.
+    await auditPerson(db, done.userId, { action: 'password.reset', details: { address: addressOf(c) ?? null } });
     return c.json({ ok: true, email: done.email });
   });
 

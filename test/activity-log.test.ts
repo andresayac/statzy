@@ -14,6 +14,8 @@ vi.mock('../src/outbound.js', async (original) => ({
   ...(await original<typeof import('../src/outbound.js')>()),
   outboundFetch: vi.fn(async (url: string, init: RequestInit) => {
     posted.push({ url: String(url), headers: new Headers(init.headers), body: String(init.body) });
+    // 0: the receiver cannot be reached.
+    if (answer === 0) throw new TypeError('fetch failed');
     return new Response('', { status: answer });
   }),
 }));
@@ -23,7 +25,8 @@ const { authenticate } = await import('../src/auth.js');
 const { createToken } = await import('../src/admin.js');
 const { addOrganizationAdmin } = await import('../src/access.js');
 const { audit, listAudit } = await import('../src/audit.js');
-const { sendAuditSinks, SINK_BATCH } = await import('../src/audit-sink.js');
+const { sendAuditSinks, setAuditSink, SINK_BATCH } = await import('../src/audit-sink.js');
+const { createOrganization } = await import('../src/admin.js');
 const { sweepRetention } = await import('../src/retention.js');
 const { buildWorld, PASSWORD } = await import('./helpers.js');
 const { TestClient } = await import('./support/http.js');
@@ -73,6 +76,17 @@ describe('the activity log', () => {
     // The page asks the same through its address; a malformed day is left out.
     const res = await admin.req('GET', '/api/admin/orgs/demo/audit?action=member.&from=yesterday');
     expect(actions(res.json.entries)).toEqual(['member.add', 'member.role']);
+    // A day that does not exist too, instead of a failure.
+    const impossible = await admin.req('GET', '/api/admin/orgs/demo/audit?action=member.&from=2026-02-30&to=2026-13-01');
+    expect([impossible.status, actions(impossible.json.entries)]).toEqual([200, ['member.add', 'member.role']]);
+    // Days are UTC days, whatever the database's time zone: the sign-in at 10:00 UTC on 15 January is on the 15th.
+    await world.db.query("SET TIME ZONE 'Pacific/Kiritimati'");
+    try {
+      expect(actions((await listAudit(world.db, { ...base, from: '2026-01-16', to: '2026-01-16' })).entries)).toEqual([]);
+      expect(actions((await listAudit(world.db, { ...base, from: '2026-01-15', to: '2026-01-15' })).entries)).toEqual(['auth.sign_in']);
+    } finally {
+      await world.db.query('SET TIME ZONE DEFAULT');
+    }
   });
 
   it('is taken out as a CSV file, oldest first, and the taking is recorded', async () => {
@@ -144,6 +158,33 @@ describe('the activity log', () => {
     // Removing the receiver leaves the log as it is.
     expect((await admin.req('DELETE', '/api/admin/orgs/demo/audit-sink')).status).toBe(200);
     expect((await admin.req('GET', '/api/admin/orgs/demo/audit-sink')).json.sink).toBeNull();
+  });
+
+  it('says why a receiver did not take the log, and one organization’s failure leaves the others’ sending', async () => {
+    await createOrganization(world.db, { name: 'Other Org', slug: 'other-org' });
+    const otherId = (await world.db.query<{ id: string }>("SELECT id FROM organizations WHERE slug = 'other-org'"))[0]!.id;
+    await setAuditSink(world.services, org, 'https://logs.example.com/demo', ana);
+    await setAuditSink(world.services, otherId, 'https://logs.example.com/other', ana);
+    await audit(world.db, { organizationId: otherId, actorId: ana, action: 'org.rename', target: 'other-org' });
+    const sink = async (id: string) =>
+      (await world.db.query<{ last_error: string | null; sending_until: Date | null }>('SELECT last_error, sending_until FROM organization_audit_sinks WHERE organization_id = $1', [id]))[0]!;
+    // Redirected, or unreachable: said, and nothing moves.
+    answer = 302;
+    await sendAuditSinks(world.services);
+    expect((await sink(org)).last_error).toBe('The receiver answered 302.');
+    answer = 0;
+    await sendAuditSinks(world.services);
+    expect((await sink(org)).last_error).toBe('fetch failed');
+    // Demo's address can no longer be opened (its key was replaced): the other organization's log goes all the same.
+    await world.db.query('UPDATE organization_audit_sinks SET secret = $2 WHERE organization_id = $1', [org, 'not-sealed']);
+    answer = 200;
+    posted.length = 0;
+    expect(await sendAuditSinks(world.services)).toBeGreaterThan(0);
+    expect(posted.map((p) => p.url)).toEqual(['https://logs.example.com/other']);
+    expect((await sink(org)).last_error).toMatch(/^The log could not be sent/);
+    // Neither stays claimed.
+    expect([(await sink(org)).sending_until, (await sink(otherId)).sending_until]).toEqual([null, null]);
+    await world.db.query('DELETE FROM organization_audit_sinks');
   });
 
   // Two connections at once: only a PostgreSQL server has them.

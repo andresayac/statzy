@@ -245,7 +245,8 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
     audited('connection.delete'),
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
-      await deleteConnection(db, { team: teamRef(team), name: c.req.param('name') ?? '' });
+      const gone = await deleteConnection(db, { team: teamRef(team), name: c.req.param('name') ?? '' });
+      pool.forget(gone.id);
       return c.json({ ok: true });
     }),
   );
@@ -311,6 +312,8 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
       } else {
         await setAreaAccess(db, pool.box, { teamId: team.id, conn, area: c.req.param('area') ?? '', access, by: s.userId });
       }
+      // The area's former connector (its own credential) is not used again.
+      pool.forget(conn.id);
       return c.json({ access, missing });
     }),
   );
@@ -322,6 +325,7 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
       const team = await managedTeam(c, s.userId);
       const conn = await getConnection(db, teamRef(team), c.req.param('name') ?? '');
       await clearAreaAccess(db, { teamId: team.id, conn, area: c.req.param('area') ?? '' });
+      pool.forget(conn.id);
       return c.json({ ok: true });
     }),
   );

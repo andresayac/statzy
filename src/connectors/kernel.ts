@@ -1,5 +1,5 @@
 import { UserError } from '../errors.js';
-import { Gate, notAnswering, silenceFor } from './pool.js';
+import { cancelled, Gate, notAnswering, silenceFor } from './pool.js';
 import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type ConnectorContext, type QueryOptions, type QueryResult, type SqlDialect, type TableInfo } from './types.js';
 
 /**
@@ -11,8 +11,6 @@ import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector,
  * runs and is stopped, how its rows and errors read (DATA-1).
  */
 
-/** Said when the caller gave up on a query. */
-export const queryCancelled = () => new UserError('The query was cancelled.');
 
 /** Said when a query ran past the connection's time limit. */
 export const tookTooLong = (timeoutMs: number) =>
@@ -155,7 +153,7 @@ export function guarded<S>(driver: Driver<S>, settings: ConnectionSettings, cont
         slotted(statements, options, async () => {
           // Others in the queue may have learned meanwhile that it is not answering.
           silence.check();
-          if (options.signal?.aborted) throw queryCancelled();
+          if (options.signal?.aborted) throw cancelled();
           const stop = new AbortController();
           let timedOut = false;
           let heard = false;
@@ -197,12 +195,12 @@ export function guarded<S>(driver: Driver<S>, settings: ConnectionSettings, cont
           try {
             const result = await Promise.race([running, abandoned]);
             // A stopped statement may still end with a result: it was stopped all the same.
-            if (options.signal?.aborted) throw queryCancelled();
+            if (options.signal?.aborted) throw cancelled();
             if (timedOut) throw tookTooLong(options.timeoutMs);
             silence.answered();
             return result;
           } catch (err) {
-            if (options.signal?.aborted) throw queryCancelled();
+            if (options.signal?.aborted) throw cancelled();
             if (timedOut) {
               // A server that limits the statement's time stops it itself and says so: when not even that came, it is not answering.
               if (!heard) {

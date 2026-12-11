@@ -156,7 +156,8 @@ export async function filesConnection(db: Db, pool: ConnectorPool, teamId: strin
   const taken = await db.query('SELECT 1 FROM connections WHERE team_id = $1 AND name = $2', [teamId, FILES_CONNECTION]);
   const name = taken.length ? 'imported_files' : FILES_CONNECTION;
   const settings = { url: `${FILES_URL_PREFIX}${teamId}`, username: '', timeoutMs: 30_000, maxRows: 10_000, maxConcurrent: 2 };
-  await db.query('INSERT INTO connections (id, team_id, name, kind, settings, secret, databases) VALUES ($1, $2, $3, $4, $5, $6, $7)', [
+  // Two first requests at once (two queries that combine rows, say) both create it: the second finds the first's.
+  await db.query('INSERT INTO connections (id, team_id, name, kind, settings, secret, databases) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (team_id, name) DO NOTHING', [
     randomUUID(),
     teamId,
     name,
@@ -165,7 +166,9 @@ export async function filesConnection(db: Db, pool: ConnectorPool, teamId: strin
     pool.box.seal(''),
     [FILES_DATABASE],
   ]);
-  return name;
+  const made = await db.query<{ name: string }>("SELECT name FROM connections WHERE team_id = $1 AND kind = 'files'", [teamId]);
+  if (!made[0]) throw new UserError(`The team already has a connection named "${name}": rename it so imported files have theirs.`, 'invalid', 'connection.files_name', { p1: name });
+  return made[0].name;
 }
 
 export async function listImports(db: Db, teamId: string): Promise<ImportedTable[]> {

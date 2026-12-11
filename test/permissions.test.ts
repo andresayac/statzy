@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
 import { addAreaMember, createArea, createToken, createUser, removeMember, setMember } from '../src/admin.js';
 import { authenticate, type Principal } from '../src/auth.js';
-import { edits, seesPublished, type AccessFacts } from '../src/dashboards/access.js';
+import { EDITABLE_SQL, edits, seesPublished, type AccessFacts } from '../src/dashboards/access.js';
 import { Dashboards } from '../src/dashboards/service.js';
 import { Workspace } from '../src/workspace.js';
 import { buildWorld, DATASET, sampleDashboard, type World } from './helpers.js';
@@ -74,6 +75,38 @@ describe('the rules', () => {
     expect(seesPublished(f({ visibility: 'area', in_area: true }))).toBe(true);
     expect(seesPublished(f({ visibility: 'area', role: 'lead' }))).toBe(true);
     expect(seesPublished(f({ visibility: 'private', grant: 'view' }))).toBe(true);
+  });
+
+  it('say the same in SQL, where a query filters by who edits, for every combination of facts', async () => {
+    const all: AccessFacts[] = [];
+    for (const visibility of ['team', 'area', 'private'] as const)
+      for (const edit_policy of ['role', 'listed'] as const)
+        for (const owner of [false, true])
+          for (const role of ['viewer', 'editor', 'lead'] as const)
+            for (const in_area of [false, true])
+              for (const grant of [null, 'view', 'edit'] as const) all.push({ visibility, edit_policy, owner, role, in_area, grant });
+    // Only the tables the rule reads, one dashboard, person and area for each combination.
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE dashboards (id int, owner_id int, visibility text, edit_policy text, area_id int);
+        CREATE TABLE dashboard_access (dashboard_id int, user_id int, can_edit boolean);
+        CREATE TABLE area_members (area_id int, user_id int);
+        CREATE TABLE facts (n int, user_id int, role text);`);
+      for (const [n, x] of all.entries()) {
+        const user = 1000 + n;
+        await pg.query('INSERT INTO dashboards VALUES ($1, $2, $3, $4, $1)', [n, x.owner ? user : 0, x.visibility, x.edit_policy]);
+        await pg.query('INSERT INTO facts VALUES ($1, $2, $3)', [n, user, x.role]);
+        if (x.grant) await pg.query('INSERT INTO dashboard_access VALUES ($1, $2, $3)', [n, user, x.grant === 'edit']);
+        if (x.in_area) await pg.query('INSERT INTO area_members VALUES ($1, $2)', [n, user]);
+      }
+      const { rows } = await pg.query<{ n: number; edits: boolean }>(`SELECT f.n, ${EDITABLE_SQL('f.user_id', 'f.role')} AS edits FROM facts f JOIN dashboards d ON d.id = f.n ORDER BY f.n`);
+      const differ = rows.filter((r) => r.edits !== edits(all[r.n]!)).map((r) => all[r.n]);
+      expect(rows).toHaveLength(all.length);
+      expect(differ).toEqual([]);
+    } finally {
+      await pg.close();
+    }
   });
 });
 

@@ -7,7 +7,8 @@ export { recordOpen } from './dashboard-opens.js';
 /**
  * Who reads what (FEAT-11): a visit to a dashboard, counted once in half an hour per reader and day, from the app
  * and from share links; and, for a team's leads, which dashboards are read, by how many, and which nobody opens,
- * which datasets no dashboard reads, and which members no longer sign in. Readers' names only when the
+ * which datasets no dashboard reads, and which members are no longer active (in the app or with a personal
+ * token). Readers' names only when the
  * organization says so: counts otherwise. The rows go with the activity log's retention (retention.ts).
  */
 
@@ -69,11 +70,15 @@ export async function readership(db: Db, team: { id: string; organizationId: str
   }
   const read = await datasetsRead(db, team.id);
   const datasets = await db.query<{ name: string; description: string }>('SELECT name, description FROM datasets WHERE team_id = $1 ORDER BY name', [team.id]);
+  // Active: signed in to the app, or used a personal token of the team (Claude over MCP, a script).
   const absent = await db.query<{ email: string; name: string; role: string; signed_in_at: Date | null }>(
-    `SELECT u.email, u.name, m.role, u.signed_in_at
-       FROM team_members m JOIN users u ON u.id = m.user_id
-      WHERE m.team_id = $1 AND (u.signed_in_at IS NULL OR u.signed_in_at < now() - make_interval(days => $2::int))
-      ORDER BY u.signed_in_at NULLS FIRST, u.name`,
+    `SELECT email, name, role, seen AS signed_in_at FROM (
+       SELECT u.email, u.name, m.role,
+              greatest(u.signed_in_at, (SELECT max(t.last_used_at) FROM api_tokens t WHERE t.user_id = u.id AND t.team_id = m.team_id)) AS seen
+         FROM team_members m JOIN users u ON u.id = m.user_id
+        WHERE m.team_id = $1) x
+      WHERE seen IS NULL OR seen < now() - make_interval(days => $2::int)
+      ORDER BY seen NULLS FIRST, name`,
     [team.id, days],
   );
   return {

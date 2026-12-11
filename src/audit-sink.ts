@@ -104,26 +104,41 @@ export async function settledId(db: Db): Promise<number | null> {
 }
 
 /**
- * Sends what each organization's receiver has not taken yet. An organization is claimed for a while first, so two
- * server processes never send the same entries twice. Returns the entries sent.
+ * Sends what each organization's receiver has not taken yet. Each organization is claimed just before its entries
+ * are sent (for a little longer than sending them may take), so two server processes do not send the same entries
+ * at once, and a process lets go only of its own claim. Delivery is at least once: a process that stops between the
+ * receiver's answer and noting it sends that batch again, so a receiver tells entries apart by their id. Returns the
+ * entries sent.
  */
 export async function sendAuditSinks(services: McpServices): Promise<number> {
   const db = services.db;
   const settled = await settledId(db);
   if (settled === null) return 0;
   const due = await db.query<{ organization_id: string }>(
-    `UPDATE organization_audit_sinks s SET sending_until = now() + interval '2 minutes'
+    `SELECT s.organization_id FROM organization_audit_sinks s
       WHERE (s.sending_until IS NULL OR s.sending_until < now())
-        AND EXISTS (SELECT 1 FROM audit_log a WHERE a.organization_id = s.organization_id AND a.id > s.last_sent_id AND a.id <= $1)
-      RETURNING s.organization_id`,
+        AND EXISTS (SELECT 1 FROM audit_log a WHERE a.organization_id = s.organization_id AND a.id > s.last_sent_id AND a.id <= $1)`,
     [settled],
   );
   let sent = 0;
   for (const { organization_id: org } of due) {
+    const [claim] = await db.query<{ until: string }>(
+      `UPDATE organization_audit_sinks SET sending_until = now() + interval '2 minutes'
+        WHERE organization_id = $1 AND (sending_until IS NULL OR sending_until < now())
+        RETURNING sending_until::text AS until`,
+      [org],
+    );
+    // Another process took it since.
+    if (!claim) continue;
     try {
       sent += await sendOne(services, org, settled);
+    } catch (err) {
+      // One organization's failure (a key that no longer opens its receiver's address) does not stop the others'.
+      const error = `The log could not be sent: ${(err instanceof Error ? err.message : String(err)).slice(0, 250)}`;
+      await db.query('UPDATE organization_audit_sinks SET last_error = $2 WHERE organization_id = $1', [org, error]).catch(() => undefined);
+      log.error('audit-sink', 'Sending an organization’s activity log failed', err);
     } finally {
-      await db.query('UPDATE organization_audit_sinks SET sending_until = NULL WHERE organization_id = $1', [org]);
+      await db.query('UPDATE organization_audit_sinks SET sending_until = NULL WHERE organization_id = $1 AND sending_until::text = $2', [org, claim.until]);
     }
   }
   return sent;
@@ -179,7 +194,8 @@ async function sendOne(services: McpServices, organizationId: string, settled: n
     }
     cursor = lines.at(-1)!.id;
     sent += lines.length;
-    await db.query('UPDATE organization_audit_sinks SET last_sent_id = $2, last_ok_at = now(), last_error = NULL WHERE organization_id = $1', [organizationId, cursor]);
+    // Never back: a cursor another process moved further stays where it is.
+    await db.query('UPDATE organization_audit_sinks SET last_sent_id = greatest(last_sent_id, $2), last_ok_at = now(), last_error = NULL WHERE organization_id = $1', [organizationId, cursor]);
     if (rows.length < SINK_BATCH) break;
   }
   return sent;

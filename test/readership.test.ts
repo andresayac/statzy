@@ -63,7 +63,7 @@ afterAll(async () => {
 });
 
 describe('who reads what', () => {
-  it('counts a visit once in half an hour per reader, from the app and from share links', async () => {
+  it('counts a member’s visit once in half an hour, and each visit through a share link', async () => {
     await new Dashboards(world.services, who['luis']!).opened('sales');
     await new Dashboards(world.services, who['luis']!).opened('sales');
     await new Dashboards(world.services, who['marta']!).opened('sales');
@@ -75,7 +75,7 @@ describe('who reads what', () => {
 
     const usage = await readership(world.db, team, 30);
     const sales = usage.dashboards.find((d) => d.name === 'sales')!;
-    expect(sales).toMatchObject({ title: 'Sales', owner: 'Marta', published: true, opens: 2, readers: 2, link_opens: 1, deliveries: 0 });
+    expect(sales).toMatchObject({ title: 'Sales', owner: 'Marta', published: true, opens: 2, readers: 2, link_opens: 2, deliveries: 0 });
     expect(sales.last_opened_at).not.toBeNull();
     expect(usage.dashboards.find((d) => d.name === 'idea')).toMatchObject({ published: false, opens: 0, readers: 0, last_opened_at: null });
     // Counts only, until the organization shows names.
@@ -86,13 +86,19 @@ describe('who reads what', () => {
     await world.db.query('UPDATE organizations SET usage_names = false WHERE id = $1', [team.organizationId]);
   });
 
-  it('lists the datasets no dashboard reads and the members who no longer sign in', async () => {
+  it('lists the datasets no dashboard reads and the members no longer active', async () => {
+    // The tokens these tests use were used when they were read: as if nobody had.
+    await world.db.query('UPDATE api_tokens SET last_used_at = NULL WHERE team_id = $1', [team.id]);
     await openSession(world.db, who['luis']!.userId);
     const usage = await readership(world.db, team, 30);
     expect(usage.unread_datasets).toEqual([{ name: 'leftover', description: 'An old one.' }]);
     const absent = usage.absent_members.map((m) => m.email);
     expect(absent).not.toContain('luis@demo.com');
     expect(absent).toContain('marta@demo.com');
+    // Someone who works only with a personal token (Claude over MCP) is active too.
+    await world.db.query("UPDATE api_tokens SET last_used_at = now() WHERE user_id = $1 AND team_id = $2", [who['marta']!.userId, team.id]);
+    const after = (await readership(world.db, team, 30)).absent_members.map((m) => m.email);
+    expect(after).not.toContain('marta@demo.com');
   });
 
   it('is shown to the team’s leads; a dashboard’s own counts to those who may change it', async () => {

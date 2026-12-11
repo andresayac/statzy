@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { UserError } from './errors.js';
 import { guarded, type Driver, type RowSink } from './connectors/kernel.js';
+import { cancelled } from './connectors/pool.js';
 import { setPluginKinds, type PluginConnectorKind } from './connectors/kinds.js';
 import type { ColumnInfo, ConnectionSettings, Connector, ConnectorContext, ConnectorFactory, SqlDialect, TableInfo } from './connectors/types.js';
 import { replacePlaceholders } from './sql-guard.js';
@@ -189,7 +190,7 @@ async function within<T>(work: (signal: AbortSignal) => Promise<T> | T, limitMs:
     }, limitMs);
     cancel = () => {
       controller.abort();
-      reject(new UserError('The query was cancelled.'));
+      reject(cancelled());
     };
     if (outer?.aborted) cancel();
     else outer?.addEventListener('abort', cancel, { once: true });

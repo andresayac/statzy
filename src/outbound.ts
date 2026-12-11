@@ -187,6 +187,9 @@ const dispatcher = new Agent({ connect: { lookup: outboundLookup } });
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 5;
 
+/** The headers a redirect to another site keeps: none of them carries a credential. */
+const CROSS_SITE_HEADERS = new Set(['accept', 'accept-language', 'content-type', 'user-agent']);
+
 /**
  * fetch for addresses people set. The address is checked before the request
  * and at each redirect, which is followed here (at most five) so that none of
@@ -233,10 +236,10 @@ export async function outboundFetch(input: string | URL | Request, init: Request
       return res;
     }
     const next = new URL(location, url);
-    // Credentials do not follow a redirect to another site.
+    // Credentials do not follow a redirect to another site, whatever header carries them (an API's key, a
+    // provider's api-key): only headers that describe the request go on.
     if (next.origin !== url.origin) {
-      headers.delete('authorization');
-      headers.delete('cookie');
+      for (const name of [...headers.keys()]) if (!CROSS_SITE_HEADERS.has(name)) headers.delete(name);
     }
     await res.body?.cancel().catch(() => undefined);
     url = next;

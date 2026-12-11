@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { checkConnectionHost, connectionUrl } from '../src/admin.js';
 import { checkBaseUrl } from '../src/ai/settings.js';
+import { setPluginKinds } from '../src/connectors/kinds.js';
 import { appUrl } from '../src/apps/apps.js';
 import { checkAddress, checkHost, outboundFetch, outboundLookup, privateAddress, reservedAddress, reservedHost, setOutboundPolicy, textWithin } from '../src/outbound.js';
 
@@ -62,6 +63,15 @@ describe('addresses reserved for the machine itself', () => {
     // A name is checked by what it resolves to; an address that names an account, not a server, is not looked up.
     await expect(checkConnectionHost('http://localhost:8123')).resolves.toBeUndefined();
     await expect(checkConnectionHost('bigquery://my-project')).resolves.toBeUndefined();
+    // A plugin's kind that reaches a server (it names a port) is checked whatever its scheme.
+    setPluginKinds([
+      { kind: 'netdb', title: 'Net', description: '', schemes: ['netdb'], example: 'netdb://host', sql: 'postgres', placeholder: '$1', credentials: true, port: 7000, plugin: 'netdb' },
+    ]);
+    try {
+      await expect(checkConnectionHost('netdb://metadata.google.internal/sales')).rejects.toThrow(/reserved for the machine itself/);
+    } finally {
+      setPluginKinds([]);
+    }
     await expect(checkHost('localhost')).resolves.toBeUndefined();
     await expect(checkHost('169.254.169.254')).rejects.toThrow(/reserved/);
   });
@@ -114,6 +124,32 @@ describe('requests to addresses people set', () => {
     expect(await textWithin(await outboundFetch(`${base}/endless`), 100_000)).toBeNull();
     expect(await textWithin(await outboundFetch(`${base}/endless`), 2_000_000)).toHaveLength(64 * 16_384);
     expect(await textWithin(await outboundFetch(`${base}/declared`), 1_000)).toBeNull();
+  });
+
+  it('sends no credential to another site a redirect leads to, whatever header carries it', async () => {
+    const heard: Record<string, string | undefined>[] = [];
+    const other = createServer((req, res) => {
+      heard.push({ authorization: req.headers['authorization'], 'api-key': req.headers['api-key'] as string | undefined, 'x-goog-api-key': req.headers['x-goog-api-key'] as string | undefined, 'content-type': req.headers['content-type'] });
+      res.end('{}');
+    });
+    await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+    const to = `http://127.0.0.1:${(other.address() as AddressInfo).port}/end`;
+    const first = createServer((_req, res) => {
+      res.writeHead(307, { location: to });
+      res.end();
+    });
+    await new Promise<void>((resolve) => first.listen(0, '127.0.0.1', resolve));
+    try {
+      await outboundFetch(`http://127.0.0.1:${(first.address() as AddressInfo).port}/start`, {
+        method: 'POST',
+        body: '{}',
+        headers: { authorization: 'Bearer k', 'api-key': 'azure-key', 'x-goog-api-key': 'g-key', 'content-type': 'application/json' },
+      });
+      expect(heard).toEqual([{ authorization: undefined, 'api-key': undefined, 'x-goog-api-key': undefined, 'content-type': 'application/json' }]);
+    } finally {
+      await new Promise<void>((resolve) => first.close(() => resolve()));
+      await new Promise<void>((resolve) => other.close(() => resolve()));
+    }
   });
 
   it('refuses a redirect to the metadata service, in any form, before connecting to it', async () => {

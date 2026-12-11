@@ -9,7 +9,7 @@ import { pluginTexts, type PluginRegistry } from './plugins.js';
 import { clearSignInBrake, hashPassword } from './sessions.js';
 import { tokenMaxDays } from './session-limits.js';
 import { MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from './limiter.js';
-import { kindOfUrl, pluginKinds, serverCodeRuns, usesCredentials } from './connectors/kinds.js';
+import { kindOfUrl, pluginKind, pluginKinds, serverCodeRuns, usesCredentials } from './connectors/kinds.js';
 import { teamAccess } from './connection-access.js';
 import { listAgents } from './agents/service.js';
 import type { TokenScope } from './auth.js';
@@ -106,6 +106,20 @@ async function findUserId(db: Db, email: string): Promise<string> {
 }
 
 /**
+ * A member of the team, by their email. Someone who is not one gets the same
+ * answer whether or not the email has an account here: a team's lead learns
+ * nothing about people outside the team.
+ */
+async function findMemberId(db: Db, teamId: string, ref: string, email: string): Promise<string> {
+  const rows = await db.query<{ id: string }>('SELECT u.id FROM users u JOIN team_members m ON m.user_id = u.id WHERE m.team_id = $1 AND u.email = $2', [
+    teamId,
+    email.trim().toLowerCase(),
+  ]);
+  if (!rows[0]) throw new UserError(`${email} is not a member of "${ref}".`, 'invalid', 'member.not_found', { p1: email, p2: ref });
+  return rows[0].id;
+}
+
+/**
  * Whether a person is more than one organization's: in a team of another, its
  * admin, or an admin of the installation. Then this organization alone does
  * not speak for them: its directory, its provider and its admins act on what
@@ -120,10 +134,6 @@ export async function beyondOrganization(db: Db, userId: string, organizationId:
     [userId, organizationId],
   );
   return rows.length > 0;
-}
-
-async function isMember(db: Db, teamId: string, userId: string): Promise<boolean> {
-  return (await db.query('SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2', [teamId, userId])).length > 0;
 }
 
 export async function createOrganization(db: Db, input: { name: string; slug?: string }) {
@@ -248,7 +258,7 @@ export async function keepOneLead(tx: Db, teamId: string, userId: string) {
  */
 export async function removeMember(db: Db, input: { team: string; email: string; force?: boolean }) {
   const team = await findTeam(db, input.team);
-  const userId = await findUserId(db, input.email);
+  const userId = await findMemberId(db, team.id, input.team, input.email);
   /** What they scheduled that was running and stops now: the team's leads are told, as the runner would. */
   const stopped: { what: 'delivery' | 'investigation'; title: string }[] = [];
   await db.transaction(async (tx) => {
@@ -316,8 +326,7 @@ export async function createArea(db: Db, input: { team: string; name: string; sl
 
 export async function addAreaMember(db: Db, input: { team: string; area: string; email: string }) {
   const team = await findTeam(db, input.team);
-  const userId = await findUserId(db, input.email);
-  if (!(await isMember(db, team.id, userId))) throw new UserError(`${input.email} is not a member of "${input.team}".`, 'invalid', 'member.not_found', { p1: input.email, p2: input.team });
+  const userId = await findMemberId(db, team.id, input.team, input.email);
   const areas = await db.query<{ id: string }>('SELECT id FROM areas WHERE team_id = $1 AND slug = $2', [team.id, input.area]);
   if (!areas[0]) throw new UserError(`Area "${input.area}" does not exist in "${input.team}".`, 'invalid', 'area.not_found_in', { p1: input.area, p2: input.team });
   await db.query('INSERT INTO area_members (area_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [areas[0].id, userId]);
@@ -325,10 +334,7 @@ export async function addAreaMember(db: Db, input: { team: string; area: string;
 
 export async function createToken(db: Db, input: { team: string; email: string; name?: string }) {
   const team = await findTeam(db, input.team);
-  const userId = await findUserId(db, input.email);
-  if (!(await isMember(db, team.id, userId))) {
-    throw new UserError(`${input.email} is not a member of "${input.team}". Add them first with: member set.`);
-  }
+  const userId = await findMemberId(db, team.id, input.team, input.email);
   return issueToken(db, { userId, teamId: team.id, name: input.name });
 }
 
@@ -424,8 +430,27 @@ export interface ConnectionRow {
   updated_at: Date | string;
 }
 
+/** The limits a connection may have, whoever sets them: the web app, the command line or the API. */
+export const CONNECTION_LIMITS = { timeoutMs: [1_000, 600_000], maxRows: [1, 1_000_000], maxConcurrent: [1, MAX_QUERIES_AT_ONCE] } as const;
+
+function checkLimits(input: { timeoutMs?: number | undefined; maxRows?: number | undefined; maxConcurrent?: number | undefined }): void {
+  const named = [
+    ['timeoutMs', 'The time limit in seconds', 1000],
+    ['maxRows', 'The row limit', 1],
+    ['maxConcurrent', 'The limit of queries at once', 1],
+  ] as const;
+  for (const [key, name, unit] of named) {
+    const value = input[key];
+    const [min, max] = CONNECTION_LIMITS[key];
+    if (value !== undefined && (!Number.isInteger(value) || value < min || value > max)) {
+      throw new UserError(`${name} must be a whole number from ${min / unit} to ${max / unit}.`, 'invalid', 'number.range', { p1: name, p2: min / unit, p3: max / unit });
+    }
+  }
+}
+
 export async function createConnection(db: Db, box: SecretBox, input: ConnectionInput) {
   const team = await findTeam(db, input.team);
+  checkLimits(input);
   if (!CONNECTION_NAME.test(input.name)) {
     throw new UserError(`Invalid connection name "${input.name}". Use lowercase letters, digits, hyphens and underscores.`, 'invalid', 'connection.name_invalid', { p1: input.name });
   }
@@ -555,7 +580,7 @@ export async function deleteArea(db: Db, input: { team: string; area: string }) 
 export async function removeAreaMember(db: Db, input: { team: string; area: string; email: string }) {
   const team = await findTeam(db, input.team);
   const area = await findArea(db, team.id, input.area);
-  const userId = await findUserId(db, input.email);
+  const userId = await findMemberId(db, team.id, input.team, input.email);
   await db.query('DELETE FROM area_members WHERE area_id = $1 AND user_id = $2', [area.id, userId]);
 }
 
@@ -594,6 +619,7 @@ export async function updateConnection(
     if (usesCredentials(conn.kind) && !input.username.trim()) throw new UserError('The connection needs a database user.', 'invalid', 'connection.user_required');
     settings.username = input.username.trim();
   }
+  checkLimits(input);
   if (input.timeoutMs !== undefined) settings.timeoutMs = input.timeoutMs;
   if (input.maxRows !== undefined) settings.maxRows = input.maxRows;
   if (input.maxConcurrent !== undefined) settings.maxConcurrent = input.maxConcurrent;
@@ -645,7 +671,8 @@ export function connectionUrl(value: string): string {
 const reservedForDatabase = () => new UserError('That address is reserved for the machine itself, not for a database.', 'invalid', 'connection.url_reserved');
 
 /** Kinds whose address names a server the platform (or its agent) connects to; BigQuery's and Snowflake's name an account. */
-const SERVER_SCHEMES = new Set(['http:', 'https:', 'postgres:', 'postgresql:', 'mysql:', 'mariadb:', 'sqlserver:', 'mssql:']);
+/** The platform's own kinds that reach a server; a plugin's kind does when it names a port (kinds.ts). */
+const SERVER_SCHEMES = new Set(['http:', 'https:', 'postgres:', 'postgresql:', 'mysql:', 'mariadb:']);
 
 /**
  * A connection's server is not the machine's metadata service by its name
@@ -653,10 +680,10 @@ const SERVER_SCHEMES = new Set(['http:', 'https:', 'postgres:', 'postgresql:', '
  */
 export async function checkConnectionHost(url: string): Promise<void> {
   const u = new URL(url);
-  if (SERVER_SCHEMES.has(u.protocol)) await checkHost(u.hostname, reservedForDatabase);
+  if (SERVER_SCHEMES.has(u.protocol) || pluginKind(String(kindOfUrl(url)))?.port !== undefined) await checkHost(u.hostname, reservedForDatabase);
 }
 
-/** Deletes a connection that no dataset uses. */
+/** Deletes a connection that no dataset uses. Its live connectors are the caller's to let go of (pool.forget). */
 export async function deleteConnection(db: Db, input: { team: string; name: string }) {
   const conn = await getConnection(db, input.team, input.name);
   if (conn.kind === 'files') {
@@ -682,6 +709,7 @@ export async function deleteConnection(db: Db, input: { team: string; name: stri
     await tx.query('UPDATE query_log SET connection_id = NULL WHERE connection_id = $1', [conn.id]);
     await tx.query('DELETE FROM connections WHERE id = $1', [conn.id]);
   });
+  return { id: conn.id };
 }
 
 // ------------------------------------------------------------ admin views

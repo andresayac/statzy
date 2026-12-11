@@ -58,7 +58,8 @@ export async function accessOf(db: Db, conn: Pick<ConnectionRow, 'id' | 'name'>,
   if (none) {
     throw new UserError(`The area "${none.area}" has no access to the connection "${conn.name}". Ask a team lead.`, 'forbidden', 'connection.no_access', { p1: none.area, p2: conn.name });
   }
-  if (rows.length > 1) {
+  // Areas that name the same database user agree: the credential saved last is used.
+  if (new Set(rows.map((r) => r.username)).size > 1) {
     const areas = rows.map((r) => `"${r.area}"`).join(', ');
     throw new UserError(
       `You are in the areas ${areas}, each with its own database user for "${conn.name}". Ask a team lead to leave you in one of them.`,
@@ -67,7 +68,7 @@ export async function accessOf(db: Db, conn: Pick<ConnectionRow, 'id' | 'name'>,
       { p1: areas, p2: conn.name },
     );
   }
-  const r = rows[0]!;
+  const r = rows.reduce((a, b) => (new Date(b.updated_at).getTime() > new Date(a.updated_at).getTime() ? b : a));
   return { id: r.id, username: r.username!, secret: r.secret!, stamp: new Date(r.updated_at).toISOString() };
 }
 

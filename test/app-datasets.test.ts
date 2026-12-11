@@ -3,7 +3,7 @@ import { authenticate, type Principal } from '../src/auth.js';
 import { classifyTool, createApp } from '../src/apps/apps.js';
 import { setDatasetCache } from '../src/catalog.js';
 import { Dashboards } from '../src/dashboards/service.js';
-import { importTable } from '../src/imports.js';
+import { filesConnection, importTable } from '../src/imports.js';
 import { MemoryResults } from '../src/results.js';
 import { findAppRefs } from '../src/sql-guard.js';
 import { Workspace } from '../src/workspace.js';
@@ -119,6 +119,20 @@ describe('a dataset that reads an application', () => {
     const built = await ws.runQuery({ sql: 'SELECT name FROM {{dataset:customers_vs_target}} WHERE on_target' });
     // Contoso alone is on target among the customers whose name has an o (the default).
     expect(built.rows).toEqual([['Contoso']]);
+  });
+
+  it('is chosen by a reference the query makes, not by one written in a comment or a string', async () => {
+    // Spain has two connections (replica, files): with none named and no reference, the query must say which.
+    for (const sql of ["SELECT 1 AS one -- {{app:crm.find_customer(name = 'o')}}", "SELECT '{{app:crm.find_customer()}}' AS t", "SELECT 1 /* {{dataset:customers_live}} */"]) {
+      await expect(ws.runQuery({ sql }), sql).rejects.toMatchObject({ code: 'connection.which' });
+    }
+  });
+
+  it('gets its connection made once when two first queries ask at the same moment', async () => {
+    const colombia = (await world.db.query<{ id: string }>("SELECT t.id FROM teams t WHERE t.slug = 'colombia'"))[0]!.id;
+    const names = await Promise.all([1, 2, 3].map(() => filesConnection(world.db, world.services.pool, colombia)));
+    expect(names).toEqual(['files', 'files', 'files']);
+    expect(await world.db.query("SELECT 1 FROM connections WHERE team_id = $1 AND kind = 'files'", [colombia])).toHaveLength(1);
   });
 
   it('only reads a tool enabled as read: never a sensitive one, an action, or one the team does not have', async () => {

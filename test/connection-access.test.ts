@@ -119,6 +119,10 @@ describe('an area with no access', () => {
   });
 
   it('is refused for two areas with users of their own, rather than one chosen', async () => {
+    // Two areas that name the same database user agree.
+    await req('PUT', '/api/admin/teams/demo/spain/connections/replica/access/brand-b', { access: 'own', username: 'reader_a', password: 'secret-brand-a-2' });
+    await new Workspace(world.services, luis).runDataset({ name: DATASET.name });
+    expect(lastPassword()).toBe('secret-brand-a-2');
     await req('PUT', '/api/admin/teams/demo/spain/connections/replica/access/brand-b', { access: 'own', username: 'reader_b', password: 'secret-brand-b' });
     await expect(new Workspace(world.services, luis).runDataset({ name: DATASET.name })).rejects.toMatchObject({ code: 'connection.access_conflict' });
     // Back to one: the area left queries with the team's credential again.

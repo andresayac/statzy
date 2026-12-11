@@ -4,7 +4,7 @@ import { DEFAULT_CURRENCY } from './shared/template.js';
 import type { Db } from './db.js';
 import type { ConnectionRow } from './admin.js';
 import type { Principal } from './auth.js';
-import type { ConnectorPool } from './connectors/pool.js';
+import { cancelled, type ConnectorPool } from './connectors/pool.js';
 import type { FileStore } from './connectors/files.js';
 import { notify, teamLeads } from './notifications.js';
 import { recordHealth, statusOf, WITHIN_HOURS, type Expectation, type Freshness, type HealthStatus } from './dataset-health.js';
@@ -172,7 +172,7 @@ class SharedRun<T> {
 
   join(signal?: AbortSignal): Promise<T> {
     // A viewer who already left starts nothing.
-    if (signal?.aborted) return Promise.reject(new UserError('The query was cancelled.'));
+    if (signal?.aborted) return Promise.reject(cancelled());
     this.#promise ??= this.run();
     this.#waiting += 1;
     const leave = () => {
@@ -182,7 +182,7 @@ class SharedRun<T> {
     return new Promise<T>((resolve, reject) => {
       const onAbort = () => {
         leave();
-        reject(new UserError('The query was cancelled.'));
+        reject(cancelled());
       };
       signal?.addEventListener('abort', onAbort, { once: true });
       this.#promise!.then(
@@ -426,20 +426,20 @@ export class Workspace {
   async #connection(name?: string): Promise<ConnectionRow> {
     const all = await this.#connections();
     if (!all.length) {
-      throw new UserError('Your team has no database connections yet. Ask your team lead to add one.');
+      throw new UserError('Your team has no database connections yet. Ask your team lead to add one.', 'invalid', 'connection.none');
     }
     const names = all.map((c) => `"${c.name}"`).join(', ');
     let conn: ConnectionRow | undefined;
     if (name) {
       conn = all.find((c) => c.name === name);
-      if (!conn) throw new UserError(`There is no connection named "${name}" in your team. Available: ${names}.`);
+      if (!conn) throw new UserError(`There is no connection named "${name}" in your team. Available: ${names}.`, 'not_found', 'connection.not_in_team', { p1: name, p2: names });
     } else if (all.length === 1) {
       conn = all[0];
     } else {
-      throw new UserError(`Your team has several connections (${names}). Say which one with "connection".`);
+      throw new UserError(`Your team has several connections (${names}). Say which one with "connection".`, 'invalid', 'connection.which', { p1: names });
     }
     if (!conn!.databases.length) {
-      throw new UserError(`Connection "${conn!.name}" has no databases enabled yet. Ask your team lead to choose them.`);
+      throw new UserError(`Connection "${conn!.name}" has no databases enabled yet. Ask your team lead to choose them.`, 'invalid', 'connection.no_databases_yet', { p1: conn!.name });
     }
     return conn!;
   }
@@ -447,14 +447,18 @@ export class Workspace {
   #database(conn: ConnectionRow, database?: string): string {
     if (database) {
       if (!conn.databases.includes(database)) {
-        throw new UserError(
-          `This team can only read the databases ${conn.databases.map((d) => `"${d}"`).join(', ')} on "${conn.name}". "${database}" is not one of them.`,
-        );
+        const allowed = conn.databases.map((d) => `"${d}"`).join(', ');
+        throw new UserError(`This team can only read the databases ${allowed} on "${conn.name}". "${database}" is not one of them.`, 'invalid', 'database.not_allowed', {
+          p1: allowed,
+          p2: conn.name,
+          p3: database,
+        });
       }
       return database;
     }
     if (conn.databases.length === 1) return conn.databases[0]!;
-    throw new UserError(`Say which database: ${conn.databases.map((d) => `"${d}"`).join(', ')}.`);
+    const which = conn.databases.map((d) => `"${d}"`).join(', ');
+    throw new UserError(`Say which database: ${which}.`, 'invalid', 'database.which', { p1: which });
   }
 
   async #logged<T extends QueryResult | StreamResult>(
@@ -558,7 +562,7 @@ export class Workspace {
     const connector = await this.#connector(conn);
     const columns = await connector.describeTable(database, table);
     if (!columns.length) {
-      throw new UserError(`Table "${database}.${table}" was not found. Use list_tables to see the available tables.`);
+      throw new UserError(`Table "${database}.${table}" was not found. Use list_tables to see the available tables.`, 'not_found', 'table.not_found', { p1: `${database}.${table}` });
     }
     const n = Math.max(0, Math.min(input.sample_rows ?? 5, 20));
     // Sample rows are cut to size like any query result: wide or long values would fill the model's context.
@@ -889,11 +893,16 @@ export class Workspace {
     if (this.who.role === 'viewer') {
       throw new UserError(
         'Your role in this team is viewer: you can read and run datasets but not create or change them. Ask your team lead for the editor role.',
+        'forbidden',
+        'dataset.viewer',
       );
     }
     if (!DATASET_NAME.test(input.name)) {
       throw new UserError(
         `Invalid dataset name "${input.name}". Use lowercase letters, digits and underscores, starting with a letter (e.g. sales_by_campaign).`,
+        'invalid',
+        'dataset.invalid_name',
+        { p1: input.name },
       );
     }
     const taken = () =>
@@ -949,6 +958,9 @@ export class Workspace {
       if (p.default === undefined && p.required !== false) {
         throw new UserError(
           `Give parameter "${p.name}" a default value (or mark it required: false with a Nullable placeholder) so the dataset can be checked and previewed.`,
+          'invalid',
+          'dataset.param_default',
+          { p1: p.name },
         );
       }
     }
@@ -1080,7 +1092,7 @@ export class Workspace {
       pin,
     );
     const ds = rows[0];
-    if (!ds) throw new UserError(`There is no dataset named "${name}" in your team. Use list_datasets.`);
+    if (!ds) throw new UserError(`There is no dataset named "${name}" in your team. Use list_datasets.`, 'not_found', 'dataset.not_found', { p1: name });
     return ds;
   }
 
@@ -1139,9 +1151,10 @@ export class Workspace {
    * has none) when they read several, since that is where they are combined.
    */
   async #baseConnection(sql: string): Promise<string | undefined> {
+    // Read as the query's own references are (outside strings and comments): the connection is not chosen yet, so neither is the dialect.
     // An application's tool is read where rows are combined: the connection of imported files.
-    if (/\{\{\s*app\s*:/i.test(sql)) return filesConnection(this.#s.db, this.#s.pool, this.who.teamId);
-    const names = [...sql.matchAll(/\{\{\s*dataset\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/gi)].map((m) => m[1]!);
+    if (findAppRefs(sql).length) return filesConnection(this.#s.db, this.#s.pool, this.who.teamId);
+    const names = [...new Set(findDatasetRefs(sql).map((r) => r.name))];
     if (!names.length) return undefined;
     const rows = await this.#s.db.query<{ name: string }>(
       'SELECT DISTINCT c.name FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE d.team_id = $1 AND d.name = ANY($2::text[])',
@@ -1291,7 +1304,7 @@ export class Workspace {
   /** A dataset version ready to run: its connection, and its query with the datasets it is built on written in. */
   async #prepare(ds: DatasetVersionRow, pins?: DatasetPins | null): Promise<Prepared> {
     if (ds.connection_name === null || ds.connection_id === null) {
-      throw new UserError(`The connection that version ${ds.version} of dataset "${ds.name}" read no longer exists.`);
+      throw new UserError(`The connection that version ${ds.version} of dataset "${ds.name}" read no longer exists.`, 'invalid', 'dataset.connection_gone', { p1: ds.version, p2: ds.name });
     }
     const conn = await this.#connection(ds.connection_name);
     return {
@@ -1415,7 +1428,7 @@ export class Workspace {
         return { ...(await started.join(signal)), keepSeconds: ttlMs / 1000 };
       }
     }
-    if (signal?.aborted) throw new UserError('The query was cancelled.');
+    if (signal?.aborted) throw cancelled();
     metrics.resultCache.inc({ result: 'miss' });
     // The result is kept as soon as it arrives, also when the person who started the query has gone.
     const shared: SharedRun<CachedResult> = new SharedRun(async () => {

@@ -52,8 +52,47 @@ function kindWithoutCode(): string[] {
   );
 }
 
+/** The arguments of each `new UserError(…)` in a file, read with its brackets and quotes. */
+function userErrors(file: string): { line: number; args: string[] }[] {
+  const text = readFileSync(file, 'utf8');
+  const out: { line: number; args: string[] }[] = [];
+  for (let at = text.indexOf('new UserError('); at >= 0; at = text.indexOf('new UserError(', at + 1)) {
+    const args: string[] = [];
+    let depth = 1;
+    let quote = '';
+    let current = '';
+    for (let i = at + 'new UserError('.length; i < text.length && depth > 0; i++) {
+      const ch = text[i]!;
+      if (quote) {
+        current += ch;
+        if (ch === '\\') current += text[++i];
+        else if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+      else if ('([{'.includes(ch)) depth++;
+      else if (')]}'.includes(ch)) depth--;
+      if (depth === 0) break;
+      if (ch === ',' && depth === 1) {
+        args.push(current.trim());
+        current = '';
+      } else current += ch;
+    }
+    if (current.trim()) args.push(current.trim());
+    out.push({ line: text.slice(0, at).split('\n').length, args });
+  }
+  return out;
+}
+
+/** Code whose mistakes reach people in the web app's data editor, as well as the assistant. */
+const SHOWN_IN_THE_EDITOR = [join('src', 'workspace.ts')];
+
 describe('error codes', () => {
   const codes = serverCodes();
+
+  it('come with every mistake the data editor can show', () => {
+    expect(SHOWN_IN_THE_EDITOR.flatMap((file) => userErrors(file).filter((e) => e.args.length < 3).map((e) => `${file}:${e.line}`))).toEqual([]);
+  });
 
   it('come with every mistake thrown with its kind', () => {
     expect(kindWithoutCode()).toEqual([]);

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DuckDBInstance, LIST, listValue, StatementType, VARCHAR, type DuckDBConnection, type DuckDBPreparedStatement, type DuckDBResult } from '@duckdb/node-api';
 import { UserError } from '../errors.js';
 import { replacePlaceholders } from '../sql-guard.js';
-import { Gate } from './pool.js';
+import { cancelled, Gate } from './pool.js';
 import { RESULT_BYTES, type ColumnInfo, type ConnectionSettings, type Connector, type Lane, type QueryOptions, type QueryResult, type TableInfo } from './types.js';
 
 /**
@@ -188,7 +188,7 @@ function asUserError(err: unknown): Error {
 async function runRead(conn: DuckDBConnection, sql: string, options: QueryOptions): Promise<QueryResult> {
   const started = Date.now();
   const maxBytes = options.maxBytes ?? RESULT_BYTES.dashboard;
-  if (options.signal?.aborted) throw new UserError('The query was cancelled.');
+  if (options.signal?.aborted) throw cancelled();
   let timedOut = false;
   const stop = () => conn.interrupt();
   const timer = setTimeout(() => {
@@ -243,7 +243,7 @@ async function runRead(conn: DuckDBConnection, sql: string, options: QueryOption
     }
     return { columns: names.map((name, i) => ({ name, type: types[i]! })), rows, truncated, elapsedMs: Date.now() - started };
   } catch (err) {
-    if (options.signal?.aborted) throw new UserError('The query was cancelled.');
+    if (options.signal?.aborted) throw cancelled();
     if (timedOut) throw new UserError(`The query took longer than ${Math.round(options.timeoutMs / 1000)} s and was stopped.`);
     throw asUserError(err);
   } finally {

@@ -344,8 +344,11 @@ export const api = {
     request<AssetInfo>('POST', `/api/dashboards/${enc(name)}/assets?name=${enc(file.name)}`, file, { headers: { 'content-type': file.type || 'application/octet-stream' } }),
   removeAsset: (name: string, id: string) => request<{ removed: boolean }>('DELETE', `/api/dashboards/${enc(name)}/assets/${enc(id)}`),
   setFavourite: (name: string, on: boolean) => request<{ favourite: boolean }>(on ? 'PUT' : 'DELETE', `/api/dashboards/${encodeURIComponent(name)}/favourite`),
-  dashboard: (name: string, version?: string) =>
-    request<Dashboard>('GET', `/api/dashboards/${encodeURIComponent(name)}${version ? `?version=${version}` : ''}`),
+  /** A dashboard; `open` when a person reads it (the reading view): it counts as a visit, in their recents and the team's usage. */
+  dashboard: (name: string, version?: string, opts: { open?: boolean } = {}) => {
+    const query = new URLSearchParams({ ...(version ? { version } : {}), ...(opts.open ? { open: '1' } : {}) }).toString();
+    return request<Dashboard>('GET', `/api/dashboards/${encodeURIComponent(name)}${query ? `?${query}` : ''}`);
+  },
   /** The threads of comments on a dashboard's blocks, and the people a comment may mention. */
   comments: (name: string) => request<{ threads: CommentThread[]; can_moderate: boolean; people: CommentPerson[] }>('GET', `/api/dashboards/${encodeURIComponent(name)}/comments`),
   startComment: (name: string, block: string, input: CommentInput) =>

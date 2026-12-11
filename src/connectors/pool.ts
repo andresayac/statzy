@@ -7,8 +7,8 @@ import { UserError } from '../errors.js';
 import type { QuerySlots } from './slots.js';
 import type { ConnectionSettings, Connector, ConnectorFactory, Lane } from './types.js';
 
-/** What a query that waited for its turn hears when its caller gave up. */
-export const cancelled = () => new UserError('The query was cancelled.');
+/** What a query hears when its caller gave up: while it waited for its turn, or while it ran. */
+export const cancelled = () => new UserError('The query was cancelled.', 'invalid', 'query.cancelled');
 /** What a query hears when it cannot get its turn: too many are waiting already, or for too long. */
 export const connectionBusy = () => new UserError('The connection is busy with other queries. Try again in a moment.', 'invalid', 'connection.busy');
 
@@ -160,7 +160,9 @@ export const silenceFor = (timeoutMs: number) => new Silence(2, Math.min(15_000,
 
 /** One live connector per connection, rebuilt when the connection changes. */
 export class ConnectorPool {
-  readonly #cache = new Map<string, { stamp: string; connector: Connector }>();
+  readonly #cache = new Map<string, { stamp: string; connector: Connector; timeoutMs: number }>();
+  /** Connectors replaced or forgotten, closed once the queries they may still be running have reached their time limit. */
+  readonly #retired = new Map<Connector, ReturnType<typeof setTimeout>>();
   /** Each connection's turns and breaker, shared by the connectors of its credentials; new when its limits change. */
   readonly #shared = new Map<string, { limits: string; gate: Gate; silence: Silence }>();
   readonly #factories: Record<string, ConnectorFactory>;
@@ -198,7 +200,7 @@ export class ConnectorPool {
     const key = access ? `${conn.id}|${access.id}` : conn.id;
     const hit = this.#cache.get(key);
     if (hit && hit.stamp === stamp) return hit.connector;
-    if (hit) void hit.connector.close().catch(() => undefined);
+    if (hit) this.#retire(hit);
     const settings = {
       ...conn.settings,
       ...(access ? { username: access.username } : {}),
@@ -214,8 +216,32 @@ export class ConnectorPool {
       if (!factory) throw new Error(`No connector for kind "${conn.kind}"`);
       connector = factory(settings, password, { connectionId: conn.id, ...(this.#slots ? { slots: this.#slots } : {}), gate, silence });
     }
-    this.#cache.set(key, { stamp, connector });
+    this.#cache.set(key, { stamp, connector, timeoutMs: conn.settings.timeoutMs });
     return connector;
+  }
+
+  /**
+   * Lets go of a connection's connectors (the team's and its areas'): after
+   * it is deleted, or an area's access to it changes. The next query builds
+   * what it needs again.
+   */
+  forget(connectionId: string): void {
+    for (const [key, entry] of this.#cache) {
+      if (key !== connectionId && !key.startsWith(`${connectionId}|`)) continue;
+      this.#cache.delete(key);
+      this.#retire(entry);
+    }
+    this.#shared.delete(connectionId);
+  }
+
+  /** Closes a connector no longer handed out once what it may still run has timed out: waiting for its turn, then running. */
+  #retire(entry: { connector: Connector; timeoutMs: number }): void {
+    const timer = setTimeout(() => {
+      this.#retired.delete(entry.connector);
+      void entry.connector.close().catch(() => undefined);
+    }, 2 * entry.timeoutMs + 5_000);
+    timer.unref?.();
+    this.#retired.set(entry.connector, timer);
   }
 
   #sharedOf(conn: ConnectionRow): { gate: Gate; silence: Silence } {
@@ -242,9 +268,14 @@ export class ConnectorPool {
 
   async closeAll(): Promise<void> {
     this.#relay.close();
-    const all = [...this.#cache.values()];
+    const all = [...this.#cache.values()].map((e) => e.connector);
+    for (const [connector, timer] of this.#retired) {
+      clearTimeout(timer);
+      all.push(connector);
+    }
     this.#cache.clear();
+    this.#retired.clear();
     this.#shared.clear();
-    await Promise.allSettled(all.map((e) => e.connector.close()));
+    await Promise.allSettled(all.map((c) => c.close()));
   }
 }

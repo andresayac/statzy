@@ -32,7 +32,8 @@ export function useDashboardDoc(o: {
     let live = true;
     setLoading(true);
     api
-      .dashboard(name, version)
+      // The published page, as people read it, is a visit; a draft or an earlier version is work on it.
+      .dashboard(name, version, { open: version === undefined })
       .then((d) => {
         if (!live) return;
         hasDash.current = true;

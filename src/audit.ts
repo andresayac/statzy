@@ -103,6 +103,11 @@ export interface AuditFilters {
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A day that exists (2026-02-30 does not): the same day back from a UTC date. */
+const isDay = (s: string | undefined): s is string => {
+  const at = s && DAY.test(s) ? new Date(`${s}T00:00:00Z`) : null;
+  return !!at && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === s;
+};
 
 /** The filters as read from a request's query: anything malformed is left out. */
 export function auditFilters(query: (name: string) => string | undefined): AuditFilters {
@@ -113,8 +118,8 @@ export function auditFilters(query: (name: string) => string | undefined): Audit
   return {
     ...(action ? { action } : {}),
     ...(actor ? { actor } : {}),
-    ...(from && DAY.test(from) ? { from } : {}),
-    ...(to && DAY.test(to) ? { to } : {}),
+    ...(isDay(from) ? { from } : {}),
+    ...(isDay(to) ? { to } : {}),
   };
 }
 
@@ -140,8 +145,9 @@ function auditWhere(input: { organizationId: string; teamId?: string | undefined
     where += ` AND (a.action = ANY($${params.length - 1}::text[]) OR EXISTS (SELECT 1 FROM unnest($${params.length}::text[]) AS f(prefix) WHERE starts_with(a.action, f.prefix)))`;
   }
   if (input.actor) add((n) => `lower(u.email) = $${n}`, input.actor);
-  if (input.from) add((n) => `a.created_at >= $${n}::date`, input.from);
-  if (input.to) add((n) => `a.created_at < $${n}::date + 1`, input.to);
+  // Days in UTC, whatever the database session's time zone.
+  if (input.from) add((n) => `a.created_at >= ($${n}::date)::timestamp AT TIME ZONE 'UTC'`, input.from);
+  if (input.to) add((n) => `a.created_at < ($${n}::date + 1)::timestamp AT TIME ZONE 'UTC'`, input.to);
   return { where, params };
 }
 

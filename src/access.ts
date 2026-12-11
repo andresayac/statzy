@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Db } from './db.js';
+import { audit } from './audit.js';
 import { hashToken } from './crypto.js';
 import { UserError } from './errors.js';
 import { checkPassword, createUser, isEmail, keepOneLead, ROLES, storePasswordHash, type Role } from './admin.js';
@@ -396,7 +397,7 @@ export async function acceptInvitation(
   }
 
   // One transaction: the account, the invitation taken and the membership all happen, or none.
-  return db.transaction(async (tx) => {
+  const done = await db.transaction(async (tx) => {
     // Only one acceptance wins, even with two tabs; one withdrawn or expired meanwhile no longer counts.
     const taken = await tx.query(
       'UPDATE invitations SET accepted_at = now() WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now() RETURNING id',
@@ -427,6 +428,16 @@ export async function acceptInvitation(
     }
     return { userId, teamId: inv.team_id, sso };
   });
+  // In the activity log: a membership with its role, or an organization's admin role, given by the invitation.
+  await audit(db, {
+    organizationId: inv.organization_id,
+    teamId: inv.team_id,
+    actorId: done.userId,
+    action: 'invitation.accept',
+    target: inv.email,
+    details: { kind: inv.kind, ...(inv.kind === 'team' ? { role: inv.role } : {}), new_account: !('userId' in as) },
+  });
+  return done;
 }
 
 // ------------------------------------------------------------- password reset
@@ -514,19 +525,20 @@ export async function changePassword(db: Db, user: { id: string; email: string }
 }
 
 /** Sets the new password and closes the person's open sessions. */
-export async function resetPassword(db: Db, token: string, password: string): Promise<{ email: string }> {
+export async function resetPassword(db: Db, token: string, password: string): Promise<{ email: string; userId: string }> {
   checkPassword(password);
   const found = await readPasswordReset(db, token);
   if (!found) throw new UserError('This link does not work anymore. Ask for a new one.', 'invalid', 'reset.invalid');
   // Hashing takes a moment: it happens first, so the link is never used up by a password that was not saved.
   const hash = await hashPassword(password);
-  await db.transaction(async (tx) => {
+  const userId = await db.transaction(async (tx) => {
     const taken = await tx.query<{ user_id: string }>(
       'UPDATE password_resets SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING user_id',
       [hashToken(token)],
     );
     if (!taken[0]) throw new UserError('This link does not work anymore. Ask for a new one.', 'invalid', 'reset.invalid');
     await storePasswordHash(tx, { id: taken[0].user_id, email: found.email }, hash);
+    return taken[0].user_id;
   });
-  return found;
+  return { email: found.email, userId };
 }

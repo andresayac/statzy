@@ -181,8 +181,9 @@ export function dashboardRoutes(app: ApiApp, k: RouteContext) {
     const who = ctx.session.principal!;
     // What the answer needs besides the dashboard does not depend on itself: it is read at once.
     const [, region, pluginScripts, design, components, comments, assets, page] = await Promise.all([
-      // Opening it in the app is kept with the person: their recents (a visit counts once in half an hour).
-      ctx.dashboards.opened(c.req.param('name')),
+      // Reading it in the app (?open=1, sent by the reading view) is kept with the person: their recents, and the
+      // team's usage (a visit counts once in half an hour). Loading it to copy its look or pin an answer is not a read.
+      c.req.query('open') === '1' ? ctx.dashboards.opened(c.req.param('name')) : null,
       ctx.dashboards.regionOf(dashboard.doc),
       ctx.dashboards.pluginScripts(),
       ctx.dashboards.designOf(dashboard.doc),
