@@ -358,4 +358,81 @@ describe('SchedulePanel', () => {
     expect(screen.queryByRole('button', { name: t('schedule.edit') })).toBeNull();
     expect(screen.queryByRole('button', { name: t('schedule.delete') })).toBeNull();
   });
+
+  it('watches the dashboard: every figure with a trend or a previous period, in one message', async () => {
+    const trend: FigureRef = { source: 'daily', column: 'orders', aggregate: 'last', label: 'Daily orders', format: 'int', order: 'day' };
+    const revenue: FigureRef = { source: 'sales', column: 'revenue', aggregate: 'first', label: 'Revenue', format: 'num', order: null, compare: 'revenue_prev' };
+    let current = page({ figures: [salesFigure, trend, revenue] });
+    const server = fakeServer({
+      'GET /api/dashboards/sales/schedules': () => current,
+      'POST /api/dashboards/sales/schedules/check': () => ({
+        columns: {},
+        check: {
+          values: [],
+          holds: true,
+          difference: null,
+          limit: '20.0%',
+          findings: [
+            { figure: 0, kind: 'unusual', fired: true, latest: '190', usual: '100', at: '2026-12-10', events: ['Black Friday'], problem: null },
+            { figure: 1, kind: 'change', fired: false, latest: '110', change: '▲ 10.0%', previous: '100', against: 'previous', problem: null },
+          ],
+        },
+      }),
+      'POST /api/dashboards/sales/schedules': (req) => {
+        const condition = (req.body as { condition: AlertCondition }).condition;
+        const history = [false, false, true, null].map((holds, i) => ({ at: new Date(Date.now() - (4 - i) * 3_600_000).toISOString(), holds }));
+        current = page({
+          figures: [salesFigure, trend, revenue],
+          schedules: [schedule({ frequency: 'hourly', weekday: null, hour: 0, condition, alert: { state: 'ok', since: null, check: null, sent_at: null, history } })],
+        });
+        return current.schedules[0];
+      },
+    });
+    show();
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('button', { name: t('alert.watch.add') }));
+    expect((screen.getByRole('radio', { name: t('schedule.kind.watch') }) as HTMLInputElement).checked).toBe(true);
+    // Only figures with something to compare with; a plain total cannot be watched.
+    const watched = screen.getByRole('group', { name: t('alert.watch.figures', { max: 20 }) });
+    expect(within(watched).getAllByRole('checkbox').map((b) => (b as HTMLInputElement).checked)).toEqual([true, true]);
+    expect(within(watched).queryByText('Sales')).toBeNull();
+    // What moved now, with the day and the team's calendar.
+    await screen.findByText((_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').includes(`${t('alert.finding.usual', { figure: 'Daily orders', latest: '190', usual: '100' })} ${t('alert.finding.on', { at: '2026-12-10' })}`));
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && (el.textContent ?? '').includes(t('alert.finding.calendar', { events: 'Black Friday' })))).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: t('alert.create') }));
+    await screen.findByText(t('alert.saved'));
+    expect(server.to('POST /api/dashboards/sales/schedules')[0]!.body).toMatchObject({
+      frequency: 'hourly',
+      condition: { kind: 'watch', figures: [trend, revenue], sensitivity: 'low', percent: 20, repeat: false, recovery: true },
+    });
+    const item = screen.getByRole('listitem');
+    expect(item.textContent).toContain(t('alert.sentence.watch', { n: 2 }));
+    // Its latest checks: one mark each, said in words for those who do not see the colours.
+    const strip = within(item).getByRole('img', { name: t('alert.history', { n: 4, held: 1, unknown: 1 }) });
+    expect(strip.querySelectorAll('.check-mark.held')).toHaveLength(1);
+    expect(strip.querySelector('svg')).toBeTruthy();
+  });
+
+  it('a change and an unusual value offer only the figures that can carry them', async () => {
+    const trend: FigureRef = { source: 'daily', column: 'orders', aggregate: 'last', label: 'Daily orders', format: 'int', order: 'day' };
+    fakeServer({
+      'GET /api/dashboards/sales/schedules': () => page({ figures: [salesFigure, trend] }),
+      'POST /api/dashboards/sales/schedules/check': () => ({ columns: {}, check: null }),
+    });
+    show();
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('button', { name: t('alert.add') }));
+    await user.click(screen.getByRole('radio', { name: t('schedule.kind.unusual') }));
+    const figure = screen.getByRole('combobox', { name: t('alert.figure') }) as HTMLSelectElement;
+    expect([...figure.options].map((o) => o.textContent)).toEqual([t('alert.chooseFigure'), 'Daily orders']);
+    expect(screen.getByText(t('alert.unusual.hint', { n: 8 }))).toBeTruthy();
+    // Not complete until a figure that fits is chosen.
+    await user.click(screen.getByRole('button', { name: t('alert.create') }));
+    expect(screen.getByRole('alert').textContent).toContain(t('alert.incomplete'));
+    await user.selectOptions(figure, '1');
+    expect(screen.getByRole('combobox', { name: t('alert.sensitivity') })).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: t('schedule.kind.change') }));
+    expect((screen.getByRole('spinbutton', { name: t('alert.percent') }) as HTMLInputElement).value).toBe('20');
+    expect(screen.getByRole('combobox', { name: t('alert.direction') })).toBeTruthy();
+  });
 });

@@ -2,7 +2,7 @@ import { dateLocale, mailLanguage, type MailAttachment, type MailLocale, type Ma
 import type { ChannelNotice } from '../channels.js';
 import type { Language } from '../shared/languages.js';
 import type { Aggregate, DatePreset, DateRange } from '../shared/template.js';
-import type { AlertCondition, Check, FigureRef, FigureValue, Operator } from './alerts.js';
+import { figuresIn, MIN_HISTORY, type AlertCondition, type Check, type CheckFinding, type FigureRef, type FigureValue, type Operator } from './alerts.js';
 import type { Figure } from './figures.js';
 import type { When } from './when.js';
 
@@ -181,7 +181,23 @@ const EN = {
       no_column: (c: string) => `its data has no column "${c}"`,
       no_value: 'nothing to work it out from',
       mixed_currencies: 'its rows are in several currencies',
+      too_few_points: 'not enough history yet to tell what is usual',
+      no_previous: 'nothing to compare it with',
     },
+    changed: {
+      up: (figure: string, share: string) => `${figure} rose ${share} or more`,
+      down: (figure: string, share: string) => `${figure} fell ${share} or more`,
+      either: (figure: string, share: string) => `${figure} moved ${share} or more`,
+    },
+    unusual: (figure: string) => `${figure} is unusual`,
+    watch: (n: number) => `A figure watched moved (${n} watched)`,
+    usual: (usual: string, low: string | null, high: string | null, weekday: boolean) =>
+      `usually ${usual}${weekday ? ' on that day of the week' : ''}${low !== null && high !== null ? `, between ${low} and ${high}` : ''}`,
+    against: (change: string, previous: string, what: 'previous' | 'point') => `${change} against ${previous} ${what === 'previous' ? 'in the previous period' : 'the point before'}`,
+    on: (at: string) => `on ${at}`,
+    asUsual: 'as usual',
+    history: (points: number, needed: number) => `not enough history yet (${points} of ${needed} earlier points)`,
+    calendar: (events: string) => `The team's calendar: ${events}`,
     why: (who: string, team: string, when: string) => `Checked ${when}, because ${who} set this alert in ${team}. To change it, open the dashboard and go to Share.`,
     whyOutside: (who: string, team: string, when: string) => `Checked ${when}, because ${who} (${team}) added you to this alert.`,
     test: 'This is a test you asked for: the alert goes to the people chosen when its condition starts to hold.',
@@ -238,7 +254,23 @@ const TEXT: Record<Lang, typeof EN> = {
         no_column: (c: string) => `sus datos no tienen la columna «${c}»`,
         no_value: 'no hay de qué calcularla',
         mixed_currencies: 'sus filas están en varias monedas',
+        too_few_points: 'aún no hay historia suficiente para saber qué es lo habitual',
+        no_previous: 'no hay con qué compararla',
       },
+      changed: {
+        up: (figure: string, share: string) => `${figure} subió ${share} o más`,
+        down: (figure: string, share: string) => `${figure} bajó ${share} o más`,
+        either: (figure: string, share: string) => `${figure} se movió ${share} o más`,
+      },
+      unusual: (figure: string) => `${figure} está fuera de lo habitual`,
+      watch: (n: number) => `Se movió una cifra vigilada (${n} vigiladas)`,
+      usual: (usual: string, low: string | null, high: string | null, weekday: boolean) =>
+        `lo habitual es ${usual}${weekday ? ' ese día de la semana' : ''}${low !== null && high !== null ? `, entre ${low} y ${high}` : ''}`,
+      against: (change: string, previous: string, what: 'previous' | 'point') => `${change} frente a ${previous} ${what === 'previous' ? 'del periodo anterior' : 'del punto anterior'}`,
+      on: (at: string) => `el ${at}`,
+      asUsual: 'como de costumbre',
+      history: (points: number, needed: number) => `aún no hay historia suficiente (${points} de ${needed} puntos anteriores)`,
+      calendar: (events: string) => `El calendario del equipo: ${events}`,
       why: (who: string, team: string, when: string) => `Se comprueba ${when}, porque ${who} creó esta alerta en ${team}. Para cambiarla, abre el tablero y ve a Compartir.`,
       whyOutside: (who: string, team: string, when: string) => `Se comprueba ${when}, porque ${who} (${team}) te añadió a esta alerta.`,
       test: 'Es una prueba que pediste: la alerta llega a las personas elegidas cuando su condición empieza a cumplirse.',
@@ -293,7 +325,23 @@ const TEXT: Record<Lang, typeof EN> = {
         no_column: (c: string) => `os dados não têm a coluna "${c}"`,
         no_value: 'não há com o que calcular',
         mixed_currencies: 'as linhas estão em várias moedas',
+        too_few_points: 'ainda não há histórico suficiente para saber o que é habitual',
+        no_previous: 'não há com o que comparar',
       },
+      changed: {
+        up: (figure: string, share: string) => `${figure} subiu ${share} ou mais`,
+        down: (figure: string, share: string) => `${figure} caiu ${share} ou mais`,
+        either: (figure: string, share: string) => `${figure} variou ${share} ou mais`,
+      },
+      unusual: (figure: string) => `${figure} está fora do habitual`,
+      watch: (n: number) => `Um número vigiado se moveu (${n} vigiados)`,
+      usual: (usual: string, low: string | null, high: string | null, weekday: boolean) =>
+        `o habitual é ${usual}${weekday ? ' nesse dia da semana' : ''}${low !== null && high !== null ? `, entre ${low} e ${high}` : ''}`,
+      against: (change: string, previous: string, what: 'previous' | 'point') => `${change} frente a ${previous} ${what === 'previous' ? 'do período anterior' : 'do ponto anterior'}`,
+      on: (at: string) => `em ${at}`,
+      asUsual: 'como de costume',
+      history: (points: number, needed: number) => `ainda não há histórico suficiente (${points} de ${needed} pontos anteriores)`,
+      calendar: (events: string) => `O calendário da equipe: ${events}`,
       why: (who: string, team: string, when: string) => `Verificado ${when}, porque ${who} criou este alerta em ${team}. Para alterar, abra o painel e vá em Compartilhar.`,
       whyOutside: (who: string, team: string, when: string) => `Verificado ${when}, porque ${who} (${team}) adicionou você a este alerta.`,
       test: 'Este é um teste que você pediu: o alerta chega às pessoas escolhidas quando a condição começa a acontecer.',
@@ -347,7 +395,23 @@ const TEXT: Record<Lang, typeof EN> = {
         no_column: (c: string) => `ses données n’ont pas de colonne « ${c} »`,
         no_value: 'rien à partir de quoi le calculer',
         mixed_currencies: 'ses lignes sont en plusieurs devises',
+        too_few_points: 'pas encore assez d’historique pour savoir ce qui est habituel',
+        no_previous: 'rien à quoi le comparer',
       },
+      changed: {
+        up: (figure: string, share: string) => `${figure} a monté de ${share} ou plus`,
+        down: (figure: string, share: string) => `${figure} a baissé de ${share} ou plus`,
+        either: (figure: string, share: string) => `${figure} a bougé de ${share} ou plus`,
+      },
+      unusual: (figure: string) => `${figure} sort de l’habituel`,
+      watch: (n: number) => `Un chiffre surveillé a bougé (${n} surveillés)`,
+      usual: (usual: string, low: string | null, high: string | null, weekday: boolean) =>
+        `d’habitude ${usual}${weekday ? ' ce jour de la semaine' : ''}${low !== null && high !== null ? `, entre ${low} et ${high}` : ''}`,
+      against: (change: string, previous: string, what: 'previous' | 'point') => `${change} par rapport à ${previous} ${what === 'previous' ? 'de la période précédente' : 'du point précédent'}`,
+      on: (at: string) => `le ${at}`,
+      asUsual: 'comme d’habitude',
+      history: (points: number, needed: number) => `pas encore assez d’historique (${points} sur ${needed} points antérieurs)`,
+      calendar: (events: string) => `Le calendrier de l’équipe : ${events}`,
       why: (who: string, team: string, when: string) => `Vérifiée ${when}, car ${who} a créé cette alerte dans ${team}. Pour la modifier, ouvrez le tableau de bord et allez dans Partager.`,
       whyOutside: (who: string, team: string, when: string) => `Vérifiée ${when}, car ${who} (${team}) vous a ajouté à cette alerte.`,
       test: 'Ceci est un test que vous avez demandé : l’alerte parvient aux personnes choisies quand sa condition commence à être remplie.',
@@ -447,7 +511,23 @@ export function conditionSentence(a: Pick<AlertMail, 'condition' | 'check' | 'so
   const A = TEXT[mailLanguage(l)].alert;
   const c = a.condition;
   if (c.kind === 'match') return A.noMatch(figureName(c.figure, a.sources, l), figureName(c.other, a.sources, l));
+  if (c.kind === 'change') return A.changed[c.direction](figureName(c.figure, a.sources, l), a.check.limit);
+  if (c.kind === 'unusual') return A.unusual(figureName(c.figure, a.sources, l));
+  if (c.kind === 'watch') return A.watch(c.figures.length);
   return `${figureName(c.figure, a.sources, l)} ${A.ops[c.op]} ${a.check.limit}`;
+}
+
+/** What a check found for one figure: its value, how it moved or what is usual, the day, and the calendar's word on it. */
+function findingLine(f: CheckFinding, name: string, l: MailLocale): string {
+  const A = TEXT[mailLanguage(l)].alert;
+  if (f.problem === 'too_few_points') return `${name}: ${A.history(f.points ?? 0, MIN_HISTORY)}`;
+  if (f.problem) return `${name}: ${f.problem === 'no_column' ? A.problem.no_column('') : A.problem[f.problem]}`;
+  const when = f.at ? ` ${A.on(f.at)}` : '';
+  let what = A.asUsual;
+  if (f.kind === 'change' && f.change && f.previous !== undefined) what = A.against(f.change, f.previous, f.against ?? 'previous');
+  else if (f.kind === 'unusual' && f.usual) what = A.usual(f.usual, f.range?.low ?? null, f.range?.high ?? null, Boolean(f.weekday));
+  const line = `${name}: ${f.latest}${when} (${what})`;
+  return f.events?.length ? `${line}. ${A.calendar(f.events.join(', '))}` : line;
 }
 
 /** The figures an alert read, one line each, and for a match how far apart they are. */
@@ -455,7 +535,14 @@ function alertLines(a: AlertMail, l: MailLocale): string[] {
   const A = TEXT[mailLanguage(l)].alert;
   const shown = (v: FigureValue) =>
     v.problem === null ? v.text : v.problem === 'no_column' ? A.problem.no_column(v.missing ?? '') : A.problem[v.problem];
-  const refs = a.condition.kind === 'match' ? [a.condition.figure, a.condition.other] : [a.condition.figure];
+  const c = a.condition;
+  const refs = figuresIn(c);
+  if (a.check.findings) {
+    // A watch tells only what moved; a test, or a figure that could not be checked, says each one.
+    const all = c.kind !== 'watch' || a.event === 'quiet' || a.event === 'unknown';
+    const told = a.check.findings.filter((f) => all || f.fired);
+    if (told.length) return told.map((f) => findingLine(f, figureName(refs[f.figure]!, a.sources, l), l));
+  }
   const lines = a.check.values.map((v, i) => `${figureName(refs[i]!, a.sources, l)}: ${shown(v)}`);
   const d = a.check.difference;
   if (d) lines.push(`${A.difference}: ${d.text}${d.percent ? ` (${d.percent})` : ''} · ${A.allowed}: ${a.check.limit}`);

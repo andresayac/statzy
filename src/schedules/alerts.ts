@@ -2,9 +2,24 @@ import type { DashboardDoc } from '../dashboards/validate.js';
 import { UserError } from '../errors.js';
 import { AGGREGATES, aggregate, conditionColumns, formatValue, isAggregate, parseCondition as parseRowCondition, parseFormatSpec, rowFilter, toNumber } from '../shared/template.js';
 import { columnKind, figureElements, formatted, inOrder, objects, plain, type SourceData } from './figures.js';
-import { ALERT_OPERATORS as OPERATORS, type AlertOperator as Operator, type FigureRef, type AlertCondition, type FigureValue } from '../shared/api/schedules.js';
-export { ALERT_OPERATORS as OPERATORS } from '../shared/api/schedules.js';
-export type { AlertOperator as Operator, FigureRef, AlertCondition, FigureProblem, FigureValue } from '../shared/api/schedules.js';
+import {
+  ALERT_OPERATORS as OPERATORS,
+  CHANGE_DIRECTIONS,
+  MAX_WATCHED,
+  MIN_HISTORY,
+  SENSITIVITIES,
+  UNUSUAL_BY,
+  type AlertOperator as Operator,
+  type ChangeDirection,
+  type CheckFinding,
+  type FigureRef,
+  type AlertCondition,
+  type FigureValue,
+  type Sensitivity,
+  type UnusualBy,
+} from '../shared/api/schedules.js';
+export { ALERT_OPERATORS as OPERATORS, MAX_WATCHED, MIN_HISTORY } from '../shared/api/schedules.js';
+export type { AlertOperator as Operator, CheckFinding, FigureRef, AlertCondition, FigureProblem, FigureValue } from '../shared/api/schedules.js';
 
 /**
  * Alerts: a scheduled delivery that goes out only when a condition on the
@@ -12,9 +27,14 @@ export type { AlertOperator as Operator, FigureRef, AlertCondition, FigureProble
  * page works them out (a data source, a column, an aggregate): one figure
  * against a threshold ("sales today below 100"), or two figures that should
  * match, a reconciliation check ("orders in the shop and in billing differ by
- * more than 1 %"). At each check the figures are read fresh, as whoever set
- * the alert. The email goes when the condition starts to hold; if chosen,
- * again at every check while it holds, and once when it stops.
+ * more than 1 %"), one that moved by more than a share against its previous
+ * period, a value unusual for its series (far from the median of its earlier
+ * points, by their median absolute deviation, on the same weekday when the
+ * series has enough of them), or a watch over the page's figures that tells
+ * in one message only those that moved. Plain arithmetic: no model runs. At
+ * each check the figures are read fresh, as whoever set the alert. The email
+ * goes when the condition starts to hold; if chosen, again at every check
+ * while it holds, and once when it stops.
  */
 
 export const TOLERANCE_UNITS = ['percent', 'absolute'] as const;
@@ -27,8 +47,10 @@ export interface Check {
   holds: boolean | null;
   /** For a match: how far apart the figures are, in the first one's format, and as a share of the second. */
   difference: { text: string; percent: string | null } | null;
-  /** The threshold, or the difference a match allows, as the figure shows it. */
+  /** The threshold, or the difference a match allows, as the figure shows it; a change's share. */
   limit: string;
+  /** For a change, an unusual value or a watch: what was found for each figure. */
+  findings?: CheckFinding[];
 }
 
 /** Formats that are not about quantities: a figure with one is shown as a plain number. */
@@ -58,6 +80,7 @@ function parseFigure(doc: DashboardDoc, input: unknown, name: string): FigureRef
   if (format && !parseFormatSpec(format)) throw bad(`${name}.format "${format}" is not a format.`);
   const where = text(f['where'], 200, `${name}.where`);
   if (where && !parseRowCondition(where)) throw bad(`${name}.where "${where}" is not a condition.`);
+  const compare = text(f['compare'], 128, `${name}.compare`);
   return {
     source,
     column,
@@ -66,8 +89,42 @@ function parseFigure(doc: DashboardDoc, input: unknown, name: string): FigureRef
     format,
     order: text(f['order'], 128, `${name}.order`),
     ...(where ? { where } : {}),
+    ...(compare ? { compare } : {}),
   };
 }
+
+function choice<T extends string>(v: unknown, list: readonly T[], fallback: T, name: string): T {
+  if (v === undefined || v === null) return fallback;
+  if (typeof v !== 'string' || !(list as readonly string[]).includes(v)) throw bad(`${name} must be one of: ${list.join(', ')}.`);
+  return v as T;
+}
+
+/** A share in percent, more than 0. */
+function percentOf(v: unknown, fallback: number): number {
+  const n = v ?? fallback;
+  if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0 || n > 100_000) {
+    throw new UserError('The change must be a share in percent, more than 0.', 'invalid', 'schedule.bad_percent');
+  }
+  return n;
+}
+
+/** A figure that has a series to say what is usual: its points in the order of its x. */
+const isSeries = (f: FigureRef) => f.order !== null && f.column !== null;
+/** A figure that has something to work a change out against: its previous period, or the point before. */
+const hasPrevious = (f: FigureRef) => Boolean(f.compare) || isSeries(f);
+
+const notASeries = () =>
+  new UserError(
+    'An unusual value is told on a figure with its trend (a series in the order of its x): choose one of the page\'s trends.',
+    'invalid',
+    'schedule.not_a_series',
+  );
+const noPrevious = () =>
+  new UserError(
+    'A change is worked out against a previous period (a key figure that compares) or the point before (a trend): choose one of those.',
+    'invalid',
+    'schedule.no_previous',
+  );
 
 const flag = (v: unknown, fallback: boolean, name: string): boolean => {
   if (v === undefined) return fallback;
@@ -97,11 +154,48 @@ export function parseCondition(doc: DashboardDoc, input: unknown): AlertConditio
     if (unit !== 'percent' && unit !== 'absolute') throw bad(`unit must be one of: ${TOLERANCE_UNITS.join(', ')}.`);
     return { kind: 'match', figure: parseFigure(doc, c['figure'], 'figure'), other: parseFigure(doc, c['other'], 'other'), tolerance, unit, ...notify };
   }
-  throw bad('condition.kind must be threshold or match.');
+  if (c['kind'] === 'change') {
+    const figure = parseFigure(doc, c['figure'], 'figure');
+    if (!hasPrevious(figure)) throw noPrevious();
+    return { kind: 'change', figure, direction: choice<ChangeDirection>(c['direction'], CHANGE_DIRECTIONS, 'either', 'direction'), percent: percentOf(c['percent'], 20), ...notify };
+  }
+  if (c['kind'] === 'unusual') {
+    const figure = parseFigure(doc, c['figure'], 'figure');
+    // Refused now, in the form, and not found out at night.
+    if (!isSeries(figure)) throw notASeries();
+    return {
+      kind: 'unusual',
+      figure,
+      sensitivity: choice<Sensitivity>(c['sensitivity'], SENSITIVITIES, 'low', 'sensitivity'),
+      by: choice<UnusualBy>(c['by'], UNUSUAL_BY, 'auto', 'by'),
+      ...notify,
+    };
+  }
+  if (c['kind'] === 'watch') {
+    const list = c['figures'];
+    if (!Array.isArray(list) || list.length === 0 || list.length > MAX_WATCHED) {
+      throw new UserError(`A watch covers from 1 to ${MAX_WATCHED} figures.`, 'invalid', 'schedule.watch_figures', { p1: MAX_WATCHED });
+    }
+    const figures = list.map((f, i) => parseFigure(doc, f, `figures.${i}`));
+    if (figures.some((f) => !hasPrevious(f))) throw noPrevious();
+    return {
+      kind: 'watch',
+      figures,
+      sensitivity: choice<Sensitivity>(c['sensitivity'], SENSITIVITIES, 'low', 'sensitivity'),
+      percent: percentOf(c['percent'], 20),
+      ...notify,
+    };
+  }
+  throw bad('condition.kind must be threshold, match, change, unusual or watch.');
 }
 
 /** The figures a condition reads. */
-export const figuresIn = (c: AlertCondition): FigureRef[] => (c.kind === 'match' ? [c.figure, c.other] : [c.figure]);
+export const figuresIn = (c: AlertCondition): FigureRef[] =>
+  c.kind === 'match' ? [c.figure, c.other] : c.kind === 'watch' ? c.figures : [c.figure];
+
+/** The columns a figure reads: its value, its x, what its condition and its previous period read. */
+export const figureColumns = (ref: FigureRef): string[] =>
+  [ref.column, ref.order, ref.compare ?? null, ...(ref.where ? conditionColumns(ref.where) : [])].filter((c): c is string => Boolean(c));
 
 /** The data sources a condition reads. */
 export const conditionSources = (c: AlertCondition): string[] => [...new Set(figuresIn(c).map((f) => f.source))];
@@ -129,6 +223,8 @@ export function pageFigures(doc: DashboardDoc): FigureRef[] {
       format: a['format'] && parseFormatSpec(a['format']) ? a['format'] : null,
       order: trend ? a['x']?.trim() || null : null,
       ...(a['where']?.trim() ? { where: a['where'].trim() } : {}),
+      // What its change is worked out against, as the page does; one that compares another column than it shows is left out.
+      ...(!trend && a['compare']?.trim() && !a['compare-value'] ? { compare: a['compare'].trim() } : {}),
     };
     const key = JSON.stringify(ref);
     if (seen.has(key)) continue;
@@ -146,15 +242,17 @@ function show(value: number, ref: FigureRef, covered: Record<string, unknown>[],
 
 interface Worked extends FigureValue {
   covered: Record<string, unknown>[];
+  /** The rows it read, in order. */
+  rows: Record<string, unknown>[];
 }
 
 function work(ref: FigureRef, data: Record<string, SourceData>, locale: string, currency: string): Worked {
   const source = Object.hasOwn(data, ref.source) ? data[ref.source] : undefined;
-  const none = { label: ref.label, value: null, text: '', covered: [] };
+  const none = { label: ref.label, value: null, text: '', covered: [], rows: [] };
   if (!source || 'error' in source) return { ...none, problem: 'source_failed' };
   // A column its where reads counts too: without it no row would pass, and a sum or a count would read as a real 0.
-  for (const c of [ref.column, ref.order, ...(ref.where ? conditionColumns(ref.where) : [])]) {
-    if (c && !source.columns.some((x) => x.name === c)) return { ...none, problem: 'no_column', missing: c };
+  for (const c of figureColumns(ref)) {
+    if (!source.columns.some((x) => x.name === c)) return { ...none, problem: 'no_column', missing: c };
   }
   let rows = objects(source);
   if (ref.where) rows = rows.filter(rowFilter(ref.where));
@@ -165,12 +263,12 @@ function work(ref: FigureRef, data: Record<string, SourceData>, locale: string, 
   );
   // Adding up no rows is 0, as counting them is.
   const value = ref.aggregate === 'sum' && raw === null ? 0 : toNumber(raw);
-  if (value === null) return { ...none, problem: 'no_value' };
+  if (value === null) return { ...none, rows, problem: 'no_value' };
   const covered = ref.aggregate === 'first' ? rows.slice(0, 1) : ref.aggregate === 'last' ? rows.slice(-1) : rows;
   // Amounts in several currencies added up: the page shows no number, and no condition is checked against one.
   const spec = ref.format && !NOT_QUANTITIES.has(ref.format) ? ref.format : undefined;
-  if (spec && formatted(value, spec, covered, locale, currency) === null) return { ...none, problem: 'mixed_currencies' };
-  return { label: ref.label, value, text: show(value, ref, covered, locale, currency), problem: null, covered };
+  if (spec && formatted(value, spec, covered, locale, currency) === null) return { ...none, rows, problem: 'mixed_currencies' };
+  return { label: ref.label, value, text: show(value, ref, covered, locale, currency), problem: null, covered, rows };
 }
 
 /** Equal but for the last digits a sum of decimals leaves. */
@@ -193,12 +291,145 @@ export function compare(a: number, op: Operator, b: number): boolean {
   }
 }
 
-const strip = ({ covered: _covered, ...v }: Worked): FigureValue => v;
+const strip = ({ covered: _covered, rows: _rows, ...v }: Worked): FigureValue => v;
+
+/** How far from the usual a value must be, in robust standard deviations of its earlier points: few false alarms when low. */
+const THRESHOLDS: Record<Sensitivity, number> = { low: 5, medium: 3.5, high: 2.5 };
+
+function median(xs: readonly number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+}
+
+/** The day of the week of a date (or a date and time) written from its year; null for anything else. */
+function weekdayOf(v: unknown): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v instanceof Date ? v.toISOString() : String(v ?? ''));
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
+  return Number.isNaN(d.getTime()) ? null : d.getUTCDay();
+}
+
+/** A point's x as a finding names it: a date as written, anything else shortened. */
+const atOf = (v: unknown): string | null => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 40));
+
+/** A series' points: each row it read, in order, that has a number. */
+function pointsOf(ref: FigureRef, w: Worked): { x: unknown; y: number }[] {
+  return w.rows.flatMap((r) => {
+    const y = toNumber(r[ref.column!]);
+    return y === null ? [] : [{ x: r[ref.order!], y }];
+  });
+}
+
+/**
+ * Whether the latest point of a series is unusual: how far it is from the median of the earlier points (of the same
+ * weekday, when asked or when there are enough of them), in units of their median absolute deviation, a measure a
+ * few odd points do not move. With fewer than MIN_HISTORY earlier points nothing is told.
+ */
+function unusualFinding(ref: FigureRef, w: Worked, index: number, sensitivity: Sensitivity, by: UnusualBy, locale: string, currency: string): CheckFinding {
+  const fmt = (n: number) => show(n, ref, w.covered, locale, currency);
+  const points = pointsOf(ref, w);
+  const last = points.at(-1);
+  const base = { figure: index, kind: 'unusual' as const, fired: false, latest: last ? fmt(last.y) : '', at: last ? atOf(last.x) : null };
+  if (!last) return { ...base, problem: 'no_value' };
+  let earlier = points.slice(0, -1);
+  let weekday = false;
+  const day = weekdayOf(last.x);
+  if (by !== 'all' && day !== null) {
+    const same = earlier.filter((p) => weekdayOf(p.x) === day);
+    if (by === 'weekday' || same.length >= MIN_HISTORY) [earlier, weekday] = [same, true];
+  }
+  if (earlier.length < MIN_HISTORY) return { ...base, weekday, problem: 'too_few_points', points: earlier.length };
+  const ys = earlier.map((p) => p.y);
+  const mid = median(ys);
+  let scale = 1.4826 * median(ys.map((y) => Math.abs(y - mid)));
+  // Most points the same: the mean distance says how much the others move.
+  if (scale === 0) scale = 1.2533 * (ys.reduce((sum, y) => sum + Math.abs(y - mid), 0) / ys.length);
+  // A history that hardly moves is no reason to call a move of a few percent unusual: at least 3 % of the usual value.
+  scale = Math.max(scale, 0.03 * Math.abs(mid));
+  const limit = THRESHOLDS[sensitivity];
+  const fired = scale === 0 ? !same(last.y, mid) : Math.abs(last.y - mid) / scale > limit;
+  // A range of amounts that never go below 0 does not either.
+  const floor = Math.min(...ys) >= 0 ? 0 : -Infinity;
+  return {
+    ...base,
+    fired,
+    usual: fmt(mid),
+    ...(scale > 0 ? { range: { low: fmt(Math.max(floor, mid - limit * scale)), high: fmt(mid + limit * scale) } } : {}),
+    weekday,
+    problem: null,
+  };
+}
+
+/** Whether a figure moved by percent or more, that way: against its previous period (compare), or its series' point before. */
+function changeFinding(ref: FigureRef, w: Worked, index: number, direction: ChangeDirection, percent: number, locale: string, currency: string): CheckFinding {
+  const fmt = (n: number) => show(n, ref, w.covered, locale, currency);
+  let current: number | null;
+  let previous: number | null;
+  let at: string | null = null;
+  let against: 'previous' | 'point';
+  if (ref.compare) {
+    current = w.value;
+    previous = toNumber(aggregate(w.rows.map((r) => r[ref.compare!]), ref.aggregate));
+    against = 'previous';
+  } else {
+    const points = pointsOf(ref, w);
+    current = points.at(-1)?.y ?? null;
+    previous = points.at(-2)?.y ?? null;
+    at = atOf(points.at(-1)?.x);
+    against = 'point';
+  }
+  const base = { figure: index, kind: 'change' as const, fired: false, latest: current === null ? '' : fmt(current), against, at };
+  if (current === null) return { ...base, problem: w.problem ?? 'no_value' };
+  if (previous === null) return { ...base, problem: 'no_previous' };
+  const way = (up: boolean) => direction === 'either' || (direction === 'up') === up;
+  if (previous === 0) {
+    // From nothing, any move is all of it: written as what it went from and to.
+    return { ...base, previous: fmt(0), change: `${fmt(0)} → ${fmt(current)}`, fired: current !== 0 && way(current > 0), problem: null };
+  }
+  const share = (current - previous) / Math.abs(previous);
+  const arrow = share > 0 ? '▲ ' : share < 0 ? '▼ ' : '';
+  const moved = Math.abs(share) * 100;
+  return {
+    ...base,
+    previous: fmt(previous),
+    change: arrow + formatValue(Math.abs(share), 'ratio', locale),
+    fired: share !== 0 && (moved > percent || same(moved, percent)) && way(share > 0),
+    problem: null,
+  };
+}
+
+/** A figure watched: an unusual value for a series, a change for one with a previous period. */
+const watchedAs = (f: FigureRef): 'unusual' | 'change' => (f.compare ? 'change' : 'unusual');
 
 /** Checks a condition against a dashboard's data, in the dashboard's locale and currency. */
 export function checkCondition(c: AlertCondition, data: Record<string, SourceData>, region: { locale: string; currency: string }): Check {
   const { locale, currency } = region;
+  if (c.kind === 'watch') {
+    const worked = c.figures.map((f) => work(f, data, locale, currency));
+    const findings = c.figures.map((f, i): CheckFinding => {
+      const w = worked[i]!;
+      if (w.problem) return { figure: i, kind: watchedAs(f), fired: false, latest: '', problem: w.problem };
+      return watchedAs(f) === 'change' ? changeFinding(f, w, i, 'either', c.percent, locale, currency) : unusualFinding(f, w, i, c.sensitivity, 'auto', locale, currency);
+    });
+    // Told when one moved; quiet when every figure that could be checked was; unknown when none could.
+    const checked = findings.filter((f) => !f.problem || f.problem === 'too_few_points');
+    return {
+      values: worked.map(strip),
+      holds: findings.some((f) => f.fired) ? true : checked.length ? false : null,
+      difference: null,
+      limit: formatValue(c.percent / 100, 'ratio', locale),
+      findings,
+    };
+  }
   const a = work(c.figure, data, locale, currency);
+  if (c.kind === 'change' || c.kind === 'unusual') {
+    const limit = c.kind === 'change' ? formatValue(c.percent / 100, 'ratio', locale) : '';
+    if (a.problem) return { values: [strip(a)], holds: null, difference: null, limit, findings: [] };
+    const f = c.kind === 'change' ? changeFinding(c.figure, a, 0, c.direction, c.percent, locale, currency) : unusualFinding(c.figure, a, 0, c.sensitivity, c.by, locale, currency);
+    // A series too short yet is quiet, not a failure: it is told once it has its history.
+    return { values: [strip(a)], holds: f.problem === 'too_few_points' ? false : f.problem ? null : f.fired, difference: null, limit, findings: [f] };
+  }
   if (c.kind === 'threshold') {
     return {
       values: [strip(a)],

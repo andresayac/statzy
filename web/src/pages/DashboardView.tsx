@@ -170,7 +170,7 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   const [moreError, setMoreError] = useState('');
   // The studio: the block picked to change, and a request prepared for the assistant.
   const [picked, setPicked] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ seq: number; text: string } | null>(null);
+  const [draft, setDraft] = useState<{ seq: number; text: string; mode?: 'build' | 'analysis' } | null>(null);
   /** A share link just made: its address (and a signed link's secret) is shown once, and kept here until dismissed, wherever the panels go. */
   const [sharedLink, setSharedLink] = useState<CreatedLink | null>(null);
   const focusPending = useRef(false);
@@ -352,9 +352,9 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
   };
 
   /** Opens the assistant with a request ready to finish and send. */
-  const prepare = (text: string) => {
+  const prepare = (text: string, mode?: 'build' | 'analysis') => {
     setPanel('assistant');
-    setDraft((d) => ({ seq: (d?.seq ?? 0) + 1, text }));
+    setDraft((d) => ({ seq: (d?.seq ?? 0) + 1, text, ...(mode ? { mode } : {}) }));
   };
 
   if (dash === null) {
@@ -550,6 +550,8 @@ export function DashboardView(props: { name: string; me: Me; team: Me['teams'][n
         data={data}
         canAsk={Boolean(aiUsage?.enabled)}
         onAsk={() => setPanel('assistant')}
+        // A question about the data, not a change to the page.
+        onExplain={(question) => prepare(question, 'analysis')}
         onComment={
           dash.version.kind !== 'history'
             ? () => {

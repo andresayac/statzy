@@ -115,7 +115,7 @@ describe('a condition', () => {
     expect(() => parseCondition(doc(), { ...below100, value: '100' })).toThrow(/threshold must be a number/);
     expect(() => parseCondition(doc(), { ...below100, op: 'near' })).toThrow(/op must be one of/);
     expect(() => parseCondition(doc(), { kind: 'match', figure: below100.figure, other: below100.figure, tolerance: -1 })).toThrow(/difference allowed/);
-    expect(() => parseCondition(doc(), { kind: 'trend' })).toThrow(/threshold or match/);
+    expect(() => parseCondition(doc(), { kind: 'trend' })).toThrow(/threshold, match, change, unusual or watch/);
   });
 
   it('offers the page’s key figures, as the page works them out', () => {

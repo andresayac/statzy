@@ -1,8 +1,9 @@
 /** Scheduled deliveries and alerts. */
-import type { Frequency, FigureRef, AlertCondition, FigureValue, ScheduleError } from '../../../src/shared/api/schedules';
+import type { Frequency, FigureRef, AlertCondition, CheckFinding, CheckMark, FigureValue, ScheduleError } from '../../../src/shared/api/schedules';
 export type { Aggregate } from '../../../src/shared/template';
 
-export type { Frequency, AlertOperator, FigureRef, AlertCondition, FigureValue, ScheduleError } from '../../../src/shared/api/schedules';
+export type { Frequency, AlertOperator, FigureRef, AlertCondition, CheckFinding, CheckMark, ChangeDirection, FigureValue, ScheduleError, Sensitivity, UnusualBy } from '../../../src/shared/api/schedules';
+export { CHANGE_DIRECTIONS, MAX_WATCHED, MIN_HISTORY, SENSITIVITIES, UNUSUAL_BY } from '../../../src/shared/api/schedules';
 
 
 /** A condition checked against the data: whether it holds (null: it could not be told), the figures, the threshold as they show it. */
@@ -11,6 +12,8 @@ export interface AlertCheck {
   holds: boolean | null;
   difference: { text: string; percent: string | null } | null;
   limit: string;
+  /** For a change, an unusual value or a watch: what was found for each figure. */
+  findings?: CheckFinding[];
 }
 
 /** A scheduled delivery of a dashboard by email. */
@@ -48,7 +51,7 @@ export interface Schedule {
   /** Null for a plain delivery. */
   condition: AlertCondition | null;
   /** An alert's state: what its last check found (null: not checked yet), since when, and when it last went out. */
-  alert: { state: 'ok' | 'firing' | null; since: string | null; check: AlertCheck | null; sent_at: string | null } | null;
+  alert: { state: 'ok' | 'firing' | null; since: string | null; check: AlertCheck | null; sent_at: string | null; history?: CheckMark[] } | null;
 }
 
 /** A person's own deliveries of a dashboard ("Send it to me") and what making one needs. */

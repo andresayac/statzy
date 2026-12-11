@@ -2546,6 +2546,15 @@ html[data-present] .edit-tips { display: none !important; }
 .present-actions { display: inline-flex; gap: 2px; }
 .present-dialog { width: min(440px, 100%); }
 
+/* An alert's latest checks (SchedulePanel.tsx): a mark each, the signal colour where it held. */
+.check-strip { display: inline-flex; align-items: center; gap: 2px; color: var(--warn); }
+.check-strip > svg.lucide { width: 12px; height: 12px; margin-right: 4px; }
+.check-mark { width: 6px; height: 12px; border-radius: 1px; background: var(--line); }
+.check-mark.held { background: var(--warn); }
+.check-mark.unknown { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.alert-watch .check { align-items: baseline; }
+.alert-watch .check .muted { margin-left: 4px; }
+
 /* The team's catalog of metrics (MetricsPanel.tsx): the list, and a metric written in a dialog. */
 .metric-table td { vertical-align: top; }
 .metric-table tr[aria-current='true'] td { background: var(--accent-soft); }

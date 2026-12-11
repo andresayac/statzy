@@ -75,7 +75,8 @@ export interface ChatPanelProps {
   /** A conversation was started, or a turn of it ended. */
   onConversation?: ((id: string) => void) | undefined;
   /** A request prepared elsewhere (the studio's palette), put in the box to finish and send; once per seq. */
-  draft?: { seq: number; text: string } | null | undefined;
+  /** Text to put in the box (a new seq puts it again); a question starts a new conversation as one (analysis). */
+  draft?: { seq: number; text: string; mode?: 'build' | 'analysis' | undefined } | null | undefined;
   /** Questions the team's leads offer to start from, shown before anything is asked. */
   references?: { question: string; owner: string }[] | undefined;
   /** A conversation was read: who it belongs to, whether it is shared, its question. */
@@ -686,6 +687,7 @@ export function ChatPanel(props: ChatPanelProps) {
   useEffect(() => {
     if (!props.draft) return;
     setText(props.draft.text);
+    if (props.draft.mode) setNewMode(props.draft.mode);
     requestAnimationFrame(() => {
       const el = input.current;
       if (!el) return;

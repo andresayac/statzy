@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bell, Mail, TriangleAlert } from 'lucide-react';
+import { Bell, Mail, Radar, TriangleAlert } from 'lucide-react';
 import { api, errorText, installationExtras, isApiError, type DashboardSchedules, type Frequency, type Schedule, type ScheduleInput } from '../../api';
 import { currentLanguage, localized, relativeTime, t, type MessageKey } from '../../i18n';
 import { confirmAction, ErrorText, Icon, Notice } from '../../ui';
-import { AlertFields, checkText, conditionOf, conditionText, draftOf, type AlertKind } from './AlertFields';
+import { AlertFields, checkText, conditionOf, conditionText, draftOf, hasPrevious, type AlertKind } from './AlertFields';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
@@ -68,7 +68,23 @@ function AlertState({ s, page }: { s: Schedule & { condition: NonNullable<Schedu
         </span>
       )}
       {alert?.sent_at && <span className="muted small">{t('alert.lastSent', { when: relativeTime(alert.sent_at) })}</span>}
+      {alert?.history && alert.history.length > 0 && <CheckStrip history={alert.history} />}
     </>
+  );
+}
+
+/** An alert's latest checks, oldest first: a mark each, in the signal colour (with its sign before them) when it held. */
+function CheckStrip({ history }: { history: NonNullable<NonNullable<Schedule['alert']>['history']> }) {
+  const held = history.filter((h) => h.holds).length;
+  const unknown = history.filter((h) => h.holds === null).length;
+  const label = t('alert.history', { n: history.length, held, unknown });
+  return (
+    <span className="check-strip" role="img" aria-label={label} title={label}>
+      {held > 0 && <Icon icon={TriangleAlert} />}
+      {history.map((h, i) => (
+        <span key={i} className={`check-mark ${h.holds === null ? 'unknown' : h.holds ? 'held' : 'ok'}`} title={`${new Date(h.at).toLocaleString(currentLanguage())}`} />
+      ))}
+    </span>
   );
 }
 
@@ -83,7 +99,7 @@ export function SchedulePanel({ name, published, me }: { name: string; published
   const [page, setPage] = useState<DashboardSchedules | null>(null);
   const [hidden, setHidden] = useState(false);
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState<Schedule | 'new' | 'alert' | null>(null);
+  const [editing, setEditing] = useState<Schedule | 'new' | 'alert' | 'watch' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; tone: 'good' | 'warn' } | null>(null);
 
@@ -148,16 +164,16 @@ export function SchedulePanel({ name, published, me }: { name: string; published
   };
 
   if (editing) {
-    const fresh = editing === 'new' || editing === 'alert';
+    const fresh = editing === 'new' || editing === 'alert' || editing === 'watch';
     return (
       <section className="schedule-panel stack">
-        <h3 className="subhead">{t(editing === 'alert' ? 'alert.new' : editing === 'new' ? 'schedule.new' : 'schedule.edit')}</h3>
+        <h3 className="subhead">{t(editing === 'watch' ? 'alert.watch.new' : editing === 'alert' ? 'alert.new' : editing === 'new' ? 'schedule.new' : 'schedule.edit')}</h3>
         <ScheduleForm
           name={name}
           page={page}
           me={me}
           schedule={fresh ? null : editing}
-          kind={editing === 'alert' ? 'threshold' : fresh ? 'always' : (editing.condition?.kind ?? 'always')}
+          kind={editing === 'watch' ? 'watch' : editing === 'alert' ? 'threshold' : fresh ? 'always' : (editing.condition?.kind ?? 'always')}
           onCancel={() => setEditing(null)}
           onSave={async (input) => {
             if (fresh) await api.createSchedule(name, input);
@@ -291,6 +307,13 @@ export function SchedulePanel({ name, published, me }: { name: string; published
               {t('alert.add')}
             </button>
           )}
+          {/* Every figure that has a trend or a previous period, checked at once: one message, only what moved. */}
+          {page.figures.some(hasPrevious) && (
+            <button type="button" className="btn" title={t('alert.watch.hint')} onClick={() => setEditing('watch')}>
+              <Icon icon={Radar} />
+              {t('alert.watch.add')}
+            </button>
+          )}
         </div>
       )}
     </section>
@@ -401,7 +424,7 @@ function ScheduleForm(props: {
       {page.sources.length > 0 && (
         <fieldset className="stack-tight">
           <legend>{t('schedule.kind')}</legend>
-          {(['always', 'threshold', 'match'] as const).map((k) => (
+          {(['always', 'threshold', 'match', 'change', 'unusual', 'watch'] as const).map((k) => (
             <label key={k} className="check">
               <input type="radio" name="schedule-kind" checked={kind === k} onChange={() => chooseKind(k)} />
               {t(`schedule.kind.${k}`)}

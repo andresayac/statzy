@@ -13,7 +13,7 @@ import { Limiter } from '../limiter.js';
 import { chosenLanguages, type MailAttachment, type Mailer, type MailMessage } from '../mail.js';
 import type { McpServices } from '../mcp.js';
 import { paperFor, type PageRenderer } from '../render.js';
-import { conditionColumns, DATE_PRESETS, todayIn, type DatePreset, type DateRange } from '../shared/template.js';
+import { DATE_PRESETS, todayIn, type DatePreset, type DateRange } from '../shared/template.js';
 import { numberRange, parameterValue } from '../shared/parameter.js';
 import { investigationStopLink } from '../investigations/service.js';
 import { teamRegion } from '../workspace.js';
@@ -24,7 +24,9 @@ import type { ModelCall } from '../ai/agent.js';
 import { toLanguage, type Language } from '../shared/languages.js';
 import type { Lane } from '../connectors/types.js';
 import { channelsAllowed, listChannels, postToChannel, teamChannelIds, type ChannelNotice } from '../channels.js';
-import { alertEvent, checkCondition, conditionSources, figuresIn, pageFigures, parseCondition, type AlertCondition, type Check } from './alerts.js';
+import { alertEvent, checkCondition, conditionSources, figureColumns, figuresIn, pageFigures, parseCondition, type AlertCondition, type Check } from './alerts.js';
+import { listEvents } from '../team-events.js';
+import type { CheckMark } from '../shared/api/schedules.js';
 import { figuresOf } from './figures.js';
 import { deliveryMail, deliveryNotice, pdfText, type AlertMail } from './mail.js';
 import { deliveryDomains, domainOf, isEmail } from './outside.js';
@@ -462,8 +464,12 @@ export class Schedules {
   }
 
   /** Who each delivery goes to: members by name, and addresses outside the team. */
-  async #peopleOf(ids: string[]): Promise<Map<string, { members: { email: string; name: string }[]; outside: string[]; channels: { id: string; name: string; kind: string }[] }>> {
-    const out = new Map(ids.map((id) => [id, { members: [] as { email: string; name: string }[], outside: [] as string[], channels: [] as { id: string; name: string; kind: string }[] }]));
+  async #peopleOf(
+    ids: string[],
+  ): Promise<Map<string, { members: { email: string; name: string }[]; outside: string[]; channels: { id: string; name: string; kind: string }[]; history: CheckMark[] }>> {
+    const out = new Map(
+      ids.map((id) => [id, { members: [] as { email: string; name: string }[], outside: [] as string[], channels: [] as { id: string; name: string; kind: string }[], history: [] as CheckMark[] }]),
+    );
     if (!ids.length) return out;
     // The team's channels it is also posted to.
     const channels = await this.#s.db.query<{ schedule_id: string; id: string; name: string; kind: string }>(
@@ -483,10 +489,24 @@ export class Schedules {
       [ids],
     );
     for (const g of guests) out.get(g.schedule_id)!.outside.push(g.email);
+    // An alert's latest checks, oldest first: the strip beside it.
+    const checks = await this.#s.db.query<{ schedule_id: string; checked_at: Date | string; holds: boolean | null }>(
+      `SELECT schedule_id, checked_at, holds FROM (
+         SELECT schedule_id, checked_at, holds, row_number() OVER (PARTITION BY schedule_id ORDER BY checked_at DESC) AS n
+           FROM schedule_checks WHERE schedule_id = ANY($1::uuid[])) c
+        WHERE n <= $2 ORDER BY checked_at`,
+      [ids, CHECKS_SHOWN],
+    );
+    for (const c of checks) out.get(c.schedule_id)!.history.push({ at: iso(c.checked_at)!, holds: c.holds });
     return out;
   }
 
-  #view(r: ScheduleRow, people: { members: { email: string; name: string }[]; outside: string[]; channels?: { id: string; name: string; kind: string }[] }, manageAll: boolean, domains: string[]) {
+  #view(
+    r: ScheduleRow,
+    people: { members: { email: string; name: string }[]; outside: string[]; channels?: { id: string; name: string; kind: string }[]; history?: CheckMark[] },
+    manageAll: boolean,
+    domains: string[],
+  ) {
     const mine = r.created_by === this.#who.userId;
     return {
       id: r.id,
@@ -514,7 +534,7 @@ export class Schedules {
       last_error: r.last_error as ScheduleError | null,
       condition: r.condition,
       // What the last check found, when it began to, and when the alert last went out.
-      alert: r.condition ? { state: r.alert_state, since: iso(r.alert_since), check: r.alert_check, sent_at: iso(r.alert_sent_at) } : null,
+      alert: r.condition ? { state: r.alert_state, since: iso(r.alert_since), check: r.alert_check, sent_at: iso(r.alert_sent_at), history: people.history ?? [] } : null,
     };
   }
 
@@ -535,8 +555,8 @@ export class Schedules {
     for (const ref of figuresIn(condition)) {
       const data = read.result.data[ref.source];
       if (!data || 'error' in data) continue;
-      for (const column of [ref.column, ref.order, ...(ref.where ? conditionColumns(ref.where) : [])]) {
-        if (column && !data.columns.some((c) => c.name === column)) {
+      for (const column of figureColumns(ref)) {
+        if (!data.columns.some((c) => c.name === column)) {
           throw new UserError(
             `The data source "${ref.source}" has no column "${column}". Its columns: ${data.columns.map((c) => c.name).join(', ')}.`,
             'invalid',
@@ -929,7 +949,7 @@ export class Schedules {
     // An alert's test says how its condition stands now, whatever it is.
     let alert: AlertMail | undefined;
     if (r.condition) {
-      const check = checkCondition(r.condition, read.result.data, read.money);
+      const check = await withEvents(this.#s, r.team_id, checkCondition(r.condition, read.result.data, read.money));
       alert = { event: check.holds === null ? 'unknown' : check.holds ? 'firing' : 'quiet', condition: r.condition, check, sources: sourceNames(read.page.doc) };
     }
     const { messages, pdfFailed } = await compose(
@@ -1000,6 +1020,40 @@ export class Schedules {
 async function record(services: McpServices, mailer: Mailer, id: string, status: 'sent' | 'failed' | 'checked', error: ScheduleError | null, pause = false) {
   const notice = await recordRun(services.db, 'delivery', id, { status, error, pause });
   if (notice) await sendNotice(services, mailer, { kind: 'delivery', notice, id, error });
+}
+
+/** Checks of an alert the strip beside it shows; the table keeps a few more. */
+const CHECKS_SHOWN = 30;
+const CHECKS_KEPT = 60;
+
+/** One check of an alert, for its strip: whether it held (null: it could not be checked). The latest 60 are kept. */
+async function recordCheck(services: McpServices, id: string, holds: boolean | null) {
+  await services.db.query('INSERT INTO schedule_checks (schedule_id, holds) VALUES ($1, $2)', [id, holds]);
+  await services.db.query(
+    `DELETE FROM schedule_checks WHERE schedule_id = $1 AND checked_at < (
+       SELECT checked_at FROM schedule_checks WHERE schedule_id = $1 ORDER BY checked_at DESC OFFSET $2 LIMIT 1)`,
+    [id, CHECKS_KEPT - 1],
+  );
+}
+
+/**
+ * What the team's calendar says about the days a check found something on: a launch, a holiday or an incident
+ * explains a move better than a guess, and is said next to it.
+ */
+async function withEvents(services: McpServices, teamId: string, check: Check): Promise<Check> {
+  const days = [...new Set((check.findings ?? []).flatMap((f) => (f.fired && f.at && /^\d{4}-\d{2}-\d{2}/.test(f.at) ? [f.at.slice(0, 10)] : [])))].sort();
+  if (!days.length) return check;
+  const events = await listEvents(services.db, teamId, { from: days[0], to: days.at(-1) }).catch(() => []);
+  if (!events.length) return check;
+  return {
+    ...check,
+    findings: check.findings!.map((f) => {
+      if (!f.fired || !f.at) return f;
+      const day = f.at.slice(0, 10);
+      const on = events.filter((e) => e.day <= day && (e.end_day ?? e.day) >= day).map((e) => e.label);
+      return on.length ? { ...f, events: on } : f;
+    }),
+  };
 }
 
 /** Keeps what an alert's check found: its state, since when, the figures it read, and when it last went out. */
@@ -1087,7 +1141,8 @@ async function deliverOne(
     const read = await readPublished(services, who, r.slug, r.filters, { fresh: true, also: r.condition ? conditionSources(r.condition) : [], lane: 'background' });
     let alert: AlertMail | undefined;
     if (r.condition) {
-      const check = checkCondition(r.condition, read.result.data, read.money);
+      const check = await withEvents(services, r.team_id, checkCondition(r.condition, read.result.data, read.money));
+      await recordCheck(services, r.id, check.holds);
       if (check.holds === null) {
         // Nothing is known: the state stays as it was, and the next check tries again.
         await services.db.query('UPDATE dashboard_schedules SET alert_check = $2 WHERE id = $1', [r.id, JSON.stringify(check)]);

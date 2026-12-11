@@ -192,12 +192,33 @@ function Source({ dashboard, version, source, loadedAt }: { dashboard: Dashboard
   );
 }
 
+/** A key figure that shows a change: one that compares with its previous period, or a trend. */
+function changeOf(s: FrameSelection): boolean {
+  return (s.tag === 'pt-kpi' && Boolean(s.attributes['compare'])) || s.tag === 'pt-sparkline';
+}
+
+/**
+ * The question that explains a key figure's change: the figure, both periods as the page shows them, and a fixed
+ * recipe (break it down by each choice the page filters by, look for the days it happened, read the calendar).
+ */
+function explainQuestion(s: FrameSelection, dashboard: Dashboard): string {
+  const label = s.attributes['label'] || s.block;
+  const filters = (dashboard.doc.filters ?? []).filter((f) => f.type === 'list').map((f) => f.label ?? f.name);
+  return t('sel.explainQuestion', {
+    figure: label,
+    shown: s.text.replace(/\s+/g, ' ').trim().slice(0, 140),
+    by: filters.length ? filters.join(', ') : t('sel.explainBy'),
+  });
+}
+
 export function SelectionCard(props: {
   selection: FrameSelection;
   dashboard: Dashboard;
   data: DashboardData | null;
   canAsk: boolean;
   onAsk: () => void;
+  /** Asks the assistant why a key figure moved: the question is written for the person, who sends it. */
+  onExplain?: ((question: string) => void) | undefined;
   /** Comment on the block of the selection; absent where comments are not written (an earlier version). */
   onComment?: (() => void) | undefined;
   onClear: () => void;
@@ -263,8 +284,13 @@ export function SelectionCard(props: {
         <p className="muted small">{t('sel.noData')}</p>
       )}
       <div className="row">
+        {props.canAsk && props.onExplain && changeOf(s) && (
+          <button type="button" className="btn btn-primary btn-small" onClick={() => props.onExplain?.(explainQuestion(s, dashboard))}>
+            {t('sel.explain')}
+          </button>
+        )}
         {props.canAsk && (
-          <button type="button" className="btn btn-primary btn-small" onClick={props.onAsk}>
+          <button type="button" className={`btn btn-small${props.onExplain && changeOf(s) ? '' : ' btn-primary'}`} onClick={props.onAsk}>
             {t('sel.ask')}
           </button>
         )}
