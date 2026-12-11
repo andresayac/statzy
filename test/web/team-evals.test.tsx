@@ -80,4 +80,61 @@ describe('TeamEvals', () => {
     await screen.findByText(t('eval.noCases'));
     expect(screen.queryByRole('button', { name: t('eval.start') })).toBeNull();
   });
+
+  it('says how many verified answers came back unchanged, and which figures differ', async () => {
+    fakeServer({
+      'GET /api/admin/teams/demo/spain/evals': () => ({
+        cases: 2,
+        verified: 1,
+        analysis_model: 'm2',
+        max_usd_per_question: 0.5,
+        max_repeats: 3,
+        models: [
+          { id: 'm1', label: 'Claude Opus 5.5', provider: 'Anthropic' },
+          { id: 'm2', label: 'Claude Sonnet 5.5', provider: 'Anthropic' },
+        ],
+        runs: [
+          {
+            id: 'r1',
+            model: 'claude-sonnet-5-5',
+            label: 'Claude Sonnet 5.5',
+            repeats: 1,
+            cases: 2,
+            started_at: '2026-12-09T10:00:00Z',
+            finished_at: '2026-12-09T10:05:00Z',
+            passed: 2,
+            usd: 0.24,
+            reason: 'guide',
+            verified: 1,
+            unchanged: 0,
+            results: [
+              {
+                ...result('Top campaign in October 2026?', true),
+                case_id: 'ref1',
+                verdict: 'differs',
+                compared: [
+                  { label: 'Sales', expected: 60, tolerance: 1, found: 60 },
+                  { label: 'Revenue', expected: 1250.5, tolerance: 0.5, found: null },
+                ],
+              },
+              result('Why did returns grow?', true),
+            ],
+          },
+        ],
+      }),
+    });
+    render(<TeamEvals team="demo/spain" />);
+    // The model the team's analyses use is the one offered first.
+    expect(((await screen.findByLabelText(t('eval.model'))) as HTMLSelectElement).value).toBe('m2');
+    expect(screen.getByText(new RegExp(t('eval.verifiedOf', { verified: 1, n: 2 }).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeTruthy();
+    expect(screen.getByText(t('eval.afterGuide'))).toBeTruthy();
+    expect(screen.getByText(new RegExp(t('eval.unchanged', { n: 0, total: 1 })))).toBeTruthy();
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('button', { name: t('eval.details') }));
+    expect(screen.getByText(t('eval.verdict.differs'))).toBeTruthy();
+    expect(screen.getByRole('link', { name: t('eval.reference') }).getAttribute('href')).toContain('ref1');
+    const lines = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(lines).toContain(`Revenue: ${t('eval.expected', { value: '1,250.5', tolerance: '0.5' })} → ${t('eval.notFound')}`);
+    expect(lines).toContain(`Sales: ${t('eval.expected', { value: '60', tolerance: '1' })} → 60`);
+  });
 });

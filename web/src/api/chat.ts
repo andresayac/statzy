@@ -1,4 +1,6 @@
 /** The assistant: conversations, their streamed answers, analyses and the creation wizard. */
+import type { ExpectedFigure, FigureCandidate } from '../../../src/shared/api/evals';
+export type { ComparedFigure, ExpectedFigure, FigureCandidate, Verdict } from '../../../src/shared/api/evals';
 import type { AiRole } from '../../../src/shared/ai';
 import type { Look } from '../../../src/shared/template';
 
@@ -56,6 +58,8 @@ export interface Conversation {
   /** A shared one a team lead offers as a reference question. */
   reference?: boolean;
   can_reference?: boolean;
+  /** How many figures a lead verified its answer must give again (a reference question). */
+  verified?: number;
   /** The earlier investigations it builds on. */
   crossed?: Crossed[];
   /** It read a sensitive tool of the team's applications: it is not shared with the team. */
@@ -177,6 +181,12 @@ export const chat = {
   /** Builds an analysis on earlier investigations: their evidence comes into it. */
   cross: (id: string, investigations: string[]) => request<{ crossed: Crossed[] }>('POST', `/api/chat/${enc(id)}/cross`, { investigations }),
   reference: (id: string, reference: boolean) => request<{ reference: boolean }>('POST', `/api/chat/${enc(id)}/reference`, { reference }),
+  /** A reference answer to verify: the numbers of the evidence it cites, the figures chosen, its question. */
+  figures: (id: string) =>
+    request<{ candidates: FigureCandidate[]; expected: ExpectedFigure[]; question: string; names_period: boolean }>('GET', `/api/chat/${enc(id)}/figures`),
+  /** The figures a reference answer must give again; none takes them off. fixed_period: its question names one. */
+  setExpected: (id: string, figures: ExpectedFigure[], fixedPeriod: boolean) =>
+    request<{ expected: ExpectedFigure[] }>('PUT', `/api/chat/${enc(id)}/expected`, { figures, fixed_period: fixedPeriod }),
   rate: (id: string, turn: number, rating: 1 | -1 | null, note?: string) =>
     request<RatingSummary>('POST', `/api/chat/${enc(id)}/rating`, { turn, rating, ...(note ? { note } : {}) }),
   createOptions: () => request<CreateOptions>('GET', '/api/create/options'),

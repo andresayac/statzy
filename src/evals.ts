@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { BetaContentBlockParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { Principal } from './auth.js';
 import type { Db } from './db.js';
 import { UserError } from './errors.js';
 import type { McpServices } from './mcp.js';
 import { runTurn, type ModelCall, type ToolBox } from './ai/agent.js';
-import { ANALYSIS_BUDGET, AnalysisAnswerSchema, SUBMIT_ANALYSIS, type AnalysisAnswer } from './ai/analysis.js';
+import { ANALYSIS_BUDGET, type AnalysisAnswer } from './ai/analysis.js';
 import { Conversations } from './ai/conversations.js';
 import { modelFor } from './ai/models.js';
 import { contextMessage } from './ai/prompt.js';
@@ -15,6 +14,7 @@ import { listGuides } from './guides.js';
 import { todayIn } from './shared/template.js';
 import { teamRegion } from './workspace.js';
 import { log } from './log.js';
+import { compareFigures, evidenceNumbers, questionAndAnswer, type ComparedFigure, type ExpectedFigure, type Verdict } from './verified-answers.js';
 
 /**
  * A team's reference questions asked again with one model, to see how it does
@@ -33,6 +33,8 @@ export interface EvalCase {
   id: string;
   question: string;
   reference: AnalysisAnswer | null;
+  /** The figures a lead verified its answer must give again, or null. */
+  expected: ExpectedFigure[] | null;
 }
 
 export interface EvalChecks {
@@ -42,36 +44,16 @@ export interface EvalChecks {
   within_budget: boolean;
 }
 
-/** The team's reference questions: the first question of each, and the answer the team offers as reference. */
+/** The team's reference questions: the first question of each, the answer the team offers as reference, and its verified figures. */
 export async function referenceCases(db: Db, teamId: string): Promise<EvalCase[]> {
-  const convs = await db.query<{ id: string }>(
-    `SELECT id FROM conversations WHERE team_id = $1 AND mode = 'analysis' AND reference_at IS NOT NULL ORDER BY reference_at LIMIT ${MAX_EVAL_CASES}`,
+  const convs = await db.query<{ id: string; expected_figures: ExpectedFigure[] | null }>(
+    `SELECT id, expected_figures FROM conversations WHERE team_id = $1 AND mode = 'analysis' AND reference_at IS NOT NULL ORDER BY reference_at LIMIT ${MAX_EVAL_CASES}`,
     [teamId],
   );
   const cases: EvalCase[] = [];
   for (const c of convs) {
-    const rows = await db.query<{ role: string; content: string }>(
-      "SELECT role, content FROM conversation_messages WHERE conversation_id = $1 AND role <> 'system' ORDER BY seq",
-      [c.id],
-    );
-    let question = '';
-    let reference: AnalysisAnswer | null = null;
-    for (const r of rows) {
-      const content = JSON.parse(r.content) as string | BetaContentBlockParam[];
-      const blocks = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content;
-      if (r.role === 'user' && !question) {
-        // The person's words: the last text block of the first message (a selection or files come before).
-        const texts = blocks.filter((b): b is Extract<BetaContentBlockParam, { type: 'text' }> => b.type === 'text');
-        question = texts.at(-1)?.text.trim() ?? '';
-      }
-      for (const b of blocks) {
-        if (b.type === 'tool_use' && b.name === SUBMIT_ANALYSIS) {
-          const parsed = AnalysisAnswerSchema.safeParse(b.input);
-          if (parsed.success) reference = parsed.data;
-        }
-      }
-    }
-    if (question) cases.push({ id: c.id, question, reference });
+    const { question, answer } = await questionAndAnswer(db, c.id);
+    if (question) cases.push({ id: c.id, question, reference: answer, expected: c.expected_figures?.length ? c.expected_figures : null });
   }
   return cases;
 }
@@ -151,7 +133,7 @@ async function closeStale(db: Db, teamId: string): Promise<void> {
 export async function startEval(
   services: McpServices,
   who: Principal,
-  input: { modelId: unknown; repeats: unknown },
+  input: { modelId: unknown; repeats: unknown; reason?: unknown },
   ai: EvalAi = {},
 ): Promise<{ id: string; cases: number; max_usd: number; done: Promise<void> }> {
   const repeats = typeof input.repeats === 'number' && Number.isInteger(input.repeats) && input.repeats >= 1 && input.repeats <= MAX_EVAL_REPEATS ? input.repeats : null;
@@ -161,7 +143,9 @@ export async function startEval(
   const cases = await referenceCases(services.db, who.teamId);
   if (!cases.length) throw new UserError('The team has no reference questions yet. A lead marks shared investigations as reference questions in Analysis.', 'invalid', 'eval.no_cases');
   const id = randomUUID();
-  await services.db.query('INSERT INTO eval_runs (id, team_id, started_by, model_id, model, label, repeats, cases) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [
+  // After the team's guides changed, or to try a model.
+  const reason = input.reason === 'guide' ? 'guide' : 'model';
+  await services.db.query('INSERT INTO eval_runs (id, team_id, started_by, model_id, model, label, repeats, cases, reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [
     id,
     who.teamId,
     who.userId,
@@ -170,6 +154,7 @@ export async function startEval(
     creds.label,
     repeats,
     cases.length,
+    reason,
   ]);
   const done = runEval(services, who, id, cases, creds, repeats, ai).catch((err: unknown) => log.error('evals', 'an evaluation failed', err));
   return { id, cases: cases.length, max_usd: Math.round(cases.length * repeats * ANALYSIS_BUDGET.usd * 100) / 100, done };
@@ -258,10 +243,27 @@ async function askAll(services: McpServices, who: Principal, runId: string, case
       const ok = Object.values(checks).every(Boolean);
       if (ok) passed += 1;
       total += usd;
+      // A verified answer: its figures against the new answer's evidence, by arithmetic.
+      const given: AnalysisAnswer | null = answer;
+      const verified = c.expected ? compareFigures(c.expected, given && !error ? await evidenceNumbers(db, conv.id, given) : null) : null;
       await db.query(
-        `INSERT INTO eval_results (run_id, case_id, question, attempt, passed, checks, figures, usd, steps, seconds, conversation_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-        [runId, c.id, c.question, attempt, ok, JSON.stringify(checks), figuresFound(c.reference, answer), usd, steps, (Date.now() - started) / 1000, conv.id],
+        `INSERT INTO eval_results (run_id, case_id, question, attempt, passed, checks, figures, usd, steps, seconds, conversation_id, verdict, compared)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [
+          runId,
+          c.id,
+          c.question,
+          attempt,
+          ok,
+          JSON.stringify(checks),
+          figuresFound(c.reference, answer),
+          usd,
+          steps,
+          (Date.now() - started) / 1000,
+          conv.id,
+          verified?.verdict ?? null,
+          verified ? JSON.stringify(verified.compared) : null,
+        ],
       );
       await db.query('UPDATE eval_runs SET passed = $2, usd = $3, beat_at = now() WHERE id = $1', [runId, passed, total]);
     }
@@ -282,26 +284,47 @@ export async function teamEvals(db: Db, teamId: string) {
     stopped: boolean;
     passed: number;
     usd: number;
-  }>('SELECT id, model, label, repeats, cases, started_at, finished_at, stopped, passed, usd FROM eval_runs WHERE team_id = $1 ORDER BY started_at DESC LIMIT 20', [teamId]);
+    reason: 'model' | 'guide';
+  }>('SELECT id, model, label, repeats, cases, started_at, finished_at, stopped, passed, usd, reason FROM eval_runs WHERE team_id = $1 ORDER BY started_at DESC LIMIT 20', [teamId]);
   const results = runs.length
-    ? await db.query<{ run_id: string; question: string; attempt: number; passed: boolean; checks: EvalChecks; figures: number | null; usd: number; steps: number; seconds: number; conversation_id: string | null }>(
-        'SELECT run_id, question, attempt, passed, checks, figures, usd, steps, seconds, conversation_id FROM eval_results WHERE run_id = ANY($1::uuid[]) ORDER BY question, attempt',
+    ? await db.query<{
+        run_id: string;
+        case_id: string;
+        question: string;
+        attempt: number;
+        passed: boolean;
+        checks: EvalChecks;
+        figures: number | null;
+        usd: number;
+        steps: number;
+        seconds: number;
+        conversation_id: string | null;
+        verdict: Verdict | null;
+        compared: ComparedFigure[] | null;
+      }>(
+        'SELECT run_id, case_id, question, attempt, passed, checks, figures, usd, steps, seconds, conversation_id, verdict, compared FROM eval_results WHERE run_id = ANY($1::uuid[]) ORDER BY question, attempt',
         [runs.map((r) => r.id)],
       )
     : [];
-  return runs.map((r) => ({
-    id: r.id,
-    model: r.model,
-    label: r.label,
-    repeats: r.repeats,
-    cases: r.cases,
-    started_at: new Date(r.started_at).toISOString(),
-    finished_at: r.finished_at ? new Date(r.finished_at).toISOString() : null,
-    stopped: r.stopped,
-    passed: r.passed,
-    usd: Number(r.usd),
-    results: results
-      .filter((x) => x.run_id === r.id)
-      .map(({ run_id: _run, ...x }) => ({ ...x, usd: Number(x.usd), seconds: Number(x.seconds), figures: x.figures === null ? null : Number(x.figures) })),
-  }));
+  return runs.map((r) => {
+    const mine = results.filter((x) => x.run_id === r.id);
+    const verified = mine.filter((x) => x.verdict !== null);
+    return {
+      id: r.id,
+      reason: r.reason,
+      // Of the verified answers asked again, how many gave the same figures.
+      verified: verified.length,
+      unchanged: verified.filter((x) => x.verdict === 'same').length,
+      model: r.model,
+      label: r.label,
+      repeats: r.repeats,
+      cases: r.cases,
+      started_at: new Date(r.started_at).toISOString(),
+      finished_at: r.finished_at ? new Date(r.finished_at).toISOString() : null,
+      stopped: r.stopped,
+      passed: r.passed,
+      usd: Number(r.usd),
+      results: mine.map(({ run_id: _run, ...x }) => ({ ...x, usd: Number(x.usd), seconds: Number(x.seconds), figures: x.figures === null ? null : Number(x.figures) })),
+    };
+  });
 }

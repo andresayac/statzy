@@ -1,4 +1,5 @@
 /** Administration of the installation, organizations and teams. */
+import type { ComparedFigure, Verdict } from '../../../src/shared/api/evals';
 import type { AiRole, ProbeCheck, ServerKind } from '../../../src/shared/ai';
 import type { DesignTokens } from '../../../src/shared/design';
 import type { GuideFileProblem, GuideReadMode } from '../../../src/shared/skill';
@@ -420,7 +421,14 @@ export interface TeamEvalRun {
   stopped?: boolean;
   passed: number;
   usd: number;
+  /** Why it ran: to try a model, or to check the answers after the team's guides changed. */
+  reason?: 'model' | 'guide';
+  /** Of the verified answers asked again, how many, and how many gave the same figures. */
+  verified?: number;
+  unchanged?: number;
   results: {
+    /** The reference question's conversation. */
+    case_id?: string;
     question: string;
     attempt: number;
     passed: boolean;
@@ -431,6 +439,9 @@ export interface TeamEvalRun {
     steps: number;
     seconds: number;
     conversation_id: string | null;
+    /** A verified answer against the new one, by arithmetic: same, differs, or failed (no answer); null when not verified. */
+    verdict?: Verdict | null;
+    compared?: ComparedFigure[] | null;
   }[];
 }
 
@@ -873,11 +884,19 @@ export const admin = {
   setTeamAiLimit: (org: string, team: string, limit: number | null) =>
     request<{ ok: true }>('PUT', `/api/admin/orgs/${enc(org)}/teams/${enc(team)}/ai`, { limit_usd: limit }),
   teamEvals: (team: string) =>
-    request<{ runs: TeamEvalRun[]; cases: number; models: { id: string; label: string; provider: string }[]; max_usd_per_question: number; max_repeats: number }>(
+    request<{
+      runs: TeamEvalRun[];
+      cases: number;
+      verified?: number;
+      analysis_model?: string | null;
+      models: { id: string; label: string; provider: string }[];
+      max_usd_per_question: number;
+      max_repeats: number;
+    }>(
       'GET',
       `${teamPath(team)}/evals`,
     ),
-  startEval: (team: string, input: { model_id: string; repeats: number }) => request<{ id: string; cases: number; max_usd: number }>('POST', `${teamPath(team)}/evals`, input),
+  startEval: (team: string, input: { model_id: string; repeats: number; reason?: 'model' | 'guide' }) => request<{ id: string; cases: number; max_usd: number }>('POST', `${teamPath(team)}/evals`, input),
   aiSpending: (org: string, month?: string) => request<AiSpending>('GET', `/api/admin/orgs/${enc(org)}/ai/usage${month ? `?month=${enc(month)}` : ''}`),
   addAiProvider: (org: string, input: { kind: AiProvider; name?: string; base_url?: string; api_key?: string; server?: ServerKind }) =>
     request<OrganizationAi & { id: string }>('POST', `/api/admin/orgs/${enc(org)}/ai/providers`, input),

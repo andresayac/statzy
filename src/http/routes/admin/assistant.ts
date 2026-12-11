@@ -8,7 +8,7 @@ import { isServerKind, type ServerKind } from '../../../shared/ai.js';
 import { probeModel } from '../../../ai/probe.js';
 import { ANALYSIS_BUDGET } from '../../../ai/analysis.js';
 import { MAX_EVAL_REPEATS, referenceCases, startEval, teamEvals } from '../../../evals.js';
-import { addModel, addProvider, aiCredentials, modelsOf, modelToProbe, providerFor, saveProbe, readAiSettings, removeAiKey, removeModel, removeProvider, saveAiSettings, setRoles, setTeamModels, updateModel, updateProvider } from '../../../ai/registry.js';
+import { addModel, addProvider, aiCredentials, modelChoices, modelsOf, modelToProbe, providerFor, saveProbe, readAiSettings, removeAiKey, removeModel, removeProvider, saveAiSettings, setRoles, setTeamModels, updateModel, updateProvider } from '../../../ai/registry.js';
 import { UserError } from '../../../errors.js';
 import { body, str, type ApiApp } from '../../kit.js';
 import { classifyTool, classifyTools, createApp, deleteApp, listApps, refreshApp, updateApp } from '../../../apps/apps.js';
@@ -254,9 +254,15 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
     '/api/admin/teams/:org/:team/evals',
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
+      const cases = await referenceCases(db, team.id);
+      const { defaults } = await modelChoices(db, { organizationId: team.organizationId, teamId: team.id });
       return c.json({
         runs: await teamEvals(db, team.id),
-        cases: (await referenceCases(db, team.id)).length,
+        cases: cases.length,
+        // Of them, the ones a lead verified: their answers are compared figure by figure.
+        verified: cases.filter((x) => x.expected).length,
+        // The model the team's analyses use: what checks after a guide change run with.
+        analysis_model: defaults.analysis?.id ?? null,
         models: await modelsOf(db, team.organizationId),
         max_usd_per_question: ANALYSIS_BUDGET.usd,
         max_repeats: MAX_EVAL_REPEATS,
@@ -273,7 +279,7 @@ export function assistantAdminRoutes(app: ApiApp, k: AdminContext) {
       const who = await principalFor(db, s.userId, team.id);
       if (!who) throw new UserError('Only a member of the team can ask its questions again: they run with your access to its data.', 'invalid', 'eval.not_member');
       const b = await body(c);
-      const started = await startEval(services, who, { modelId: b['model_id'], repeats: b['repeats'] }, { model: options.model });
+      const started = await startEval(services, who, { modelId: b['model_id'], repeats: b['repeats'], reason: b['reason'] }, { model: options.model });
       return c.json({ id: started.id, cases: started.cases, max_usd: started.max_usd });
     }),
   );

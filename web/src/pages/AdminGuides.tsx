@@ -23,7 +23,7 @@ import { admin, downloadFile, type GuideImport, type TeamAdmin, type TeamGuideSu
 import { compactSize, guideUrl, tokensOf } from '../guideReader';
 import { currentLanguage, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link } from '../router';
-import { confirmAction, ErrorText, formatDate, Icon, Notice, Popover, SettingsSection, useAction } from '../ui';
+import { confirmAction, ErrorText, formatDate, formatUsd, Icon, Notice, Popover, SettingsSection, useAction, useLoad } from '../ui';
 import {
   cleanGuidePath,
   findSkillFile,
@@ -124,6 +124,8 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
   // null: the list; '': a new guide; a name: that guide.
   const [editing, setEditing] = useState<string | null>(null);
   const [imported, setImported] = useState<GuideImport | null>(null);
+  // The guides changed in this visit: the checks of the assistant's verified answers are offered first.
+  const [changed, setChanged] = useState(false);
   const action = useAction();
   const importing = useAction();
   const folder = useRef<HTMLInputElement>(null);
@@ -144,6 +146,7 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
   const remove = (name: string) => {
     void action.confirmRun(t('team.guides.confirmDelete', { name }), { danger: true, confirm: t('common.delete') }, async () => {
       await admin.deleteGuide(team, name);
+      setChanged(true);
       await reload();
     });
   };
@@ -165,6 +168,7 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
       }
       const result = await admin.importGuide(team, read.files, replace);
       setImported({ ...result, skipped: [...read.skipped, ...result.skipped] });
+      setChanged(true);
       await reload();
     });
 
@@ -175,6 +179,7 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
         name={editing}
         onDone={async () => {
           await reload();
+          setChanged(true);
           setEditing(null);
         }}
         onCancel={() => setEditing(null)}
@@ -204,6 +209,7 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
   );
 
   return (
+    <>
     <SettingsSection
       wide
       cards
@@ -249,6 +255,53 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
           </ul>
         </>
       )}
+    </SettingsSection>
+    <GuideChecks team={team} changed={changed} />
+    </>
+  );
+}
+
+/**
+ * The team's verified answers asked again after its guides changed (FEAT-16): with the model its analyses use, each
+ * answer compared with the figures a lead approved. Offered first right after a guide was written, changed or
+ * deleted; the results are in Evaluations.
+ */
+function GuideChecks({ team, changed }: { team: string; changed: boolean }) {
+  const { data, reload } = useLoad(() => admin.teamEvals(team), [team]);
+  const action = useAction();
+  const [started, setStarted] = useState(false);
+  if (!data || data.cases === 0) return null;
+  const model = data.analysis_model ?? data.models[0]?.id ?? '';
+  const label = data.models.find((m) => m.id === model)?.label ?? '';
+  const maxUsd = data.cases * data.max_usd_per_question;
+  const running = data.runs.some((r) => !r.finished_at);
+  const start = () =>
+    void action.confirmRun(t('eval.confirm', { n: data.cases, max: formatUsd(maxUsd) }), { confirm: t('guideChecks.go') }, async () => {
+      await admin.startEval(team, { model_id: model, repeats: 1, reason: 'guide' });
+      setStarted(true);
+      await reload();
+    });
+  const body = (
+    <>
+      <p className="small">
+        {t('guideChecks.what', { verified: data.verified ?? 0, n: data.cases, model: label, max: formatUsd(maxUsd) })}
+      </p>
+      <ErrorText>{action.error}</ErrorText>
+      <div className="row">
+        <button type="button" className={`btn btn-small${changed ? ' btn-primary' : ''}`} disabled={action.busy || running || !model} onClick={start}>
+          {t('guideChecks.go')}
+        </button>
+        {(started || running) && (
+          <Link href={`/admin/t/${team}?tab=evals`} className="small">
+            {t('guideChecks.see')}
+          </Link>
+        )}
+      </div>
+    </>
+  );
+  return (
+    <SettingsSection title={t('guideChecks.title')} description={t('guideChecks.desc')}>
+      <div className="set-row stack-tight">{changed ? <Notice tone="info">{body}</Notice> : body}</div>
     </SettingsSection>
   );
 }

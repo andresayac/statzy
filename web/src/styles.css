@@ -1631,6 +1631,15 @@ svg.lucide.md-link-ico { width: 12px; height: 12px; }
 @container dash (max-width: 880px) {
   .dash-top .btn:not(.btn-primary) .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+/* The analysis page's header holds more buttons (sharing, reference, verifying, the team's, recent, scheduled): they
+   keep only their icons sooner, and with a side panel open New question and the tag go to their icon too. */
+@container dash (max-width: 1180px) {
+  .ana-main .dash-top .btn:not(.btn-primary) .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container dash (max-width: 720px) {
+  .ana-main .dash-top .btn-primary .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ana-main .dash-top .dash-actions > .tag { display: none; }
+}
 @container dash (max-width: 560px) {
   .dash-top .crumbs { display: none; }
   .dash-top .act-folds { display: none; }
@@ -2344,6 +2353,17 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 .files-pick { align-items: flex-end; }
 .files-pick .field { min-width: min(260px, 100%); }
 .files-sample, .files-list { border-top: 1px solid var(--line); padding-top: 12px; }
+/* Verifying a reference answer: the figures chosen, each with its tolerance, and the evidence's numbers to pick from. */
+.verify-question { margin: 0; font-style: italic; }
+.verify-chosen, .verify-candidates { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.verify-chosen li { flex-wrap: nowrap; align-items: center; gap: 6px; }
+.verify-chosen li > input { flex: 1; min-width: 0; }
+.verify-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.verify-tolerance { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font-size: 12px; }
+.verify-tolerance input { width: 4.5em; min-height: 28px; padding: 0 4px; }
+.verify-candidates { max-height: 320px; overflow: auto; padding-right: 4px; }
+.verify-candidates .check { align-items: flex-start; font-size: 13px; }
+.eval-figures { margin: 4px 0 0; padding-left: 18px; }
 /* The team's calendar: the form to note a day, and its days kept on one line. */
 .cal-fields .field { min-width: min(150px, 100%); }
 .cal-table .cal-days { white-space: nowrap; }

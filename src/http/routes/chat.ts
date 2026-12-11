@@ -12,6 +12,7 @@ import type { Principal } from '../../auth.js';
 import { Dashboards } from '../../dashboards/service.js';
 import { TeamShares } from '../../dashboards/team-shares.js';
 import { audit } from '../../audit.js';
+import { figureCandidates, namesPeriod, questionAndAnswer, setExpected } from '../../verified-answers.js';
 import { UserError } from '../../errors.js';
 import type { McpServices } from '../../mcp.js';
 import { body, fail, memberOf, str, type ApiApp } from '../kit.js';
@@ -361,6 +362,8 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
       reference: conv.reference_at !== null,
       // A lead may offer a shared investigation as a reference question.
       can_reference: ctx.who.role === 'lead' && conv.shared_at !== null,
+      // How many figures a lead verified its answer must give again.
+      verified: conv.expected_figures?.length ?? 0,
       // The earlier investigations it builds on.
       crossed: conv.crossed,
       // It read a sensitive tool of the team's applications: it is not shared.
@@ -442,6 +445,28 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     const conv = await new Conversations(db, ctx.who).setReference(c.req.param('id'), on);
     await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: on ? 'analysis.reference' : 'analysis.unreference', target: conv.title });
     return c.json({ reference: on });
+  });
+
+  /**
+   * A reference question's answer, to verify: the numbers of the evidence it cites (a lead chooses the figures its
+   * answer must give again), the ones chosen, and whether its question names a fixed period.
+   */
+  app.get('/api/chat/:id/figures', async (c) => {
+    const ctx = memberOf(c);
+    if (ctx.who.role !== 'lead') throw new UserError('Only a team lead verifies answers.', 'forbidden', 'chat.lead_only');
+    const conv = await new Conversations(db, ctx.who).readable(c.req.param('id'));
+    const { question } = await questionAndAnswer(db, conv.id);
+    return c.json({ candidates: await figureCandidates(db, conv.id), expected: conv.expected_figures ?? [], question, names_period: namesPeriod(question) });
+  });
+
+  /** The figures a reference question's answer must give again ({ figures, fixed_period }); none takes them off. */
+  app.put('/api/chat/:id/expected', async (c) => {
+    const ctx = memberOf(c);
+    const b = await body(c);
+    const conv = await new Conversations(db, ctx.who).readable(c.req.param('id'));
+    const expected = await setExpected(db, ctx.who, conv.id, { figures: b['figures'], fixed_period: b['fixed_period'] });
+    await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: 'analysis.verify', target: conv.title, details: { figures: expected?.length ?? 0 } });
+    return c.json({ expected: expected ?? [] });
   });
 
   /** Whoever reads an answer says whether it was useful, and why if they want. */

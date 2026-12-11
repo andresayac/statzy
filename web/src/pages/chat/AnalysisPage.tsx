@@ -7,11 +7,12 @@ import { t } from '../../i18n';
 import { CrossPicker } from '../CrossPicker';
 import { Link, useNavigate } from '../../router';
 import { useTabActive, useTabTitle } from '../../tabs';
-import { CalendarClock, ChevronRight, Eye, GitBranch, GitMerge, History, Lock, Plus, Star, Users, X } from 'lucide-react';
+import { BadgeCheck, CalendarClock, ChevronRight, Eye, GitBranch, GitMerge, History, Lock, Plus, Star, Users, X } from 'lucide-react';
 import { AssistantOff, Breadcrumbs, Icon, Popover } from '../../ui';
 import { ChatPanel } from '../ChatPanel';
 import { ConversationList } from './ConversationList';
 import { pageChatHref } from './links';
+import { VerifyAnswer } from './VerifyAnswer';
 
 /** The assistant's own pages: Analysis, with its conversations and evidence, and Talk freely. */
 
@@ -43,6 +44,8 @@ export function AnalysisPage({
   const [evidence, setEvidence] = useState<{ conversation: string; id: string } | null>(null);
   // The scheduled questions, beside the conversation.
   const [scheduled, setScheduled] = useState(false);
+  // A reference answer being verified, beside the conversation (for leads).
+  const [verifying, setVerifying] = useState(false);
   /** The conversation on screen as last read: whose, shared or not, its question. */
   const [meta, setMeta] = useState<Conversation | null>(null);
   const here = meta && meta.id === current ? meta : null;
@@ -105,7 +108,7 @@ export function AnalysisPage({
   }
   const title = list.find((c) => c.id === current)?.title ?? here?.title;
   return (
-    <div className={`ana-page${evidence || scheduled ? ' has-inspector' : ''}`}>
+    <div className={`ana-page${evidence || scheduled || (verifying && here?.reference) ? ' has-inspector' : ''}`}>
       <div className="ana-main">
         {/* The page's heading, for those who move by headings: the investigation open, or the page's name. */}
         <h1 className="sr-only">{title ?? t('ana.title')}</h1>
@@ -140,15 +143,38 @@ export function AnalysisPage({
               </span>
             )}
             {here && here.mine !== false && here.mode === 'analysis' && here.items.length > 0 && !(here.sensitive && !here.shared) && (
-              <button type="button" className="btn" aria-pressed={Boolean(here.shared)} disabled={sharing} onClick={() => void toggle('share')}>
+              <button
+                type="button"
+                className="btn"
+                aria-pressed={Boolean(here.shared)}
+                disabled={sharing}
+                title={t(here.shared ? 'ana.share.on' : 'ana.share.off')}
+                onClick={() => void toggle('share')}
+              >
                 <Icon icon={Users} />
                 <span className="btn-label">{t(here.shared ? 'ana.share.on' : 'ana.share.off')}</span>
               </button>
             )}
             {here?.can_reference && (
-              <button type="button" className="btn" aria-pressed={Boolean(here.reference)} disabled={sharing} onClick={() => void toggle('reference')}>
+              <button type="button" className="btn" aria-pressed={Boolean(here.reference)} disabled={sharing} title={t('ana.reference')} onClick={() => void toggle('reference')}>
                 <Icon icon={Star} />
                 <span className="btn-label">{t('ana.reference')}</span>
+              </button>
+            )}
+            {here?.can_reference && here.reference && (
+              <button
+                type="button"
+                className="btn"
+                aria-pressed={verifying}
+                title={here.verified ? t('ana.verified', { n: here.verified }) : t('ana.verify')}
+                onClick={() => {
+                  setVerifying(!verifying);
+                  setScheduled(false);
+                  setEvidence(null);
+                }}
+              >
+                <Icon icon={BadgeCheck} />
+                <span className="btn-label">{here.verified ? t('ana.verified', { n: here.verified }) : t('ana.verify')}</span>
               </button>
             )}
             {team.length > 0 && (
@@ -239,6 +265,7 @@ export function AnalysisPage({
               aria-pressed={scheduled}
               onClick={() => {
                 setEvidence(null);
+                setVerifying(false);
                 setScheduled((v) => !v);
               }}
             >
@@ -294,6 +321,21 @@ export function AnalysisPage({
           />
         </div>
       </div>
+      {verifying && here?.reference && !scheduled && !evidence && (
+        <aside className="inspector" aria-labelledby={`${uid}-verify-title`}>
+          <div className="inspector-head">
+            <strong id={`${uid}-verify-title`} className="inspector-title">
+              {t('verify.title')}
+            </strong>
+            <button type="button" className="btn btn-icon btn-ghost" onClick={() => setVerifying(false)} aria-label={t('verify.close')} title={t('verify.close')}>
+              <Icon icon={X} />
+            </button>
+          </div>
+          <div className="inspector-body">
+            <VerifyAnswer conversation={here.id} onSaved={async () => setMeta(await chat.get(here.id))} />
+          </div>
+        </aside>
+      )}
       {scheduled && !evidence && (
         <aside className="inspector" aria-labelledby={`${uid}-inv-title`}>
           <div className="inspector-head">

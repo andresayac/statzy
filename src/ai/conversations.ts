@@ -1,3 +1,4 @@
+import type { ExpectedFigure } from '../shared/api/evals.js';
 import { randomUUID } from 'node:crypto';
 import type { BetaContentBlockParam, BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { Principal } from '../auth.js';
@@ -42,6 +43,8 @@ export interface ConversationRow {
   shared_at: string | Date | null;
   /** A shared one a team lead offers as a reference question. */
   reference_at: string | Date | null;
+  /** The figures a lead verified its answer must give again (a reference question's), or null. */
+  expected_figures?: ExpectedFigure[] | null;
   /** The earlier investigations it builds on. */
   crossed: Crossed[];
   /** When it first read a sensitive tool of the team's applications: it is not shared with the team. */
@@ -377,7 +380,9 @@ export class Conversations {
     }
     await this.#db.query(
       `UPDATE conversations SET shared_at = CASE WHEN $2 THEN COALESCE(shared_at, now()) ELSE NULL END,
-              reference_at = CASE WHEN $2 THEN reference_at ELSE NULL END, reference_by = CASE WHEN $2 THEN reference_by ELSE NULL END
+              reference_at = CASE WHEN $2 THEN reference_at ELSE NULL END, reference_by = CASE WHEN $2 THEN reference_by ELSE NULL END,
+              expected_figures = CASE WHEN $2 THEN expected_figures ELSE NULL END, expected_by = CASE WHEN $2 THEN expected_by ELSE NULL END,
+              expected_at = CASE WHEN $2 THEN expected_at ELSE NULL END
         WHERE id = $1`,
       [c.id, on],
     );
@@ -389,7 +394,13 @@ export class Conversations {
     if (this.#who.role !== 'lead') throw new UserError('Only a team lead marks reference questions.', 'forbidden', 'chat.lead_only');
     const c = await this.readable(id);
     if (!c.shared_at) throw new UserError('Share it with the team first.', 'invalid', 'chat.not_shared');
-    await this.#db.query('UPDATE conversations SET reference_at = CASE WHEN $2 THEN now() ELSE NULL END, reference_by = CASE WHEN $2 THEN $3::uuid ELSE NULL END WHERE id = $1', [
+    // Off the reference questions, its verified figures go too: they belong to a reference.
+    await this.#db.query(
+      `UPDATE conversations SET reference_at = CASE WHEN $2 THEN now() ELSE NULL END, reference_by = CASE WHEN $2 THEN $3::uuid ELSE NULL END,
+              expected_figures = CASE WHEN $2 THEN expected_figures ELSE NULL END, expected_by = CASE WHEN $2 THEN expected_by ELSE NULL END,
+              expected_at = CASE WHEN $2 THEN expected_at ELSE NULL END
+        WHERE id = $1`,
+      [
       c.id,
       on,
       this.#who.userId,

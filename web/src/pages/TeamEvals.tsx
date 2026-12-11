@@ -1,11 +1,14 @@
 import { useEffect, useState, useId } from 'react';
 import { admin, type TeamEvalRun } from '../api';
-import { formatDate, formatUsd, ErrorText, LoadFailed, SettingRow, SettingsSection, useAction, useLoad } from '../ui';
-import { plural, t } from '../i18n';
+import { formatDate, formatUsd, ErrorText, Icon, LoadFailed, SettingRow, SettingsSection, useAction, useLoad, WarnTag } from '../ui';
+import { currentLanguage, plural, t } from '../i18n';
+import { TriangleAlert } from 'lucide-react';
 import { Link } from '../router';
 import { pageChatHref } from './chat/links';
 
 const CHECKS = ['answered', 'cited', 'no_error', 'within_budget'] as const;
+
+const number = (n: number) => new Intl.NumberFormat(currentLanguage(), { maximumFractionDigits: 4 }).format(n);
 
 /**
  * A team's reference questions asked again with a model the organization
@@ -36,7 +39,7 @@ export function TeamEvals({ team }: { team: string }) {
       </SettingsSection>
     );
   }
-  const chosen = model || data.models[0]?.id || '';
+  const chosen = model || data.analysis_model || data.models[0]?.id || '';
   const maxUsd = data.cases * repeats * data.max_usd_per_question;
 
   const start = () => {
@@ -53,6 +56,9 @@ export function TeamEvals({ team }: { team: string }) {
           <p className="set-row muted">{t('eval.noCases')}</p>
         ) : (
           <>
+            <p className="set-row muted small">
+              {t('eval.verifiedOf', { verified: data.verified ?? 0, n: data.cases })} {t('eval.verifyHow')}
+            </p>
             <SettingRow
               id={`${uid}-eval-model`}
               label={t('eval.model')}
@@ -131,6 +137,15 @@ function RunRows({ run, open, onToggle }: { run: TeamEvalRun; open: boolean; onT
         <td>{run.label}</td>
         <td>{formatDate(run.started_at)}</td>
         <td>
+          {run.reason === 'guide' && <span className="tag">{t('eval.afterGuide')}</span>}{' '}
+          {run.verified ? (
+            // Verified answers first: the figures the team approved, given again or not.
+            <span className={run.unchanged === run.verified ? '' : 'warn-text'}>
+              {run.unchanged !== run.verified && <Icon icon={TriangleAlert} />}
+              {t('eval.unchanged', { n: run.unchanged ?? 0, total: run.verified })}
+              {' · '}
+            </span>
+          ) : null}
           {run.finished_at ? t('eval.passedOf', { passed: run.passed, total }) : t('eval.running', { done: run.results.length, total })}
           {run.stopped && <span className="muted"> · {t('eval.stopped', { done: run.results.length })}</span>}
           {found !== null && <span className="muted"> · {t('eval.figures', { pct: `${Math.round(found * 100)} %` })}</span>}
@@ -156,11 +171,33 @@ function RunRows({ run, open, onToggle }: { run: TeamEvalRun; open: boolean; onT
                     {plural(x.steps, 'eval.steps.one', 'eval.steps.other')} · {Math.round(x.seconds)} s · {formatUsd(x.usd)}
                     {x.figures !== null && ` · ${t('eval.figures', { pct: `${Math.round(x.figures * 100)} %` })}`}
                   </span>
+                  {x.verdict && (
+                    <>
+                      {' '}
+                      {x.verdict === 'same' ? <span className="tag good">{t('eval.verdict.same')}</span> : <WarnTag>{t(`eval.verdict.${x.verdict}`)}</WarnTag>}
+                    </>
+                  )}
                   {x.conversation_id && (
                     <>
                       {' '}
                       <Link href={pageChatHref('analysis', x.conversation_id)}>{t('eval.open')}</Link>
                     </>
+                  )}
+                  {x.case_id && x.verdict && (
+                    <>
+                      {' · '}
+                      <Link href={pageChatHref('analysis', x.case_id)}>{t('eval.reference')}</Link>
+                    </>
+                  )}
+                  {x.compared && x.compared.length > 0 && (
+                    <ul className="eval-figures small">
+                      {x.compared.map((f) => (
+                        <li key={f.label} className={f.found === null ? 'warn-text' : undefined}>
+                          {f.label}: {t('eval.expected', { value: number(f.expected), tolerance: number(f.tolerance) })} →{' '}
+                          {f.found === null ? t('eval.notFound') : number(f.found)}
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </li>
               ))}
