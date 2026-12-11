@@ -23,7 +23,8 @@ import { numberRange, parameterValue } from '../../shared/parameter.js';
 import { teamRegion, Workspace } from '../../workspace.js';
 import { claimTurn, isTurnRunning, requestStop, type RunningTurn } from '../../turns.js';
 import { attachRun, runKnown, startRun, stopRun } from '../../ai/runs.js';
-import { PROPOSE_DELIVERY, PROPOSE_QUESTION } from '../../ai/platform-actions.js';
+import { PROPOSE_DELIVERY, PROPOSE_QUESTION, REMEMBER } from '../../ai/platform-actions.js';
+import { addPersonalNote, personalNotes, setPersonalNotes, suggestGuideNote } from '../../assistant-memory.js';
 import { Investigations } from '../../investigations/service.js';
 import { Schedules } from '../../schedules/service.js';
 import { chosenLanguages, type Mailer } from '../../mail.js';
@@ -123,6 +124,9 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     if (LANGUAGE.test(language)) context.language = language;
     const guides = await listGuides(db, who.teamId);
     if (guides.length) context.guides = guides;
+    // What the person asked the assistant to keep in mind about them.
+    const notes = await personalNotes(db, who);
+    if (notes) context.notes = notes;
     const region = await teamRegion(services, who.teamId);
     context.region = { today: todayIn(region.timeZone), timeZone: region.timeZone, currency: region.currency, locale: region.locale };
     const name = typeof r['dashboard'] === 'string' ? r['dashboard'] : '';
@@ -469,6 +473,21 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
     return c.json({ expected: expected ?? [] });
   });
 
+  /** What the person asked the assistant to keep in mind about them, in this team. */
+  app.get('/api/assistant/notes', async (c) => {
+    const { who } = memberOf(c);
+    return c.json({ notes: await personalNotes(db, who), max: 2_000 });
+  });
+
+  /** Writes the person's notes for the assistant ({ text }); empty takes them away. */
+  app.put('/api/assistant/notes', async (c) => {
+    const { who } = memberOf(c);
+    const notes = await setPersonalNotes(db, who, (await body(c))['text']);
+    // That they changed, never what they wrote: the notes are theirs.
+    await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'assistant.notes', target: who.userName, details: { from: 'person', cleared: notes === null } });
+    return c.json({ notes });
+  });
+
   /** Whoever reads an answer says whether it was useful, and why if they want. */
   app.post('/api/chat/:id/rating', async (c) => {
     const ctx = memberOf(c);
@@ -513,6 +532,17 @@ export function chatRoutes(app: ApiApp, services: McpServices, options: ChatApiO
         const name = String(args['dashboard']);
         await new Schedules(services, ctx.who, options.mailer, options.pdf).create(name, { ...when, recipients: args['recipients'], attach_pdf: args['attach_pdf'] ?? false, filters: args['filters'] });
         return `"${name}" is emailed ${String(args['frequency'])} at ${String(args['hour'])}:00 to ${(args['recipients'] as string[]).join(', ')}. The person can change it in the dashboard's Share menu.`;
+      }
+      if (tool === REMEMBER) {
+        const text = String(args['text'] ?? '');
+        if (args['scope'] === 'me') {
+          await addPersonalNote(db, ctx.who, text);
+          await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: 'assistant.notes', target: ctx.who.userName, details: { from: 'proposal' } });
+          return 'the note is in the person’s notes for the assistant: it comes with each of their conversations from the next one. They can change it under Notes in the assistant.';
+        }
+        const s = await suggestGuideNote(db, ctx.who, { text, guide: args['guide'], why: args['why'], conversationId: conv.id });
+        await audit(db, { organizationId: ctx.who.organizationId, teamId: ctx.who.teamId, actorId: ctx.who.userId, action: 'guide.suggest', target: s.guide ?? 'team-notes' });
+        return 'the note waits for a team lead, who adds it to the team’s guides or rejects it (Settings › Guides › Suggestions). It reaches the assistant only once added.';
       }
       throw new UserError(`Unknown proposal ${tool}.`);
     };

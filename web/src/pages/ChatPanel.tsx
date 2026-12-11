@@ -29,8 +29,9 @@ import { useNavigate } from '../router';
 import { hueStyle } from '../shell';
 import { useTabBusy, useTabTitle } from '../tabs';
 import { parseInline, parseMarkdown, webAddress, type MdBlock } from '../../../src/shared/markdown';
-import { ArrowUp, History, Paperclip, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users } from 'lucide-react';
+import { ArrowUp, History, NotebookPen, Paperclip, ScanSearch, Sparkles, Square, Star, TriangleAlert, Users } from 'lucide-react';
 import { ErrorText, formatDate, formatUsd, Icon, Popover } from '../ui';
+import { AssistantNotes } from './chat/AssistantNotes';
 import { ConversationList } from './chat/ConversationList';
 import { AttachmentTray, useAttachments } from './chat/attachments';
 import { ACCEPTED_FILES } from '../../../src/shared/limits';
@@ -985,7 +986,8 @@ export function ChatPanel(props: ChatPanelProps) {
 
   return (
     <aside className={`chat${props.embedded ? ' embedded' : ''}`} aria-label={title}>
-      <header className="chat-head" hidden={props.hideHistory || (props.embedded && conversations.length === 0 && !conv)}>
+      {/* Notes are always there to write; the history and New come with conversations. */}
+      <header className="chat-head" hidden={props.hideHistory}>
         {!props.embedded && <strong>{title}</strong>}
         {conversations.length > 0 && (
           <Popover
@@ -1020,6 +1022,20 @@ export function ChatPanel(props: ChatPanelProps) {
             )}
           </Popover>
         )}
+        <Popover
+          role="dialog"
+          panelClass="menu notes-menu"
+          className="btn btn-small btn-ghost"
+          align="start"
+          label={
+            <>
+              <Icon icon={NotebookPen} />
+              <span className="btn-label">{t('notes.button')}</span>
+            </>
+          }
+        >
+          {(close) => <AssistantNotes onDone={close} />}
+        </Popover>
         {conv && (
           <button type="button" className="btn btn-small btn-ghost" onClick={startNew} disabled={running}>
             {t('chat.new')}

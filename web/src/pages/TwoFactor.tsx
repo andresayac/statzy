@@ -1,3 +1,4 @@
+import { AssistantNotes } from './chat/AssistantNotes';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ShieldCheck, TriangleAlert } from 'lucide-react';
 import { errorText, security, type TwoFactorStatus } from '../api';
@@ -167,6 +168,10 @@ export function SecurityPage() {
       <SessionsSection />
       <MyAppsSection />
       <MyDeliveries />
+      {/* What the assistant should know about the person, in the team open now. */}
+      <section className="panel stack">
+        <AssistantNotes />
+      </section>
     </div>
   );
 }

@@ -20,9 +20,17 @@ function whenOf(args: Record<string, unknown>): string {
   return ['hourly', 'daily', 'weekdays', 'weekly', 'monthly'].includes(frequency) ? t(`schedule.when.${frequency}` as MessageKey, { at, day }) : frequency;
 }
 
-/** A proposed schedule's values, as label and text. */
+/** A proposed schedule's values, or a note to remember, as label and text. */
 function platformRows(action: AppAction): [string, string][] {
   const a = action.args;
+  if (action.tool === 'remember') {
+    return [
+      [t('action.arg.memoryFor'), t(a['scope'] === 'team' ? 'action.arg.memoryTeam' : 'action.arg.memoryMe')],
+      [t('action.arg.note'), String(a['text'] ?? '')],
+      ...(a['guide'] ? ([[t('action.arg.guide'), String(a['guide'])]] as [string, string][]) : []),
+      ...(a['why'] ? ([[t('action.arg.why'), String(a['why'])]] as [string, string][]) : []),
+    ];
+  }
   const to = Array.isArray(a['recipients']) && a['recipients'].length ? (a['recipients'] as string[]).join(', ') : t('action.arg.toYou');
   if (action.tool === 'propose_scheduled_question') {
     return [
@@ -69,8 +77,9 @@ export function ActionCard(props: { conversation: string | null; action: AppActi
   };
   const platform = action.app === PLATFORM_APP;
   const args: [string, string][] = platform ? platformRows(action) : Object.entries(action.args).map(([k, v]) => [k, shown(v)]);
+  const kind = action.tool === 'propose_delivery' ? 'delivery' : action.tool === 'remember' ? 'memory' : 'question';
   const headline = platform
-    ? t(`action.platform.${pending ? 'asks.' : ''}${action.tool === 'propose_delivery' ? 'delivery' : 'question'}` as MessageKey)
+    ? t(`action.platform.${pending ? 'asks.' : ''}${kind}` as MessageKey)
     : t(pending ? 'action.asks' : 'action.title', { app: action.app, tool: action.title ?? action.tool });
   return (
     <section className={`chat-action status-${action.status}`} aria-label={t('action.title', { app: action.app, tool: action.tool })}>
@@ -78,7 +87,7 @@ export function ActionCard(props: { conversation: string | null; action: AppActi
         {pending && <Icon icon={TriangleAlert} />}
         <strong>{headline}</strong>
       </div>
-      {pending && <p className="small">{t(platform ? 'action.platform.notYet' : 'action.notRun')}</p>}
+      {pending && <p className="small">{t(!platform ? 'action.notRun' : kind === 'memory' ? 'action.platform.notYetMemory' : 'action.platform.notYet')}</p>}
       {args.length > 0 ? (
         <dl className="chat-action-args small">
           {args.map(([k, v]) => (

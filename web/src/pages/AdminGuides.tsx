@@ -19,7 +19,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
-import { admin, downloadFile, type GuideImport, type TeamAdmin, type TeamGuideSummary } from '../api';
+import { admin, downloadFile, type GuideImport, type GuideSuggestion, type TeamAdmin, type TeamGuideSummary } from '../api';
 import { compactSize, guideUrl, tokensOf } from '../guideReader';
 import { currentLanguage, plural, relativeTime, t, type MessageKey } from '../i18n';
 import { Link } from '../router';
@@ -256,8 +256,88 @@ export function Guides({ team, data, reload }: { team: string; data: TeamAdmin; 
         </>
       )}
     </SettingsSection>
+    <GuideSuggestions
+      team={team}
+      guides={guides.map((g) => g.name)}
+      onAccepted={async () => {
+        setChanged(true);
+        await reload();
+      }}
+    />
     <GuideChecks team={team} changed={changed} />
     </>
+  );
+}
+
+/** The guide accepted suggestions go to when none is chosen: made with the first one. */
+const TEAM_NOTES = 'team-notes';
+
+/**
+ * Notes for the team's guides the assistant proposed in conversations, which the person asking confirmed (FEAT-17):
+ * a lead adds each to a guide, as it is or changed, or rejects it. Nothing reaches the assistant before that.
+ */
+function GuideSuggestions({ team, guides, onAccepted }: { team: string; guides: string[]; onAccepted: () => Promise<void> }) {
+  const { data, reload } = useLoad(() => admin.guideSuggestions(team), [team]);
+  if (!data || data.pending.length === 0) return null;
+  return (
+    <SettingsSection wide title={t('suggest.title', { n: data.pending.length })} description={t('suggest.desc')}>
+      <ul className="suggestion-list">
+        {data.pending.map((s) => (
+          <SuggestionRow
+            key={s.id}
+            team={team}
+            suggestion={s}
+            guides={guides}
+            onDecided={async (accepted) => {
+              await reload();
+              if (accepted) await onAccepted();
+            }}
+          />
+        ))}
+      </ul>
+    </SettingsSection>
+  );
+}
+
+function SuggestionRow(props: { team: string; suggestion: GuideSuggestion; guides: string[]; onDecided: (accepted: boolean) => Promise<void> }) {
+  const { suggestion: s } = props;
+  const uid = useId();
+  const [text, setText] = useState(s.text);
+  const [guide, setGuide] = useState(s.guide ?? TEAM_NOTES);
+  const action = useAction();
+  const decide = (accept: boolean) =>
+    void action.run(async () => {
+      await admin.decideSuggestion(props.team, s.id, accept ? { accept, guide, ...(text.trim() !== s.text ? { text: text.trim() } : {}) } : { accept });
+      await props.onDecided(accept);
+    });
+  return (
+    <li className="set-row stack-tight suggestion">
+      <label className="field" htmlFor={`${uid}-text`}>
+        <span className="muted small">{t('suggest.by', { who: s.by ?? '—', when: formatDate(s.created_at) })}</span>
+        <textarea id={`${uid}-text`} rows={2} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
+      </label>
+      {s.why && <p className="muted small">{t('suggest.why', { why: s.why })}</p>}
+      <div className="row">
+        <label className="field">
+          <span>{t('suggest.to')}</span>
+          <select value={guide} onChange={(e) => setGuide(e.target.value)}>
+            {!props.guides.includes(TEAM_NOTES) && <option value={TEAM_NOTES}>{t('suggest.newNotes')}</option>}
+            {props.guides.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="btn btn-small btn-primary field-button" disabled={action.busy || !text.trim()} onClick={() => decide(true)}>
+          {t('suggest.accept')}
+        </button>
+        <button type="button" className="btn btn-small btn-ghost field-button" disabled={action.busy} onClick={() => decide(false)}>
+          {t('suggest.reject')}
+        </button>
+      </div>
+      <ErrorText>{action.error}</ErrorText>
+    </li>
   );
 }
 

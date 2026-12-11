@@ -8,7 +8,7 @@ import { endpointFor } from './accounts.js';
 import { actionView, asData, callsToday, logCall, outcomeOf, readResult, silenceOf, type ActionRow, type ActionView } from './calls.js';
 import { appFailure, openApp } from './client.js';
 import { exposedName } from './toolbox.js';
-import { PLATFORM_APP } from '../ai/platform-actions.js';
+import { PLATFORM_APP, REMEMBER } from '../ai/platform-actions.js';
 
 /**
  * Action tools of the team's applications (MCP-9): the assistant proposes a
@@ -44,8 +44,12 @@ export async function decideAction(
   platform?: (tool: string, args: Record<string, unknown>) => Promise<string>,
 ): Promise<ActionView> {
   const { db } = services;
-  if (who.role === 'viewer') throw new UserError('Viewers do not run actions in other applications.', 'forbidden', 'app.action_viewer');
   if (!/^[0-9a-f-]{36}$/i.test(input.actionId)) throw new UserError('This action does not exist.', 'not_found', 'app.action_not_found');
+  if (who.role === 'viewer') {
+    // A note to remember changes nothing outside: theirs, or one a lead reviews. Viewers decide those only.
+    const [peek] = await db.query<{ app: string; tool: string }>('SELECT app, tool FROM app_actions WHERE id = $1 AND conversation_id = $2', [input.actionId, input.conversationId]);
+    if (!peek || peek.app !== PLATFORM_APP || peek.tool !== REMEMBER) throw new UserError('Viewers do not run actions in other applications.', 'forbidden', 'app.action_viewer');
+  }
   const claimed = await db.query<ActionRow>(
     `UPDATE app_actions SET status = $3, decided_by = $4, decided_at = now()
       WHERE id = $1 AND conversation_id = $2 AND status = 'pending' AND created_at > now() - interval '1 hour'

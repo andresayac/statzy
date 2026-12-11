@@ -56,7 +56,7 @@ import {
   type ModelPrice,
 } from './settings.js';
 import { resolveModel } from './registry.js';
-import { MAX_PROPOSALS_PER_TURN, parseProposal, PLATFORM_ACTIONS, proposeAction } from './platform-actions.js';
+import { MAX_PROPOSALS_PER_TURN, parseProposal, PLATFORM_ACTIONS, proposeAction, REMEMBER, SCHEDULE_ACTIONS } from './platform-actions.js';
 import type { AiRole } from '../shared/ai.js';
 import {
   planProblems,
@@ -1087,14 +1087,17 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
   /** A schedule the assistant proposes: kept as an action the person confirms or rejects on a card. */
   async function propose(use: BetaToolUseBlock): Promise<ToolOutput> {
     if (input.unattended || conv.shared_at !== null) return { text: `${use.name} is not available in this conversation.`, isError: true };
-    if (who.role === 'viewer') return { text: 'Viewers do not set up schedules: tell the person to ask an editor or a lead of the team.', isError: true };
+    if (who.role === 'viewer' && SCHEDULE_ACTIONS.has(use.name)) return { text: 'Viewers do not set up schedules: tell the person to ask an editor or a lead of the team.', isError: true };
     if (proposals >= MAX_PROPOSALS_PER_TURN) return { text: `At most ${MAX_PROPOSALS_PER_TURN} proposals per answer.`, isError: true };
     const parsed = parseProposal(use.name, use.input);
     if ('error' in parsed) return { text: parsed.error, isError: true };
     proposals += 1;
     const action = await proposeAction(services.db, { conversationId: conv.id, turn, toolUseId: use.id, teamId: who.teamId, tool: use.name, args: parsed.args });
     return {
-      text: 'Proposed: the person sees it on a card and confirms or rejects it; you learn which with their next message. Do not say it is set up.',
+      text:
+        use.name === REMEMBER
+          ? 'Proposed: the person sees the note on a card and confirms or rejects it; you learn which with their next message. Do not say it is remembered.'
+          : 'Proposed: the person sees it on a card and confirms or rejects it; you learn which with their next message. Do not say it is set up.',
       isError: false,
       action,
     };

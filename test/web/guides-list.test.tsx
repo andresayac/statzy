@@ -237,4 +237,33 @@ describe('the list of guides', () => {
     expect(add.disabled).toBe(true);
     expect(add.title).toBe(t('team.guides.full', { max: 50 }));
   });
+
+  it('lists notes suggested for the guides: a lead adds one to a guide, changed, or rejects one', async () => {
+    const pending = [
+      { id: 's1', guide: 'campaign-review', text: 'Returns never count as sales.', why: 'Luis said so.', by: 'Luis', conversation_id: 'c1', created_at: '2026-12-09T10:00:00Z', status: 'pending', added_to: null, decided_by: null, decided_at: null },
+      { id: 's2', guide: null, text: 'The week starts on Monday.', why: null, by: 'Eva', conversation_id: null, created_at: '2026-12-09T11:00:00Z', status: 'pending', added_to: null, decided_by: null, decided_at: null },
+    ];
+    const { server, reload } = setup(GUIDES, {
+      'GET /api/admin/teams/acme/sales/guide-suggestions': () => ({ pending, recent: pending }),
+      'POST /api/admin/teams/acme/sales/guide-suggestions/s1': () => ({ suggestion: { ...pending[0], status: 'accepted' } }),
+      'POST /api/admin/teams/acme/sales/guide-suggestions/s2': () => ({ suggestion: { ...pending[1], status: 'rejected' } }),
+    });
+    const section = await screen.findByRole('region', { name: t('suggest.title', { n: 2 }) });
+    const items = within(section).getAllByRole('listitem');
+    expect(within(items[0]!).getByText(t('suggest.why', { why: 'Luis said so.' }))).toBeTruthy();
+    // Named in no guide: the team's notes guide, made for it, is offered first.
+    expect((within(items[1]!).getByLabelText(t('suggest.to')) as HTMLSelectElement).value).toBe('team-notes');
+    const user = userEvent.setup({ delay: null });
+    const text = within(items[0]!).getByRole('textbox');
+    await user.clear(text);
+    await user.type(text, 'Returns never count as sales, whatever their state.');
+    await user.selectOptions(within(items[0]!).getByLabelText(t('suggest.to')), 'weekly-report');
+    await user.click(within(items[0]!).getByRole('button', { name: t('suggest.accept') }));
+    await waitFor(() =>
+      expect(server.to('POST /api/admin/teams/acme/sales/guide-suggestions/s1')[0]?.body).toEqual({ accept: true, guide: 'weekly-report', text: 'Returns never count as sales, whatever their state.' }),
+    );
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    await user.click(within(items[1]!).getByRole('button', { name: t('suggest.reject') }));
+    await waitFor(() => expect(server.to('POST /api/admin/teams/acme/sales/guide-suggestions/s2')[0]?.body).toEqual({ accept: false }));
+  });
 });

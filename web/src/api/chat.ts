@@ -1,5 +1,7 @@
 /** The assistant: conversations, their streamed answers, analyses and the creation wizard. */
 import type { ExpectedFigure, FigureCandidate } from '../../../src/shared/api/evals';
+import type { PersonalNotes } from '../../../src/shared/api/memory';
+export type { GuideSuggestion, PersonalNotes } from '../../../src/shared/api/memory';
 export type { ComparedFigure, ExpectedFigure, FigureCandidate, Verdict } from '../../../src/shared/api/evals';
 import type { AiRole } from '../../../src/shared/ai';
 import type { Look } from '../../../src/shared/template';
@@ -181,6 +183,10 @@ export const chat = {
   /** Builds an analysis on earlier investigations: their evidence comes into it. */
   cross: (id: string, investigations: string[]) => request<{ crossed: Crossed[] }>('POST', `/api/chat/${enc(id)}/cross`, { investigations }),
   reference: (id: string, reference: boolean) => request<{ reference: boolean }>('POST', `/api/chat/${enc(id)}/reference`, { reference }),
+  /** What the person asked the assistant to keep in mind about them, in this team. */
+  notes: () => request<{ notes: PersonalNotes | null; max: number }>('GET', '/api/assistant/notes'),
+  /** Writes the person's notes for the assistant; empty takes them away. */
+  setNotes: (text: string) => request<{ notes: PersonalNotes | null }>('PUT', '/api/assistant/notes', { text }),
   /** A reference answer to verify: the numbers of the evidence it cites, the figures chosen, its question. */
   figures: (id: string) =>
     request<{ candidates: FigureCandidate[]; expected: ExpectedFigure[]; question: string; names_period: boolean }>('GET', `/api/chat/${enc(id)}/figures`),

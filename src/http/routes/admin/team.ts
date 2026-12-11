@@ -4,6 +4,7 @@ import { channelsAllowed, createChannel, listChannels, postToChannel, removeChan
 import { removeScheduled, setScheduledPaused, teamScheduled } from '../../../scheduled.js';
 import { teamUsage } from '../../../ai/settings.js';
 import { UserError } from '../../../errors.js';
+import { decideSuggestion, listSuggestions } from '../../../assistant-memory.js';
 import { allowRemovedFiles, deleteGuide, deleteGuideFile, GUIDE_ADMIN_MATCHES, importGuide, guideZip, listGuideFiles, listGuidesForAdmin, readGuide, removedGuideFiles, readGuideFile, saveGuide, searchGuides, searchWords } from '../../../guides.js';
 import { datasetRuns, deleteDataset, renameDataset, setCertified, setDatasetCache, teamDataset, teamDatasets } from '../../../catalog.js';
 import { setTeamDesignSystem, teamDesignChoices } from '../../../design-systems.js';
@@ -342,6 +343,26 @@ export function teamAdminRoutes(app: ApiApp, k: AdminContext) {
       const b = await body(c);
       const guide = { name: str(b, 'name') ?? '', description: str(b, 'description') ?? '', body: str(b, 'body') ?? '' };
       return c.json(await saveGuide(db, { teamId: team.id, userId: s.userId, guide }));
+    }),
+  );
+
+  /** Notes for the team's guides the assistant proposed and their people confirmed: those waiting, and the last 90 days'. */
+  app.get(
+    '/api/admin/teams/:org/:team/guide-suggestions',
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      return c.json({ pending: await listSuggestions(db, team.id, 'pending'), recent: await listSuggestions(db, team.id, 'all') });
+    }),
+  );
+
+  /** A lead adds a suggestion to a guide ({ accept: true, guide?, text? }: as it is or changed) or rejects it ({ accept: false }). */
+  app.post(
+    '/api/admin/teams/:org/:team/guide-suggestions/:id',
+    audited('guide.suggestion'),
+    guarded(async (c, s) => {
+      const team = await managedTeam(c, s.userId);
+      const b = await body(c);
+      return c.json({ suggestion: await decideSuggestion(db, { teamId: team.id, userId: s.userId }, c.req.param('id') ?? '', { accept: b['accept'], guide: b['guide'], text: b['text'] }) });
     }),
   );
 

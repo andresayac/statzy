@@ -2353,6 +2353,13 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 .files-pick { align-items: flex-end; }
 .files-pick .field { min-width: min(260px, 100%); }
 .files-sample, .files-list { border-top: 1px solid var(--line); padding-top: 12px; }
+/* A person's notes for the assistant, from the assistant's header; and the notes suggested for the team's guides. */
+.notes-menu { width: min(360px, calc(100vw - 32px)); padding: 12px; }
+.assistant-notes textarea { width: 100%; resize: vertical; min-height: 120px; font: inherit; font-size: 13px; padding: 8px; }
+.assistant-notes p { margin: 0; }
+.suggestion-list { list-style: none; margin: 0; padding: 0; }
+.suggestion textarea { width: 100%; resize: vertical; font: inherit; font-size: 13px; padding: 6px 8px; }
+.suggestion p { margin: 0; }
 /* Verifying a reference answer: the figures chosen, each with its tolerance, and the evidence's numbers to pick from. */
 .verify-question { margin: 0; font-style: italic; }
 .verify-chosen, .verify-candidates { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

@@ -1,4 +1,5 @@
 /** Administration of the installation, organizations and teams. */
+import type { GuideSuggestion } from '../../../src/shared/api/memory';
 import type { ComparedFigure, Verdict } from '../../../src/shared/api/evals';
 import type { AiRole, ProbeCheck, ServerKind } from '../../../src/shared/ai';
 import type { DesignTokens } from '../../../src/shared/design';
@@ -896,6 +897,11 @@ export const admin = {
       'GET',
       `${teamPath(team)}/evals`,
     ),
+  /** Notes for the team's guides proposed in conversations: those waiting for a lead, and the last 90 days'. */
+  guideSuggestions: (team: string) => request<{ pending: GuideSuggestion[]; recent: GuideSuggestion[] }>('GET', `${teamPath(team)}/guide-suggestions`),
+  /** Adds a suggestion to a guide (as it is, or with text changed) or rejects it. */
+  decideSuggestion: (team: string, id: string, input: { accept: boolean; guide?: string; text?: string }) =>
+    request<{ suggestion: GuideSuggestion }>('POST', `${teamPath(team)}/guide-suggestions/${enc(id)}`, input),
   startEval: (team: string, input: { model_id: string; repeats: number; reason?: 'model' | 'guide' }) => request<{ id: string; cases: number; max_usd: number }>('POST', `${teamPath(team)}/evals`, input),
   aiSpending: (org: string, month?: string) => request<AiSpending>('GET', `/api/admin/orgs/${enc(org)}/ai/usage${month ? `?month=${enc(month)}` : ''}`),
   addAiProvider: (org: string, input: { kind: AiProvider; name?: string; base_url?: string; api_key?: string; server?: ServerKind }) =>

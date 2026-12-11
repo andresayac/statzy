@@ -1,5 +1,5 @@
 import type { BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/messages';
-import { PROPOSE_DELIVERY_TOOL, PROPOSE_QUESTION_TOOL } from './platform-actions.js';
+import { PROPOSE_DELIVERY_TOOL, PROPOSE_QUESTION_TOOL, REMEMBER_TOOL } from './platform-actions.js';
 import { ANALYSIS_BUDGET, ANALYSIS_SYSTEM_PROMPT, BUDGET_NOTE, COMPUTE_TOOL, FINAL_NOTE, SHOW_VISUAL_TOOL, SUBMIT_ANALYSIS, SUBMIT_ANALYSIS_TOOL } from './analysis.js';
 export { BUDGET_WARNING } from './analysis.js';
 import { CREATE_SYSTEM_PROMPT, PLANNING_BUDGET, SUBMIT_PLAN, SUBMIT_PLAN_TOOL, SUBMIT_PROPOSALS, SUBMIT_PROPOSALS_TOOL, type WizardPhase } from './create.js';
@@ -73,7 +73,7 @@ const BUILD: AgentProfile = {
   warnOnSteps: false,
   budgetNotice: 'turn_budget',
   // The chat shows figures with show_visual, from the results it reads (its evidence).
-  tools: (platform, apps) => [...platform, COMPUTE_TOOL, SHOW_VISUAL_TOOL, PROPOSE_QUESTION_TOOL, PROPOSE_DELIVERY_TOOL, ...apps],
+  tools: (platform, apps) => [...platform, COMPUTE_TOOL, SHOW_VISUAL_TOOL, PROPOSE_QUESTION_TOOL, PROPOSE_DELIVERY_TOOL, REMEMBER_TOOL, ...apps],
   refuses: () => null,
   apps: true,
   evidence: true,
@@ -90,7 +90,7 @@ const ANALYSIS: AgentProfile = {
   warnOnSteps: true,
   budgetNotice: 'budget',
   // Analysis only reads; it may propose asking a question again on a schedule, which the person confirms.
-  tools: (platform, apps) => [...platform.filter((t) => ANALYSIS_TOOLS.has(t.name)), COMPUTE_TOOL, PROPOSE_QUESTION_TOOL, ...apps, SUBMIT_ANALYSIS_TOOL],
+  tools: (platform, apps) => [...platform.filter((t) => ANALYSIS_TOOLS.has(t.name)), COMPUTE_TOOL, PROPOSE_QUESTION_TOOL, REMEMBER_TOOL, ...apps, SUBMIT_ANALYSIS_TOOL],
   refuses: (tool) => (ANALYSIS_TOOLS.has(tool) ? null : `${tool} is not available here: the analysis assistant only reads.`),
   apps: true,
   evidence: true,
