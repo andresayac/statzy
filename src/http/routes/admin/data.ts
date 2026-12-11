@@ -335,7 +335,16 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
       const who = await principalFor(db, s.userId, team.id);
       if (!who) throw new UserError('Join the team to set an extract: it runs as you may read its dataset.', 'invalid', 'extract.not_member');
       const b = await body(c);
-      return c.json({ extract: await createExtract(db, who, { dataset: b['dataset'], table: b['table'], mode: b['mode'], every_minutes: b['every_minutes'], keep_days: b['keep_days'] }) });
+      return c.json({
+        extract: await createExtract(db, who, {
+          dataset: b['dataset'],
+          table: b['table'],
+          mode: b['mode'],
+          every_minutes: b['every_minutes'],
+          keep_days: b['keep_days'],
+          incremental: b['incremental'],
+        }),
+      });
     }),
   );
 
@@ -345,7 +354,9 @@ export function dataAdminRoutes(app: ApiApp, k: AdminContext) {
     guarded(async (c, s) => {
       const team = await managedTeam(c, s.userId);
       const b = await body(c);
-      return c.json({ extract: await updateExtract(db, team.id, c.req.param('id') ?? '', { every_minutes: b['every_minutes'], keep_days: b['keep_days'], paused: b['paused'] }) });
+      const input = { every_minutes: b['every_minutes'], keep_days: b['keep_days'], paused: b['paused'], read_from: b['read_from'] };
+      // Reading again from a value takes the rows from it out of the table first.
+      return c.json({ extract: await updateExtract(db, team.id, c.req.param('id') ?? '', input, input.read_from === undefined ? undefined : filesOf()) });
     }),
   );
 

@@ -287,6 +287,17 @@ export interface DatasetExtract {
   paused: boolean;
   /** A run that waits for a place or goes on now (they run in the background); null when none does. */
   run_state?: 'queued' | 'running' | null;
+  /** An incremental extract: the column and parameter of its watermark, where it stands, and whether it catches up a backlog. */
+  incremental?: {
+    column: string;
+    param: string;
+    type: 'date' | 'datetime' | 'int';
+    keys: string[];
+    overlap_minutes: number;
+    start_from: string | null;
+    watermark: string | null;
+    behind: boolean;
+  } | null;
 }
 
 /** How a dataset's runs went: the last day, and its latest runs. */
@@ -791,9 +802,19 @@ export const admin = {
   pauseScheduled: (team: string, kind: 'deliveries' | 'investigations', id: string, paused: boolean) =>
     request<{ id: string; paused: boolean }>('PATCH', `${teamPath(team)}/scheduled/${kind}/${enc(id)}`, { paused }),
   deleteScheduled: (team: string, kind: 'deliveries' | 'investigations', id: string) => request<{ id: string }>('DELETE', `${teamPath(team)}/scheduled/${kind}/${enc(id)}`),
-  createExtract: (team: string, input: { dataset: string; table: string; mode: ExtractMode; every_minutes: number; keep_days?: number }) =>
-    request<{ extract: DatasetExtract }>('POST', `${teamPath(team)}/extracts`, input),
-  updateExtract: (team: string, id: string, input: { every_minutes?: number; keep_days?: number; paused?: boolean }) =>
+  createExtract: (
+    team: string,
+    input: {
+      dataset: string;
+      table: string;
+      mode: ExtractMode;
+      every_minutes: number;
+      keep_days?: number;
+      incremental?: { column: string; param: string; start_from: string; keys?: string[]; overlap_minutes?: number };
+    },
+  ) => request<{ extract: DatasetExtract }>('POST', `${teamPath(team)}/extracts`, input),
+  /** read_from (an incremental extract): the rows from that value on leave its table, and its next run, at once, reads them again. */
+  updateExtract: (team: string, id: string, input: { every_minutes?: number; keep_days?: number; paused?: boolean; read_from?: string }) =>
     request<{ extract: DatasetExtract }>('PATCH', `${teamPath(team)}/extracts/${enc(id)}`, input),
   deleteExtract: (team: string, id: string) => request<{ ok: true }>('DELETE', `${teamPath(team)}/extracts/${enc(id)}`),
   /** Runs it now; its next run is a whole interval later. */

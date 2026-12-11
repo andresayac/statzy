@@ -28,7 +28,7 @@ export interface TeamChannel {
 }
 
 /** append: each run's rows added with its time (a history); replace: the table is the last run (a copy). */
-export type ExtractMode = 'append' | 'replace';
+export type ExtractMode = 'append' | 'replace' | 'incremental';
 
 /** A file the team imported as a table. */
 export interface ImportedTable {

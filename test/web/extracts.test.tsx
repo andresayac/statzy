@@ -95,4 +95,74 @@ describe('scheduled extracts', () => {
     await user.click(screen.getByRole('radio', { name: new RegExp(t('ext.mode.replace')) }));
     expect(screen.queryByLabelText(t('ext.keep'))).toBeNull();
   });
+
+  it('sets one that reads only new rows: its parameter and column from the dataset, keys and how far back', async () => {
+    const server = fakeServer({
+      [`GET ${BASE}`]: () => ({ extracts: [] }),
+      'GET /api/admin/teams/demo/spain/datasets/events_since': () => ({
+        name: 'events_since',
+        parameters: [
+          { name: 'since', type: 'datetime' },
+          { name: 'region', type: 'string' },
+        ],
+        columns: [
+          { name: 'id', type: 'BIGINT' },
+          { name: 'name', type: 'VARCHAR' },
+          { name: 'updated_at', type: 'TIMESTAMP' },
+        ],
+      }),
+      'GET /api/admin/teams/demo/spain/datasets/queues_now': () => ({ name: 'queues_now', parameters: [{ name: 'region', type: 'string' }], columns: [{ name: 'queue', type: 'VARCHAR' }] }),
+      [`POST ${BASE}`]: () => ({ extract: extract({ id: 'new', mode: 'incremental', last_status: null }) }),
+      [`POST ${BASE}/new/run`]: () => ({ extract: extract({ id: 'new' }) }),
+    });
+    render(<Extracts team="demo/spain" datasets={['queues_now', 'events_since']} />);
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('button', { name: t('ext.new') }));
+    await user.click(screen.getByRole('radio', { name: new RegExp(t('ext.mode.incremental')) }));
+    // A dataset with no parameter that can carry a watermark says what to add.
+    expect(await screen.findByText(t('ext.inc.noParam', { dataset: 'queues_now' }))).toBeTruthy();
+    expect((screen.getByRole('button', { name: t('ext.create') }) as HTMLButtonElement).disabled).toBe(true);
+    await user.selectOptions(screen.getByLabelText(t('ext.dataset')), 'events_since');
+    expect((screen.getByLabelText(t('ext.table')) as HTMLInputElement).value).toBe('events_since_copy');
+    // Its only such parameter, and a column of its type, are chosen for the person.
+    await waitFor(() => expect((screen.getByLabelText(t('ext.inc.param')) as HTMLSelectElement).value).toBe('since'));
+    expect((screen.getByLabelText(t('ext.inc.column')) as HTMLSelectElement).value).toBe('updated_at');
+    expect(screen.getByText(/WHERE updated_at >= \{since:DateTime\} ORDER BY updated_at/)).toBeTruthy();
+    await user.type(screen.getByLabelText(t('ext.inc.start')), '2026-12-01');
+    // How far back is for keyed extracts.
+    expect(screen.queryByLabelText(t('ext.inc.overlap'))).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'id' }));
+    await user.selectOptions(screen.getByLabelText(t('ext.inc.overlap')), '1440');
+    await user.click(screen.getByRole('button', { name: t('ext.create') }));
+    await waitFor(() => expect(server.to(`POST ${BASE}/new/run`)).toHaveLength(1));
+    expect(server.to(`POST ${BASE}`)[0]?.body).toEqual({
+      dataset: 'events_since',
+      table: 'events_since_copy',
+      mode: 'incremental',
+      every_minutes: 15,
+      incremental: { column: 'updated_at', param: 'since', start_from: '2026-12-01', keys: ['id'], overlap_minutes: 1440 },
+    });
+  });
+
+  it('say where an incremental one stands, and read it again from a value', async () => {
+    const incremental = { column: 'updated_at', param: 'since', type: 'datetime' as const, keys: ['id'], overlap_minutes: 0, start_from: '2026-12-01 00:00:00', watermark: '2026-12-04 09:30:00', behind: true };
+    const server = fakeServer({
+      [`GET ${BASE}`]: () => ({ extracts: [extract({ mode: 'incremental', keep_days: null, table: 'events_copy', incremental })] }),
+      [`PATCH ${BASE}/e1`]: () => ({ extract: extract() }),
+      [`POST ${BASE}/e1/run`]: () => ({ extract: extract() }),
+    });
+    render(<Extracts team="demo/spain" datasets={['events_since']} />);
+    const table = await screen.findByRole('table', { name: t('ext.title') });
+    expect(within(table).getByText(new RegExp(t('ext.inc.upTo', { column: 'updated_at', value: '2026-12-04 09:30:00' })))).toBeTruthy();
+    expect(within(table).getByText(t('ext.inc.behind'))).toBeTruthy();
+    const user = userEvent.setup({ delay: null });
+    await user.click(within(table).getByRole('button', { name: new RegExp(`${t('ext.inc.reread')}\\s*events_copy`) }));
+    const from = screen.getByLabelText(t('ext.inc.rereadFrom', { column: 'updated_at' })) as HTMLInputElement;
+    expect(from.value).toBe('2026-12-04 09:30:00');
+    await user.clear(from);
+    await user.type(from, '2026-12-03');
+    await user.click(screen.getByRole('button', { name: t('ext.inc.rereadGo') }));
+    await waitFor(() => expect(server.to(`POST ${BASE}/e1/run`)).toHaveLength(1));
+    expect(server.to(`PATCH ${BASE}/e1`)[0]?.body).toEqual({ read_from: '2026-12-03' });
+  });
 });

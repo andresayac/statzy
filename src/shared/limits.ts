@@ -19,6 +19,8 @@ export const CACHE_CHOICES = [0, 10, 30, 60, 300, 900, 3600, 21600, 86400] as co
 /** How often an extract can run, in minutes, and how many days an appended one keeps. */
 export const EXTRACT_EVERY = [15, 30, 60, 360, 1440] as const;
 export const EXTRACT_KEEP = [7, 30, 90, 365] as const;
+/** How far before its watermark an incremental extract reads again, in minutes (with key columns, to take late rows). */
+export const EXTRACT_OVERLAP = [0, 60, 360, 1440, 4320] as const;
 
 /** How often a table imported from an address is read from it again, in minutes. */
 export const FILE_REFRESH_EVERY = [60, 360, 1440] as const;

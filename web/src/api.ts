@@ -16,7 +16,7 @@ export * from './api/chat';
 export * from './api/dashboards';
 export * from './api/admin';
 export { AI_ROLES, isAiRole, SERVER_KINDS, type AiRole, type ProbeCheck, type ServerKind } from '../../src/shared/ai';
-export { CACHE_CHOICES, EXTRACT_EVERY, EXTRACT_KEEP, FILE_REFRESH_EVERY } from '../../src/shared/limits';
+export { CACHE_CHOICES, EXTRACT_EVERY, EXTRACT_KEEP, EXTRACT_OVERLAP, FILE_REFRESH_EVERY } from '../../src/shared/limits';
 export { RETENTION_CHOICES } from '../../src/shared/limits';
 export { PARAM_TYPES, type ParamDeclaration, type ParamType } from '../../src/shared/params';
 export { SESSION_IDLE_CHOICES, TOKEN_MAX_CHOICES } from '../../src/shared/limits';

@@ -9,6 +9,8 @@ import { checkTableUnused } from './catalog.js';
 import { filesConnection, MAX_TABLES_PER_TEAM, TABLE_NAME } from './imports.js';
 import { metrics } from './metrics.js';
 import { enqueue, requeueStale, runDueJobs, runNextJob, type JobHandler } from './jobs.js';
+import { coerceValue, type ParamDef } from './params.js';
+import { bindValue, pageOf, WATERMARK_TYPES, WatermarkProblem, watermarkText, type Watermark, type WatermarkType } from './watermark.js';
 import { COMBINE_ROW_LIMIT, teamRegion, Workspace, type Services } from './workspace.js';
 
 /**
@@ -20,8 +22,8 @@ import { COMBINE_ROW_LIMIT, teamRegion, Workspace, type Services } from './works
  * source. The table is read like any imported one.
  */
 
-export { EXTRACT_EVERY, EXTRACT_KEEP } from './shared/limits.js';
-import { EXTRACT_EVERY, EXTRACT_KEEP } from './shared/limits.js';
+export { EXTRACT_EVERY, EXTRACT_KEEP, EXTRACT_OVERLAP } from './shared/limits.js';
+import { EXTRACT_EVERY, EXTRACT_KEEP, EXTRACT_OVERLAP } from './shared/limits.js';
 import type { ExtractMode } from './shared/api/admin.js';
 export type { ExtractMode } from './shared/api/admin.js';
 /** Rows an extract's table holds at most; past it, a run is refused. */
@@ -48,6 +50,14 @@ interface ExtractRow {
   last_error: string | null;
   last_rows: number | null;
   paused: boolean;
+  watermark_column: string | null;
+  watermark_param: string | null;
+  watermark_type: WatermarkType | null;
+  key_columns: string[];
+  overlap_minutes: number;
+  start_from: string | null;
+  watermark: Watermark | null;
+  behind: boolean;
 }
 
 const SELECT = `SELECT e.*, d.name AS dataset, u.name AS created_by_name
@@ -70,6 +80,20 @@ function view(r: ExtractRow) {
     last_error: r.last_error,
     last_rows: r.last_rows,
     paused: r.paused,
+    /** An incremental extract's column and parameter, where it stands (the highest value written), and whether it catches up. */
+    incremental:
+      r.mode === 'incremental' && r.watermark_type
+        ? {
+            column: r.watermark_column ?? '',
+            param: r.watermark_param ?? '',
+            type: r.watermark_type,
+            keys: r.key_columns,
+            overlap_minutes: r.overlap_minutes,
+            start_from: r.start_from,
+            watermark: r.watermark ? watermarkText(r.watermark, r.watermark_type) : null,
+            behind: r.behind,
+          }
+        : null,
   };
 }
 export type ExtractView = ReturnType<typeof view>;
@@ -117,27 +141,104 @@ function every(v: unknown): number {
 }
 
 function keep(v: unknown, mode: ExtractMode): number | null {
-  if (mode === 'replace') return null;
+  if (mode !== 'append') return null;
   if (!(EXTRACT_KEEP as readonly unknown[]).includes(v)) {
     throw new UserError(`An extract that adds its rows keeps them ${EXTRACT_KEEP.join(', ')} days.`, 'invalid', 'extract.bad_keep', { p1: EXTRACT_KEEP.join(', ') });
   }
   return v as number;
 }
 
+/** A column of a dataset's result, as written in it: anything but empty, too long, or with control characters. */
+const COLUMN = /^[^\u0000-\u001f]{1,128}$/;
+/** Key columns an incremental extract may name at most. */
+const MAX_KEYS = 8;
+
+/** How an incremental extract reads, as a lead sets it: checked against the dataset's parameters. */
+interface Incremental {
+  column: string;
+  param: string;
+  type: WatermarkType;
+  keys: string[];
+  overlap: number;
+  start: string;
+}
+
+/** The parameters a dataset declares now. */
+async function datasetParams(db: Db, datasetId: string): Promise<ParamDef[]> {
+  const [row] = await db.query<{ parameters: ParamDef[] }>('SELECT parameters FROM datasets WHERE id = $1', [datasetId]);
+  return row?.parameters ?? [];
+}
+
+/** The parameter that receives the watermark: of type date, datetime or int. */
+function watermarkParam(params: ParamDef[], name: unknown): ParamDef & { type: WatermarkType } {
+  const def = params.find((p) => p.name === name);
+  if (!def || !(WATERMARK_TYPES as readonly string[]).includes(def.type)) {
+    const fit = params.filter((p) => (WATERMARK_TYPES as readonly string[]).includes(p.type)).map((p) => p.name);
+    throw new UserError(
+      `Choose a parameter of the dataset of type date, datetime or int, which each run gives the watermark${fit.length ? ` (${fit.join(', ')})` : ': this dataset has none, add one such as {since:DateTime}'}.`,
+      'invalid',
+      'extract.watermark_param',
+      { p1: fit.join(', ') || '—' },
+    );
+  }
+  return def as ParamDef & { type: WatermarkType };
+}
+
+/** A value of the watermark's parameter, as the parameter takes it; refused with `code` when it is not one. */
+function paramValue(def: ParamDef, value: unknown, code: string): string {
+  let v: unknown;
+  try {
+    v = value === undefined || value === '' ? null : coerceValue(def, typeof value === 'string' ? value.trim() : value);
+  } catch {
+    v = null;
+  }
+  if (v === null) {
+    const like = def.type === 'date' ? '2026-01-01' : def.type === 'datetime' ? '2026-01-01 00:00:00' : '0';
+    throw new UserError(`Give a value of "${def.name}" as it takes it, such as ${like}.`, 'invalid', code, { p1: def.name, p2: like });
+  }
+  return String(v);
+}
+
+function incrementalOf(params: ParamDef[], raw: unknown): Incremental {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const column = typeof r['column'] === 'string' ? r['column'].trim() : '';
+  if (!COLUMN.test(column)) {
+    throw new UserError('Name the column of the dataset that dates or numbers its rows: the watermark is its highest value.', 'invalid', 'extract.watermark_column');
+  }
+  const def = watermarkParam(params, r['param']);
+  const keys = Array.isArray(r['keys']) ? [...new Set(r['keys'].map((k) => (typeof k === 'string' ? k.trim() : '')).filter(Boolean))] : [];
+  if (keys.length > MAX_KEYS || keys.some((k) => !COLUMN.test(k))) {
+    throw new UserError(`Name up to ${MAX_KEYS} key columns, as the dataset gives them.`, 'invalid', 'extract.key_columns', { p1: MAX_KEYS });
+  }
+  const overlap = r['overlap_minutes'] === undefined ? 0 : r['overlap_minutes'];
+  if (!(EXTRACT_OVERLAP as readonly unknown[]).includes(overlap)) {
+    throw new UserError(`Read again ${EXTRACT_OVERLAP.join(', ')} minutes before the watermark.`, 'invalid', 'extract.bad_overlap', { p1: EXTRACT_OVERLAP.join(', ') });
+  }
+  if (overlap && (!keys.length || def.type === 'int')) {
+    throw new UserError(
+      'Reading rows again before the watermark needs a column of dates or times and key columns, so each row read again replaces its copy instead of adding another.',
+      'invalid',
+      'extract.overlap_needs_key',
+    );
+  }
+  return { column, param: def.name, type: def.type, keys, overlap: overlap as number, start: paramValue(def, r['start_from'], 'extract.start_from') };
+}
+
 /** A lead sets a dataset to be saved on a schedule into a new table; its first run is at once. */
 export async function createExtract(
   db: Db,
   who: Principal,
-  input: { dataset: unknown; table: unknown; mode: unknown; every_minutes: unknown; keep_days?: unknown },
+  input: { dataset: unknown; table: unknown; mode: unknown; every_minutes: unknown; keep_days?: unknown; incremental?: unknown },
 ): Promise<ExtractView> {
-  const mode = input.mode === 'append' || input.mode === 'replace' ? input.mode : null;
-  if (!mode) throw new UserError('Choose append (a history) or replace (a copy).', 'invalid', 'extract.bad_mode');
+  const mode = input.mode === 'append' || input.mode === 'replace' || input.mode === 'incremental' ? input.mode : null;
+  if (!mode) throw new UserError('Choose append (a history), replace (a copy) or incremental (new rows only).', 'invalid', 'extract.bad_mode');
   const table = typeof input.table === 'string' ? input.table.trim() : '';
   if (!TABLE_NAME.test(table)) {
     throw new UserError('Name the table with lowercase letters, digits and underscores, starting with a letter.', 'invalid', 'import.table_name');
   }
   const [ds] = await db.query<{ id: string }>('SELECT id FROM datasets WHERE team_id = $1 AND name = $2', [who.teamId, input.dataset]);
   if (!ds) throw new UserError(`There is no dataset "${String(input.dataset)}" in this team.`, 'not_found', 'dataset.not_found', { p1: String(input.dataset) });
+  const inc = mode === 'incremental' ? incrementalOf(await datasetParams(db, ds.id), input.incremental) : null;
   if ((await db.query('SELECT 1 FROM file_tables WHERE team_id = $1 AND name = $2', [who.teamId, table])).length) {
     throw new UserError(`There is already a table "${table}". Choose another name for the extract's.`, 'invalid', 'import.table_exists', { p1: table });
   }
@@ -152,8 +253,25 @@ export async function createExtract(
   const id = randomUUID();
   try {
     await db.query(
-      `INSERT INTO dataset_extracts (id, team_id, dataset_id, table_name, mode, every_minutes, keep_days, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [id, who.teamId, ds.id, table, mode, every(input.every_minutes), keep(input.keep_days, mode), who.userId],
+      `INSERT INTO dataset_extracts (id, team_id, dataset_id, table_name, mode, every_minutes, keep_days, created_by,
+                                     watermark_column, watermark_param, watermark_type, key_columns, overlap_minutes, start_from)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+      [
+        id,
+        who.teamId,
+        ds.id,
+        table,
+        mode,
+        every(input.every_minutes),
+        keep(input.keep_days, mode),
+        who.userId,
+        inc?.column ?? null,
+        inc?.param ?? null,
+        inc?.type ?? null,
+        inc?.keys ?? [],
+        inc?.overlap ?? 0,
+        inc?.start ?? null,
+      ],
     );
   } catch (err) {
     if ((err as { code?: string }).code === '23505') throw new UserError(`Another extract already fills "${table}".`, 'invalid', 'import.table_exists', { p1: table });
@@ -168,9 +286,39 @@ async function findExtract(db: Db, teamId: string, id: string): Promise<ExtractR
   return rows[0];
 }
 
-/** How often it runs, how long it keeps rows, and whether it is paused. Taking it back from a pause runs it at once. */
-export async function updateExtract(db: Db, teamId: string, id: string, input: { every_minutes?: unknown; keep_days?: unknown; paused?: unknown }): Promise<ExtractView> {
+/**
+ * How often it runs, how long it keeps rows, and whether it is paused. Taking it back from a pause runs it at once.
+ * read_from (an incremental extract): the rows from that value on leave the table and the next run, at once, reads
+ * them again; it is where a wrong watermark is put right.
+ */
+export async function updateExtract(
+  db: Db,
+  teamId: string,
+  id: string,
+  input: { every_minutes?: unknown; keep_days?: unknown; paused?: unknown; read_from?: unknown },
+  store?: FileStore,
+): Promise<ExtractView> {
   const e = await findExtract(db, teamId, id);
+  if (input.read_from !== undefined) {
+    if (e.mode !== 'incremental' || !e.watermark_column || !e.watermark_type) {
+      throw new UserError('Only an incremental extract reads again from a value.', 'invalid', 'extract.not_incremental');
+    }
+    const def = watermarkParam(await datasetParams(db, e.dataset_id), e.watermark_param);
+    const from = paramValue(def, input.read_from, 'extract.start_from');
+    const cast = e.watermark_type === 'int' ? 'HUGEINT' : e.watermark_type === 'date' ? 'DATE' : 'TIMESTAMP';
+    if (store) {
+      await store.use(teamId, async (conn) => {
+        if (!(await columnsOf(conn, e.table_name)).some((c) => c.name === e.watermark_column)) return;
+        await conn.run(`DELETE FROM ${quote(e.table_name)} WHERE TRY_CAST(${quote(e.watermark_column!)} AS ${cast}) >= TRY_CAST(${literal(from)} AS ${cast})`);
+      });
+      const counted = await store.use(teamId, async (conn) =>
+        (await columnsOf(conn, e.table_name)).length ? Number((await conn.runAndReadAll(`SELECT count(*) FROM ${quote(e.table_name)}`)).getRowsJson()[0]![0]) : null,
+      );
+      if (counted !== null) await db.query('UPDATE file_tables SET rows = $3 WHERE team_id = $1 AND name = $2', [teamId, e.table_name, counted]);
+      await db.query("UPDATE connections SET updated_at = now() WHERE team_id = $1 AND kind = 'files'", [teamId]);
+    }
+    await db.query('UPDATE dataset_extracts SET start_from = $2, watermark = NULL, behind = false, next_run_at = now() WHERE id = $1', [e.id, from]);
+  }
   const minutes = input.every_minutes === undefined ? e.every_minutes : every(input.every_minutes);
   const days = input.keep_days === undefined ? e.keep_days : keep(input.keep_days, e.mode);
   const paused = typeof input.paused === 'boolean' ? input.paused : e.paused;
@@ -221,12 +369,17 @@ async function columnsOf(conn: DuckDBConnection, table: string): Promise<{ name:
 async function writeRows(
   store: FileStore,
   teamId: string,
-  e: Pick<ExtractRow, 'table_name' | 'mode' | 'keep_days' | 'dataset'>,
+  e: Pick<ExtractRow, 'table_name' | 'mode' | 'keep_days' | 'dataset' | 'key_columns' | 'watermark_column'>,
   columns: ColumnInfo[],
   rows: unknown[][],
   stamp: string,
   cutoff: string | null,
 ): Promise<{ rows: number; columns: { name: string; type: string }[] }> {
+  // Rows of an incremental extract with keys replace those with the same key; of one read, the newest of each key.
+  const keys = e.mode === 'incremental' ? e.key_columns : [];
+  const newest = keys.length
+    ? ` QUALIFY row_number() OVER (PARTITION BY ${keys.map(quote).join(', ')} ORDER BY ${quote(e.watermark_column ?? keys[0]!)} DESC NULLS LAST) = 1`
+    : '';
   if (columns.some((c) => c.name === STAMP_COLUMN)) {
     throw new UserError(`The dataset has a column "${STAMP_COLUMN}", which the extract adds with the time of each run: rename it in the dataset.`, 'invalid', 'extract.stamp_taken', {
       p1: STAMP_COLUMN,
@@ -259,7 +412,7 @@ async function writeRows(
       await conn.run('BEGIN TRANSACTION');
       try {
         if (e.mode === 'replace' || !existing.length) {
-          await conn.run(`CREATE OR REPLACE TABLE ${quote(e.table_name)} AS SELECT * FROM ${quote(staging)}`);
+          await conn.run(`CREATE OR REPLACE TABLE ${quote(e.table_name)} AS SELECT * FROM ${quote(staging)}${newest}`);
         } else {
           const fresh = await columnsOf(conn, staging);
           const same = fresh.length === existing.length && fresh.every((c, i) => c.name === existing[i]!.name && c.type === existing[i]!.type);
@@ -271,7 +424,11 @@ async function writeRows(
               { p1: e.dataset },
             );
           }
-          await conn.run(`INSERT INTO ${quote(e.table_name)} SELECT * FROM ${quote(staging)}`);
+          if (keys.length) {
+            const same = keys.map((k) => `${quote(e.table_name)}.${quote(k)} IS NOT DISTINCT FROM s.${quote(k)}`).join(' AND ');
+            await conn.run(`DELETE FROM ${quote(e.table_name)} USING ${quote(staging)} AS s WHERE ${same}`);
+          }
+          await conn.run(`INSERT INTO ${quote(e.table_name)} SELECT * FROM ${quote(staging)}${newest}`);
           if (cutoff) await conn.run(`DELETE FROM ${quote(e.table_name)} WHERE ${quote(STAMP_COLUMN)} < ${literal(cutoff)}::TIMESTAMP`);
         }
         const counted = Number((await conn.runAndReadAll(`SELECT count(*) FROM ${quote(e.table_name)}`)).getRowsJson()[0]![0]);
@@ -324,6 +481,7 @@ export async function runExtract(services: ExtractServices, id: string, teamId: 
     const stamp = localStamp(now, region.timeZone);
     const cutoff = e.keep_days ? localStamp(new Date(now.getTime() - e.keep_days * 86_400_000), region.timeZone) : null;
     const ws = new Workspace(services, who, { lane: 'background' });
+    if (e.mode === 'incremental') return finish('ok', null, await runIncremental(services, ws, e, who.userId, stamp, signal));
     const result = await ws.datasetRows(e.dataset, {}, signal, { fresh: true, limit: COMBINE_ROW_LIMIT });
     if (signal?.aborted) throw tooLong();
     if (result.truncated) {
@@ -350,6 +508,82 @@ export async function runExtract(services: ExtractServices, id: string, teamId: 
     if (!(failure instanceof UserError)) console.error('[extracts]', err);
     return finish('failed', message.slice(0, 1000), null);
   }
+}
+
+/**
+ * A run of an incremental extract: the dataset read from the watermark on (less the overlap), the rows after it (all
+ * of them, with keys) written, and the watermark moved to the highest value written. A run cut at its limit writes
+ * the rows before the last value it read and the next run comes at once, so a backlog catches up run by run.
+ * Returns the rows written.
+ */
+async function runIncremental(services: ExtractServices, ws: Workspace, e: ExtractRow, userId: string, stamp: string, signal?: AbortSignal): Promise<number> {
+  const { db } = services;
+  const def = watermarkParam(await datasetParams(db, e.dataset_id), e.watermark_param);
+  if (def.type !== e.watermark_type) {
+    throw new UserError(`The parameter "${def.name}" of "${e.dataset}" changed type since the extract began: set the extract again.`, 'invalid', 'extract.watermark_changed', {
+      p1: def.name,
+      p2: e.dataset,
+    });
+  }
+  const type = def.type;
+  const from = e.watermark ? bindValue(e.watermark, type, e.overlap_minutes) : e.start_from!;
+  const result = await ws.datasetRows(e.dataset, { [def.name]: from }, signal, { fresh: true, limit: COMBINE_ROW_LIMIT });
+  if (signal?.aborted) throw tooLong();
+  const names = result.columns.map((c) => c.name);
+  const index = names.indexOf(e.watermark_column!);
+  const missing = [e.watermark_column!, ...e.key_columns].filter((c) => !names.includes(c));
+  if (index < 0 || missing.length) {
+    throw new UserError(`"${e.dataset}" gives no column ${missing.join(', ')} (it gives ${names.join(', ')}).`, 'invalid', 'extract.column_missing', {
+      p1: e.dataset,
+      p2: missing.join(', '),
+      p3: names.join(', '),
+    });
+  }
+  let page;
+  try {
+    page = pageOf(result.rows, index, type, e.watermark, e.key_columns.length > 0, result.truncated);
+  } catch (err) {
+    if (!(err instanceof WatermarkProblem)) throw err;
+    const limit = await ws.combineLimit(e.dataset);
+    if (err.reason === 'type') {
+      throw new UserError(`"${e.watermark_column}" holds values that are not ${type === 'int' ? 'whole numbers' : type === 'date' ? 'dates' : 'dates and times'}, such as "${err.example}".`, 'invalid', 'extract.watermark_type', {
+        p1: e.watermark_column!,
+        p2: err.example,
+      });
+    }
+    if (err.reason === 'not_ordered') {
+      throw new UserError(
+        `"${e.dataset}" gives more than ${limit.toLocaleString('en-US')} rows from ${from}, not in order of "${e.watermark_column}": order them by it (ORDER BY ${e.watermark_column}) so the extract can read them run by run.`,
+        'invalid',
+        'extract.not_ordered',
+        { p1: e.dataset, p2: limit, p3: from, p4: e.watermark_column! },
+      );
+    }
+    throw new UserError(
+      `More than ${limit.toLocaleString('en-US')} rows of "${e.dataset}" share the value ${err.example} of "${e.watermark_column}" (or are read again before it): a run cannot get past them. Choose a column with more distinct values, or read again less before the watermark.`,
+      'invalid',
+      'extract.watermark_stuck',
+      { p1: limit, p2: e.dataset, p3: err.example, p4: e.watermark_column! },
+    );
+  }
+  await filesConnection(db, services.pool, e.team_id);
+  // A run with nothing new leaves the table as it is.
+  if (page.rows.length) {
+    const written = await writeRows(services.files, e.team_id, e, result.columns, page.rows, stamp, null);
+    await db.query(
+      `INSERT INTO file_tables (team_id, name, file_name, rows, columns, imported_by, imported_at) VALUES ($1, $2, $3, $4, $5, $6, now())
+       ON CONFLICT (team_id, name) DO UPDATE SET file_name = EXCLUDED.file_name, rows = EXCLUDED.rows, columns = EXCLUDED.columns, imported_by = EXCLUDED.imported_by, imported_at = now()`,
+      [e.team_id, e.table_name, `${e.dataset} (extract)`, written.rows, JSON.stringify(written.columns), userId],
+    );
+    await db.query("UPDATE connections SET updated_at = now() WHERE team_id = $1 AND kind = 'files'", [e.team_id]);
+  }
+  // Behind: the next run comes at the next check, not at its time.
+  await db.query('UPDATE dataset_extracts SET watermark = $2, behind = $3, next_run_at = CASE WHEN $3 THEN now() ELSE next_run_at END WHERE id = $1', [
+    e.id,
+    page.watermark,
+    page.behind,
+  ]);
+  return page.rows.length;
 }
 
 function tooLong(): UserError {

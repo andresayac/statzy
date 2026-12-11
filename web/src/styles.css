@@ -2344,6 +2344,14 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 .files-pick { align-items: flex-end; }
 .files-pick .field { min-width: min(260px, 100%); }
 .files-sample, .files-list { border-top: 1px solid var(--line); padding-top: 12px; }
+/* An incremental extract: its key columns side by side, and reading it again from a value under its row. */
+.ext-inc { border-left: 2px solid var(--line); padding-left: 12px; }
+.ext-inc-keys { flex-wrap: wrap; gap: 4px 14px; }
+.admin-table tr.ext-reread > td { background: var(--sunken); }
+/* Four actions: two lines of two rather than one row that squeezes the others. */
+.admin-table td.actions.ext-actions { white-space: normal; }
+@media (min-width: 900px) { .admin-table td.actions.ext-actions { min-width: 15rem; } }
+.admin-table td.actions.ext-actions .btn { margin: 2px 0 2px 4px; }
 /* A table read from an address: where from, and how often (a choice for editors and leads). */
 .files-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
 .files-source-from { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
