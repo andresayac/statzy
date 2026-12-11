@@ -101,6 +101,7 @@ export const metrics = {
   emails: new Counter('platform_emails_total', 'Emails handed to the mail server, by outcome.'),
   appCalls: new Counter('platform_app_calls_total', "Calls of the assistant to tools of the teams' applications (MCP), by outcome."),
   extracts: new Counter('platform_extracts_total', 'Scheduled extracts run (a dataset saved into a table of imported files), by outcome.'),
+  fileRefreshes: new Counter('platform_file_refreshes_total', 'Tables imported from an address read from it again, by outcome.'),
   housekeeping: new Counter('platform_housekeeping_deleted_total', 'Rows the hourly housekeeping deleted, by table.'),
   renders: new Counter('platform_renders_total', "Pages the server's browser drew (pdf or picture), by outcome: ok, timeout, busy (no place in time) or error."),
   jobs: new Counter('platform_jobs_total', 'Background jobs run, by kind and outcome: done, retry (it runs again later) or failed.'),

@@ -127,12 +127,13 @@ describe('sealing again with the new key', () => {
       'audit-sink.ts': 1, // organization_audit_sinks.secret
       'channels.ts': 1, // team_channels.secret
       'connection-access.ts': 1, // connection_access.secret
+      'file-sources.ts': 1, // file_tables.source_url
       'imports.ts': 1, // connections.secret (the files connection)
       'shares.ts': 1, // share_links.embed_secret
       'sso.ts': 1, // organization_sso.client_secret
       'two-factor.ts': 2, // users.totp_secret, sign_in_tickets.pending_secret
     });
-    expect(SEALED.map((s) => `${s.table}.${s.column}`)).toEqual(expect.arrayContaining(['team_channels.secret', 'organization_audit_sinks.secret']));
+    expect(SEALED.map((s) => `${s.table}.${s.column}`)).toEqual(expect.arrayContaining(['team_channels.secret', 'organization_audit_sinks.secret', 'file_tables.source_url']));
   });
 });
 

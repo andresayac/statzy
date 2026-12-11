@@ -34,6 +34,7 @@ export const SEALED: readonly { table: string; column: string; key: string[] }[]
   { table: 'agent_jobs', column: 'job', key: ['id'] },
   { table: 'team_channels', column: 'secret', key: ['id'] },
   { table: 'organization_audit_sinks', column: 'secret', key: ['organization_id'] },
+  { table: 'file_tables', column: 'source_url', key: ['team_id', 'name'] },
 ];
 
 export interface ResealReport {

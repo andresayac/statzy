@@ -70,8 +70,12 @@ export async function editDashboardData(
     throw new UserError(`Only ${def.columns.join(', ')} may change here.`, 'invalid', 'data_edit.bad_column', { p1: def.columns.join(', ') });
   }
 
-  const known = await services.db.query('SELECT 1 FROM file_tables WHERE team_id = $1 AND name = $2', [who.teamId, def.table]);
+  const known = await services.db.query<{ host: string | null }>('SELECT source_host AS host FROM file_tables WHERE team_id = $1 AND name = $2', [who.teamId, def.table]);
   if (!known.length) throw new UserError(`The team has no imported table "${def.table}".`, 'not_found', 'data_edit.no_table', { p1: def.table });
+  // Its next refresh would undo the change: the file at the address is where it changes.
+  if (known[0]!.host) {
+    throw new UserError(`"${def.table}" is read again from ${known[0]!.host} on a schedule: change the file there.`, 'invalid', 'data_edit.from_address', { p1: def.table, p2: known[0]!.host });
+  }
   // Whoever cannot read the imported files (an area with no access to them) does not change them either.
   const [files] = await services.db.query<{ id: string; name: string }>("SELECT id, name FROM connections WHERE team_id = $1 AND kind = 'files'", [who.teamId]);
   if (files) await accessOf(services.db, files, who.userId);

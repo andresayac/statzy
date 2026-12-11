@@ -38,6 +38,24 @@ export interface ImportedTable {
   columns: { name: string; type: string }[];
   imported_by: string | null;
   imported_at: string;
+  /** The address it is read from again on a schedule, when it was imported from one (GET /api/files only). */
+  source?: FileSourceView | null;
+}
+
+/** What Files shows of a table's address: its host, never the address itself, which can hold a key. */
+export interface FileSourceView {
+  host: string;
+  every_minutes: number;
+  /** Not read again until someone resumes it (or the person who set it can no longer import files). */
+  paused: boolean;
+  next_refresh_at: string | null;
+  last_refresh_at: string | null;
+  status: 'ok' | 'failed' | null;
+  /** Why the last refresh failed: in English, and its code and values for the reader's language. */
+  error: string | null;
+  error_code: string | null;
+  error_params: Record<string, string | number> | null;
+  set_by: string | null;
 }
 
 /** Values of a column the import could not read as its type: left empty. The code and its params make the sentence. */

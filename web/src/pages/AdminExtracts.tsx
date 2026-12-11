@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { CalendarClock, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { admin, EXTRACT_EVERY, EXTRACT_KEEP, type DatasetExtract, type ExtractMode } from '../api';
 import { currentLanguage, plural, relativeTime, t } from '../i18n';
-import { confirmAction, ErrorText, Icon, SettingsSection, useAction, useLoad, WarnTag, LoadFailed, StaleNotice } from '../ui';
+import { confirmAction, ErrorText, formatEvery, Icon, SettingsSection, useAction, useLoad, WarnTag, LoadFailed, StaleNotice } from '../ui';
 import { useForm } from '../forms';
 
 /**
@@ -14,13 +14,6 @@ import { useForm } from '../forms';
 
 /** How often the list is asked again while a run waits or goes on. */
 const POLL_MS = 2_000;
-
-/** How often, in words. */
-function everyText(minutes: number): string {
-  if (minutes < 60) return t('ext.every.minutes', { n: minutes });
-  if (minutes < 1440) return plural(minutes / 60, 'ext.every.hours.one', 'ext.every.hours.other');
-  return t('ext.every.day');
-}
 
 export function Extracts({ team, datasets }: { team: string; datasets: string[] }) {
   const { data, error, reload } = useLoad(() => admin.extracts(team), [team]);
@@ -92,7 +85,7 @@ export function Extracts({ team, datasets }: { team: string; datasets: string[] 
                     </div>
                   </td>
                   <td className="small">
-                    {t(e.mode === 'append' ? 'ext.mode.append' : 'ext.mode.replace')} · {everyText(e.every_minutes)}
+                    {t(e.mode === 'append' ? 'ext.mode.append' : 'ext.mode.replace')} · {formatEvery(e.every_minutes)}
                     {e.keep_days ? ` · ${t('ext.keeps', { n: e.keep_days })}` : ''}
                     {e.paused ? (
                       <>
@@ -249,7 +242,7 @@ function NewExtract(props: { team: string; datasets: string[]; onDone: () => Pro
           <select value={form.every} onChange={(e) => setForm({ ...form, every: Number(e.target.value) })}>
             {EXTRACT_EVERY.map((m) => (
               <option key={m} value={m}>
-                {everyText(m)}
+                {formatEvery(m)}
               </option>
             ))}
           </select>

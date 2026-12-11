@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import { Link } from './router';
 import { Check, ChevronRight, CircleCheck, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { errorText, type DataFormat, type Delivery } from './api';
-import { currentLanguage, LANGUAGES, localized, pickLanguage, t, type Language } from './i18n';
+import { currentLanguage, LANGUAGES, localized, pickLanguage, plural, t, type Language } from './i18n';
 
 /** Small pieces shared by several pages. */
 
@@ -781,6 +781,13 @@ export function formatUsd(usd: number): string {
 
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(currentLanguage(), { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** How often something runs, from its minutes: every 15 minutes, every 6 hours, every day. */
+export function formatEvery(minutes: number): string {
+  if (minutes < 60) return t('ext.every.minutes', { n: minutes });
+  if (minutes < 1440) return plural(minutes / 60, 'ext.every.hours.one', 'ext.every.hours.other');
+  return t('ext.every.day');
 }
 
 /** A day, without the time, in the interface language. */

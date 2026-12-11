@@ -20,6 +20,9 @@ export const CACHE_CHOICES = [0, 10, 30, 60, 300, 900, 3600, 21600, 86400] as co
 export const EXTRACT_EVERY = [15, 30, 60, 360, 1440] as const;
 export const EXTRACT_KEEP = [7, 30, 90, 365] as const;
 
+/** How often a table imported from an address is read from it again, in minutes. */
+export const FILE_REFRESH_EVERY = [60, 360, 1440] as const;
+
 /** The lengths an admin may choose to keep each kind of record, in days; null keeps them as long as the organization exists. */
 export const RETENTION_CHOICES = {
   conversations: [30, 90, 180, 365, 730, null],

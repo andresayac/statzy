@@ -2344,6 +2344,14 @@ body:has(.ask-dock) .app-toast { bottom: 88px; }
 .files-pick { align-items: flex-end; }
 .files-pick .field { min-width: min(260px, 100%); }
 .files-sample, .files-list { border-top: 1px solid var(--line); padding-top: 12px; }
+/* A table read from an address: where from, and how often (a choice for editors and leads). */
+.files-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
+.files-source-from { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.files-source-from svg { flex: none; }
+.admin-table .files-source select { width: auto; min-width: 0; max-width: 100%; min-height: 26px; padding: 0 6px; font-size: 12px; }
+.files-failed { margin-top: 6px; max-width: 32ch; }
+.files-how > summary { cursor: pointer; width: fit-content; color: var(--muted); }
+.files-how > p { margin: 6px 0 0; }
 .start-steps .files-choice { margin-top: 10px; }
 
 /* Workspace tabs, in the top bar: each part of the app and each dashboard, with its icon in its colour */

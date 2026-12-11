@@ -11,6 +11,7 @@ import { startSchedules } from './schedules/service.js';
 import { startInvestigations } from './investigations/service.js';
 import { startExtracts } from './extracts.js';
 import { startDatasetHealth } from './dataset-health.js';
+import { startFileRefreshes } from './file-sources.js';
 import { releaseProcessTurns } from './turns.js';
 import { setOutboundPolicy } from './outbound.js';
 import { startAuditSinks } from './audit-sink.js';
@@ -111,6 +112,8 @@ const investigations = mailer ? startInvestigations(services, mailer) : undefine
 const budgets = mailer ? startBudgetAlerts(services, mailer) : undefined;
 // Scheduled extracts whose time came save their dataset's rows, checked every minute.
 const extracts = startExtracts(services);
+// Tables imported from an address whose time came are read from it again, checked every minute.
+const fileRefreshes = startFileRefreshes(services);
 // Organizations that send their activity log elsewhere get what it gained, every minute.
 const auditSinks = startAuditSinks(services);
 // Datasets with an expected freshness are checked every hour: the newest row of the column that dates them.
@@ -125,6 +128,7 @@ async function shutdown() {
   if (investigations) clearInterval(investigations);
   if (budgets) clearInterval(budgets);
   clearInterval(extracts);
+  clearInterval(fileRefreshes);
   clearInterval(health);
   clearInterval(auditSinks);
   // Whatever happens below, the process ends within 20 seconds.

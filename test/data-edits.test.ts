@@ -98,6 +98,10 @@ describe('changing data from a dashboard', () => {
     await expect(edit(ana, { key: { ext: null } })).rejects.toMatchObject({ code: 'data_edit.empty_key' });
     await expect(edit(ana, { key: 'ext=1002' })).rejects.toMatchObject({ code: 'data_edit.bad_request' });
     await expect(edit(ana, { values: { starts: { sql: 'DROP TABLE schedules' } } })).rejects.toMatchObject({ code: 'data_edit.bad_value' });
+    // A table read again from an address on a schedule changes there: a change here would be undone at its next refresh.
+    await world.db.query("UPDATE file_tables SET source_host = 'sheets.example.com' WHERE name = 'schedules'");
+    await expect(edit(ana, {})).rejects.toMatchObject({ code: 'data_edit.from_address', params: { p1: 'schedules', p2: 'sheets.example.com' } });
+    await world.db.query("UPDATE file_tables SET source_host = NULL WHERE name = 'schedules'");
     await expect(edit(ana, { values: { hours: 'eight' } })).rejects.toMatchObject({ code: 'data_edit.bad_type', params: { p1: 'hours', p2: 'DOUBLE', p3: 'eight' } });
     // A whole-number column takes whole numbers: 10.5 would have been rounded without a word.
     await expect(edit(ana, { key: { ext: '1002.5' } })).rejects.toMatchObject({ code: 'data_edit.bad_type', params: { p1: 'ext', p2: 'BIGINT' } });

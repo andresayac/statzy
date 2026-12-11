@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AtSign, Bell as BellIcon, Blocks, CalendarClock, Clock, MessageSquare, Share2, Settings2 } from 'lucide-react';
+import { AtSign, Bell as BellIcon, Blocks, CalendarClock, Clock, FileWarning, MessageSquare, Share2, Settings2 } from 'lucide-react';
 import { api, errorText } from './api';
 import type { NotificationItem, NotificationKind } from './api/dashboards';
 import { relativeTime, t, type MessageKey } from './i18n';
@@ -8,7 +8,7 @@ import { ErrorText, formatDay, Icon, Popover, Switch } from './ui';
 
 /**
  * The bell at the end of the top bar: what the app has to tell the person (a mention, a dashboard shared with
- * them, a review waiting, a schedule that stopped, data that arrives late), newest first, grouped by day. Each
+ * them, a review waiting, a schedule that stopped, data that arrives late, a table whose address failed), newest first, grouped by day. Each
  * one leads where it happened; each kind can be turned off. The count of unread ones comes with /api/me and is
  * read again when the window comes back to the front.
  */
@@ -21,6 +21,7 @@ const ICONS: Record<NotificationKind, typeof BellIcon> = {
   'schedule.paused': CalendarClock,
   'schedule.failing': CalendarClock,
   'dataset.late': Clock,
+  'file.refresh_failed': FileWarning,
 };
 
 /** How often the count may be read again when the window comes back, at most. */
