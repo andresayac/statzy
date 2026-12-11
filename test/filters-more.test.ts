@@ -185,7 +185,8 @@ describe('the data they give', () => {
     world.calls.length = 0;
     const result = await boards.data('facets', 'draft', { country: 'campaign_1', city: ['campaign_2', 'gone'] });
     expect(result.filters).toMatchObject({ country: ['campaign_1'], city: ['campaign_2', 'gone'] });
-    expect(world.calls.find((c) => c.options.params?.['q'] !== undefined)?.options.params).toEqual({ countries: ['campaign_1'], cities: ['campaign_2', 'gone'], q: '' });
+    // The three sources read the same dataset at once, in no set order: the page's own is the one given both choices.
+    expect(world.calls.map((c) => c.options.params)).toContainEqual({ countries: ['campaign_1'], cities: ['campaign_2', 'gone'], q: '' });
   });
 
   it('tells the page which lists follow others, and none of the facets', async () => {

@@ -83,8 +83,9 @@ export function dashboardDataRoutes(app: ApiApp, k: RouteContext) {
           head([]);
           // Cut at the limit: the file says so on its last line, as a row of one cell.
           if (r.truncated) out.enqueue(encoder.encode(`${line([`Only the first ${r.rows} rows: the data has more.`])}\r\n`));
-          out.close();
+          // In the activity log before the file ends: whoever has the whole file finds it there (audit() never throws).
           await audit(db, { organizationId: who.organizationId, teamId: who.teamId, actorId: who.userId, action: 'dashboard.export', target: name, details: { source, rows: r.rows, truncated: r.truncated } });
+          out.close();
           return r;
         },
         (err: unknown) => {

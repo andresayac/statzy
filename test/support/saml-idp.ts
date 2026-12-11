@@ -39,7 +39,8 @@ const SHA256_RSA = seq(oid('1.2.840.113549.1.1.11'), Buffer.from([0x05, 0x00]));
 export function selfSigned(keys: { publicKey: KeyObject; privateKey: KeyObject }, name: string, days = 365, from = new Date(Date.now() - 86_400_000)): string {
   const dn = seq(tlv(0x31, seq(oid('2.5.4.3'), tlv(0x0c, Buffer.from(name)))));
   const serial = randomBytes(8);
-  serial[0]! &= 0x7f;
+  // Positive and never led by a zero byte: DER wants the shortest form, and OpenSSL refuses the other ("illegal padding") about once in 256.
+  serial[0] = (serial[0]! & 0x7f) || 1;
   const tbs = seq(
     tlv(0xa0, integer(Buffer.from([2]))),
     integer(serial),

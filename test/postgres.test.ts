@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { deleteInBatches, openDb } from '../src/db.js';
 import { sweep } from '../src/housekeeping.js';
 import { loadMigrations } from '../src/migrations.js';
-import { admin, PREFIX, TEST_DATABASE, withDatabase } from './support/pg.js';
+import { admin, droppable, runPrefix, startRun, TEST_DATABASE, withDatabase } from './support/pg.js';
 
 /**
  * What only a PostgreSQL server with several connections shows: run with
@@ -11,10 +11,33 @@ import { admin, PREFIX, TEST_DATABASE, withDatabase } from './support/pg.js';
  */
 
 const empty = async () => {
-  const name = `${PREFIX}${randomBytes(6).toString('hex')}`;
+  const name = `${runPrefix()}${randomBytes(6).toString('hex')}`;
   await admin((q) => q(`CREATE DATABASE "${name}"`));
   return { url: withDatabase(TEST_DATABASE!, name), drop: () => admin((q) => q(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)) };
 };
+
+describe('the databases of a test run', () => {
+  it('are its own: a run drops them and those a run left a day ago, never another run’s or a name that only looks alike', () => {
+    const before = process.env['PLATFORM_TEST_RUN'];
+    try {
+      const now = Date.UTC(2026, 11, 10, 12);
+      const run = startRun(now);
+      const at = (ms: number) => Math.floor(ms / 1000).toString(36);
+      expect(runPrefix()).toBe(`pt_${run}_`);
+      expect(droppable(`pt_${run}_template`, now)).toBe(true);
+      expect(droppable(`pt_${run}_0a1b2c3d4e5f`, now)).toBe(true);
+      // Another run on the same server (another checkout), begun an hour ago: still running.
+      expect(droppable(`pt_${at(now - 3_600_000)}_abcdef_template`, now)).toBe(false);
+      // One begun two days ago stopped halfway.
+      expect(droppable(`pt_${at(now - 48 * 3_600_000)}_abcdef_0a1b2c`, now)).toBe(true);
+      // Names that are no run's: LIKE 'pt_%' would have listed the first, and every one was dropped.
+      for (const other of ['ptx_data', 'pt_template', 'pt_sales', 'pt2_reports']) expect(droppable(other, now)).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env['PLATFORM_TEST_RUN'];
+      else process.env['PLATFORM_TEST_RUN'] = before;
+    }
+  });
+});
 
 describe.skipIf(!TEST_DATABASE)('on a PostgreSQL server', () => {
   it('migrates once when two processes start on a new database at the same time', async () => {

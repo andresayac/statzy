@@ -51,14 +51,14 @@ The check of the tree ClickHouse parses is the second line behind the text check
 CLICKHOUSE_EXPLAIN_URL=http://host:8123 CLICKHOUSE_EXPLAIN_USER=reader CLICKHOUSE_EXPLAIN_PASSWORD=... pnpm exec vitest run test/clickhouse-explain.test.ts
 ```
 
-On a PostgreSQL server instead of the embedded database (as production runs with several server processes). Each test world gets a database of its own, copied from one migrated template, and every `pt_*` database the run made is dropped at the end; `test/postgres.test.ts` adds what only several real connections show (two processes migrating a new database at once, a connection that dies inside a transaction):
+On a PostgreSQL server instead of the embedded database (as production runs with several server processes). Each test world gets a database of its own, copied from one migrated template. Every name is the run's own (`pt_<run>_…`): the run drops its databases at the end, and those a run left more than a day ago, never another run's on the same server; `test/postgres.test.ts` adds what only several real connections show (two processes migrating a new database at once, a connection that dies inside a transaction):
 
 ```bash
 docker run -d --name pg-test -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17
 PLATFORM_TEST_DATABASE=postgres://postgres:test@127.0.0.1:55432/postgres pnpm exec vitest run --project server
 ```
 
-The PostgreSQL, MySQL and MariaDB connectors against real servers (`podman run` works the same as `docker run`):
+The PostgreSQL, MySQL and MariaDB connectors against real servers (`podman run` works the same as `docker run`). They drop and make again the schemas or databases `pt_sales` and `pt_other` and the role or user `pt_reader`, and change MySQL's global SQL mode while they run (set back at the end): point them at servers for tests only.
 
 ```bash
 docker run -d --name mysql-test -e MYSQL_ROOT_PASSWORD=test -p 127.0.0.1:53306:3306 mysql:8.4
