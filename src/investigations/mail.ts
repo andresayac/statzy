@@ -1,5 +1,5 @@
 import type { AnalysisAnswer } from '../ai/analysis.js';
-import type { MailMessage } from '../mail.js';
+import { dateLocale, type MailMessage } from '../mail.js';
 import { describeWhen } from '../schedules/mail.js';
 import type { When } from '../schedules/when.js';
 import { languageOf, type Language } from '../shared/languages.js';
@@ -29,7 +29,10 @@ export interface InvestigationMailInput {
   ranAt: Date;
   /** The person's link to stop receiving it. */
   stopUrl: string | null;
+  /** The reader's language. */
   language: string;
+  /** The team's locale: how its dates and hours are written. */
+  locale: string;
 }
 
 const TEXT = {
@@ -112,8 +115,9 @@ export function investigationMail(m: InvestigationMailInput): MailMessage {
   const a = m.answer;
   const attention = m.alertWhen !== null && attentionOf(a);
   const subject = `${attention ? '⚠ ' : ''}${T.subject}: ${shortQuestion(m.question)}`;
-  const asOf = `${T.asOf} ${moment(m.ranAt, lang, m.timeZone)}`;
-  const when = describeWhen(m.when, m.timeZone, { locale: lang, timeZone: m.timeZone });
+  const written = { locale: m.locale, timeZone: m.timeZone, language: lang };
+  const asOf = `${T.asOf} ${moment(m.ranAt, dateLocale(written), m.timeZone)}`;
+  const when = describeWhen(m.when, m.timeZone, written);
   const why = T.why(m.scheduledBy, m.team, when);
   const findings = a.findings.map((f) => `${f.text} (${T.confidence[f.confidence]})`);
 

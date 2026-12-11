@@ -95,20 +95,24 @@ export async function saveDesignSystem(db: Db, o: { organizationId: string; user
     if (!updated.length) throw new UserError(`There is no design system "${o.id}".`, 'not_found', 'design.not_found', { p1: o.id });
     return (await listDesignSystems(db, o.organizationId)).find((d) => d.id === o.id)!;
   }
-  const count = (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM design_systems WHERE organization_id = $1', [o.organizationId]))[0]?.n ?? 0;
-  if (count >= MAX_DESIGN_SYSTEMS) {
-    throw new UserError(`An organization keeps at most ${MAX_DESIGN_SYSTEMS} design systems: delete one first.`, 'invalid', 'design.too_many', { p1: MAX_DESIGN_SYSTEMS });
-  }
-  const taken = new Set((await db.query<{ slug: string }>('SELECT slug FROM design_systems WHERE organization_id = $1', [o.organizationId])).map((r) => r.slug));
-  taken.add(PLATFORM_SYSTEM);
-  const base = slugify(name, 'design').slice(0, 36).replace(/-+$/, '') || 'design';
-  let slug = base;
-  for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
-  await db.query(
-    `INSERT INTO design_systems (id, organization_id, slug, name, tokens, updated_by, updated_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, now())`,
-    [randomUUID(), o.organizationId, slug, name, JSON.stringify(tokens), o.userId],
-  );
+  // One at a time per organization: two made at once neither pass the limit nor take the same id.
+  const slug = await db.transaction(async (tx) => {
+    await tx.query('SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE', [o.organizationId]);
+    const taken = new Set((await tx.query<{ slug: string }>('SELECT slug FROM design_systems WHERE organization_id = $1', [o.organizationId])).map((r) => r.slug));
+    if (taken.size >= MAX_DESIGN_SYSTEMS) {
+      throw new UserError(`An organization keeps at most ${MAX_DESIGN_SYSTEMS} design systems: delete one first.`, 'invalid', 'design.too_many', { p1: MAX_DESIGN_SYSTEMS });
+    }
+    taken.add(PLATFORM_SYSTEM);
+    const base = slugify(name, 'design').slice(0, 36).replace(/-+$/, '') || 'design';
+    let next = base;
+    for (let n = 2; taken.has(next); n++) next = `${base}-${n}`;
+    await tx.query(
+      `INSERT INTO design_systems (id, organization_id, slug, name, tokens, updated_by, updated_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, now())`,
+      [randomUUID(), o.organizationId, next, name, JSON.stringify(tokens), o.userId],
+    );
+    return next;
+  });
   return (await listDesignSystems(db, o.organizationId)).find((d) => d.id === slug)!;
 }
 

@@ -60,7 +60,7 @@ export async function claimTurn(
                 WHERE team_id = $3::uuid AND conversation_id <> $1::uuid AND heartbeat_at > ${FRESH_SINCE}) < $7::integer
        ON CONFLICT (conversation_id) DO UPDATE
           SET user_id = EXCLUDED.user_id, team_id = EXCLUDED.team_id, process_id = EXCLUDED.process_id,
-              turn_id = EXCLUDED.turn_id, started_at = now(), heartbeat_at = now()
+              turn_id = EXCLUDED.turn_id, started_at = now(), heartbeat_at = now(), stop_requested_at = NULL
         WHERE t.heartbeat_at <= ${FRESH_SINCE}
        RETURNING turn_id`,
       [input.conversationId, input.userId, input.teamId, PROCESS_ID, turnId, MAX_TURNS_PER_PERSON, MAX_TURNS_PER_TEAM],

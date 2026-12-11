@@ -24,7 +24,7 @@ function everyDay(data: Spending): { day: string; usd: number }[] {
 }
 
 const taskName = (purpose: string | null) =>
-  purpose === 'probe' ? t('ai.spending.probe') : purpose && isAiRole(purpose) ? t(`ai.role.${purpose}`) : t('ai.spending.otherTask');
+  purpose === 'probe' ? t('ai.spending.probe') : purpose === 'eval' ? t('ai.spending.eval') : purpose && isAiRole(purpose) ? t(`ai.role.${purpose}`) : t('ai.spending.otherTask');
 
 /** One CSV of the month: a row per team, person, model, task and day, written as every other download is. */
 export function csvOf(data: Spending, locale: string): string {

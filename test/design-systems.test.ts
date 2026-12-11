@@ -4,7 +4,7 @@ import { addOrganizationAdmin } from '../src/access.js';
 import { createApp } from '../src/app.js';
 import { authenticate } from '../src/auth.js';
 import { Dashboards } from '../src/dashboards/service.js';
-import { parseTokens } from '../src/design-systems.js';
+import { MAX_DESIGN_SYSTEMS, parseTokens, saveDesignSystem } from '../src/design-systems.js';
 import {
   accentProblem,
   cleanDesign,
@@ -189,5 +189,17 @@ describe('design systems in the app', () => {
     const shown = await req('GET', `/api/shared/${token}`, undefined, '');
     expect(shown.status).toBe(200);
     expect(shown.json.design).toMatchObject({ id: 'brand', tokens: BRAND });
+  });
+
+  it('made at once, take an id each and stay within the limit', async () => {
+    const [org] = await world.db.query<{ id: string }>("SELECT id FROM organizations WHERE slug = 'demo'");
+    const [user] = await world.db.query<{ id: string }>("SELECT id FROM users WHERE email = 'ana@demo.com'");
+    const make = () => saveDesignSystem(world.db, { organizationId: org!.id, userId: user!.id, name: 'Twin', tokens: BRAND });
+    expect((await Promise.all([make(), make()])).map((d) => d.id).sort()).toEqual(['twin', 'twin-2']);
+    const have = (await world.db.query<{ n: number }>('SELECT count(*)::int AS n FROM design_systems WHERE organization_id = $1', [org!.id]))[0]!.n;
+    const left = MAX_DESIGN_SYSTEMS - have;
+    const last = await Promise.allSettled(Array.from({ length: left + 2 }, make));
+    expect(last.filter((r) => r.status === 'fulfilled')).toHaveLength(left);
+    expect(last.flatMap((r) => (r.status === 'rejected' ? [(r.reason as { code?: string }).code] : []))).toEqual(['design.too_many', 'design.too_many']);
   });
 });

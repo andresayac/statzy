@@ -211,6 +211,8 @@ export interface ToolOutput {
   evidence?: EvidenceData | undefined;
   /** An action of one of the team's applications, proposed to the person. */
   action?: ActionView | undefined;
+  /** A visual for the chat (show_visual), shown once its tool is done. */
+  visual?: Visual | undefined;
 }
 
 export interface ToolBox {
@@ -317,6 +319,8 @@ export interface TurnDeps {
   appTools?: typeof openAppTools;
   /** Milliseconds to wait before asking the model again after the nth failure; tests pass none. */
   retryDelay?: (attempt: number) => number;
+  /** What the spending is counted as, when not the conversation's task: an evaluation's runs are 'eval'. */
+  purpose?: 'eval' | undefined;
 }
 
 export interface TurnInput {
@@ -504,8 +508,10 @@ function apiErrorEvent(err: unknown): Extract<ChatEvent, { type: 'error' }> {
     return { type: 'error', code: 'ai.api_error', message: 'The assistant could not answer. Try again.' };
   }
   log.error('ai', 'the turn stopped on an unexpected error', err);
-  return { type: 'error', code: 'ai.failed', message: 'The assistant stopped because of an unexpected error. Try again.' };
+  return { type: 'error', code: 'ai.failed', message: UNEXPECTED };
 }
+
+const UNEXPECTED = 'The assistant stopped because of an unexpected error. Try again.';
 
 /** The task a turn does, which says which model the organization set for it. */
 export function roleOf(mode: string, phase: WizardPhase | undefined, unattended: boolean | undefined): AiRole {
@@ -522,10 +528,14 @@ export function roleOf(mode: string, phase: WizardPhase | undefined, unattended:
  */
 export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) => void, signal: AbortSignal): Promise<void> {
   // Each turn is kept as it went (conversation_turns): when, how it ended, its notices and error, the model and the cost.
-  const record: TurnRecord = { turn: 0, notices: [], error: null, model: null, usd: 0 };
+  const record: TurnRecord = { turn: 0, notices: [], error: null, model: null, usd: 0, open: new Set() };
   let attempt: Promise<number> | null = null;
-  const watched = (e: ChatEvent) => {
-    if (e.type === 'turn') {
+  const watched = (e: ChatEvent): void => {
+    // A tool call that streamed and never ran (cut off, refused, its call broke off) is not left running in the web app.
+    if (e.type === 'done') for (const id of [...record.open]) watched({ type: 'tool_done', id, ok: false });
+    if (e.type === 'tool') record.open.add(e.id);
+    else if (e.type === 'tool_done') record.open.delete(e.id);
+    else if (e.type === 'turn') {
       record.turn = e.turn;
       attempt = deps.conversations.startTurn(input.conversation.id, e.turn, input.about ?? null).catch((err: unknown) => {
         log.error('ai', 'could not record the turn', err);
@@ -537,6 +547,10 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: ChatEv
   };
   try {
     await turnBody(deps, input, watched, signal, record);
+  } catch (err) {
+    // What the person is told (the route sends ai.failed) is what the turn's record keeps, not "done".
+    record.error ??= { code: 'ai.failed', message: UNEXPECTED };
+    throw err;
   } finally {
     const n = attempt ? await attempt : 0;
     if (n) {
@@ -554,6 +568,8 @@ interface TurnRecord {
   error: { code: string; message: string; params?: Record<string, string | number> } | null;
   model: string | null;
   usd: number;
+  /** Tool calls the web app was told started and not yet that they ended. */
+  open: Set<string>;
 }
 
 function outcomeOf(record: TurnRecord): string {
@@ -634,18 +650,18 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
   ] as BetaMessageParam[];
   const system = [input.context ?? (note ? CONTEXT_HEADER : null), note].filter(Boolean).join('\n');
   if (system) opening.push({ role: 'system', content: system });
-  await conversations.update(conv.id, { title: titleFrom(input.text) });
   let opened = false;
   const store = async (entries: BetaMessageParam[]) => {
     await conversations.append(conv.id, turn, opened ? entries : [...opening, ...entries]);
     if (!opened) {
       opened = true;
+      // Named with its first stored answer: a first turn that stores nothing leaves no empty conversation in the list.
+      await conversations.update(conv.id, { title: titleFrom(input.text) });
       if (input.context) await conversations.update(conv.id, { lastContext: input.context });
       if (note) await conversations.clearNote(conv.id, note);
     }
   };
 
-  const box = await (deps.toolBox ?? openToolBox)(services, who);
   const boards = new Dashboards(services, who);
   // The analysis assistant only reads, answers through submit_analysis and has a budget per question.
   const analysis = conv.mode === 'analysis';
@@ -656,6 +672,10 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
   const planning = creating && phase !== 'build';
   /** What this kind of conversation is: its instructions, tools, budget and how it delivers (profiles.ts). */
   const profile = profileFor(conv.mode, phase);
+  const history = await conversations.messages(conv.id);
+  const openingSent = refs.length ? await conversations.withFiles(conv.id, opening) : opening;
+  // Opened after what can fail on the way: the finally of the loop closes it.
+  const box = await (deps.toolBox ?? openToolBox)(services, who);
   // The team's applications, read only: in analyses and in the chat, not in the creation wizard. Their sensitive
   // tools only with the person there, in a conversation nobody else reads.
   let apps: AppTools = NO_APPS;
@@ -672,7 +692,6 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
       log.error('apps', 'could not open the applications’ tools', err);
     }
   }
-  const history = await conversations.messages(conv.id);
   // Many application tools are searched for, not all sent (MCP-8); the platform's own stay loaded.
   let appPlan = toolSearchOn ? appToolsFor(apps, { capabilities, history }) : { tools: apps.tools, note: null };
   // A question asked on a schedule does without compute for now: nobody is there to look at how a figure was derived.
@@ -680,7 +699,13 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
   const toolsWith = (appTools: ModelTool[]): ModelTool[] =>
     profile
       .tools(box.tools, appTools)
-      .filter((t) => !(input.unattended && t.name === COMPUTE) && !((input.unattended || conv.shared_at !== null) && PLATFORM_ACTIONS.has(t.name)));
+      .filter(
+        (t) =>
+          !(input.unattended && t.name === COMPUTE) &&
+          !((input.unattended || conv.shared_at !== null) && PLATFORM_ACTIONS.has(t.name)) &&
+          // Viewers do not set up schedules: not offered, rather than offered and refused.
+          !(who.role === 'viewer' && SCHEDULE_ACTIONS.has(t.name)),
+      );
   const basePrompt = profile.prompt;
   let tools = toolsWith(appPlan.tools);
   let systemPrompt = appPlan.note ? `${basePrompt}\n\n${appPlan.note}` : basePrompt;
@@ -712,7 +737,7 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
   let pendingNote: BetaMessageParam | null = null;
   /** Per dashboard: the version before the assistant's first save in this turn. */
   const firstVersion = new Map<string, number>();
-  let messages = [...history, ...(refs.length ? await conversations.withFiles(conv.id, opening) : opening)];
+  let messages = [...history, ...openingSent];
   /** Tools this turn used and how many times, for the audit log. */
   const toolsUsed = new Map<string, number>();
   /** Reasoning the API reported setting aside in this turn, each logged once. */
@@ -732,9 +757,11 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
       }
       const elapsed = (Date.now() - started) / 1000;
       const over = step >= budget.steps ? 'max_steps' : spent >= budget.usd || elapsed >= budget.seconds ? 'budget' : null;
+      // After a paused answer (pause_turn, compaction) the model goes on with its own: a note cannot come in between.
+      const afterAnswer = messages.at(-1)?.role === 'assistant';
       // The last call, asked again after it broke off, still goes.
       if (over && !(lastCall && !lastAnswered)) {
-        if (!profile.deliver || lastCall || answered) {
+        if (!profile.deliver || lastCall || answered || afterAnswer) {
           stopNotice(lastCall ? overrun : over);
           break;
         }
@@ -752,7 +779,7 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
       // A request to build is told only when its money or time runs low: its steps are a separate, older limit.
       const nearEnd =
         spent >= budget.usd * BUDGET_WARNING || elapsed >= budget.seconds * BUDGET_WARNING || (profile.warnOnSteps && step >= budget.steps - 3);
-      if (!warned && step > 0 && nearEnd) {
+      if (!warned && step > 0 && nearEnd && !afterAnswer) {
         warned = true;
         pendingNote = { role: 'system', content: profile.nearEndNote };
         messages = [...messages, pendingNote];
@@ -787,6 +814,8 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
         retries = 0;
         if (lastCall) lastAnswered = true;
       } catch (err) {
+        // What it had started to stream never runs: asked again, the model writes new calls.
+        for (const id of [...record.open]) emit({ type: 'tool_done', id, ok: false });
         // A call that was stopped or broke off is still billed for what it used.
         if (partial) {
           const cost = costOf(partial, model, price);
@@ -799,7 +828,7 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
             model,
             cost,
             provider,
-            purpose: role,
+            purpose: deps.purpose ?? role,
             modelId,
             durationMs: Date.now() - callStarted,
             stop: signal.aborted ? 'stopped' : 'failed',
@@ -851,7 +880,7 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
         model,
         cost,
         provider,
-        purpose: role,
+        purpose: deps.purpose ?? role,
         modelId,
         durationMs: Date.now() - callStarted,
         stop: message.stop_reason ?? undefined,
@@ -1039,6 +1068,8 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
     }
     emit({ type: 'tool_done', id: use.id, ok: !out.isError, ...(evidence ? { evidence } : {}), ...(pictures.length ? { images: pictures } : {}) });
     if (out.action) emit({ type: 'action', id: use.id, action: out.action });
+    // Shown in the model's order, whichever check ended first.
+    if (out.visual && !out.isError) emit({ type: 'visual', visual: out.visual });
     if (!out.isError && DASHBOARD_TOOLS.has(use.name)) {
       const saved = await noteChange(out.text);
       if (saved) {
@@ -1108,11 +1139,14 @@ async function turnBody(deps: TurnDeps, input: TurnInput, emit: (e: ChatEvent) =
     const parsed = VisualSchema.safeParse(raw);
     if (!parsed.success) return { text: `The visual does not have the expected shape: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, isError: true };
     if (shownVisuals >= MAX_VISUALS_PER_TURN) return { text: `At most ${MAX_VISUALS_PER_TURN} visuals per answer: say the rest in words.`, isError: true };
-    const problems = visualProblems(parsed.data, await conversations.evidenceColumns(conv.id), 'The visual');
-    if (problems.length) return { text: problems.join('\n'), isError: true };
+    // Its place is taken before the check: visuals asked for together run side by side.
     shownVisuals += 1;
-    emit({ type: 'visual', visual: parsed.data });
-    return { text: 'Shown to the person in the chat.', isError: false };
+    const problems = visualProblems(parsed.data, await conversations.evidenceColumns(conv.id), 'The visual');
+    if (problems.length) {
+      shownVisuals -= 1;
+      return { text: problems.join('\n'), isError: true };
+    }
+    return { text: 'Shown to the person in the chat.', isError: false, visual: parsed.data };
   }
 
   /** Checks the analysis answer against the evidence and shows it. */

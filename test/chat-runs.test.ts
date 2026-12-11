@@ -175,4 +175,20 @@ describe('a stop asked on another process', () => {
     await turn.release();
     expect(await requestStop(world.db, conv)).toBe(false);
   });
+
+  it('is not carried over to the turn that takes the conversation over from a process that died', async () => {
+    const ana = (await authenticate(world.db, world.tokens.anaSpain))!;
+    const conv = (await world.db.query<{ id: string }>('SELECT id FROM conversations WHERE user_id = $1 LIMIT 1', [ana.userId]))[0]!.id;
+    const old = (await claimTurn(world.db, { conversationId: conv, userId: ana.userId, teamId: ana.teamId })) as RunningTurn;
+    expect(await requestStop(world.db, conv)).toBe(true);
+    // Its process stopped before it read the stop: its heartbeat grows old.
+    await world.db.query("UPDATE running_turns SET heartbeat_at = now() - interval '5 minutes' WHERE conversation_id = $1", [conv]);
+    const onStop = vi.fn();
+    const turn = (await claimTurn(world.db, { conversationId: conv, userId: ana.userId, teamId: ana.teamId }, { heartbeatMs: 20, onStop })) as RunningTurn;
+    expect(typeof turn).toBe('object');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(onStop).not.toHaveBeenCalled();
+    await turn.release();
+    await old.release();
+  });
 });

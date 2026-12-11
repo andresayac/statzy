@@ -166,9 +166,10 @@ export class Conversations {
     this.#who = who;
   }
 
-  async create(input: { model: string; dashboardId: string | null; mode?: ConversationMode; modelId?: string | null }): Promise<ConversationRow> {
+  /** A new conversation; scheduleId, the scheduled question it is a run of. */
+  async create(input: { model: string; dashboardId: string | null; mode?: ConversationMode; modelId?: string | null; scheduleId?: string }): Promise<ConversationRow> {
     const id = randomUUID();
-    await this.#db.query('INSERT INTO conversations (id, team_id, user_id, dashboard_id, model, mode, model_id) VALUES ($1, $2, $3, $4, $5, $6, $7)', [
+    await this.#db.query('INSERT INTO conversations (id, team_id, user_id, dashboard_id, model, mode, model_id, schedule_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [
       id,
       this.#who.teamId,
       this.#who.userId,
@@ -176,6 +177,7 @@ export class Conversations {
       input.model,
       input.mode ?? 'build',
       input.modelId ?? null,
+      input.scheduleId ?? null,
     ]);
     return this.get(id);
   }
@@ -408,7 +410,11 @@ export class Conversations {
     return c;
   }
 
-  /** The investigations shared in the team, reference questions first, with the question each asked and what readers thought of them. */
+  /**
+   * The investigations shared in the team, reference questions first, with the
+   * question each asked and what readers thought of them. Of a scheduled
+   * question's runs, the latest shared one (older ones open from their emails).
+   */
   async shared() {
     const rows = await this.#db.query<{
       id: string;
@@ -427,6 +433,8 @@ export class Conversations {
               (SELECT m.content FROM conversation_messages m WHERE m.conversation_id = c.id AND m.role = 'user' ORDER BY m.seq LIMIT 1) AS first
          FROM conversations c JOIN users u ON u.id = c.user_id
         WHERE c.team_id = $1 AND c.shared_at IS NOT NULL AND c.mode = 'analysis' AND c.title <> ''
+          AND (c.schedule_id IS NULL OR c.reference_at IS NOT NULL OR NOT EXISTS (
+                SELECT 1 FROM conversations n WHERE n.schedule_id = c.schedule_id AND n.team_id = c.team_id AND n.shared_at IS NOT NULL AND n.created_at > c.created_at))
         ORDER BY (c.reference_at IS NOT NULL) DESC, c.shared_at DESC LIMIT 100`,
       [this.#who.teamId],
     );

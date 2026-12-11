@@ -134,15 +134,35 @@ export function specOf(c: { tag: string; spec: StoredSpec }): ComponentSpec {
 
 /**
  * Code for the frame: each component's code in a function of its own, so one
- * that fails while loading leaves the others working. The frame allows it by
- * the hash of this exact text.
+ * that fails while loading leaves the others working. Each sees a platform that
+ * defines only its own tag, so one component cannot take another's name first.
+ * The frame allows it by the hash of this exact text.
  */
 export function bundleOf(components: { tag: string; version: number; code: string }[]): { code: string; sha256: string } | null {
   if (!components.length) return null;
-  const parts = components.map(
-    (c) => `// ${c.tag}, version ${c.version}\n(function () {\n  try {\n${c.code}\n  } catch (err) {\n    console.error(${JSON.stringify(c.tag)}, err);\n  }\n})();\n`,
-  );
-  const code = `// The team's own components.\n${parts.join('\n')}`;
+  const parts = components.map((c) => {
+    const tag = JSON.stringify(c.tag);
+    return `  // ${c.tag}, version ${c.version}\n  window.platform = only(${tag});\n  (function (platform) {\n    try {\n${c.code}\n    } catch (err) {\n      console.error(${tag}, err);\n    }\n  })(window.platform);\n`;
+  });
+  const code = [
+    "// The team's own components.",
+    '(function () {',
+    '  var real = window.platform;',
+    '  if (!real) return;',
+    '  function only(tag) {',
+    '    return {',
+    '      version: real.version,',
+    '      defineComponent: function (name, impl) {',
+    "        if (name === tag) real.defineComponent(name, impl);",
+    "        else console.warn('defineComponent: the code of <' + tag + '> defines only <' + tag + '>, not <' + String(name) + '>.');",
+    '      },',
+    '    };',
+    '  }',
+    parts.join('\n'),
+    '  window.platform = real;',
+    '})();',
+    '',
+  ].join('\n');
   return { code, sha256: createHash('sha256').update(code).digest('base64') };
 }
 
@@ -330,12 +350,14 @@ export class TeamComponents {
   /** Deletes a component no dashboard of the team uses, with all its versions. */
   async remove(who: { role: Role }, tag: string): Promise<void> {
     if (who.role !== 'lead') throw new UserError('Only a team lead deletes components.', 'forbidden', 'component.lead_only');
-    const using = await this.#db.query<{ slug: string }>(
-      `SELECT DISTINCT d.slug FROM dashboards d JOIN dashboard_versions v ON v.dashboard_id = d.id
+    // The database narrows by the text; the whole tag decides (<pt-x-kpi does not use <pt-x-kpi-grid).
+    const pages = await this.#db.query<{ slug: string; html: string }>(
+      `SELECT d.slug, v.doc->>'html' AS html FROM dashboards d JOIN dashboard_versions v ON v.dashboard_id = d.id
         WHERE d.team_id = $1 AND (v.version = d.draft_version OR v.version = d.published_version) AND position($2 IN v.doc->>'html') > 0
         ORDER BY d.slug`,
       [this.#teamId, `<${tag}`],
     );
+    const using = [...new Set(pages.filter((p) => customTagsIn(p.html ?? '').includes(tag)).map((p) => p.slug))].map((slug) => ({ slug }));
     if (using.length) {
       throw fail(`<${tag}> is used by ${using.map((u) => u.slug).join(', ')}: take it out of them first.`, 'component.in_use', { p1: tag, p2: using.map((u) => u.slug).join(', ') });
     }

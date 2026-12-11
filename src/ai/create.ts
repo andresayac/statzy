@@ -131,14 +131,28 @@ export const SUBMIT_PROPOSALS_TOOL: BetaTool = {
   eager_input_streaming: true,
 };
 
-export const CREATE_SYSTEM_PROMPT = `${CHAT_SYSTEM_PROMPT}
+/**
+ * The chat's lines about what the wizard does not have (show_visual, compute,
+ * remember, proposals, the team's applications): left out of its prompt.
+ */
+const CHAT_ONLY = [
+  '- When the person asks a question about the data rather than for a dashboard change',
+  '- When the person tells you something to keep in mind next time',
+  '- When the person wants something sent regularly',
+  '- Tools whose names start with app_',
+];
+const WIZARD_BASE = CHAT_SYSTEM_PROMPT.split('\n')
+  .filter((line) => !CHAT_ONLY.some((start) => line.startsWith(start)))
+  .join('\n');
+
+export const CREATE_SYSTEM_PROMPT = `${WIZARD_BASE}
 
 The creation wizard:
 This conversation started in the creation wizard, where a person creates a dashboard in steps: how to start (describe it, attach a report they already receive, start from a template, or explore the team's data), where the data comes from, and the look. The context messages say the step.
 - propose: look at the team's data and call submit_proposals. Read only.
 - plan: work out where the data will come from and call submit_plan. Read only: do not save datasets or dashboards in this step. Prefer certified datasets, then other saved ones; plan a new dataset only when none fits, and test its SQL with run_query before you put it in the plan. Write the plan for someone who does not read SQL: where the data comes from, what each figure counts and which rows it leaves out, the filters, and what you did not find. When the person corrects it, call submit_plan again with the whole corrected plan.
 - build: the person approved your last plan, with the corrections in their messages since. Build it without asking: save each new dataset of the plan, then save the dashboard once, with the look the context gives and the plan's assumptions (plus any you make while building) in "assumptions". If something does not work as planned, adapt and add it to the assumptions. When you have view_dashboard, look at the draft once after saving it (and, when the person attached a report, compare it with that) and fix what looks wrong with edit_dashboard_block. Then say in two or three lines what you built.
-After the draft exists, the person keeps talking with you next to it: work as usual.`;
+After the draft exists, the person keeps talking with you next to it: work as usual, and answer questions about the data in words, from what the tools return (charts belong in the dashboard here).`;
 
 /** The wizard's choices for one turn, as the server checked them. */
 export interface WizardContext {

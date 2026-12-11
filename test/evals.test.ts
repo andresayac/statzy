@@ -115,6 +115,8 @@ describe('evaluating a model', () => {
     expect((await mine.list({ mode: 'analysis' })).conversations.map((c) => c.id)).toEqual([ref.id]);
     const log = await world.db.query("SELECT 1 FROM audit_log WHERE action = 'eval.start'");
     expect(log).toHaveLength(1);
+    // Its spending is counted as evaluations, not as scheduled questions.
+    expect(await world.db.query('SELECT DISTINCT purpose FROM ai_usage')).toEqual([{ purpose: 'eval' }]);
   });
 
   it('closes, as stopped, one whose server process stopped while it ran: it no longer holds the team up', async () => {

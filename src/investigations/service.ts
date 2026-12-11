@@ -12,8 +12,9 @@ import { readOtherwise } from '../connection-access.js';
 import type { Db } from '../db.js';
 import { UserError } from '../errors.js';
 import { listGuides } from '../guides.js';
+import { Limiter } from '../limiter.js';
 import { enqueue, requeueStale, runDueJobs, runNextJob, type JobHandler } from '../jobs.js';
-import type { Mailer, MailMessage } from '../mail.js';
+import { chosenLanguages, type Mailer, type MailMessage } from '../mail.js';
 import type { McpServices } from '../mcp.js';
 import { describeWhen } from '../schedules/mail.js';
 import { nextRun, parseWhen, type Frequency, type When } from '../schedules/when.js';
@@ -52,6 +53,9 @@ export const MAX_RECIPIENTS = 20;
 const RUN_LIMIT_MS = (ANALYSIS_BUDGET.seconds + 90) * 1000;
 /** A run that found the person running the most answers at once is tried again this much later. */
 const RETRY_MS = 5 * 60_000;
+/** Runs asked for with Run now, per person: each one is a whole analysis, paid from the team's budget. */
+export const RUNS_NOW_PER_DAY = 5;
+const RUNS_NOW = new Limiter('investigation-run', RUNS_NOW_PER_DAY, 24 * 3_600_000);
 
 interface Row {
   id: string;
@@ -324,6 +328,9 @@ export class Investigations {
   async runNow(id: string) {
     const r = await this.#one(id);
     if (r.paused) throw new UserError('Resume it first.', 'invalid', 'investigation.paused');
+    if (!(await RUNS_NOW.take(this.#s.db, this.#who.userId))) {
+      throw new UserError(`You ran scheduled questions ${RUNS_NOW_PER_DAY} times today; they run again at their time.`, 'invalid', 'investigation.run_limit', { p1: RUNS_NOW_PER_DAY });
+    }
     await this.#s.db.query('UPDATE analysis_schedules SET next_run_at = now() WHERE id = $1', [r.id]);
     return this.#get(id);
   }
@@ -361,7 +368,7 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
 
   const region = await teamRegion(services, r.team_id);
   const conversations = new Conversations(db, who);
-  const conv = await conversations.create({ model: creds.model, dashboardId: null, mode: 'analysis' });
+  const conv = await conversations.create({ model: creds.model, dashboardId: null, mode: 'analysis', scheduleId: r.id });
   const turn = await claimTurn(db, { conversationId: conv.id, userId: who.userId, teamId: who.teamId });
   if (turn === 'busy' || turn === 'too_many') {
     await conversations.remove(conv.id);
@@ -369,29 +376,30 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
     return { retry: true };
   }
 
-  // What the platform says for the run: the team's place and guides, and that nobody is there to answer back.
-  const guides = await listGuides(db, who.teamId);
-  const context = [
-    contextMessage({
-      language: r.language,
-      ...(guides.length ? { guides } : {}),
-      region: { today: todayIn(region.timeZone), timeZone: region.timeZone, currency: region.currency, locale: region.locale },
-    }),
-    `- This question runs on a schedule (${describeWhen(whenOf(r), region.timeZone, { locale: 'en', timeZone: region.timeZone })}): the person set it and is not here to reply. Do not ask a question back: take the most sensible reading, say so in unverified, and answer with submit_analysis.`,
-    ...(r.alert_when
-      ? [
-          `- The person wants an email only when this holds, in their words: ${JSON.stringify(r.alert_when)}. In submit_analysis, set alert.holds to true only when the data shows it now, and give in alert.why what it shows, with its figures.`,
-        ]
-      : []),
-  ].join('\n');
-
   const got: { answer: AnalysisAnswer | null; limit: boolean; error: boolean } = { answer: null, limit: false, error: false };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), RUN_LIMIT_MS);
   // Its job stopped (its time ran out, or the process is going away): the turn stops with it.
   const onStop = () => controller.abort();
   stop?.addEventListener('abort', onStop, { once: true });
+  // From the claim on, whatever fails gives the turn back.
   try {
+    // What the platform says for the run: the team's place and guides, and that nobody is there to answer back.
+    const guides = await listGuides(db, who.teamId);
+    const context = [
+      contextMessage({
+        language: r.language,
+        ...(guides.length ? { guides } : {}),
+        region: { today: todayIn(region.timeZone), timeZone: region.timeZone, currency: region.currency, locale: region.locale },
+      }),
+      `- This question runs on a schedule (${describeWhen(whenOf(r), region.timeZone, { locale: 'en', timeZone: region.timeZone })}): the person set it and is not here to reply. Do not ask a question back: take the most sensible reading, say so in unverified, and answer with submit_analysis.`,
+      ...(r.alert_when
+        ? [
+            `- The person wants an email only when this holds, in their words: ${JSON.stringify(r.alert_when)}. In submit_analysis, set alert.holds to true only when the data shows it now, and give in alert.why what it shows, with its figures.`,
+          ]
+        : []),
+    ].join('\n');
+
     await runTurn(
       {
         services,
@@ -427,6 +435,8 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
 
   const base = services.publicUrl.replace(/\/+$/, '');
   const ranAt = new Date();
+  // Each in the language they chose, else the question's; dates as the team writes them.
+  const languages = await chosenLanguages(db, people.map((p) => p.email));
   const messages: MailMessage[] = people.map((p) =>
     investigationMail({
       to: p.email,
@@ -441,7 +451,8 @@ async function runOne(services: McpServices, mailer: Mailer, ai: InvestigationAi
       timeZone: region.timeZone,
       ranAt,
       stopUrl: `${base}/unsubscribe/${p.token}`,
-      language: r.language,
+      language: languages.get(p.email.toLowerCase()) ?? r.language,
+      locale: region.locale,
     }),
   );
   let delivered = 0;

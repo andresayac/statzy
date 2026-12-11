@@ -327,7 +327,8 @@ export async function recordUsage(
     cost: UsageCost;
     provider?: AiProvider | undefined;
     /** The task it was for, or an admin's test of a model. */
-    purpose?: AiRole | 'probe' | undefined;
+    /** The task: a role, a model's test (probe) or an evaluation's run (eval). */
+    purpose?: AiRole | 'probe' | 'eval' | undefined;
     /** The model's row in ai_models. */
     modelId?: string | undefined;
     durationMs?: number | undefined;

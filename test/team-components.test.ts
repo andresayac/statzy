@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Hono } from 'hono';
 import { createApp } from '../src/app.js';
 import { authenticate, type Principal } from '../src/auth.js';
@@ -212,6 +212,38 @@ describe('deleting a component', () => {
     expect((await b.req('DELETE', `/api/admin/teams/demo/spain/components/${TAG}`)).json).toMatchObject({ code: 'component.in_use', params: { p2: 'sales' } });
     expect((await b.req('DELETE', '/api/admin/teams/demo/spain/components/pt-x-other')).status).toBe(200);
     expect((await b.req('GET', '/api/admin/teams/demo/spain/components')).json.components.map((c: { tag: string }) => c.tag)).toEqual([TAG]);
+  });
+
+  it('is not held back by a page that uses another component whose tag starts with its own', async () => {
+    const own = new TeamComponents(world.db, ana.teamId);
+    const SHORT = 'pt-x-goal';
+    await own.propose(ana, proposal({ tag: SHORT, example: `<${SHORT} data="sales" value="sales" goal="100"></${SHORT}>`, code: `platform.defineComponent('${SHORT}', { render(ctx) {} });` }));
+    // The dashboard sales uses <pt-x-goal-ring>, never <pt-x-goal>.
+    await own.remove(ana, SHORT);
+    expect((await own.list()).map((c) => c.tag)).toEqual([TAG]);
+  });
+});
+
+describe('the code of the team’s components in the frame', () => {
+  it('lets each component define its own tag and no other', () => {
+    const real = { version: 3, defineComponent: vi.fn() };
+    const win: { platform: unknown } = { platform: real };
+    const warn = vi.fn();
+    const error = vi.fn();
+    const { code } = bundleOf([
+      {
+        tag: 'pt-x-a',
+        version: 1,
+        code: "platform.defineComponent('pt-x-b', { render() {} }); window.platform.defineComponent('pt-x-b', { render() {} }); platform.defineComponent('pt-x-a', { render() {} }); var real = null, only = null;",
+      },
+      { tag: 'pt-x-b', version: 2, code: "if (platform.version !== 3) throw new Error('no version'); platform.defineComponent('pt-x-b', { render() {} });" },
+    ])!;
+    // In the frame, a bare platform is the window's.
+    new Function('window', 'platform', 'console', code)(win, real, { warn, error });
+    expect(real.defineComponent.mock.calls.map((c) => c[0])).toEqual(['pt-x-a', 'pt-x-b']);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(error).not.toHaveBeenCalled();
+    expect(win.platform).toBe(real);
   });
 });
 

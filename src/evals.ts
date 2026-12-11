@@ -216,6 +216,8 @@ async function askAll(services: McpServices, who: Principal, runId: string, case
               provider: creds.provider,
               ...(creds.price ? { price: creds.price } : {}),
               ...(ai.toolBox ? { toolBox: ai.toolBox } : {}),
+              // Counted as evaluations, not as scheduled questions, in the spending by task.
+              purpose: 'eval',
             },
             {
               conversation: conv,

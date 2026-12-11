@@ -405,7 +405,7 @@ export interface AiSpending {
   teams: { team: string; name: string; usd: number }[];
   people: { name: string | null; email: string | null; usd: number }[];
   models: { model: string; provider: AiProvider | null; usd: number; calls: number }[];
-  purposes: { purpose: AiRole | 'probe' | null; usd: number }[];
+  purposes: { purpose: AiRole | 'probe' | 'eval' | null; usd: number }[];
   tokens: { input: number; output: number; cache_read: number; cache_write: number };
 }
 

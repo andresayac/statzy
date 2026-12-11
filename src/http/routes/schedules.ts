@@ -144,10 +144,13 @@ export function scheduleRoutes(app: ApiApp, k: RouteContext) {
     return c.json({ ok: true });
   });
 
-  /** Runs it at the next check, within a minute, as at its time. */
+  /** Runs it at the next check, within a minute, as at its time: a few times a day, each in the activity log. */
   app.post('/api/investigations/:id/run', async (c) => {
     const ctx = withTeam(c);
-    return c.json(await investigationsOf(ctx.session.principal!).runNow(c.req.param('id')));
+    const who = ctx.session.principal!;
+    const asked = await investigationsOf(who).runNow(c.req.param('id'));
+    await scheduleAudit(who, 'investigation.run', asked.question.slice(0, 120), {});
+    return c.json(asked);
   });
 
   /** Sends a delivery now, to the person asking only. */

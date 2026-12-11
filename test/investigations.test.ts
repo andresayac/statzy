@@ -10,7 +10,9 @@ import type { AnalysisAnswer } from '../src/ai/analysis.js';
 import { Conversations } from '../src/ai/conversations.js';
 import { saveAiSettings } from '../src/ai/registry.js';
 import { setTeamAiLimit } from '../src/ai/settings.js';
-import { Investigations, runDueInvestigations } from '../src/investigations/service.js';
+import { investigationMail } from '../src/investigations/mail.js';
+import { Investigations, runDueInvestigations, RUNS_NOW_PER_DAY } from '../src/investigations/service.js';
+import { claimTurn } from '../src/turns.js';
 import type { Mailer, MailMessage } from '../src/mail.js';
 import { buildWorld, PASSWORD, type World } from './helpers.js';
 
@@ -237,6 +239,106 @@ describe('a run', () => {
     await of('ana').update(item!.id, { share: false });
   });
 
+  it('lists only its latest shared answer among the team’s investigations', async () => {
+    const [item] = (await of('ana').list()).items;
+    await of('ana').update(item!.id, { share: true });
+    answers(answer());
+    expect(await runNext(item!.id)).toEqual({ sent: 1, quiet: 0, failed: 0 });
+    const latest = (await rowOf(item!.id)).last_conversation_id;
+    const shared = await new Conversations(world.db, who['luis']!).shared();
+    // The run before was shared too: it opens from its email, and the list keeps the newest.
+    expect(shared.filter((s) => s.question === weekly.question).map((s) => s.id)).toEqual([latest]);
+    await of('ana').update(item!.id, { share: false });
+  });
+
+  it('writes to each person in the language they chose', async () => {
+    const [item] = (await of('ana').list()).items;
+    await world.db.query("UPDATE users SET language = 'es' WHERE email = 'luis@demo.com'");
+    try {
+      answers(answer());
+      outbox.length = 0;
+      expect(await runNext(item!.id)).toEqual({ sent: 1, quiet: 0, failed: 0 });
+      expect(outbox.find((m) => m.to === 'luis@demo.com')!.subject).toBe('Investigación: How did returns go last week, and why?');
+      expect(outbox.find((m) => m.to === 'ana@demo.com')!.subject).toBe('Investigation: How did returns go last week, and why?');
+    } finally {
+      await world.db.query("UPDATE users SET language = NULL WHERE email = 'luis@demo.com'");
+    }
+  });
+
+  it('tries again a few minutes later while its owner runs the most answers at once', async () => {
+    const [item] = (await of('ana').list()).items;
+    const ana = who['ana']!;
+    const busy = new Conversations(world.db, ana);
+    const held = [];
+    for (let i = 0; i < 2; i++) {
+      const c = await busy.create({ model: 'claude-sonnet-4-6', dashboardId: null, mode: 'analysis' });
+      held.push(await claimTurn(world.db, { conversationId: c.id, userId: ana.userId, teamId: ana.teamId }));
+    }
+    try {
+      const before = await world.db.query<{ n: number }>('SELECT count(*)::int AS n FROM conversations WHERE schedule_id = $1', [item!.id]);
+      outbox.length = 0;
+      const due = await runNext(item!.id);
+      expect(due).toEqual({ sent: 0, quiet: 0, failed: 0 });
+      const [row] = await world.db.query<{ next_run_at: Date }>('SELECT next_run_at FROM analysis_schedules WHERE id = $1', [item!.id]);
+      expect(new Date(row!.next_run_at).getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
+      // Nothing of the run is left: no conversation, no email.
+      expect(await world.db.query('SELECT count(*)::int AS n FROM conversations WHERE schedule_id = $1', [item!.id])).toEqual(before);
+      expect(outbox).toEqual([]);
+    } finally {
+      for (const t of held) if (typeof t !== 'string') await t.release();
+    }
+  });
+
+  it('counts a send that failed: sent when some got it, failed when nobody did', async () => {
+    const [item] = (await of('ana').list()).items;
+    const refusing = (who: string[]): Mailer => ({
+      send: async (m) => {
+        if (who.includes(m.to)) throw new Error('mailbox full');
+        outbox.push(m);
+      },
+    });
+    answers(answer());
+    outbox.length = 0;
+    expect(await runNext(item!.id, refusing(['luis@demo.com']))).toEqual({ sent: 1, quiet: 0, failed: 0 });
+    expect(outbox.map((m) => m.to)).toEqual(['ana@demo.com']);
+    expect(await rowOf(item!.id)).toMatchObject({ last_status: 'sent', last_error: 'send_failed' });
+    answers(answer());
+    expect(await runNext(item!.id, refusing(['ana@demo.com', 'luis@demo.com']))).toEqual({ sent: 0, quiet: 0, failed: 1 });
+    expect(await rowOf(item!.id)).toMatchObject({ last_status: 'failed', last_error: 'send_failed' });
+  });
+
+  it('gives its turn back when the question cannot be prepared', async () => {
+    const [item] = (await of('ana').list()).items;
+    // The team's guides cannot be read for this run.
+    let fail = true;
+    const db = new Proxy(world.db, {
+      get(target, key) {
+        if (key === 'query') {
+          return (sql: string, params?: unknown[]) => {
+            if (fail && sql.includes('FROM team_guides')) {
+              fail = false;
+              return Promise.reject(new Error('guides unreadable'));
+            }
+            return target.query(sql, params);
+          };
+        }
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    const [row] = await world.db.query<{ next_run_at: Date }>('SELECT next_run_at FROM analysis_schedules WHERE id = $1', [item!.id]);
+    expect(await runDueInvestigations({ ...world.services, db }, mailer, ai, new Date(new Date(row!.next_run_at).getTime() + 60_000))).toEqual({ sent: 0, quiet: 0, failed: 1 });
+    expect(fail).toBe(false);
+    expect(await world.db.query("SELECT 1 FROM running_turns WHERE user_id = $1", [who['ana']!.userId])).toEqual([]);
+  });
+
+  it('is run on demand a few times a day by each person, each time recorded', async () => {
+    const created = await of('marta').create({ ...weekly, recipients: ['marta@demo.com'] });
+    for (let i = 0; i < RUNS_NOW_PER_DAY; i++) await of('marta').runNow(created.id);
+    await expect(of('marta').runNow(created.id)).rejects.toMatchObject({ code: 'investigation.run_limit', params: { p1: RUNS_NOW_PER_DAY } });
+    await of('marta').remove(created.id);
+  });
+
   it('stops when its owner leaves the team', async () => {
     // Ana's runs at the same time: out of the way.
     await of('ana').update((await of('ana').list()).items[0]!.id, { paused: true });
@@ -294,7 +396,7 @@ describe('over HTTP', () => {
     const logged = await world.db.query<{ action: string; details: Record<string, unknown> }>(
       "SELECT action, details FROM audit_log WHERE action LIKE 'investigation.%' AND action <> 'investigation.unsubscribe' ORDER BY id",
     );
-    expect(logged.map((l) => l.action)).toEqual(['investigation.create', 'investigation.update', 'investigation.delete']);
+    expect(logged.map((l) => l.action)).toEqual(['investigation.create', 'investigation.update', 'investigation.run', 'investigation.delete']);
     expect(logged[0]!.details).toMatchObject({ question: weekly.question, alert_when: 'sales fall', frequency: 'weekly', recipients: 1 });
   });
 
@@ -343,6 +445,42 @@ describe('who its answers go to', () => {
       await removeAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'luis@demo.com' });
       await removeAreaMember(world.db, { team: 'demo/spain', area: 'field', email: 'ana@demo.com' });
     }
+  });
+});
+
+describe('its email', () => {
+  const mail = (over: Partial<Parameters<typeof investigationMail>[0]> = {}) =>
+    investigationMail({
+      to: 'ana@demo.com',
+      question: 'Did <b>returns</b> rise?',
+      alertWhen: 'returns go above 5 %',
+      answer: answer({ alert: { holds: true, why: '<script>alert(1)</script> Returns were 6.1 %.' } }),
+      url: 'http://127.0.0.1:4000/analysis?chat=1',
+      team: 'Spain',
+      scheduledBy: 'Ana',
+      when: { frequency: 'weekly', weekday: 1, hour: 8 } as never,
+      timeZone: 'Europe/Madrid',
+      ranAt: new Date('2026-12-07T07:05:00Z'),
+      stopUrl: 'http://127.0.0.1:4000/unsubscribe/t',
+      language: 'en',
+      locale: 'en-GB',
+      ...over,
+    });
+
+  it('writes what the assistant and the person wrote as text, never as markup', () => {
+    const m = mail();
+    expect(m.html).not.toContain('<script>');
+    expect(m.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; Returns were 6.1 %.');
+    expect(m.html).toContain('Did &lt;b&gt;returns&lt;/b&gt; rise?');
+    expect(m.text).toContain('⚠ <script>alert(1)</script> Returns were 6.1 %.');
+  });
+
+  it('writes dates as the team does, in the reader’s language', () => {
+    expect(mail().text).toContain('Answered 7 Dec 2026, 08:05');
+    const es = mail({ language: 'es', locale: 'es-ES' });
+    expect(es.subject).toBe('⚠ Investigación: Did <b>returns</b> rise?');
+    expect(es.text).toContain('Respondida 7 dic 2026, 8:05');
+    expect(es.text).toContain('Qué no pudo comprobar:');
   });
 });
 

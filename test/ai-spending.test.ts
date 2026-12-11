@@ -66,6 +66,42 @@ afterAll(async () => {
 
 const cost = (usd: number) => ({ input: 1000, output: 100, cacheRead: 500, cacheWrite: 0, usd });
 
+describe('a turn that breaks on the platform’s side', () => {
+  it('is recorded as the error the person saw, and leaves no tools open', async () => {
+    class Broken extends Conversations {
+      override async messages(): Promise<never> {
+        throw new Error('history unreadable');
+      }
+    }
+    const conversations = new Broken(world.db, ana);
+    const conv = await conversations.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'analysis' });
+    let opened = 0;
+    let closed = 0;
+    const toolBox = async () => {
+      opened++;
+      return { tools: [], call: async () => ({ text: '', isError: false }), close: async () => void closed++ };
+    };
+    await expect(
+      runTurn({ services: world.services, who: ana, conversations, model: scripted, retryDelay: () => 0, toolBox }, { conversation: conv, text: 'Hello' }, () => undefined, new AbortController().signal),
+    ).rejects.toThrow('history unreadable');
+    expect(closed).toBe(opened);
+    const turns = await world.db.query<{ outcome: string; error: { code: string } | null }>('SELECT outcome, error FROM conversation_turns WHERE conversation_id = $1', [conv.id]);
+    expect(turns).toEqual([{ outcome: 'error', error: expect.objectContaining({ code: 'ai.failed' }) }]);
+  });
+
+  it('counts an evaluation’s calls as evaluations', async () => {
+    const conversations = new Conversations(world.db, ana);
+    const conv = await conversations.create({ model: 'claude-opus-5-5', dashboardId: null, mode: 'analysis' });
+    await runTurn(
+      { services: world.services, who: ana, conversations, model: scripted, retryDelay: () => 0, purpose: 'eval' },
+      { conversation: conv, text: 'Hello', unattended: true },
+      () => undefined,
+      new AbortController().signal,
+    );
+    expect(await world.db.query('SELECT purpose FROM ai_usage WHERE conversation_id = $1', [conv.id])).toEqual([{ purpose: 'eval' }]);
+  });
+});
+
 describe('a conversation', () => {
   it('records each call with its model, task, time, stop and request size, and tells what the conversation cost', async () => {
     const conversations = new Conversations(world.db, ana);
