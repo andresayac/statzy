@@ -302,9 +302,11 @@ export class Investigations {
     await this.#s.db.transaction(async (tx) => {
       await tx.query(
         `UPDATE analysis_schedules SET question = $2, alert_when = $3, frequency = $4, weekday = $5, month_day = $6, hour = $7, paused = $8, next_run_at = $9,
-                language = $10, share = $11, last_error = CASE WHEN $8 THEN last_error ELSE NULL END
+                language = $10, share = $11, last_error = CASE WHEN $8 THEN last_error ELSE NULL END,
+                failures = CASE WHEN $12 THEN 0 ELSE failures END, noticed = CASE WHEN $12 THEN NULL ELSE noticed END
           WHERE id = $1`,
-        [id, question, alertWhen, when.frequency, when.weekday, when.month_day, when.hour, paused, next, input.language !== undefined ? languageOf(input.language, r.language) : r.language, share],
+        // Started again, as the team's administration does it: failures count from zero, and a later stop is told again.
+        [id, question, alertWhen, when.frequency, when.weekday, when.month_day, when.hour, paused, next, input.language !== undefined ? languageOf(input.language, r.language) : r.language, share, r.paused && !paused],
       );
       if (recipients) await saveRecipients(tx, id, recipients);
     });

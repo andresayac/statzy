@@ -371,6 +371,20 @@ describe('BigQuery queries', () => {
     no('SELECT other.leak(1)', /function other\.leak\(\) is not allowed/);
   });
 
+  it('refuses a path with a dash written without backticks, which BigQuery reads as one, another project too', () => {
+    // GoogleSQL reads my-project.other.secrets after FROM as one path: "my" being a WITH name changes nothing.
+    no('WITH my AS (SELECT 1) SELECT * FROM my-project.other.secrets', /a table name with a dash/);
+    no('SELECT * FROM other-project.sales.orders', /a table name with a dash/);
+    no('SELECT * FROM sales.orders JOIN my-project.other.t ON true', /a table name with a dash/);
+    no('SELECT * FROM sales.orders, my-project.other.t', /a table name with a dash/);
+    no('SELECT ML.PREDICT(MODEL sales.m, TABLE my-project.other.t)', /a table name with a dash/);
+    no('SELECT * FROM sales.my-table', /in backticks, as `dataset\.table-name`/);
+    // In backticks the path is read whole and checked; a minus between figures is still one.
+    ok('SELECT * FROM `sales.my-table`');
+    no('SELECT * FROM `my-project.other.secrets`', /not a table of this connection/);
+    ok('SELECT a - b, x-1, (SELECT 1 FROM sales.orders) - 2 FROM sales.orders');
+  });
+
   it('wants tables with their dataset, unless WITH names them, and one read only', () => {
     no('SELECT * FROM orders', /Write the table orders with its dataset, as sales\.orders/);
     ok('WITH orders AS (SELECT 1 AS x) SELECT * FROM orders');

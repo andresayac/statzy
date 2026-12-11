@@ -52,6 +52,17 @@ describe('a backup of an installation on the embedded database', () => {
     expect(verifyBackup(out).problems).toEqual(['changed: files/team.duckdb']);
     writeFileSync(join(out, 'files', 'team.duckdb'), 'imported rows');
 
+    // A file of several pieces is hashed whole: a byte changed near its end is found too.
+    const big = randomBytes(3 * 1024 * 1024 + 17);
+    const bigOut = join(temp(), 'big');
+    writeFileSync(join(data, 'files', 'big.duckdb'), big);
+    const bigManifest = await backup(configFor(data), bigOut);
+    expect(bigManifest.files.find((f) => f.name === 'files/big.duckdb')?.sha256).toBe(createHash('sha256').update(big).digest('hex'));
+    big[big.length - 2] = big[big.length - 2]! ^ 1;
+    writeFileSync(join(bigOut, 'files', 'big.duckdb'), big);
+    expect(verifyBackup(bigOut).problems).toEqual(['changed: files/big.duckdb']);
+    rmSync(join(data, 'files', 'big.duckdb'));
+
     // Put back in a new installation with the same key: the organization is there.
     const fresh = temp();
     await restore(configFor(fresh), out);

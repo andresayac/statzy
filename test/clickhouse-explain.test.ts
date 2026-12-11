@@ -31,7 +31,6 @@ const READS: [string, Record<string, unknown>?][] = [
   [`WITH (SELECT 1) AS one SELECT one`],
   [`SELECT 1 INTERSECT SELECT 1`],
   [`SELECT * FROM system.one`],
-  [`SELECT * FROM ${T} AS hr WHERE 1 IN hr.salaries`],
   [`SHOW TABLES`],
   [`SHOW TABLES FROM sales_db WHERE name = 'orders'`],
 ];
@@ -45,6 +44,8 @@ const TRAPS: [string, Record<string, unknown>?][] = [
   [`SELECT (SELECT count() FROM ${O})`],
   [`SELECT 1 FROM ${T} WHERE 1 IN ${O}`],
   [`SELECT 1 FROM ${T} WHERE 1 GLOBAL NOT IN ${O}`],
+  // An older server reads hr.salaries as a table of the database hr, though hr names the table here.
+  [`SELECT * FROM ${T} AS hr WHERE 1 IN hr.salaries`],
   [`SELECT 1 WHERE 1 IN (SELECT 1 FROM ${O})`],
   [`SELECT dictGet('hr.d', 'x', toUInt64(1))`],
   [`SELECT dictGet(hr.d, 'x', toUInt64(1))`],

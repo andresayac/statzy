@@ -286,6 +286,14 @@ describe('an alert', () => {
     expect(await stateOf(id)).toMatchObject({ alert_state: 'firing', last_error: null });
   });
 
+  it('keeps how it stands when saved again with the same condition', async () => {
+    expect(await stateOf(id)).toMatchObject({ alert_state: 'firing' });
+    // The database keeps the condition's keys in another order: the same one saved again is not a new one.
+    const again = await schedules('marta').update(id, { condition: { ...below100 } });
+    expect(again.alert).toMatchObject({ state: 'firing' });
+    expect(await stateOf(id)).toMatchObject({ alert_state: 'firing' });
+  });
+
   it('sends it again at the next check when the mail server refused it', async () => {
     const changed = await schedules('marta').update(id, { condition: { ...below100, value: 5 } });
     // Checking something else starts over.

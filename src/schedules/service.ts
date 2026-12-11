@@ -3,7 +3,7 @@ import { audit } from '../audit.js';
 import { principalFor, type Principal } from '../auth.js';
 import type { Db } from '../db.js';
 import { numberNodes } from '../dashboards/nodes.js';
-import { Dashboards, MAX_SEARCH, type FilterState, type FilterValues } from '../dashboards/service.js';
+import { Dashboards, MAX_SEARCH, sameJson, type FilterState, type FilterValues } from '../dashboards/service.js';
 import type { DashboardDoc } from '../dashboards/validate.js';
 import { UserError } from '../errors.js';
 import { csvFileName, dataFileName, toCsv } from '../shared/csv.js';
@@ -806,8 +806,9 @@ export class Schedules {
     // Read again where what it checks, or how often, changes: an hourly check is for alerts only.
     const condition =
       input.condition !== undefined || input.filters !== undefined || timing ? await this.#condition(r.slug, doc!, input.condition === undefined ? r.condition : input.condition, filters, when) : r.condition;
-    // Checking something else starts over: the first check says how it stands.
-    const fresh = JSON.stringify(condition) !== JSON.stringify(r.condition) || JSON.stringify(filters) !== JSON.stringify(r.filters);
+    // Checking something else starts over: the first check says how it stands. Compared as values: the database
+    // keeps their keys in another order, and the same condition saved again is not a new one.
+    const fresh = !sameJson(condition, r.condition) || !sameJson(filters, r.filters);
     const channels = input.channels !== undefined ? await teamChannelIds(this.#s.db, r.team_id, input.channels) : null;
     const recipients =
       input.recipients !== undefined
@@ -824,7 +825,8 @@ export class Schedules {
         `UPDATE dashboard_schedules SET frequency = $2, weekday = $3, month_day = $4, hour = $5, filters = $6, attach_csv = $7, paused = $8, next_run_at = $9, attach_pdf = $10,
                 last_error = CASE WHEN $8 THEN last_error ELSE NULL END, condition = $11, data_format = $13, summary = $14,
                 alert_state = CASE WHEN $12 THEN NULL ELSE alert_state END, alert_since = CASE WHEN $12 THEN NULL ELSE alert_since END,
-                alert_check = CASE WHEN $12 THEN NULL ELSE alert_check END
+                alert_check = CASE WHEN $12 THEN NULL ELSE alert_check END,
+                failures = CASE WHEN $15 THEN 0 ELSE failures END, noticed = CASE WHEN $15 THEN NULL ELSE noticed END
           WHERE id = $1`,
         [
           id,
@@ -841,6 +843,8 @@ export class Schedules {
           fresh,
           this.#dataFormat(input.data_format, r.data_format),
           input.summary === undefined ? r.summary : input.summary === true,
+          // Started again, as the team's administration does it: failures count from zero, and a later stop is told again.
+          r.paused && !paused,
         ],
       );
       if (recipients) await saveRecipients(tx, id, recipients);
@@ -1068,14 +1072,10 @@ async function deliverOne(
         console.error('[schedules] send', err instanceof Error ? err.message : err);
       }
     }
-    // And to the team's channels: the same words, without the files.
-    let posted = 0;
-    for (const channel of channels) {
-      if (await postToChannel(services, channel, notice)) {
-        posted++;
-        reached = true;
-      }
-    }
+    // And to the team's channels: the same words, without the files. All at once: each may take half a minute
+    // to give up (three tries), and twenty one after another would hold this delivery past its time.
+    const posted = (await Promise.all(channels.map((channel) => postToChannel(services, channel, notice)))).filter(Boolean).length;
+    if (posted) reached = true;
     if (!delivered && !posted) {
       // An alert keeps its state: the next check sends it again.
       if (alert) await services.db.query('UPDATE dashboard_schedules SET alert_check = $2 WHERE id = $1', [r.id, JSON.stringify(alert.check)]);

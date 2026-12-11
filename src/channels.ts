@@ -207,6 +207,8 @@ export async function postToChannel(services: McpServices, channelId: string, no
       const headers: Record<string, string> = { 'content-type': 'application/json', 'user-agent': 'Statzy' };
       if (row.kind === 'webhook' && sealed.key) headers['x-statzy-signature'] = webhookSignature(sealed.key, Math.floor(Date.now() / 1000), body);
       const res = await outboundFetch(sealed.url, { method: 'POST', headers, body, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+      // Only the status counts: the answer's body is let go, not left holding the connection.
+      await res.body?.cancel().catch(() => undefined);
       if (res.ok) {
         await db.query('UPDATE team_channels SET last_ok_at = now(), last_error = NULL WHERE id = $1', [channelId]);
         return true;

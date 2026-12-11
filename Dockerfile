@@ -31,6 +31,17 @@ RUN if [ "$PDF" = "true" ]; then \
       && apt-get install -y --no-install-recommends chromium fonts-dejavu-core fonts-liberation \
       && rm -rf /var/lib/apt/lists/*; \
     fi
+# pg_dump and pg_restore for `cli backup` and `restore` on PostgreSQL, of the major version deploy/compose.yaml
+# runs: a client older than the server refuses to copy it, and Debian's own is older. From the PostgreSQL
+# project's packages; --build-arg PG_CLIENT=18 for a newer server, PG_CLIENT= to leave them out.
+ARG PG_CLIENT=17
+RUN if [ -n "$PG_CLIENT" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends postgresql-common ca-certificates \
+      && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+      && apt-get install -y --no-install-recommends "postgresql-client-$PG_CLIENT" \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=4000 \

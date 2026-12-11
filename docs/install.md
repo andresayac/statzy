@@ -21,7 +21,7 @@ Imported files are kept in the `app-data` volume (`/app/data/files`, one DuckDB 
 - To replace `SECRET_KEY` (it leaked, or by policy): put the new key in `SECRET_KEY` and the old one in `SECRET_KEY_PREVIOUS`, restart, and run `pnpm run cli secret-key reseal` (with Docker, the old key goes in `deploy/.env` too, then `docker compose up -d` and `docker compose exec app node dist/cli.js secret-key reseal`). It seals every kept secret again with the new key and says when `SECRET_KEY_PREVIOUS` can go. Until then the old key still opens what it sealed. Recovery codes of two-step sign-in made before work only while the old key is set: people can make new ones in **Security**.
 - By default the port is only published on this machine. To open it, set `BIND_ADDRESS=0.0.0.0` and `PUBLIC_URL` to the address people use, ideally https behind a reverse proxy, and then set `TRUST_PROXY=1`.
 - The command line runs inside the container: `docker compose exec app node dist/cli.js show`.
-- The data lives in the `db-data` volume. Back it up with `docker compose exec -T db pg_dump -U dashboards dashboards > backup.sql`.
+- The data lives in the `db-data` volume. Back it up whole (the database, the imported files and the plugins) with `docker compose exec app node dist/cli.js backup --out /app/data/backups/<date>` (see [Backups](#backups)): the image has `pg_dump` and `pg_restore` for PostgreSQL 17, the version `compose.yaml` runs. For a newer server build it with `--build-arg PG_CLIENT=18`.
 - Imported files live in the `app-data` volume; back it up too (copy `/app/data/files` while the app is stopped).
 - The image includes Chromium, which prints dashboards as PDF for scheduled deliveries. To build it without (a smaller image), `docker build --build-arg PDF=false`.
 

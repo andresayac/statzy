@@ -19,7 +19,7 @@ import { diffDashboards, diffParsed, parseVersion, type BlockChanges } from './d
 import { edits, seesPublished, type AccessFacts, type EditPolicy, type Visibility } from './access.js';
 
 /** Two JSON values are the same, whatever the order of their keys (the database may reorder them). */
-function sameJson(a: unknown, b: unknown): boolean {
+export function sameJson(a: unknown, b: unknown): boolean {
   const canon = (v: unknown): unknown =>
     Array.isArray(v)
       ? v.map(canon)

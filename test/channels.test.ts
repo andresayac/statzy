@@ -5,10 +5,17 @@ import type { Hono } from 'hono';
 /** What leaves for a channel: caught here instead of the network (real addresses are https and public). */
 const posted: { url: string; headers: Headers; body: string }[] = [];
 let answer = 200;
+/** How long the other end takes to answer, and the most posts that were waiting at once. */
+let slow = 0;
+let waiting = 0;
+let most = 0;
 vi.mock('../src/outbound.js', async (original) => ({
   ...(await original<typeof import('../src/outbound.js')>()),
   outboundFetch: vi.fn(async (url: string, init: RequestInit) => {
     posted.push({ url: String(url), headers: new Headers(init.headers), body: String(init.body) });
+    most = Math.max(most, ++waiting);
+    if (slow) await new Promise((resolve) => setTimeout(resolve, slow));
+    waiting--;
     return new Response('', { status: answer });
   }),
 }));
@@ -139,6 +146,22 @@ describe('a delivery posted to channels', () => {
     const [row] = await world.db.query<{ last_status: string; last_error: string | null }>('SELECT last_status, last_error FROM dashboard_schedules WHERE id = $1', [made.id]);
     expect(row).toEqual({ last_status: 'sent', last_error: null });
     delivery = made.id;
+  });
+
+  it('posts to all its channels at once: a slow one holds up no other', async () => {
+    const marta = (await authenticate(world.db, (await createToken(world.db, { team: 'demo/spain', email: 'marta@demo.com' })).token))!;
+    const schedules = new Schedules(world.services, marta, mailer);
+    const made = await schedules.create('sales', { frequency: 'daily', hour: 8, recipients: [], channels: [slack, hook] });
+    slow = 50;
+    most = 0;
+    try {
+      await runDueSchedules(world.services, mailer, new Date(new Date(made.next_run_at!).getTime() + 60_000));
+      expect(posted).toHaveLength(2);
+      expect(most).toBe(2);
+    } finally {
+      slow = 0;
+      await schedules.remove(made.id);
+    }
   });
 
   it('posts nothing once the organization turns channels off, deliveries set up before included', async () => {

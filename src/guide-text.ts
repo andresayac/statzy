@@ -13,7 +13,8 @@ export function fold(text: string): string {
 /** A heading's words as compared: folded, without emphasis marks, links or extra spaces. */
 function plain(text: string): string {
   return fold(text)
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // Bounded: an unclosed [ or ( then costs a few hundred characters of reading, not the rest of the text.
+    .replace(/\[([^\]\n]{0,500})\]\([^)\n]{0,2000}\)/g, '$1')
     .replace(/[*`]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -44,6 +45,32 @@ export interface Heading {
 const PATHS = new Intl.Collator('en', { numeric: true });
 /** File paths in the order people expect: "step-2" before "step-10". */
 export const byPath = (a: string, b: string): number => PATHS.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+
+/** Longer lines are text, never a heading: what names a section is short, and the scan stays linear on any file. */
+const MAX_HEADING = 1_000;
+
+const blank = (c: string | undefined) => c === ' ' || c === '\t' || c === '\r';
+
+/**
+ * A heading written with # marks: its level and text, without a closing run of #. Read by hand: the pattern
+ * that did it backtracked on a long line of spaces, seconds for one line of 40,000 characters.
+ */
+function atxHeading(line: string): { level: number; text: string } | null {
+  if (line.length > MAX_HEADING) return null;
+  let i = 0;
+  while (i < 3 && line[i] === ' ') i++;
+  const from = i;
+  while (line[i] === '#') i++;
+  const level = i - from;
+  if (level < 1 || level > 6 || (line[i] !== ' ' && line[i] !== '\t')) return null;
+  let end = line.length;
+  while (end > i && blank(line[end - 1])) end--;
+  // A closing run of #, after a space, is not part of the text: "## Title ##".
+  let close = end;
+  while (close > i && line[close - 1] === '#') close--;
+  if (close < end && blank(line[close - 1])) for (end = close; end > i && blank(line[end - 1]); ) end--;
+  return { level, text: line.slice(i, end).trim() };
+}
 
 /** A line that underlines the one above as a heading: === for level 1, --- for level 2. */
 const UNDERLINE = /^ {0,3}(=+|-{2,})[ \t]*$/;
@@ -81,10 +108,10 @@ export function headings(text: string): Heading[] {
         out.push({ level: under[1]![0] === '=' ? 1 : 2, text: above.text, line: above.line, start: above.start, end: text.length, size: 0, parents: [] });
         above = null;
       } else {
-        const h = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
-        if (h && h[2]!.trim()) out.push({ level: h[1]!.length, text: h[2]!.trim(), line: i + 1, start: offset, end: text.length, size: 0, parents: [] });
+        const h = atxHeading(line);
+        if (h?.text) out.push({ level: h.level, text: h.text, line: i + 1, start: offset, end: text.length, size: 0, parents: [] });
         const alone = i === first || !lines[i - 1]!.trim();
-        above = !h && alone && line.trim() !== '' && !NOT_TEXT.test(line) && !UNDERLINE.test(line) ? { text: line.trim(), line: i + 1, start: offset } : null;
+        above = !h && alone && line.trim() !== '' && line.length <= MAX_HEADING && !NOT_TEXT.test(line) && !UNDERLINE.test(line) ? { text: line.trim(), line: i + 1, start: offset } : null;
       }
     } else {
       const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);

@@ -135,6 +135,13 @@ interface Token {
 }
 
 const refuse = (message: string) => new UserError(message);
+
+/**
+ * ClickHouse before its new analyzer (before 24.3, or with it turned off) reads IN a.b as the table b of a database
+ * a, even when a names a table of the query; the new one wants a set there, not a column. Refused, then.
+ */
+const inAliasRefusal = (name: string) =>
+  refuse(`IN ${name} is not allowed: older ClickHouse servers read it as a table of another database, not as a column. Write IN (SELECT …) for a set of values, or has(${name}, x) for an array.`);
 const WORD_START = /[A-Za-z_]/;
 const WORD_CHAR = /[A-Za-z0-9_$]/;
 const DUCK_WORD_START = /[\p{L}_]/u;
@@ -939,6 +946,11 @@ interface Rules {
   mysql?: boolean;
   /** Snowflake: TABLE(…) holds a table function's call, never a table's name in a string or a variable. */
   tableHoldsCall?: boolean;
+  /**
+   * BigQuery reads a dash in a table's path as part of the name, a project's above all (my-project.dataset.t):
+   * one after a table's name is refused, to be written in backticks, where the path is read whole and checked.
+   */
+  dashedPaths?: boolean;
 }
 
 const CLICKHOUSE_RULES: Rules = {
@@ -1108,6 +1120,7 @@ const BIGQUERY_RULES: Rules = {
   qualify: { container: 'dataset', elsewhere: "in the connection's project (other projects are not read)" },
   chains: new Set(['safe']),
   tableWords: new Set(['TABLE', 'MODEL']),
+  dashedPaths: true,
 };
 
 class ClickHouseCheck {
@@ -1141,6 +1154,7 @@ class ClickHouseCheck {
       if (!this.#r.systemDatabases.has(db.toLowerCase()) && !this.#databases.includes(db)) {
         let scope: Frame | undefined = frame;
         while (scope && !scope.aliases.has(db)) scope = scope.parent;
+        if (scope && this.#r.clickhouse) throw inAliasRefusal(`${db}.${table}`);
         if (scope) continue;
       }
       checkTable(db, table, this.#databases, this.#r);
@@ -1370,6 +1384,10 @@ class ClickHouseCheck {
       k += 2;
     }
     if (isSymbol(t[k], '(')) throw refuse(`${parts.join('.')}(…) cannot be read as a table: table functions are written without a database.`);
+    // FROM my-project.other.t: no query subtracts from a table, and WITH my … would otherwise let "my" pass alone.
+    if (this.#r.dashedPaths && isSymbol(t[k], '-')) {
+      throw refuse(`${parts.join('.')}-… is a table name with a dash: BigQuery reads it as one path, another project's too. Write it in backticks, as \`dataset.table-name\`.`);
+    }
     if (parts.length > 2) {
       throw refuse(
         this.#r.qualify
@@ -2000,10 +2018,12 @@ export function checkParsedQuery(lines: readonly string[], databases: readonly s
           if (!parts) throw refuse(`${n.detail}() must name its dictionary or table directly, as 'name' or 'database.name'.`);
           if (parts.length === 2) checkTable(parts[0]!, parts[1]!, databases);
         }
-        // "IN x.y" reads the table y of the database x, unless x names a table of the query in scope (then y is its column).
+        // "IN x.y" reads the table y of the database x; when x names a table of the query in scope, older servers still do.
         if (/^(global)?(not)?(null)?in$/.test(fn) && args[1]?.type === 'Identifier' && args[1].detail.includes('.')) {
           const db = args[1].detail.split('.')[0]!;
-          if (SYSTEM_DATABASES.has(db.toLowerCase()) || !(databases.includes(db) || inScope(n, db))) {
+          const system = SYSTEM_DATABASES.has(db.toLowerCase());
+          if (!system && !databases.includes(db) && inScope(n, db)) throw inAliasRefusal(args[1].detail);
+          if (system || !databases.includes(db)) {
             const parts = qualified(args[1].detail);
             checkTable(parts[0]!, parts[1]!, databases);
           }

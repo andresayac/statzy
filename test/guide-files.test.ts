@@ -118,6 +118,26 @@ describe('guide files, unit', () => {
     expect(all[1]!.size).toBe(rules.length);
   });
 
+  it('reads # headings as markdown does, and a long hostile line at once', () => {
+    const lines = ['## Kept ##', '# foo#', '####### seven', '#x', '    # code', '   ### three', '# #', '## tab\t##\t', '# a\r'];
+    expect(headings(lines.join('\n')).map((h) => [h.level, h.text])).toEqual([
+      [2, 'Kept'],
+      [1, 'foo#'],
+      [3, 'three'],
+      [2, 'tab'],
+      [1, 'a'],
+    ]);
+    // Lines that made the old patterns backtrack for seconds: spaces before a last word, and unclosed links.
+    const started = performance.now();
+    const hostile = [`# a${' '.repeat(40_000)}b`, `# ${'['.repeat(40_000)}`, `# ${'[a]('.repeat(240)}`, '# Next', '', `${'['.repeat(900)}x`, '==='];
+    const all = headings(hostile.join('\n'));
+    // The two long lines are text; a heading of unclosed links and an underlined one of brackets are read.
+    expect(all.map((h) => h.text.length)).toEqual([960, 4, 901]);
+    expect(findSections(all, 'next').map((h) => h.text)).toEqual(['Next']);
+    expect(findSections(all, '[[[x').map((h) => h.line)).toEqual([6]);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it('collapses folders of many files into one line', () => {
     const files = Array.from({ length: 13 }, (_, i) => ({ path: `cols/c${i}.md`, size: 10, title: '' }));
     expect(fileIndex([{ path: 'a.md', size: 5, title: 'A' }, ...files])).toEqual(['a.md — 5 chars — A', 'cols/ — 13 files, 130 chars, e.g. c0.md, c1.md, c2.md']);

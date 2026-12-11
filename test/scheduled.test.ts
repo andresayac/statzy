@@ -126,6 +126,21 @@ describe('the team’s scheduled work', () => {
   });
 });
 
+describe('a delivery its author starts again', () => {
+  it('counts failures from zero and tells the next trouble, as when a lead resumes it', async () => {
+    const mine = new Schedules(world.services, who['ana']!, { send: async () => undefined });
+    const made = await mine.create('sales', { frequency: 'daily', hour: 9, recipients: ['ana@demo.com'] });
+    await world.db.query("UPDATE dashboard_schedules SET paused = true, failures = 3, noticed = 'paused' WHERE id = $1", [made.id]);
+    const state = async () => (await world.db.query<{ failures: number; noticed: string | null }>('SELECT failures, noticed FROM dashboard_schedules WHERE id = $1', [made.id]))[0];
+    // Changed while paused: what happened stands.
+    await mine.update(made.id, { hour: 10 });
+    expect(await state()).toEqual({ failures: 3, noticed: 'paused' });
+    await mine.update(made.id, { paused: false });
+    expect(await state()).toEqual({ failures: 0, noticed: null });
+    await mine.remove(made.id);
+  });
+});
+
 describe('a member a lead takes out of the team', () => {
   it('stops what they scheduled, takes them off the team’s questions, and tells the leads in the bell', async () => {
     await createUser(world.db, { email: 'pablo@demo.com', name: 'Pablo' });

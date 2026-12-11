@@ -212,8 +212,15 @@ describe('a run', () => {
     await of('ana').update(item!.id, { paused: true });
     await expect(of('ana').runNow(item!.id)).rejects.toThrow(/Resume it first/);
     expect(await runDueInvestigations(world.services, mailer, ai)).toEqual({ sent: 0, quiet: 0, failed: 0 });
+    // It had failed and its owner was told; changed while paused, that stands.
+    await world.db.query("UPDATE analysis_schedules SET failures = 3, noticed = 'failing' WHERE id = $1", [item!.id]);
+    await of('ana').update(item!.id, { share: false });
+    const state = async () => (await world.db.query<{ failures: number; noticed: string | null }>('SELECT failures, noticed FROM analysis_schedules WHERE id = $1', [item!.id]))[0];
+    expect(await state()).toEqual({ failures: 3, noticed: 'failing' });
     const resumed = await of('ana').update(item!.id, { paused: false });
     expect(new Date(resumed.next_run_at!).getTime()).toBeGreaterThan(Date.now());
+    // Started again by its owner as a lead would: failures count from zero, and the next trouble is told again.
+    expect(await state()).toEqual({ failures: 0, noticed: null });
   });
 
   it('shares each answer with the team when asked: everyone it goes to opens it', async () => {

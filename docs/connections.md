@@ -12,7 +12,7 @@ With `readonly = 2` the platform also applies its time and result limits on the 
 The platform also:
 
 - accepts only read queries, one at a time, reading the SQL with ClickHouse's own rules for comments, strings and quoted names (`#` and `//` comments, nested `/* */`, `$…$` strings);
-- checks every table a query names, in FROM, JOIN, comma lists, sub-queries and `IN db.table`, against the team's chosen databases, and `dictGet`/`joinGet` against them too;
+- checks every table a query names, in FROM, JOIN, comma lists, sub-queries and `IN db.table`, against the team's chosen databases, and `dictGet`/`joinGet` against them too. `IN t.column` after a table named `t` is refused: servers before the new analyzer read it as the table `column` of a database `t` (write `IN (SELECT …)`, or `has(t.column, x)` for an array);
 - allows only these table functions: `numbers`, `zeros`, `generateSeries`, `values` and `view`; everything that reads outside the connection (`url`, `remote`, `s3`, `merge`…), internal `system` tables and the `SETTINGS` clause are refused;
 - lets parameters carry values only (`{from:Date}`), never a table or database name (`Identifier`);
 - allows `SHOW TABLES`, `SHOW COLUMNS`, `SHOW CREATE`, `DESCRIBE` and `EXISTS` only on the team's databases, and refuses `SHOW DATABASES`;
@@ -51,7 +51,7 @@ On these connections the platform also:
 
 ### BigQuery
 
-`bigquery://my-project` reads the datasets of one Google Cloud project through the `bigquery` plugin that ships with the platform, with a service account (its email as the user, its JSON key as the password, for a read-only token); the team chooses among the datasets. Queries are GoogleSQL, checked with BigQuery's rules: one `SELECT` or `WITH`, tables written `dataset.table` in the connection's project, no other projects, `INFORMATION_SCHEMA` or `EXTERNAL_QUERY`. Each query carries the most it may bill (10 GB unless `?maxBytesBilled=` says otherwise), so BigQuery refuses one that would read more before it runs; the first rows of a table are read without a query, which bills nothing. See [docs/bigquery.md](bigquery.md).
+`bigquery://my-project` reads the datasets of one Google Cloud project through the `bigquery` plugin that ships with the platform, with a service account (its email as the user, its JSON key as the password, for a read-only token); the team chooses among the datasets. Queries are GoogleSQL, checked with BigQuery's rules: one `SELECT` or `WITH`, tables written `dataset.table` in the connection's project (a name with a dash in backticks, `` `dataset.table-name` ``: unquoted, BigQuery reads `my-project.dataset.t` as another project), no other projects, `INFORMATION_SCHEMA` or `EXTERNAL_QUERY`. Each query carries the most it may bill (10 GB unless `?maxBytesBilled=` says otherwise), so BigQuery refuses one that would read more before it runs; the first rows of a table are read without a query, which bills nothing. See [docs/bigquery.md](bigquery.md).
 
 ### Snowflake
 

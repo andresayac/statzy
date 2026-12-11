@@ -208,10 +208,8 @@ describe('tables only from the team databases', () => {
     'SELECT * FROM orders ARRAY JOIN items AS i, other.tags AS t',
     'SELECT * FROM orders LEFT ARRAY JOIN o.items',
     'SELECT * FROM orders AS o, sales_db.customers AS c WHERE o.c = c.id',
-    'SELECT 1 IN t.a FROM (SELECT 1 AS a) AS t',
-    'SELECT x IN o.ids FROM orders o',
-    'SELECT (SELECT 1 WHERE x IN o.ids) FROM orders AS o',
     'SELECT position(s.name IN s.text) FROM sales_db.orders s',
+    'SELECT x IN sales_db.ids, has(o.ids, x) FROM orders o',
     'SELECT * FROM numbers(10) n, zeros(3), generateSeries(1, 5), generate_series(1, 2)',
     "SELECT * FROM values('a UInt8', 1, 2)",
     'SELECT * FROM view(SELECT 1 FROM sales_db.orders)',
@@ -232,12 +230,20 @@ describe('tables only from the team databases', () => {
     'EXPLAIN SELECT * FROM sales_db.orders',
     'EXPLAIN PIPELINE header = 1 SELECT 1',
     'EXPLAIN SHOW TABLES',
-    "WITH c AS (SELECT 1 AS x) SELECT x IN c.x FROM c",
     'SELECT * FROM orders FINAL SAMPLE 1/10, sales_db.customers',
     'SELECT * FROM orders WHERE x = 1; ',
     'SELECT 1; -- the end',
     'SELECT * FROM orders AS from_date',
   ])('accepts %s', ok);
+
+  it.each([
+    // An older server reads each of these as a table of another database (o.ids is the table ids of a database o).
+    'SELECT 1 IN t.a FROM (SELECT 1 AS a) AS t',
+    'SELECT x IN o.ids FROM orders o',
+    'SELECT (SELECT 1 WHERE x IN o.ids) FROM orders AS o',
+    'SELECT 1 FROM sales_db.orders AS hr WHERE 1 IN (hr.salaries)',
+    'WITH c AS (SELECT 1 AS x) SELECT x IN c.x FROM c',
+  ])('refuses %s, a column after IN', (sql) => refused(sql, /older ClickHouse servers read it as a table of another database/));
 
   it('checks long and hostile queries in time that grows with their length', () => {
     const started = Date.now();
@@ -294,7 +300,7 @@ describe('the query ClickHouse parsed', () => {
     Function in (children 1)
      ExpressionList (children 2)
       Identifier n.number
-      Identifier o.ids`),
+      Identifier sales_db.ids`),
         DBS,
       ),
     ).not.toThrow();
@@ -405,6 +411,25 @@ ${inner}`;
         DBS,
       ),
     ).toThrow(/system.query_log is not allowed/);
+    // SELECT * FROM sales_db.orders AS hr WHERE 1 IN hr.salaries: an older server reads the table salaries of a database hr.
+    expect(() =>
+      checkParsedQuery(
+        ast(`SelectWithUnionQuery (children 1)
+ ExpressionList (children 1)
+  SelectQuery (children 3)
+   ExpressionList (children 1)
+    Asterisk
+   TablesInSelectQuery (children 1)
+    TablesInSelectQueryElement (children 1)
+     TableExpression (children 1)
+      TableIdentifier sales_db.orders (alias hr)
+   Function in (children 1)
+    ExpressionList (children 2)
+     Literal UInt64_1
+     Identifier hr.salaries`),
+        DBS,
+      ),
+    ).toThrow(/IN hr\.salaries is not allowed/);
     expect(() =>
       checkParsedQuery(
         ast(`SelectWithUnionQuery (children 1)
